@@ -1,0 +1,157 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Actions\Bundle\ArchiveBundleAction;
+use App\Actions\Bundle\CreateBundleAction;
+use App\Actions\Bundle\RecalculateBundlePriceAction;
+use App\Actions\Bundle\UpdateBundleAction;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Bundle\StoreBundleRequest;
+use App\Http\Requests\Bundle\UpdateBundleRequest;
+use App\Http\Resources\BundleResource;
+use App\Models\Bundle;
+use App\Models\BundleBadge;
+use App\Models\BundleTag;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+
+class BundleController extends Controller
+{
+    public function index(Request $request): AnonymousResourceCollection
+    {
+        $bundles = Bundle::query()
+            ->with(['category', 'tags', 'badges', 'extraFees'])
+            ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
+            ->when($request->filled('category_id'), fn ($q) => $q->where('category_id', $request->category_id))
+            ->when($request->boolean('in_stock_only'), fn ($q) => $q->where('out_of_stock', false))
+            ->when($request->boolean('archived'), fn ($q) => $q->where('is_archived', true), fn ($q) => $q->where('is_archived', false))
+            ->orderByDesc('id')
+            ->paginate($request->integer('per_page', 15));
+
+        return BundleResource::collection($bundles);
+    }
+
+    public function show(Request $request, Bundle $bundle): JsonResponse
+    {
+        $bundle->load([
+            'category',
+            'tags',
+            'badges',
+            'extraFees',
+            'priceHistory',
+            'bomItems.product.unitOfMeasure',
+            'bomItems.children.product.unitOfMeasure',
+            'bomItems.children.children.product.unitOfMeasure',
+            'brandings.product.unitOfMeasure',
+            'brandings.mockup',
+        ]);
+
+        return response()->json([
+            'bundle' => new BundleResource($bundle),
+        ]);
+    }
+
+    public function store(StoreBundleRequest $request): JsonResponse
+    {
+        $bundle = (new CreateBundleAction)->execute($request->validated());
+
+        return response()->json([
+            'message' => 'باندل با موفقیت ایجاد شد',
+            'bundle' => new BundleResource($bundle),
+        ], 201);
+    }
+
+    public function update(UpdateBundleRequest $request, Bundle $bundle): JsonResponse
+    {
+        $bundle = (new UpdateBundleAction)->execute($bundle, $request->validated());
+
+        return response()->json([
+            'message' => 'باندل با موفقیت به‌روزرسانی شد',
+            'bundle' => new BundleResource($bundle),
+        ]);
+    }
+
+    public function destroy(Bundle $bundle): JsonResponse
+    {
+        $bundle->delete();
+
+        return response()->json(['message' => 'باندل حذف شد']);
+    }
+
+    public function archive(Bundle $bundle, Request $request): JsonResponse
+    {
+        $archive = $request->boolean('archive', true);
+
+        $bundle = (new ArchiveBundleAction)->execute($bundle, $archive);
+
+        return response()->json([
+            'message' => $archive ? 'باندل بایگانی شد' : 'باندل از بایگانی خارج شد',
+            'bundle' => new BundleResource($bundle),
+        ]);
+    }
+
+    // ------------------------------------------------------------------
+    // Pricing
+    // ------------------------------------------------------------------
+
+    public function recalculate(Bundle $bundle): JsonResponse
+    {
+        $bundle = (new RecalculateBundlePriceAction)->execute($bundle);
+
+        return response()->json([
+            'message' => 'قیمت باندل محاسبه شد',
+            'bundle' => new BundleResource($bundle->load([
+                'category',
+                'tags',
+                'badges',
+                'extraFees',
+                'priceHistory',
+                'bomItems.product.unitOfMeasure',
+                'brandings.product.unitOfMeasure',
+                'brandings.mockup',
+            ])),
+        ]);
+    }
+
+    // ------------------------------------------------------------------
+    // Bundle Tags & Badges
+    // ------------------------------------------------------------------
+
+    public function attachBundleTag(Bundle $bundle, Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'bundle_tag_id' => ['required', 'integer', 'exists:bundle_tags,id'],
+        ]);
+
+        $bundle->tags()->attach($data['bundle_tag_id']);
+
+        return response()->json(['message' => 'برچسب بسته به بسته متصل شد']);
+    }
+
+    public function detachBundleTag(Bundle $bundle, BundleTag $tag): JsonResponse
+    {
+        $bundle->tags()->detach($tag->id);
+
+        return response()->json(['message' => 'برچسب بسته از بسته جدا شد']);
+    }
+
+    public function attachBundleBadge(Bundle $bundle, Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'bundle_badge_id' => ['required', 'integer', 'exists:bundle_badges,id'],
+        ]);
+
+        $bundle->badges()->attach($data['bundle_badge_id']);
+
+        return response()->json(['message' => 'نشان بسته به بسته متصل شد']);
+    }
+
+    public function detachBundleBadge(Bundle $bundle, BundleBadge $badge): JsonResponse
+    {
+        $bundle->badges()->detach($badge->id);
+
+        return response()->json(['message' => 'نشان بسته از بسته جدا شد']);
+    }
+}

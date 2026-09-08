@@ -1,0 +1,360 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\ProductType;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Spatie\MediaLibrary\HasMedia;
+use Spatie\MediaLibrary\InteractsWithMedia;
+use Spatie\MediaLibrary\MediaCollections\Models\Collections\MediaCollection;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
+
+#[Fillable([
+    'product_type',
+    'name',
+    'slug',
+    'sku',
+    'short_description',
+    'long_description',
+    'weight',
+    'length',
+    'width',
+    'height',
+    'parent_id',
+    'is_active',
+    'is_archived',
+    'is_customizable',
+    'metadata',
+    'last_price_updated_at',
+    'expiration_date',
+    'category_id',
+    'brand_id',
+    'unit_of_measure_id',
+    'material',
+    'material_uom_id',
+    'has_fixed_size',
+    'size_type',
+    'box_length',
+    'box_width',
+    'box_height',
+    'storage_info',
+    'has_expiration',
+    'needs_serial',
+])]
+class Product extends Model implements HasMedia
+{
+    use HasFactory, InteractsWithMedia, SoftDeletes;
+
+protected $casts = [
+    'product_type' => ProductType::class,
+    'weight' => 'decimal:4',
+    'length' => 'decimal:4',
+    'width' => 'decimal:4',
+    'height' => 'decimal:4',
+    'box_length' => 'decimal:4',
+    'box_width' => 'decimal:4',
+    'box_height' => 'decimal:4',
+    'is_active' => 'boolean',
+    'is_archived' => 'boolean',
+    'is_customizable' => 'boolean',
+    'has_fixed_size' => 'boolean',
+    'has_expiration' => 'boolean',
+    'needs_serial' => 'boolean',
+    'metadata' => 'array',
+    'last_price_updated_at' => 'datetime',
+    'expiration_date' => 'datetime',
+];
+
+    // ------------------------------------------------------------------
+    // Hierarchy & Snapshot fallback (variations fall back to root parent)
+    // ------------------------------------------------------------------
+
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_id');
+    }
+
+    public function children(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id');
+    }
+
+    public function variations(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id')->withoutGlobalScopes();
+    }
+
+    /**
+     * Root of the variation chain (product without a parent).
+     */
+    public function rootParent(): ?Product
+    {
+        $current = $this;
+
+        while ($current->parent_id !== null) {
+            $current = $current->parent()->first();
+            if (! $current) {
+                break;
+            }
+        }
+
+        return $current === $this ? $this : $current;
+    }
+
+    /**
+     * Resolve an attribute value, falling back to the root parent
+     * when this variation does not define its own value.
+     */
+    public function resolvedValue(string $field): mixed
+    {
+        if (! empty($this->{$field})) {
+            return $this->{$field};
+        }
+
+        $root = $this->rootParent();
+
+        return $root !== null && $root->getKey() !== $this->getKey()
+            ? $root->{$field}
+            : null;
+    }
+
+    public function resolveWeight(): mixed
+    {
+        return $this->resolvedValue('weight');
+    }
+
+    public function resolveLength(): mixed
+    {
+        return $this->resolvedValue('length');
+    }
+
+    public function resolveWidth(): mixed
+    {
+        return $this->resolvedValue('width');
+    }
+
+    public function resolveHeight(): mixed
+    {
+        return $this->resolvedValue('height');
+    }
+
+    public function resolveShortDescription(): mixed
+    {
+        return $this->resolvedValue('short_description');
+    }
+
+    public function resolveLongDescription(): mixed
+    {
+        return $this->resolvedValue('long_description');
+    }
+
+    public function resolveMetadata(): mixed
+    {
+        return $this->resolvedValue('metadata');
+    }
+
+    public function resolveMaterial(): mixed
+    {
+        return $this->resolvedValue('material');
+    }
+
+    public function resolveMaterialUomId(): mixed
+    {
+        return $this->resolvedValue('material_uom_id');
+    }
+
+    public function resolveHasFixedSize(): mixed
+    {
+        return $this->resolvedValue('has_fixed_size');
+    }
+
+    public function resolveSizeType(): mixed
+    {
+        return $this->resolvedValue('size_type');
+    }
+
+    public function resolveBoxLength(): mixed
+    {
+        return $this->resolvedValue('box_length');
+    }
+
+    public function resolveBoxWidth(): mixed
+    {
+        return $this->resolvedValue('box_width');
+    }
+
+    public function resolveBoxHeight(): mixed
+    {
+        return $this->resolvedValue('box_height');
+    }
+
+    public function resolveStorageInfo(): mixed
+    {
+        return $this->resolvedValue('storage_info');
+    }
+
+    public function resolveHasExpiration(): mixed
+    {
+        return $this->resolvedValue('has_expiration');
+    }
+
+    public function resolveNeedsSerial(): mixed
+    {
+        return $this->resolvedValue('needs_serial');
+    }
+
+    // ------------------------------------------------------------------
+    // Relations
+    // ------------------------------------------------------------------
+
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class);
+    }
+
+    public function brand(): BelongsTo
+    {
+        return $this->belongsTo(Brand::class);
+    }
+
+    public function unitOfMeasure(): BelongsTo
+    {
+        return $this->belongsTo(UnitOfMeasure::class, 'unit_of_measure_id')
+            ->withDefault([
+                'id' => UnitOfMeasure::COUNT_ID,
+                'name' => 'Count',
+                'symbol' => 'تعداد',
+            ]);
+    }
+
+    public function materialUom(): BelongsTo
+    {
+        return $this->belongsTo(UnitOfMeasure::class, 'material_uom_id');
+    }
+
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(ProductTag::class, 'product_product_tag');
+    }
+
+    public function badges(): BelongsToMany
+    {
+        return $this->belongsToMany(ProductBadge::class, 'product_product_badge');
+    }
+
+    public function suppliers(): BelongsToMany
+    {
+        return $this->belongsToMany(Supplier::class, 'product_supplier')
+            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_at')
+            ->withTimestamps();
+    }
+
+    public function primarySupplier(): BelongsToMany
+    {
+        return $this->belongsToMany(Supplier::class, 'product_supplier')
+            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_at')
+            ->wherePivot('is_primary', true);
+    }
+
+    /**
+     * Register media collections (Spatie Media Library).
+     */
+    public function registerMediaCollections(): void
+    {
+        $this->addMediaCollection('featured_image')->singleFile();
+        $this->addMediaCollection('gallery');
+        $this->addMediaCollection('product-files');
+    }
+
+    /**
+     * Product files (die-cut, templates, ...) stored as media in the
+     * 'product-files' collection. Title & reupload flag live in custom_properties.
+     */
+    public function productFiles(): MediaCollection
+    {
+        return $this->getMedia('product-files');
+    }
+
+    public function inquiries(): HasMany
+    {
+        return $this->hasMany(Inquiry::class);
+    }
+
+    public function bomItems(): HasMany
+    {
+        return $this->hasMany(BundleBomItem::class);
+    }
+
+    // ------------------------------------------------------------------
+    // Pricing & Inquiry aggregation (Supplier aligned)
+    // ------------------------------------------------------------------
+
+    /**
+     * Lowest valid submitted price across all suppliers for this product.
+     */
+    public function lowestValidPrice(): ?float
+    {
+        return $this->inquiries()
+            ->whereHas('inquirySuppliers', function ($q) {
+                $q->where('status', 'submitted')->whereNotNull('price');
+            })
+            ->get()
+            ->flatMap(fn (Inquiry $inquiry) => $inquiry->inquirySuppliers)
+            ->filter(fn (InquirySupplier $is) => $is->status->value === 'submitted' && $is->price !== null)
+            ->min(fn (InquirySupplier $is) => (float) $is->price);
+    }
+
+    /**
+     * Minimum lead time among valid supplier submissions.
+     */
+    public function minimumLeadTime(): ?int
+    {
+        return $this->inquiries()
+            ->whereHas('inquirySuppliers', function ($q) {
+                $q->where('status', 'submitted')->whereNotNull('lead_time_days');
+            })
+            ->get()
+            ->flatMap(fn (Inquiry $inquiry) => $inquiry->inquirySuppliers)
+            ->filter(fn (InquirySupplier $is) => $is->status->value === 'submitted' && $is->lead_time_days !== null)
+            ->min(fn (InquirySupplier $is) => (int) $is->lead_time_days);
+    }
+
+    public function hasValidInquiry(): bool
+    {
+        return $this->lowestValidPrice() !== null;
+    }
+
+    /**
+     * Flag used by catalog/dashboard listings: product is unpriced and can be
+     * manually inquired.
+     */
+    public function allowInquiry(): bool
+    {
+        return ! $this->hasValidInquiry();
+    }
+
+    // ------------------------------------------------------------------
+    // Scopes
+    // ------------------------------------------------------------------
+
+    public function scopeActive($query)
+    {
+        return $query->where('is_active', true)->where('is_archived', false);
+    }
+
+    public function scopeRoot($query)
+    {
+        return $query->whereNull('parent_id');
+    }
+
+    public function scopeCustomizable($query)
+    {
+        return $query->where('is_customizable', true);
+    }
+}

@@ -1,0 +1,65 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Admin;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+
+class AdminAuthController extends Controller
+{
+    /**
+     * Handle Admin Login with Email & Password.
+     */
+    public function login(Request $request): JsonResponse
+    {
+        $request->validate([
+            'email' => ['required', 'string', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $admin = Admin::where('email', $request->email)->first();
+
+        if (! $admin || ! Hash::check($request->password, $admin->password)) {
+            return response()->json([
+                'message' => 'اطلاعات ورود نامعتبر است',
+            ], 401);
+        }
+
+        // Generate Sanctum token for Admin
+        $token = $admin->createToken('admin_auth_token')->plainTextToken;
+
+        return response()->json([
+            'message' => 'ورود با موفقیت انجام شد',
+            'access_token' => $token,
+            'token_type' => 'Bearer',
+            'admin' => $admin->load('roles', 'permissions'),
+        ]);
+    }
+
+    /**
+     * Get current authenticated Admin profile.
+     */
+    public function me(Request $request): JsonResponse
+    {
+        /** @var Admin $admin */
+        $admin = $request->user();
+
+        return response()->json([
+            'admin' => $admin->load('roles', 'permissions'),
+        ]);
+    }
+
+    /**
+     * Revoke current Admin token (Logout).
+     */
+    public function logout(Request $request): JsonResponse
+    {
+        $request->user()->currentAccessToken()->delete();
+
+        return response()->json([
+            'message' => 'با موفقیت خارج شدید',
+        ]);
+    }
+}

@@ -207,19 +207,50 @@ class ProductSeeder extends Seeder
             }
         }
 
-        // Variation of the printed product (color: red).
-        if (isset($created['sample-product'])) {
-            (new CreateProductAction)->execute([
+        // Ensure each product has at least one variation
+        $variationData = [
+            'sample-product' => [
                 'name' => 'نمونه محصول چاپ - قرمز',
                 'slug' => 'sample-product-red',
-                'product_type' => 'printed',
-                'is_active' => true,
-                'parent_id' => $created['sample-product']->getKey(),
                 'metadata' => ['color' => 'قرمز'],
-                'category_id' => $printing->getKey(),
-                'brand_id' => $brand->getKey(),
-                'unit_of_measure_id' => $countUom->getKey(),
-            ]);
+            ],
+            'sample-branding-product' => [
+                'name' => 'نمونه محصول برندینگ - آبی',
+                'slug' => 'sample-branding-product-blue',
+                'metadata' => ['color' => 'آبی'],
+            ],
+            'sample-general-product' => [
+                'name' => 'نمونه محصول عمومی - سبز',
+                'slug' => 'sample-general-product-green',
+                'metadata' => ['color' => 'سبز'],
+            ],
+            'sample-printed-mug' => [
+                'name' => 'ماگ چاپی - مشکی',
+                'slug' => 'sample-printed-mug-black',
+                'metadata' => ['color' => 'مشکی'],
+            ],
+            'sample-archived-product' => [
+                'name' => 'محصول بایگانی‌شده - خاکستری',
+                'slug' => 'sample-archived-product-gray',
+                'metadata' => ['color' => 'خاکستری'],
+            ],
+        ];
+
+        foreach ($variationData as $parentSlug => $variation) {
+            if (isset($created[$parentSlug])) {
+                $parent = $created[$parentSlug];
+                (new CreateProductAction)->execute([
+                    'name' => $variation['name'],
+                    'slug' => $variation['slug'],
+                    'product_type' => $parent->product_type,
+                    'is_active' => $parent->is_active,
+                    'parent_id' => $parent->getKey(),
+                    'metadata' => $variation['metadata'],
+                    'category_id' => $parent->category_id,
+                    'brand_id' => $parent->brand_id,
+                    'unit_of_measure_id' => $parent->unit_of_measure_id,
+                ]);
+            }
         }
     }
 }

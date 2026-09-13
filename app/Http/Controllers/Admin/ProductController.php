@@ -23,6 +23,8 @@ class ProductController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $includeVariations = $request->boolean('include_variations') || $request->filled('parent_id');
+
         $products = Product::query()
             ->with(['category', 'brand', 'tags', 'badges', 'unitOfMeasure', 'suppliers'])
             ->withCount(['variations' => fn ($q) => $q->whereNull('deleted_at')])
@@ -34,7 +36,7 @@ class ProductController extends Controller
             ->when($request->filled('category_id'), fn ($q) => $q->where('category_id', $request->category_id))
             ->when($request->filled('brand_id'), fn ($q) => $q->where('brand_id', $request->brand_id))
             ->when($request->filled('parent_id'), fn ($q) => $q->where('parent_id', $request->parent_id))
-            ->when(! $request->boolean('include_variations'), fn ($q) => $q->whereNull('parent_id'))
+            ->when(! $includeVariations, fn ($q) => $q->whereNull('parent_id'))
             ->when($request->boolean('archived'), fn ($q) => $q->where('is_archived', true), fn ($q) => $q->where('is_archived', false))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));

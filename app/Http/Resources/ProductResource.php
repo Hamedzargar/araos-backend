@@ -11,8 +11,8 @@ class ProductResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'product_type' => $this->product_type->value,
-            'product_type_label' => $this->product_type->label(),
+            'product_type' => $this->product_type?->value,
+            'product_type_label' => $this->product_type?->label(),
             'name' => $this->name,
             'slug' => $this->slug,
             'sku' => $this->sku,

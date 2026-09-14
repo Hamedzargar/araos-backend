@@ -15,7 +15,7 @@ class StoreProductRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'product_type' => ['required', Rule::in(['general', 'printed', 'branding'])],
+            'product_type' => ['nullable', Rule::in(['general', 'printed', 'branding'])],
             'name' => ['required', 'string', 'max:255'],
             'slug' => ['nullable', 'string', 'max:255', 'unique:products,slug'],
             'sku' => ['nullable', 'string', 'max:255', 'unique:products,sku'],

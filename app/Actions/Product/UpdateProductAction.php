@@ -19,6 +19,14 @@ class UpdateProductAction
                 $data['slug'] = $data['slug'] ?: Str::slug($data['name'] ?? $product->name);
             }
 
+            // If product_type not provided but this is a variation with parent, derive from parent
+            if (empty($data['product_type']) && $product->parent_id && !$product->is_variation) {
+                $parent = Product::find($product->parent_id);
+                if ($parent && $parent->product_type) {
+                    $data['product_type'] = $parent->product_type;
+                }
+            }
+
             $product->update($data);
 
             if (isset($data['product_tag_ids'])) {

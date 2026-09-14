@@ -49,6 +49,17 @@ class CreateProductAction
             $data['is_archived'] = $data['is_archived'] ?? false;
             $data['is_customizable'] = $data['is_customizable'] ?? false;
 
+            // If product_type not provided but parent_id is, derive from parent
+            if (empty($data['product_type']) && isset($data['parent_id'])) {
+                $parent = Product::find($data['parent_id']);
+                if ($parent && $parent->product_type) {
+                    $data['product_type'] = $parent->product_type;
+                }
+            }
+
+            // Default to 'general' if still not set
+            $data['product_type'] = $data['product_type'] ?? 'general';
+
             $attributes = [];
 
             foreach (self::PRODUCT_COLUMNS as $column) {

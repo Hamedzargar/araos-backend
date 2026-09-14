@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\MediaUpload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
@@ -20,23 +21,10 @@ class MediaController extends Controller
         ]);
 
         $file = $request->file('file');
-        $disk = config('filesystems.default');
 
-        $path = $file->store('uploads', $disk);
-
-        $media = Media::create([
-            'collection_name' => 'uploads',
-            'name' => pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME),
-            'file_name' => basename($path),
-            'mime_type' => $file->getMimeType(),
-            'disk' => $disk,
-            'conversions_disk' => $disk,
-            'size' => $file->getSize(),
-            'manipulations' => [],
-            'custom_properties' => [],
-            'generated_conversions' => [],
-            'responsive_images' => [],
-        ]);
+        $mediaUpload = MediaUpload::create();
+        $media = $mediaUpload->addMedia($file)->toMediaCollection('uploads');
+        $mediaUpload->deletePreservingMedia();
 
         return response()->json([
             'message' => 'فایل آپلود شد',

@@ -23,6 +23,8 @@ class ProductController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', Product::class);
+
         $includeVariations = $request->boolean('include_variations') || $request->filled('parent_id');
 
         $products = Product::query()
@@ -46,6 +48,8 @@ class ProductController extends Controller
 
     public function show(Product $product): ProductResource
     {
+        $this->authorize('view', $product);
+
         $product->load(['category', 'brand', 'tags', 'badges', 'unitOfMeasure', 'suppliers']);
         $product->loadCount(['variations' => fn ($q) => $q->whereNull('deleted_at')]);
 
@@ -54,6 +58,8 @@ class ProductController extends Controller
 
     public function store(StoreProductRequest $request): JsonResponse
     {
+        $this->authorize('create', Product::class);
+
         $product = (new CreateProductAction)->execute($request->validated());
 
         return response()->json([
@@ -64,6 +70,8 @@ class ProductController extends Controller
 
     public function update(UpdateProductRequest $request, Product $product): JsonResponse
     {
+        $this->authorize('update', $product);
+
         $product = (new UpdateProductAction)->execute($product, $request->validated());
 
         return response()->json([
@@ -74,6 +82,8 @@ class ProductController extends Controller
 
     public function destroy(Product $product): JsonResponse
     {
+        $this->authorize('delete', $product);
+
         if ($product->parent_id === null && $product->children()->exists()) {
             $remainingChildren = $product->children()->whereNull('deleted_at')->count();
 
@@ -93,6 +103,8 @@ class ProductController extends Controller
 
     public function archive(Product $product): JsonResponse
     {
+        $this->authorize('archive', $product);
+
         $product = (new ArchiveProductAction)->execute($product);
 
         return response()->json([
@@ -103,6 +115,8 @@ class ProductController extends Controller
 
     public function updateSupplierInquiryPreference(UpdateSupplierInquiryPreferenceRequest $request, Product $product): JsonResponse
     {
+        $this->authorize('manageSupplierInquiry', $product);
+
         $supplier = Supplier::findOrFail($request->supplier_id);
 
         (new UpdateSupplierInquiryPreferenceAction)->execute($product, $supplier, $request->boolean('inquiries_enabled'));
@@ -118,6 +132,8 @@ class ProductController extends Controller
 
     public function attachProductTag(Product $product, Request $request): JsonResponse
     {
+        $this->authorize('manageTags', $product);
+
         $data = $request->validate([
             'product_tag_id' => ['required', 'integer', 'exists:product_tags,id'],
         ]);
@@ -129,6 +145,8 @@ class ProductController extends Controller
 
     public function detachProductTag(Product $product, ProductTag $tag): JsonResponse
     {
+        $this->authorize('manageTags', $product);
+
         $product->tags()->detach($tag->id);
 
         return response()->json(['message' => 'برچسب محصول از محصول جدا شد']);
@@ -136,6 +154,8 @@ class ProductController extends Controller
 
     public function attachProductBadge(Product $product, Request $request): JsonResponse
     {
+        $this->authorize('manageBadges', $product);
+
         $data = $request->validate([
             'product_badge_id' => ['required', 'integer', 'exists:product_badges,id'],
         ]);
@@ -147,6 +167,8 @@ class ProductController extends Controller
 
     public function detachProductBadge(Product $product, ProductBadge $badge): JsonResponse
     {
+        $this->authorize('manageBadges', $product);
+
         $product->badges()->detach($badge->id);
 
         return response()->json(['message' => 'نشان محصول از محصول جدا شد']);

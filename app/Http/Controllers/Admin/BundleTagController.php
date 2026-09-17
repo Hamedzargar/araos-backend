@@ -14,11 +14,15 @@ class BundleTagController extends Controller
 {
     public function index(): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', BundleTag::class);
+
         return BundleTagResource::collection(BundleTag::orderBy('name')->get());
     }
 
     public function store(Request $request): JsonResponse
     {
+        $this->authorize('create', BundleTag::class);
+
         $data = $request->validate(['name' => ['required', 'string', 'max:255']]);
 
         $tag = BundleTag::create(['name' => $data['name'], 'slug' => Str::slug($data['name'])]);
@@ -31,6 +35,8 @@ class BundleTagController extends Controller
 
     public function destroy(BundleTag $tag): JsonResponse
     {
+        $this->authorize('delete', $tag);
+
         $tag->delete();
 
         return response()->json(['message' => 'برچسب بسته حذف شد']);

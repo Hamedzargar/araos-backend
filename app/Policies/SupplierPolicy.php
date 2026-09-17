@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Policies;
+
+use App\Models\Admin;
+use App\Models\Supplier;
+use Illuminate\Auth\Access\Response;
+
+class SupplierPolicy
+{
+    public function viewAny(Admin $user): bool
+    {
+        return $user->can('suppliers.view');
+    }
+
+    public function view(Admin $user, Supplier $supplier): bool
+    {
+        if (! $user->can('suppliers.view')) {
+            return false;
+        }
+
+        return $this->checkDepartmentScope($user, $supplier->department_id);
+    }
+
+    public function create(Admin $user): bool
+    {
+        return $user->can('suppliers.create');
+    }
+
+    public function update(Admin $user, Supplier $supplier): bool
+    {
+        if (! $user->can('suppliers.edit')) {
+            return false;
+        }
+
+        return $this->checkDepartmentScope($user, $supplier->department_id);
+    }
+
+    public function delete(Admin $user, Supplier $supplier): bool
+    {
+        if (! $user->can('suppliers.delete')) {
+            return false;
+        }
+
+        return $this->checkDepartmentScope($user, $supplier->department_id);
+    }
+
+    protected function checkDepartmentScope(Admin $user, ?int $departmentId): bool
+    {
+        if (! $departmentId) {
+            return true;
+        }
+
+        $role = $user->getRoleInDepartment($departmentId);
+
+        return match ($role) {
+            'manager' => true,
+            'specialist', 'member' => $this->isOwnRecord($user, $supplier),
+            'viewer' => true,
+            default => false,
+        };
+    }
+
+    protected function isOwnRecord(Admin $user, Supplier $supplier): bool
+    {
+        return $supplier->created_by === $user->id;
+    }
+
+    public function scopeForUser($query, Admin $user)
+    {
+        if ($user->hasRole('super-admin')) {
+            return $query;
+        }
+
+        $departmentIds = $user->departments()->pluck('departments.id')->toArray();
+
+        if (empty($departmentIds)) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function ($q) use ($user, $departmentIds) {
+            foreach ($departmentIds as $deptId) {
+                $role = $user->getRoleInDepartment($deptId);
+
+                $q->orWhere(function ($subQ) use ($user, $deptId, $role) {
+                    $subQ->where('department_id', $deptId);
+
+                    if (in_array($role, ['specialist', 'member'])) {
+                        $subQ->where('created_by', $user->id);
+                    }
+                });
+            }
+        });
+    }
+}

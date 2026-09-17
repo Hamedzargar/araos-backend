@@ -26,6 +26,8 @@ class OperationController extends Controller
 
     public function index(Request $request): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', Operation::class);
+
         $operations = Operation::query()
             ->with('group')
             ->when($request->filled('operation_group_id'), fn ($q) => $q->where('operation_group_id', $request->operation_group_id))
@@ -38,6 +40,8 @@ class OperationController extends Controller
 
     public function store(StoreOperationRequest $request): JsonResponse
     {
+        $this->authorize('create', Operation::class);
+
         $operation = Operation::create([
             'name' => $request->name,
             'operation_group_id' => $request->operation_group_id,
@@ -54,6 +58,8 @@ class OperationController extends Controller
 
     public function update(UpdateOperationRequest $request, Operation $operation): JsonResponse
     {
+        $this->authorize('update', $operation);
+
         $data = $request->validated();
 
         if (array_key_exists('price', $data)) {
@@ -70,6 +76,8 @@ class OperationController extends Controller
 
     public function destroy(Operation $operation): JsonResponse
     {
+        $this->authorize('delete', $operation);
+
         $operation->delete();
 
         return response()->json(['message' => 'عملیات حذف شد']);
@@ -81,6 +89,8 @@ class OperationController extends Controller
 
     public function groups(Request $request): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', OperationGroup::class);
+
         $groups = OperationGroup::with('operations')
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
             ->orderByDesc('id')
@@ -91,6 +101,8 @@ class OperationController extends Controller
 
     public function storeGroup(StoreOperationGroupRequest $request): JsonResponse
     {
+        $this->authorize('create', OperationGroup::class);
+
         $group = OperationGroup::create($request->validated());
 
         return response()->json([
@@ -101,6 +113,8 @@ class OperationController extends Controller
 
     public function bulkUpdatePrice(BulkUpdateOperationPriceRequest $request): JsonResponse
     {
+        $this->authorize('bulkUpdatePrice', Operation::class);
+
         $query = Operation::where('operation_group_id', $request->operation_group_id);
 
         if ($request->filled('operation_ids')) {
@@ -134,6 +148,8 @@ class OperationController extends Controller
 
     public function deactivateGroup(DeactivateOperationGroupRequest $request, OperationGroup $group): JsonResponse
     {
+        $this->authorize('delete', $group);
+
         $behavior = OperationDeactivationBehavior::from($request->behavior);
 
         $summary = (new DeactivateOperationGroupAction)->execute(

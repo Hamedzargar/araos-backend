@@ -15,6 +15,8 @@ class SupplierController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', Supplier::class);
+
         $suppliers = Supplier::query()
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
@@ -28,6 +30,8 @@ class SupplierController extends Controller
 
     public function store(StoreSupplierRequest $request): JsonResponse
     {
+        $this->authorize('create', Supplier::class);
+
         $supplier = Supplier::create($request->validated());
 
         return response()->json([
@@ -38,6 +42,8 @@ class SupplierController extends Controller
 
     public function update(UpdateSupplierRequest $request, Supplier $supplier): JsonResponse
     {
+        $this->authorize('update', $supplier);
+
         $supplier->update($request->validated());
 
         return response()->json([
@@ -48,6 +54,8 @@ class SupplierController extends Controller
 
     public function destroy(Supplier $supplier): JsonResponse
     {
+        $this->authorize('delete', $supplier);
+
         $supplier->delete();
 
         return response()->json(['message' => 'تأمین‌کننده حذف شد']);

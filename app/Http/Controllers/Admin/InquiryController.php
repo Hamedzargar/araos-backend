@@ -20,6 +20,8 @@ class InquiryController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', Inquiry::class);
+
         $inquiries = Inquiry::query()
             ->with(['product', 'bundle', 'inquirySuppliers.supplier', 'leadTimes'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
@@ -35,6 +37,8 @@ class InquiryController extends Controller
 
     public function show(Inquiry $inquiry): InquiryResource
     {
+        $this->authorize('view', $inquiry);
+
         $inquiry->load(['product', 'bundle', 'inquirySuppliers.supplier', 'leadTimes', 'requestedBy']);
 
         return new InquiryResource($inquiry);
@@ -42,6 +46,8 @@ class InquiryController extends Controller
 
     public function createManual(CreateManualInquiryRequest $request): JsonResponse
     {
+        $this->authorize('createManual', Inquiry::class);
+
         $product = Product::findOrFail($request->product_id);
 
         $inquiry = (new CreateManualInquiryAction)->execute($product, $request->user(), $request->input('notes'));
@@ -54,6 +60,9 @@ class InquiryController extends Controller
 
     public function submit(SubmitInquiryRequest $request, InquirySupplier $inquirySupplier): JsonResponse
     {
+        $inquiry = $inquirySupplier->inquiry;
+        $this->authorize('submit', $inquiry);
+
         $inquirySupplier = (new SubmitInquiryAction)->execute($inquirySupplier, $request->validated());
 
         return response()->json([
@@ -64,6 +73,8 @@ class InquiryController extends Controller
 
     public function cancel(Inquiry $inquiry): JsonResponse
     {
+        $this->authorize('cancel', $inquiry);
+
         $inquiry->update(['status' => InquiryStatus::Cancelled->value]);
 
         return response()->json(['message' => 'استعلام لغو شد']);

@@ -14,11 +14,15 @@ class BundleBadgeController extends Controller
 {
     public function index(): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', BundleBadge::class);
+
         return BundleBadgeResource::collection(BundleBadge::orderBy('name')->get());
     }
 
     public function store(Request $request): JsonResponse
     {
+        $this->authorize('create', BundleBadge::class);
+
         $data = $request->validate(['name' => ['required', 'string', 'max:255'], 'color' => ['nullable', 'string', 'max:7'], 'icon' => ['nullable', 'string', 'max:50']]);
 
         $badge = BundleBadge::create([
@@ -36,6 +40,8 @@ class BundleBadgeController extends Controller
 
     public function destroy(BundleBadge $badge): JsonResponse
     {
+        $this->authorize('delete', $badge);
+
         $badge->delete();
 
         return response()->json(['message' => 'نشان بسته حذف شد']);

@@ -14,11 +14,15 @@ class ProductBadgeController extends Controller
 {
     public function index(): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', ProductBadge::class);
+
         return ProductBadgeResource::collection(ProductBadge::orderBy('name')->get());
     }
 
     public function store(Request $request): JsonResponse
     {
+        $this->authorize('create', ProductBadge::class);
+
         $data = $request->validate(['name' => ['required', 'string', 'max:255'], 'color' => ['nullable', 'string', 'max:7'], 'icon' => ['nullable', 'string', 'max:50']]);
 
         $badge = ProductBadge::create([
@@ -36,6 +40,8 @@ class ProductBadgeController extends Controller
 
     public function destroy(ProductBadge $badge): JsonResponse
     {
+        $this->authorize('delete', $badge);
+
         $badge->delete();
 
         return response()->json(['message' => 'نشان محصول حذف شد']);

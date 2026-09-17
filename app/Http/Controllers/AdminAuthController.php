@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Resources\AdminResource;
 use App\Models\Admin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,7 +35,7 @@ class AdminAuthController extends Controller
             'message' => 'ورود با موفقیت انجام شد',
             'access_token' => $token,
             'token_type' => 'Bearer',
-            'admin' => $admin->load('roles', 'permissions'),
+            'admin' => new AdminResource($admin->load('roles', 'permissions')),
         ]);
     }
 
@@ -47,7 +48,7 @@ class AdminAuthController extends Controller
         $admin = $request->user();
 
         return response()->json([
-            'admin' => $admin->load('roles', 'permissions'),
+            'admin' => new AdminResource($admin->load('roles', 'permissions')),
         ]);
     }
 

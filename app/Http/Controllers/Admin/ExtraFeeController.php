@@ -15,6 +15,8 @@ class ExtraFeeController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', ExtraFee::class);
+
         $fees = ExtraFee::query()
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
             ->when($request->filled('visibility'), fn ($q) => $q->where('visibility', $request->visibility))
@@ -26,6 +28,8 @@ class ExtraFeeController extends Controller
 
     public function store(StoreExtraFeeRequest $request): JsonResponse
     {
+        $this->authorize('create', ExtraFee::class);
+
         $fee = ExtraFee::create($request->validated());
 
         return response()->json([
@@ -36,6 +40,8 @@ class ExtraFeeController extends Controller
 
     public function update(UpdateExtraFeeRequest $request, ExtraFee $fee): JsonResponse
     {
+        $this->authorize('update', $fee);
+
         $fee->update($request->validated());
 
         return response()->json([
@@ -46,6 +52,8 @@ class ExtraFeeController extends Controller
 
     public function destroy(ExtraFee $fee): JsonResponse
     {
+        $this->authorize('delete', $fee);
+
         $fee->delete();
 
         return response()->json(['message' => 'هزینه اضافه حذف شد']);

@@ -21,6 +21,8 @@ class BundleController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', Bundle::class);
+
         $bundles = Bundle::query()
             ->with(['category', 'tags', 'badges', 'extraFees'])
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
@@ -35,6 +37,8 @@ class BundleController extends Controller
 
     public function show(Request $request, Bundle $bundle): JsonResponse
     {
+        $this->authorize('view', $bundle);
+
         $bundle->load([
             'category',
             'tags',
@@ -55,6 +59,8 @@ class BundleController extends Controller
 
     public function store(StoreBundleRequest $request): JsonResponse
     {
+        $this->authorize('create', Bundle::class);
+
         $bundle = (new CreateBundleAction)->execute($request->validated());
 
         return response()->json([
@@ -65,6 +71,8 @@ class BundleController extends Controller
 
     public function update(UpdateBundleRequest $request, Bundle $bundle): JsonResponse
     {
+        $this->authorize('update', $bundle);
+
         $bundle = (new UpdateBundleAction)->execute($bundle, $request->validated());
 
         return response()->json([
@@ -75,6 +83,8 @@ class BundleController extends Controller
 
     public function destroy(Bundle $bundle): JsonResponse
     {
+        $this->authorize('delete', $bundle);
+
         $bundle->delete();
 
         return response()->json(['message' => 'باندل حذف شد']);
@@ -82,6 +92,8 @@ class BundleController extends Controller
 
     public function archive(Bundle $bundle, Request $request): JsonResponse
     {
+        $this->authorize('archive', $bundle);
+
         $archive = $request->boolean('archive', true);
 
         $bundle = (new ArchiveBundleAction)->execute($bundle, $archive);
@@ -98,6 +110,8 @@ class BundleController extends Controller
 
     public function recalculate(Bundle $bundle): JsonResponse
     {
+        $this->authorize('recalculate', $bundle);
+
         $bundle = (new RecalculateBundlePriceAction)->execute($bundle);
 
         return response()->json([
@@ -121,6 +135,8 @@ class BundleController extends Controller
 
     public function attachBundleTag(Bundle $bundle, Request $request): JsonResponse
     {
+        $this->authorize('manageTags', $bundle);
+
         $data = $request->validate([
             'bundle_tag_id' => ['required', 'integer', 'exists:bundle_tags,id'],
         ]);
@@ -132,6 +148,8 @@ class BundleController extends Controller
 
     public function detachBundleTag(Bundle $bundle, BundleTag $tag): JsonResponse
     {
+        $this->authorize('manageTags', $bundle);
+
         $bundle->tags()->detach($tag->id);
 
         return response()->json(['message' => 'برچسب بسته از بسته جدا شد']);
@@ -139,6 +157,8 @@ class BundleController extends Controller
 
     public function attachBundleBadge(Bundle $bundle, Request $request): JsonResponse
     {
+        $this->authorize('manageBadges', $bundle);
+
         $data = $request->validate([
             'bundle_badge_id' => ['required', 'integer', 'exists:bundle_badges,id'],
         ]);
@@ -150,6 +170,8 @@ class BundleController extends Controller
 
     public function detachBundleBadge(Bundle $bundle, BundleBadge $badge): JsonResponse
     {
+        $this->authorize('manageBadges', $bundle);
+
         $bundle->badges()->detach($badge->id);
 
         return response()->json(['message' => 'نشان بسته از بسته جدا شد']);

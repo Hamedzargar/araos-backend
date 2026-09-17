@@ -14,6 +14,8 @@ class BrandController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', Brand::class);
+
         return BrandResource::collection(
             Brand::query()
                 ->when($request->boolean('tree'), fn ($q) => $q->with('children.children.children'))
@@ -25,6 +27,8 @@ class BrandController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $this->authorize('create', Brand::class);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'parent_id' => ['nullable', 'integer', 'exists:brands,id'],
@@ -44,6 +48,8 @@ class BrandController extends Controller
 
     public function update(Request $request, Brand $brand): JsonResponse
     {
+        $this->authorize('update', $brand);
+
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'parent_id' => ['nullable', 'integer', 'exists:brands,id'],
@@ -63,6 +69,8 @@ class BrandController extends Controller
 
     public function destroy(Brand $brand): JsonResponse
     {
+        $this->authorize('delete', $brand);
+
         $brand->delete();
 
         return response()->json(['message' => 'برند حذف شد']);

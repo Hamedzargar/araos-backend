@@ -13,11 +13,15 @@ class UnitOfMeasureController extends Controller
 {
     public function index(): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', UnitOfMeasure::class);
+
         return UnitOfMeasureResource::collection(UnitOfMeasure::orderBy('id')->get());
     }
 
     public function store(Request $request): JsonResponse
     {
+        $this->authorize('create', UnitOfMeasure::class);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'symbol' => ['nullable', 'string', 'max:50'],

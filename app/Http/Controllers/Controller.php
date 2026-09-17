@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
 
 abstract class Controller
 {
+    use AuthorizesRequests;
+
     /**
      * Apply the registered policy's `scopeForUser` query scope to the given
      * builder, restricting records to those the current user may access.

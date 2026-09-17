@@ -205,6 +205,7 @@ return new class extends Migration
             $table->string('first_name');
             $table->string('last_name');
             $table->string('email')->unique();
+            $table->boolean('is_active')->default(true);
             $table->string('password');
             $table->timestamps();
         });

@@ -27,7 +27,7 @@ class ProductController extends Controller
 
         $includeVariations = $request->boolean('include_variations') || $request->filled('parent_id');
 
-        $products = Product::query()
+        $products = $this->scopeFor(Product::query(), Product::class)
             ->with(['category', 'brand', 'tags', 'badges', 'unitOfMeasure', 'suppliers'])
             ->withCount(['variations' => fn ($q) => $q->whereNull('deleted_at')])
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q

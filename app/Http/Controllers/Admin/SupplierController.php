@@ -17,7 +17,7 @@ class SupplierController extends Controller
     {
         $this->authorize('viewAny', Supplier::class);
 
-        $suppliers = Supplier::query()
+        $suppliers = $this->scopeFor(Supplier::query(), Supplier::class)
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
                 ->orWhere('legal_name', 'like', "%{$request->search}%")))

@@ -117,7 +117,7 @@ class BundlePolicy
             return $query;
         }
 
-        $departmentIds = $user->departments()->pluck('departments.id')->toArray();
+        $departmentIds = $user->getTeamDepartments()->pluck('id')->toArray();
 
         if (empty($departmentIds)) {
             return $query->whereRaw('1 = 0');

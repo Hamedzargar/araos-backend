@@ -23,7 +23,7 @@ class BundleController extends Controller
     {
         $this->authorize('viewAny', Bundle::class);
 
-        $bundles = Bundle::query()
+        $bundles = $this->scopeFor(Bundle::query(), Bundle::class)
             ->with(['category', 'tags', 'badges', 'extraFees'])
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
             ->when($request->filled('category_id'), fn ($q) => $q->where('category_id', $request->category_id))

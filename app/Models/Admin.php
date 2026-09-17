@@ -88,6 +88,30 @@ class Admin extends Authenticatable implements HasMedia
     }
 
     /**
+     * Check if the user has the permission in ANY of their departments
+     * (or globally). Used when no specific department context is provided.
+     */
+    public function hasPermissionInAnyDepartment(string $permission): bool
+    {
+        // Global (direct) permissions first
+        if ($this->hasPermissionTo($permission)) {
+            return true;
+        }
+
+        // Check through department-scoped roles
+        return \DB::table('model_has_roles')
+            ->join('roles', 'model_has_roles.role_id', '=', 'roles.id')
+            ->join('role_has_permissions', 'roles.id', '=', 'role_has_permissions.role_id')
+            ->join('permissions', 'role_has_permissions.permission_id', '=', 'permissions.id')
+            ->where('model_has_roles.model_type', static::class)
+            ->where('model_has_roles.model_id', $this->getKey())
+            ->where('roles.guard_name', $this->guard_name)
+            ->whereNotNull('model_has_roles.team_id')
+            ->where('permissions.name', $permission)
+            ->exists();
+    }
+
+    /**
      * Assign a role to the user in a specific department (Spatie Teams).
      */
     public function assignRoleInDepartment(string $role, int $departmentId): void

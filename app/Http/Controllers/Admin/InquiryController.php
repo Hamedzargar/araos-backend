@@ -22,7 +22,7 @@ class InquiryController extends Controller
     {
         $this->authorize('viewAny', Inquiry::class);
 
-        $inquiries = Inquiry::query()
+        $inquiries = $this->scopeFor(Inquiry::query(), Inquiry::class)
             ->with(['product', 'bundle', 'inquirySuppliers.supplier', 'leadTimes'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
             ->when($request->filled('is_manual'), fn ($q) => $q->where('is_manual', $request->boolean('is_manual')))

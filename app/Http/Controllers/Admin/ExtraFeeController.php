@@ -17,7 +17,7 @@ class ExtraFeeController extends Controller
     {
         $this->authorize('viewAny', ExtraFee::class);
 
-        $fees = ExtraFee::query()
+        $fees = $this->scopeFor(ExtraFee::query(), ExtraFee::class)
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
             ->when($request->filled('visibility'), fn ($q) => $q->where('visibility', $request->visibility))
             ->orderByDesc('id')

@@ -28,7 +28,7 @@ class OperationController extends Controller
     {
         $this->authorize('viewAny', Operation::class);
 
-        $operations = Operation::query()
+        $operations = $this->scopeFor(Operation::query(), Operation::class)
             ->with('group')
             ->when($request->filled('operation_group_id'), fn ($q) => $q->where('operation_group_id', $request->operation_group_id))
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))

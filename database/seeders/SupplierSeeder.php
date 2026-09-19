@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Supplier;
+use App\Models\SupplierWorkArea;
 use Illuminate\Database\Seeder;
 
 class SupplierSeeder extends Seeder
@@ -10,16 +11,77 @@ class SupplierSeeder extends Seeder
     public function run(): void
     {
         $suppliers = [
-            ['name' => 'تأمین‌کننده نمونه ۱', 'legal_name' => 'شرکت چاپ نمونه', 'email' => 'supplier1@example.com', 'phone' => '09120000001'],
-            ['name' => 'تأمین‌کننده نمونه ۲', 'legal_name' => 'کارخانه بسته‌بندی', 'email' => 'supplier2@example.com', 'phone' => '09120000002'],
-            ['name' => 'تأمین‌کننده نمونه ۳', 'legal_name' => 'تولیدکننده برندینگ', 'email' => 'supplier3@example.com', 'phone' => '09120000003'],
+            [
+                'nature' => 'legal',
+                'name' => 'تأمین‌کننده نمونه ۱',
+                'company_name' => 'شرکت چاپ نمونه',
+                'registration_number' => '123456',
+                'national_id' => '10101010101',
+                'economic_code' => '201010101010',
+                'legal_name' => 'شرکت چاپ نمونه',
+                'email' => 'supplier1@example.com',
+                'phone' => '09120000001',
+                'landline' => '021-12345678',
+                'head_office_address' => 'تهران، خیابان نمونه، پلاک ۱',
+                'manager_name' => 'مدیر نمونه',
+                'manager_mobile' => '09120000001',
+                'financial_manager_name' => 'مدیر مالی نمونه',
+                'account_holder' => 'شرکت چاپ نمونه',
+                'account_number' => '1234567890',
+                'sheba_number' => 'IR123456789012345678901234',
+                'vat_status' => 'yes',
+                'work_areas' => ['تولید مقوا', 'چاپ'],
+            ],
+            [
+                'nature' => 'legal',
+                'name' => 'تأمین‌کننده نمونه ۲',
+                'company_name' => 'کارخانه بسته‌بندی',
+                'registration_number' => '654321',
+                'national_id' => '20202020202',
+                'economic_code' => '202020202020',
+                'legal_name' => 'کارخانه بسته‌بندی',
+                'email' => 'supplier2@example.com',
+                'phone' => '09120000002',
+                'landline' => '021-87654321',
+                'warehouse_address' => 'کرج، شهرک صنعتی نمونه',
+                'sales_contact_name' => 'کارشناس فروش نمونه',
+                'sales_contact_mobile' => '09120000002',
+                'vat_status' => 'no',
+                'work_areas' => ['بسته‌بندی', 'کارتن'],
+            ],
+            [
+                'nature' => 'natural',
+                'name' => 'تأمین‌کننده نمونه ۳',
+                'supplier_name' => 'تولیدکننده برندینگ',
+                'national_code' => '3030303030',
+                'legal_name' => 'تولیدکننده برندینگ',
+                'email' => 'supplier3@example.com',
+                'phone' => '09120000003',
+                'mobile' => '09120000003',
+                'manager_name' => 'تولیدکننده نمونه',
+                'vat_status' => 'yes',
+                'work_areas' => ['برندینگ'],
+            ],
         ];
 
-        foreach ($suppliers as $supplier) {
-            Supplier::firstOrCreate(
-                ['email' => $supplier['email']],
-                $supplier
-            );
+        foreach ($suppliers as $data) {
+            $workAreaNames = $data['work_areas'] ?? [];
+            unset($data['work_areas']);
+
+            $supplier = Supplier::updateOrCreate(['email' => $data['email']], $data);
+
+            if (! empty($workAreaNames)) {
+                $areaIds = array_map(
+                    fn ($name) => SupplierWorkArea::firstOrCreate(['name' => $name], [
+                        'name' => $name,
+                        'main_areas' => [$name],
+                        'sub_areas' => [],
+                    ])->id,
+                    $workAreaNames,
+                );
+
+                $supplier->workAreas()->sync($areaIds);
+            }
         }
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -9,7 +10,7 @@ use Spatie\Permission\Models\Role;
 
 class Department extends Model
 {
-    use HasFactory;
+    use HasAuditLog, HasFactory;
 
     protected $table = 'departments';
 
@@ -27,9 +28,6 @@ class Department extends Model
     {
         return $this->belongsToMany(Admin::class, 'model_has_roles', 'team_id', 'model_id')
             ->where('model_type', Admin::class)
-            ->whereHas('roles', function ($query) {
-                $query->where('guard_name', 'admin-api');
-            })
             ->withPivot('role_id')
             ->withTimestamps();
     }
@@ -39,9 +37,12 @@ class Department extends Model
      */
     public function adminsWithRole(string $role): BelongsToMany
     {
-        return $this->admins()->whereHas('roles', function ($query) use ($role) {
-            $query->where('name', $role);
-        });
+        $roleId = Role::query()
+            ->where('name', $role)
+            ->where('guard_name', 'admin-api')
+            ->value('id');
+
+        return $this->admins()->wherePivot('role_id', $roleId);
     }
 
     /**

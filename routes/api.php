@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Admin\AdminController;
+use App\Http\Controllers\Admin\AdminPermissionController;
+use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\BrandController;
 use App\Http\Controllers\Admin\BundleBadgeController;
 use App\Http\Controllers\Admin\BundleCategoryController;
@@ -12,6 +14,7 @@ use App\Http\Controllers\Admin\DepartmentController;
 use App\Http\Controllers\Admin\ExtraFeeController;
 use App\Http\Controllers\Admin\InquiryController;
 use App\Http\Controllers\Admin\MediaController;
+use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\OperationController;
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\ProductBadgeController;
@@ -19,6 +22,7 @@ use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\ProductTagController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SupplierController;
+use App\Http\Controllers\Admin\SupplierWorkAreaController;
 use App\Http\Controllers\Admin\UnitOfMeasureController;
 use App\Http\Controllers\AdminAuthController;
 use Illuminate\Support\Facades\Route;
@@ -103,6 +107,12 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:unit-of-measures.create');
 
     // Suppliers - Department-scoped
+    // Work areas (taxonomy) must be registered before {supplier} routes.
+    Route::get('suppliers/work-areas', [SupplierWorkAreaController::class, 'index'])
+        ->middleware('dept.permission:suppliers.view');
+    Route::post('suppliers/work-areas', [SupplierWorkAreaController::class, 'store'])
+        ->middleware('dept.permission:suppliers.edit');
+
     Route::apiResource('suppliers', SupplierController::class)
         ->middleware('dept.permission:suppliers.view'); // index, show
     Route::post('suppliers', [SupplierController::class, 'store'])
@@ -111,6 +121,14 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('dept.permission:suppliers.edit');
     Route::delete('suppliers/{supplier}', [SupplierController::class, 'destroy'])
         ->middleware('dept.permission:suppliers.delete');
+
+    // Supplier connected goods
+    Route::get('suppliers/{supplier}/goods', [SupplierController::class, 'indexGoods'])
+        ->middleware('dept.permission:suppliers.view');
+    Route::post('suppliers/{supplier}/goods', [SupplierController::class, 'attachGoods'])
+        ->middleware('dept.permission:suppliers.edit');
+    Route::delete('suppliers/{supplier}/goods/{product}', [SupplierController::class, 'detachGood'])
+        ->middleware('dept.permission:suppliers.edit');
 
     // Media (general upload — returns media id for later attachment)
     Route::post('media/upload', [MediaController::class, 'upload'])
@@ -139,6 +157,14 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:admins.delete');
     Route::post('admins/{admin}/toggle-active', [AdminController::class, 'toggleActive'])
         ->middleware('can:admins.edit');
+
+    // Admin permission editor (custom/direct permissions only - role permissions are inherited)
+    Route::get('admins/{admin}/permissions', [AdminPermissionController::class, 'show'])
+        ->middleware('can:admins.roles.assign');
+    Route::put('admins/{admin}/permissions', [AdminPermissionController::class, 'update'])
+        ->middleware('can:admins.roles.assign');
+    Route::post('admins/{admin}/permissions/sync', [AdminPermissionController::class, 'sync'])
+        ->middleware('can:admins.roles.assign');
 
     // Permissions & Roles - Global (super-admin only)
     Route::get('permissions', [PermissionController::class, 'index'])
@@ -261,5 +287,22 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:inquiries.submit');
         Route::post('{inquiry}/cancel', [InquiryController::class, 'cancel'])
             ->middleware('dept.permission:inquiries.cancel');
+    });
+
+    // Audit logs - super-admin only, read-only (append-only history)
+    Route::prefix('audit-logs')->middleware('role:super-admin,admin-api')->group(function () {
+        Route::get('/', [AuditLogController::class, 'index']);
+        Route::get('export', [AuditLogController::class, 'export']);
+        Route::get('{auditLog}', [AuditLogController::class, 'show']);
+    });
+
+    // Admin notifications - own admin only
+    Route::prefix('notifications')->group(function () {
+        Route::get('/', [NotificationController::class, 'index']);
+        Route::get('/unread-count', [NotificationController::class, 'unreadCount']);
+        Route::post('/read-all', [NotificationController::class, 'readAll']);
+        Route::post('{notification}/seen', [NotificationController::class, 'markSeen']);
+        Route::post('{notification}/read', [NotificationController::class, 'markRead']);
+        Route::delete('{notification}', [NotificationController::class, 'destroy']);
     });
 });

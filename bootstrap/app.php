@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn () => null);
         $middleware->alias([
             'dept.permission' => \App\Http\Middleware\DepartmentPermissionMiddleware::class,
+            'role' => \Spatie\Permission\Middleware\RoleMiddleware::class,
         ]);
         // Ensure department permission middleware runs before SubstituteBindings
         // so team context is set before route model binding and authorization

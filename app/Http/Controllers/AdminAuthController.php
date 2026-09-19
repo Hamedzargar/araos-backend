@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\UserLoggedIn;
+use App\Events\UserLoginFailed;
 use App\Http\Resources\AdminResource;
 use App\Models\Admin;
+use App\Support\AuditContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -23,6 +26,11 @@ class AdminAuthController extends Controller
         $admin = Admin::where('email', $request->email)->first();
 
         if (! $admin || ! Hash::check($request->password, $admin->password)) {
+            event(new UserLoginFailed($admin, 'admin.login_failed', array_merge(
+                AuditContext::metadata(),
+                ['email' => $request->email],
+            )));
+
             return response()->json([
                 'message' => 'اطلاعات ورود نامعتبر است',
             ], 401);
@@ -30,6 +38,8 @@ class AdminAuthController extends Controller
 
         // Generate Sanctum token for Admin
         $token = $admin->createToken('admin_auth_token')->plainTextToken;
+
+        event(new UserLoggedIn($admin, 'admin.logged_in', AuditContext::metadata()));
 
         return response()->json([
             'message' => 'ورود با موفقیت انجام شد',

@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\UserLoggedIn;
+use App\Events\UserLoginFailed;
 use App\Models\Otp;
 use App\Models\User;
+use App\Support\AuditContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -86,10 +89,15 @@ class AuthController extends Controller
         $user = User::where('phone_number', $request->phone_number)->first();
 
         if (! $user) {
+            event(new UserLoginFailed(null, 'user.login_failed', array_merge(
+                AuditContext::metadata(),
+                ['phone_number' => $request->phone_number],
+            )));
+
             return response()->json(['message' => 'کاربر یافت نشد'], 404);
         }
 
-        $otp = Otp::where('user_id', $user->id)
+        $otp = $user->otps()
             ->where('code', $request->code)
             ->where('used', false)
             ->where('expires_at', '>', now())
@@ -97,6 +105,11 @@ class AuthController extends Controller
             ->first();
 
         if (! $otp) {
+            event(new UserLoginFailed($user, 'user.login_failed', array_merge(
+                AuditContext::metadata(),
+                ['phone_number' => $request->phone_number],
+            )));
+
             return response()->json(['message' => 'کد تایید نامعتبر یا منقضی شده است'], 422);
         }
 
@@ -105,6 +118,8 @@ class AuthController extends Controller
 
         // Issue Sanctum token
         $token = $user->createToken('auth_token')->plainTextToken;
+
+        event(new UserLoggedIn($user, 'user.logged_in', AuditContext::metadata()));
 
         return response()->json([
             'message' => 'ورود با موفقیت انجام شد',

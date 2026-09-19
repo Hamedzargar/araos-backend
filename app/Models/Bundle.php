@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\BundleType;
+use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -35,7 +36,7 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 ])]
 class Bundle extends Model implements HasMedia
 {
-    use HasFactory, InteractsWithMedia, SoftDeletes;
+    use HasAuditLog, HasFactory, InteractsWithMedia, SoftDeletes;
 
     protected $casts = [
         'bundle_type' => BundleType::class,

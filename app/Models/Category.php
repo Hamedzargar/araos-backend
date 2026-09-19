@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -12,7 +13,7 @@ use Illuminate\Support\Collection;
 #[Fillable(['name', 'slug', 'parent_id'])]
 class Category extends Model
 {
-    use HasFactory;
+    use HasAuditLog, HasFactory;
 
     public function parent(): BelongsTo
     {

@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Events\RoleAssigned;
 use App\Http\Requests\Admin\StoreAdminRequest;
 use App\Http\Requests\Admin\UpdateAdminRequest;
 use App\Http\Resources\AdminResource;
 use App\Models\Admin;
 use App\Models\Department;
+use App\Support\AuditContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Hash;
@@ -16,7 +18,7 @@ class AdminController extends Controller
 {
     public function index(): AnonymousResourceCollection
     {
-        $admins = Admin::with(['roles', 'permissions'])
+        $admins = Admin::with(['globalRoles', 'departmentRoles', 'directPermissions'])
             ->orderByDesc('id')
             ->paginate(request()->integer('per_page', 15));
 
@@ -28,10 +30,9 @@ class AdminController extends Controller
         $data = $request->validated();
         $data['password'] = Hash::make($data['password']);
 
-        // Extract direct_permissions and departments before creating admin
-        $directPermissions = $data['direct_permissions'] ?? [];
+        // Extract departments before creating admin
         $departments = $data['departments'] ?? [];
-        unset($data['direct_permissions'], $data['departments'], $data['status']);
+        unset($data['departments'], $data['status']);
 
         $admin = Admin::create($data);
 
@@ -39,20 +40,15 @@ class AdminController extends Controller
             $this->syncDepartmentRoles($admin, $departments);
         }
 
-        // Sync direct permissions (global, no team)
-        if (! empty($directPermissions)) {
-            $admin->givePermissionTo($directPermissions);
-        }
-
         return response()->json([
             'message' => 'ادمین با موفقیت ایجاد شد',
-            'admin' => new AdminResource($admin->load(['roles', 'permissions'])),
+            'admin' => new AdminResource($admin->load(['globalRoles', 'departmentRoles', 'directPermissions'])),
         ], 201);
     }
 
     public function show(Admin $admin): AdminResource
     {
-        $admin->load(['roles', 'permissions']);
+        $admin->load(['globalRoles', 'departmentRoles', 'directPermissions']);
         return new AdminResource($admin);
     }
 
@@ -66,10 +62,9 @@ class AdminController extends Controller
             unset($data['password']);
         }
 
-        // Extract direct_permissions and departments before updating
-        $directPermissions = $data['direct_permissions'] ?? null;
+        // Extract departments before updating
         $departments = $data['departments'] ?? null;
-        unset($data['direct_permissions'], $data['departments'], $data['status']);
+        unset($data['departments'], $data['status']);
 
         $admin->update($data);
 
@@ -77,14 +72,9 @@ class AdminController extends Controller
             $this->syncDepartmentRoles($admin, $departments);
         }
 
-        // Sync direct permissions (global, no team)
-        if ($directPermissions !== null) {
-            $admin->syncPermissions($directPermissions);
-        }
-
         return response()->json([
             'message' => 'ادمین با موفقیت به‌روزرسانی شد',
-            'admin' => new AdminResource($admin->load(['roles', 'permissions'])),
+            'admin' => new AdminResource($admin->load(['globalRoles', 'departmentRoles', 'directPermissions'])),
         ]);
     }
 
@@ -113,7 +103,7 @@ class AdminController extends Controller
 
         return response()->json([
             'message' => $admin->is_active ? 'ادمین فعال شد' : 'ادمین غیرفعال شد',
-            'admin' => new AdminResource($admin->load(['roles', 'permissions'])),
+            'admin' => new AdminResource($admin->load(['globalRoles', 'departmentRoles', 'directPermissions'])),
         ]);
     }
 
@@ -131,5 +121,16 @@ class AdminController extends Controller
         }
 
         $admin->syncDepartmentRoles($departmentRoles);
+
+        // Dispatch one domain event per assignment; listeners decide audit/notify.
+        foreach ($departments as $dept) {
+            event(new RoleAssigned(
+                $admin,
+                auth('admin-api')->user(),
+                $dept['role'],
+                $dept['department_id'],
+                AuditContext::metadata(),
+            ));
+        }
     }
 }

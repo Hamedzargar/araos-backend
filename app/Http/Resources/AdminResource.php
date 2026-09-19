@@ -19,11 +19,10 @@ class AdminResource extends JsonResource
             'email_verified_at' => $this->email_verified_at,
             'is_active' => $this->is_active,
             'status' => $this->status,
-            'roles' => $this->getRoleNames(),
-            'department_roles' => $this->whenLoaded('roles', function () {
-                return $this->roles
-                    ->whereNotNull('team_id')
-                    ->groupBy('team_id')
+            'roles' => $this->globalRoles->pluck('name')->toArray(),
+            'department_roles' => $this->whenLoaded('departmentRoles', function () {
+                return $this->departmentRoles
+                    ->groupBy('pivot.team_id')
                     ->map(function ($roles, $teamId) {
                         $department = Department::find($teamId);
                         if (! $department) {
@@ -40,11 +39,8 @@ class AdminResource extends JsonResource
                     ->filter()
                     ->values();
             }),
-            'direct_permissions' => $this->whenLoaded('permissions', function () {
-                return $this->permissions
-                    ->whereNull('team_id')
-                    ->pluck('name')
-                    ->toArray();
+            'direct_permissions' => $this->whenLoaded('directPermissions', function () {
+                return $this->directPermissions->pluck('name')->toArray();
             }),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

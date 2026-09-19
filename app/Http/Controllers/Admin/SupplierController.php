@@ -2,11 +2,19 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Supplier\CreateSupplierAction;
+use App\Actions\Supplier\UpdateSupplierAction;
+use App\Events\SupplierGoodsDetached;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Supplier\AttachSupplierGoodsRequest;
+use App\Http\Requests\Supplier\DetachSupplierGoodsRequest;
 use App\Http\Requests\Supplier\StoreSupplierRequest;
 use App\Http\Requests\Supplier\UpdateSupplierRequest;
+use App\Http\Resources\ProductResource;
 use App\Http\Resources\SupplierResource;
+use App\Models\Product;
 use App\Models\Supplier;
+use App\Support\AuditContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -18,9 +26,13 @@ class SupplierController extends Controller
         $this->authorize('viewAny', Supplier::class);
 
         $suppliers = $this->scopeFor(Supplier::query(), Supplier::class)
+            ->with('workAreas')
+            ->when($request->filled('nature'), fn ($q) => $q->where('nature', $request->string('nature')))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
-                ->orWhere('legal_name', 'like', "%{$request->search}%")))
+                ->orWhere('company_name', 'like', "%{$request->search}%")
+                ->orWhere('supplier_name', 'like', "%{$request->search}%")
+                ->orWhere('national_code', 'like', "%{$request->search}%")))
             ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
@@ -28,11 +40,20 @@ class SupplierController extends Controller
         return SupplierResource::collection($suppliers);
     }
 
+    public function show(Supplier $supplier): SupplierResource
+    {
+        $this->authorize('view', $supplier);
+
+        $supplier->load(['workAreas', 'connectedGoods', 'documents']);
+
+        return new SupplierResource($supplier);
+    }
+
     public function store(StoreSupplierRequest $request): JsonResponse
     {
         $this->authorize('create', Supplier::class);
 
-        $supplier = Supplier::create($request->validated());
+        $supplier = (new CreateSupplierAction)->execute($request->validated());
 
         return response()->json([
             'message' => 'تأمین‌کننده ایجاد شد',
@@ -44,7 +65,7 @@ class SupplierController extends Controller
     {
         $this->authorize('update', $supplier);
 
-        $supplier->update($request->validated());
+        $supplier = (new UpdateSupplierAction)->execute($supplier, $request->validated());
 
         return response()->json([
             'message' => 'تأمین‌کننده به‌روزرسانی شد',
@@ -59,5 +80,53 @@ class SupplierController extends Controller
         $supplier->delete();
 
         return response()->json(['message' => 'تأمین‌کننده حذف شد']);
+    }
+
+    // ------------------------------------------------------------------
+    // Connected goods
+    // ------------------------------------------------------------------
+
+    public function indexGoods(Request $request, Supplier $supplier): AnonymousResourceCollection
+    {
+        $this->authorize('view', $supplier);
+
+        $goods = $supplier->connectedGoods()
+            ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
+                ->where('name', 'like', "%{$request->search}%")
+                ->orWhere('sku', 'like', "%{$request->search}%")))
+            ->orderByDesc('product_supplier.id')
+            ->paginate($request->integer('per_page', 15));
+
+        return ProductResource::collection($goods);
+    }
+
+    public function attachGoods(AttachSupplierGoodsRequest $request, Supplier $supplier): JsonResponse
+    {
+        $this->authorize('update', $supplier);
+
+        $supplier->connectedGoods()->syncWithoutDetaching($request->validated()['goods_ids']);
+
+        return response()->json([
+            'message' => 'کالاها به تأمین‌کننده متصل شدند',
+            'connected_goods' => $supplier->connectedGoods()->pluck('products.id')->toArray(),
+        ]);
+    }
+
+    public function detachGood(DetachSupplierGoodsRequest $request, Supplier $supplier, Product $product): JsonResponse
+    {
+        $this->authorize('update', $supplier);
+
+        $supplier->connectedGoods()->detach($product->id);
+
+        event(new SupplierGoodsDetached(
+            $supplier,
+            auth('admin-api')->user(),
+            $product->id,
+            $request->validated()['reason'] ?? null,
+            $request->validated()['notes'] ?? null,
+            AuditContext::metadata(),
+        ));
+
+        return response()->json(['message' => 'کالا از تأمین‌کننده جدا شد']);
     }
 }

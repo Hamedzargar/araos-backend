@@ -2,21 +2,26 @@
 
 namespace App\Models;
 
+use App\Models\Department;
+use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\Traits\HasRoles;
 
 #[Fillable(['first_name', 'last_name', 'email', 'password', 'is_active'])]
 #[Hidden(['password', 'remember_token'])]
 class Admin extends Authenticatable implements HasMedia
 {
-    use HasApiTokens, HasFactory, HasRoles, InteractsWithMedia, Notifiable;
+    use HasApiTokens, HasAuditLog, HasFactory, HasRoles, InteractsWithMedia, Notifiable;
 
     /**
      * Specify the guard for Spatie Roles & Permissions.
@@ -48,6 +53,40 @@ class Admin extends Authenticatable implements HasMedia
     public function getStatusAttribute(): string
     {
         return $this->is_active ? 'active' : 'suspended';
+    }
+
+    /**
+     * Global roles (team_id = null), not affected by the current Spatie team context.
+     */
+    public function globalRoles(): BelongsToMany
+    {
+        return $this->belongsToMany(Role::class, 'model_has_roles', 'model_id', 'role_id')
+            ->where('model_has_roles.model_type', static::class)
+            ->whereNull('model_has_roles.team_id')
+            ->where('roles.guard_name', $this->guard_name);
+    }
+
+    /**
+     * Department-scoped roles (team_id = department id), not affected by the current Spatie team context.
+     */
+    public function departmentRoles(): BelongsToMany
+    {
+        return $this->belongsToMany(Role::class, 'model_has_roles', 'model_id', 'role_id')
+            ->where('model_has_roles.model_type', static::class)
+            ->whereNotNull('model_has_roles.team_id')
+            ->where('roles.guard_name', $this->guard_name)
+            ->withPivot('team_id');
+    }
+
+    /**
+     * Direct (custom) permissions granted globally (team_id = null), not affected by the current Spatie team context.
+     */
+    public function directPermissions(): BelongsToMany
+    {
+        return $this->belongsToMany(Permission::class, 'model_has_permissions', 'model_id', 'permission_id')
+            ->where('model_has_permissions.model_type', static::class)
+            ->whereNull('model_has_permissions.team_id')
+            ->where('permissions.guard_name', $this->guard_name);
     }
 
     /**

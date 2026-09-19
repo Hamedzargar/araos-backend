@@ -17,6 +17,8 @@ use App\Models\Product;
 use App\Models\ProductBadge;
 use App\Models\ProductTag;
 use App\Models\Supplier;
+use App\Models\SupplierDocument;
+use App\Models\SupplierWorkArea;
 use App\Models\UnitOfMeasure;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -37,6 +39,22 @@ use App\Policies\ProductTagPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\SupplierPolicy;
 use App\Policies\UnitOfMeasurePolicy;
+use App\Observers\AuditObserver;
+use App\Observers\ProductObserver;
+use App\Listeners\AuditListener;
+use App\Events\ModelCreated;
+use App\Events\ModelDeleted;
+use App\Events\ModelUpdated;
+use App\Events\PermissionChanged;
+use App\Events\ProductCreated;
+use App\Events\ProductDeleted;
+use App\Events\ProductUpdated;
+use App\Events\RoleAssigned;
+use App\Events\SupplierGoodsDetached;
+use App\Events\UserLoggedIn;
+use App\Events\UserLoginFailed;
+use App\Models\User;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -81,5 +99,49 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Department::class, DepartmentPolicy::class);
         Gate::policy(Permission::class, PermissionPolicy::class);
         Gate::policy(Role::class, RolePolicy::class);
+
+        $this->registerAuditEventListeners();
+        $this->registerAuditableObservers();
+    }
+
+    /**
+     * Domain events -> listeners.
+     *
+     * The audit listener is registered explicitly for every auditable event
+     * (its handle() is typed to the base AuditableEvent, which auto-discovery
+     * cannot map to concrete events). The *NotifyListener classes are
+     * auto-discovered via their handle() type hints and must NOT be
+     * registered here or they would run twice.
+     */
+    protected function registerAuditEventListeners(): void
+    {
+        Event::listen(ModelCreated::class, AuditListener::class);
+        Event::listen(ModelUpdated::class, AuditListener::class);
+        Event::listen(ModelDeleted::class, AuditListener::class);
+        Event::listen(ProductCreated::class, AuditListener::class);
+        Event::listen(ProductUpdated::class, AuditListener::class);
+        Event::listen(ProductDeleted::class, AuditListener::class);
+        Event::listen(UserLoggedIn::class, AuditListener::class);
+        Event::listen(UserLoginFailed::class, AuditListener::class);
+        Event::listen(RoleAssigned::class, AuditListener::class);
+        Event::listen(PermissionChanged::class, AuditListener::class);
+        Event::listen(SupplierGoodsDetached::class, AuditListener::class);
+    }
+
+    /**
+     * Observe every model using the HasAuditLog trait.
+     */
+    protected function registerAuditableObservers(): void
+    {
+        Product::observe(ProductObserver::class);
+        Bundle::observe(AuditObserver::class);
+        Supplier::observe(AuditObserver::class);
+        Category::observe(AuditObserver::class);
+        Brand::observe(AuditObserver::class);
+        Admin::observe(AuditObserver::class);
+        User::observe(AuditObserver::class);
+        Department::observe(AuditObserver::class);
+        SupplierWorkArea::observe(AuditObserver::class);
+        SupplierDocument::observe(AuditObserver::class);
     }
 }

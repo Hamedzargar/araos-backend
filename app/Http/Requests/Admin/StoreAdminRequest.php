@@ -24,8 +24,6 @@ class StoreAdminRequest extends FormRequest
             'departments' => ['nullable', 'array'],
             'departments.*.department_id' => ['required', 'integer', 'exists:departments,id'],
             'departments.*.role' => ['required', 'string', Rule::in(['manager', 'specialist', 'viewer'])],
-            'direct_permissions' => ['nullable', 'array'],
-            'direct_permissions.*' => ['string', 'exists:permissions,name'],
         ];
     }
 

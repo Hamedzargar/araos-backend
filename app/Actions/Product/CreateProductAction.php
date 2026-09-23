@@ -35,6 +35,18 @@ class CreateProductAction
         'category_id',
         'brand_id',
         'unit_of_measure_id',
+        // Printed specs
+        'material',
+        'material_uom_id',
+        'has_fixed_size',
+        'size_type',
+        'box_length',
+        'box_width',
+        'box_height',
+        // Additional info
+        'storage_info',
+        'has_expiration',
+        'needs_serial',
     ];
 
     /**

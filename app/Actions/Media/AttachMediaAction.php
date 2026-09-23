@@ -18,11 +18,14 @@ class AttachMediaAction
     {
         $mediaIds = array_values(array_unique(array_filter(array_map('intval', $mediaIds))));
 
-        // Detach existing media in this collection (direct query to avoid the
-        // model's cached media relation).
+        // Replace semantics: detach existing media in this collection that are
+        // NOT part of the new list. Media being re-attached must be preserved,
+        // otherwise an update that keeps the same featured/gallery image would
+        // delete the media row before it can be re-attached.
         Media::where('model_type', $model->getMorphClass())
             ->where('model_id', $model->getKey())
             ->where('collection_name', $collection)
+            ->when(! empty($mediaIds), fn ($q) => $q->whereNotIn('id', $mediaIds))
             ->delete();
 
         if (! empty($mediaIds)) {

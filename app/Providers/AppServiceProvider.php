@@ -2,7 +2,21 @@
 
 namespace App\Providers;
 
+use App\Events\ModelCreated;
+use App\Events\ModelDeleted;
+use App\Events\ModelUpdated;
+use App\Events\PermissionChanged;
+use App\Events\ProductCreated;
+use App\Events\ProductDeleted;
+use App\Events\ProductUpdated;
+use App\Events\RoleAssigned;
+use App\Events\SupplierGoodsDetached;
+use App\Events\UserLoggedIn;
+use App\Events\UserLoginFailed;
+use App\Listeners\AuditListener;
 use App\Models\Admin;
+use App\Models\ApprovalRequest;
+use App\Models\ApprovalRequestStep;
 use App\Models\Brand;
 use App\Models\Bundle;
 use App\Models\BundleBadge;
@@ -16,12 +30,14 @@ use App\Models\OperationGroup;
 use App\Models\Product;
 use App\Models\ProductBadge;
 use App\Models\ProductTag;
+use App\Models\RejectionReason;
 use App\Models\Supplier;
 use App\Models\SupplierDocument;
 use App\Models\SupplierWorkArea;
 use App\Models\UnitOfMeasure;
-use Spatie\Permission\Models\Permission;
-use Spatie\Permission\Models\Role;
+use App\Models\User;
+use App\Observers\AuditObserver;
+use App\Observers\ProductObserver;
 use App\Policies\BrandPolicy;
 use App\Policies\BundleBadgePolicy;
 use App\Policies\BundlePolicy;
@@ -36,27 +52,15 @@ use App\Policies\PermissionPolicy;
 use App\Policies\ProductBadgePolicy;
 use App\Policies\ProductPolicy;
 use App\Policies\ProductTagPolicy;
+use App\Policies\RejectionReasonPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\SupplierPolicy;
 use App\Policies\UnitOfMeasurePolicy;
-use App\Observers\AuditObserver;
-use App\Observers\ProductObserver;
-use App\Listeners\AuditListener;
-use App\Events\ModelCreated;
-use App\Events\ModelDeleted;
-use App\Events\ModelUpdated;
-use App\Events\PermissionChanged;
-use App\Events\ProductCreated;
-use App\Events\ProductDeleted;
-use App\Events\ProductUpdated;
-use App\Events\RoleAssigned;
-use App\Events\SupplierGoodsDetached;
-use App\Events\UserLoggedIn;
-use App\Events\UserLoginFailed;
-use App\Models\User;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -97,6 +101,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(ExtraFee::class, ExtraFeePolicy::class);
         Gate::policy(UnitOfMeasure::class, UnitOfMeasurePolicy::class);
         Gate::policy(Department::class, DepartmentPolicy::class);
+        Gate::policy(RejectionReason::class, RejectionReasonPolicy::class);
         Gate::policy(Permission::class, PermissionPolicy::class);
         Gate::policy(Role::class, RolePolicy::class);
 
@@ -143,5 +148,8 @@ class AppServiceProvider extends ServiceProvider
         Department::observe(AuditObserver::class);
         SupplierWorkArea::observe(AuditObserver::class);
         SupplierDocument::observe(AuditObserver::class);
+        ApprovalRequest::observe(AuditObserver::class);
+        ApprovalRequestStep::observe(AuditObserver::class);
+        RejectionReason::observe(AuditObserver::class);
     }
 }

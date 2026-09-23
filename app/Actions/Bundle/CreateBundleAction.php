@@ -4,6 +4,7 @@ namespace App\Actions\Bundle;
 
 use App\Actions\Media\SyncBundleMediaAction;
 use App\Models\Bundle;
+use App\Support\Slug;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -39,7 +40,7 @@ class CreateBundleAction
     public function execute(array $data): Bundle
     {
         return DB::transaction(function () use ($data) {
-            $data['slug'] = $data['slug'] ?? Str::slug($data['name']);
+            $data['slug'] = Slug::unique($data['slug'] ?? null ?: Str::slug($data['name']), 'bundles');
             $data['is_active'] = $data['is_active'] ?? true;
             $data['is_archived'] = $data['is_archived'] ?? false;
             $data['minimum_order_quantity'] = $data['minimum_order_quantity'] ?? 1;

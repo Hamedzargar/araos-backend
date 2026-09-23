@@ -4,6 +4,7 @@ namespace App\Actions\Bundle;
 
 use App\Actions\Media\SyncBundleMediaAction;
 use App\Models\Bundle;
+use App\Support\Slug;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -40,7 +41,7 @@ class UpdateBundleAction
     {
         return DB::transaction(function () use ($bundle, $data) {
             if (isset($data['slug'])) {
-                $data['slug'] = $data['slug'] ?: Str::slug($data['name'] ?? $bundle->name);
+                $data['slug'] = Slug::unique($data['slug'] ?: Str::slug($data['name'] ?? $bundle->name), 'bundles', 'slug', $bundle->id);
             }
 
             $attributes = array_intersect_key($data, array_flip(self::BUNDLE_COLUMNS));

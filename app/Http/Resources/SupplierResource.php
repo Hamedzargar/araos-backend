@@ -4,6 +4,8 @@ namespace App\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use App\Support\JalaliDate;
+
 
 class SupplierResource extends JsonResource
 {
@@ -40,6 +42,12 @@ class SupplierResource extends JsonResource
             'sheba_number' => $this->sheba_number,
             'vat_status' => $this->vat_status,
             'is_active' => $this->is_active,
+            'status' => $this->status->value,
+            'approval_request' => $this->whenLoaded('approvalRequests', function () {
+                $request = $this->approvalRequests->first();
+
+                return $request ? new ApprovalRequestResource($request) : null;
+            }),
             'work_areas' => $this->whenLoaded('workAreas', function () {
                 return $this->workAreas->map(fn ($area) => [
                     'id' => $area->id,
@@ -64,7 +72,8 @@ class SupplierResource extends JsonResource
                     'file_name' => $document->file_name,
                 ]);
             }),
-            'created_at' => $this->created_at,
+            
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'updated_at' => $this->updated_at,
         ];
     }

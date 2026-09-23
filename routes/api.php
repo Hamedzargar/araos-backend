@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\AdminPermissionController;
+use App\Http\Controllers\Admin\ApprovalRequestController;
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\BrandController;
 use App\Http\Controllers\Admin\BundleBadgeController;
@@ -20,6 +21,7 @@ use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\ProductBadgeController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\ProductTagController;
+use App\Http\Controllers\Admin\RejectionReasonController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\SupplierWorkAreaController;
@@ -91,6 +93,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:badges.view');
     Route::post('product-badges', [ProductBadgeController::class, 'store'])
         ->middleware('can:badges.create');
+    Route::put('product-badges/{badge}', [ProductBadgeController::class, 'update'])
+        ->middleware('can:badges.edit');
     Route::delete('product-badges/{badge}', [ProductBadgeController::class, 'destroy'])
         ->middleware('can:badges.delete');
 
@@ -98,6 +102,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:badges.view');
     Route::post('bundle-badges', [BundleBadgeController::class, 'store'])
         ->middleware('can:badges.create');
+    Route::put('bundle-badges/{badge}', [BundleBadgeController::class, 'update'])
+        ->middleware('can:badges.edit');
     Route::delete('bundle-badges/{badge}', [BundleBadgeController::class, 'destroy'])
         ->middleware('can:badges.delete');
 
@@ -105,6 +111,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:unit-of-measures.view');
     Route::post('unit-of-measures', [UnitOfMeasureController::class, 'store'])
         ->middleware('can:unit-of-measures.create');
+    Route::put('unit-of-measures/{uom}', [UnitOfMeasureController::class, 'update'])
+        ->middleware('can:unit-of-measures.edit');
 
     // Suppliers - Department-scoped
     // Work areas (taxonomy) must be registered before {supplier} routes.
@@ -294,6 +302,25 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('/', [AuditLogController::class, 'index']);
         Route::get('export', [AuditLogController::class, 'export']);
         Route::get('{auditLog}', [AuditLogController::class, 'show']);
+    });
+
+    // Approval requests - read-only for now (decision endpoints come later)
+    Route::prefix('approval-requests')->middleware('dept.permission:approvals.view')->group(function () {
+        Route::get('/', [ApprovalRequestController::class, 'index']);
+        Route::get('{approvalRequest}', [ApprovalRequestController::class, 'show']);
+        Route::post('{approvalRequest}/decide', [ApprovalRequestController::class, 'decide']);
+    });
+
+    // Rejection reasons - lookup list for approval steps (admin-managed)
+    Route::prefix('rejection-reasons')->group(function () {
+        Route::get('/', [RejectionReasonController::class, 'index'])
+            ->middleware('dept.permission:approvals.view');
+        Route::post('/', [RejectionReasonController::class, 'store'])
+            ->middleware('dept.permission:approvals.reasons.manage');
+        Route::put('{rejectionReason}', [RejectionReasonController::class, 'update'])
+            ->middleware('dept.permission:approvals.reasons.manage');
+        Route::delete('{rejectionReason}', [RejectionReasonController::class, 'destroy'])
+            ->middleware('dept.permission:approvals.reasons.manage');
     });
 
     // Admin notifications - own admin only

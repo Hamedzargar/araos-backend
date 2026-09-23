@@ -2,7 +2,9 @@
 
 namespace App\Actions\Supplier;
 
+use App\Enums\SupplierStatus;
 use App\Models\Supplier;
+use App\Services\ApprovalService;
 use Illuminate\Support\Facades\DB;
 
 class UpdateSupplierAction
@@ -34,7 +36,11 @@ class UpdateSupplierAction
                 $this->syncDocuments($supplier, $documents);
             }
 
-            return $supplier->load(['workAreas', 'connectedGoods', 'documents']);
+            // A changed supplier must be reviewed again: reset its approval request.
+            (new ApprovalService)->resetRequest($supplier);
+            $supplier->update(['status' => SupplierStatus::PendingApproval->value]);
+
+            return $supplier->load(['workAreas', 'connectedGoods', 'documents', 'approvalRequests.steps']);
         });
     }
 }

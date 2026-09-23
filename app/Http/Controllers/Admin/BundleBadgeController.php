@@ -28,14 +28,32 @@ class BundleBadgeController extends Controller
         $badge = BundleBadge::create([
             'name' => $data['name'],
             'slug' => Str::slug($data['name']),
-            'color' => $data['color'],
-            'icon' => $data['icon'],
+            'color' => $data['color'] ?? null,
+            'icon' => $data['icon'] ?? null,
         ]);
 
         return response()->json([
             'message' => 'نشان بسته ایجاد شد',
             'badge' => new BundleBadgeResource($badge),
         ], 201);
+    }
+
+    public function update(Request $request, BundleBadge $badge): JsonResponse
+    {
+        $this->authorize('update', $badge);
+
+        $data = $request->validate(['name' => ['sometimes', 'required', 'string', 'max:255'], 'color' => ['nullable', 'string', 'max:7'], 'icon' => ['nullable', 'string', 'max:50']]);
+
+        if (isset($data['name'])) {
+            $data['slug'] = Str::slug($data['name']);
+        }
+
+        $badge->update($data);
+
+        return response()->json([
+            'message' => 'نشان بسته به‌روزرسانی شد',
+            'badge' => new BundleBadgeResource($badge),
+        ]);
     }
 
     public function destroy(BundleBadge $badge): JsonResponse

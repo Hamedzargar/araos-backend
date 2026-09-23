@@ -77,6 +77,10 @@ class PermissionSeeder extends Seeder
         'suppliers.edit',
         'suppliers.delete',
 
+        // Approvals
+        'approvals.view',
+        'approvals.reasons.manage',
+
         // Inquiries
         'inquiries.view',
         'inquiries.create',
@@ -168,6 +172,8 @@ class PermissionSeeder extends Seeder
             'suppliers.create',
             'suppliers.edit',
             'suppliers.delete',
+            'approvals.view',
+            'approvals.reasons.manage',
             'inquiries.view',
             'inquiries.create',
             'inquiries.edit',
@@ -246,6 +252,7 @@ class PermissionSeeder extends Seeder
             'tags.view',
             'badges.view',
             'suppliers.view',
+            'approvals.view',
             'inquiries.view',
             'operations.view',
             'extra-fees.view',

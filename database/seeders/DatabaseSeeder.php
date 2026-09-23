@@ -28,6 +28,7 @@ class DatabaseSeeder extends Seeder
             SupplierSeeder::class,
             OperationSeeder::class,
             ExtraFeeSeeder::class,
+            RejectionReasonSeeder::class,
 
             // Products & Bundles (always seeded - minimal data)
             ProductSeeder::class,

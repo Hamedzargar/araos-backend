@@ -5,6 +5,7 @@ namespace App\Actions\Product;
 use App\Actions\Media\SyncProductMediaAction;
 use App\Models\Product;
 use App\Models\UnitOfMeasure;
+use App\Support\Slug;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -44,7 +45,7 @@ class CreateProductAction
         return DB::transaction(function () use ($data) {
             // Sales constraint: products live inside bundles; default UoM to Count.
             $data['unit_of_measure_id'] = $data['unit_of_measure_id'] ?? UnitOfMeasure::COUNT_ID;
-            $data['slug'] = $data['slug'] ?? Str::slug($data['name']);
+            $data['slug'] = Slug::unique($data['slug'] ?? null ?: Str::slug($data['name']), 'products');
             $data['is_active'] = $data['is_active'] ?? true;
             $data['is_archived'] = $data['is_archived'] ?? false;
             $data['is_customizable'] = $data['is_customizable'] ?? false;

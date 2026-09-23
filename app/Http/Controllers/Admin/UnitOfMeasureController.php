@@ -34,4 +34,21 @@ class UnitOfMeasureController extends Controller
             'uom' => new UnitOfMeasureResource($uom),
         ], 201);
     }
+
+    public function update(Request $request, UnitOfMeasure $uom): JsonResponse
+    {
+        $this->authorize('update', $uom);
+
+        $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'symbol' => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $uom->update($data);
+
+        return response()->json([
+            'message' => 'واحد اندازه‌گیری به‌روزرسانی شد',
+            'uom' => new UnitOfMeasureResource($uom),
+        ]);
+    }
 }

@@ -44,7 +44,7 @@ class SupplierController extends Controller
     {
         $this->authorize('view', $supplier);
 
-        $supplier->load(['workAreas', 'connectedGoods', 'documents']);
+        $supplier->load(['workAreas', 'connectedGoods', 'documents', 'approvalRequests.steps']);
 
         return new SupplierResource($supplier);
     }

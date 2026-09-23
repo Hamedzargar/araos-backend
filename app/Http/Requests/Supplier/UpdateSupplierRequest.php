@@ -16,12 +16,12 @@ class UpdateSupplierRequest extends FormRequest
     {
         return [
             'nature' => ['sometimes', Rule::in(['legal', 'natural'])],
-            'company_name' => ['required_if:nature,legal', 'string', 'max:255'],
-            'registration_number' => ['required_if:nature,legal', 'string', 'max:255'],
-            'national_id' => ['required_if:nature,legal', 'string', 'max:255'],
-            'economic_code' => ['required_if:nature,legal', 'string', 'max:255'],
-            'supplier_name' => ['required_if:nature,natural', 'string', 'max:255'],
-            'national_code' => ['required_if:nature,natural', 'string', 'max:255'],
+            'company_name' => ['nullable', 'required_if:nature,legal', 'string', 'max:255'],
+            'registration_number' => ['nullable', 'required_if:nature,legal', 'string', 'max:255'],
+            'national_id' => ['nullable', 'required_if:nature,legal', 'string', 'max:255'],
+            'economic_code' => ['nullable', 'required_if:nature,legal', 'string', 'max:255'],
+            'supplier_name' => ['nullable', 'required_if:nature,natural', 'string', 'max:255'],
+            'national_code' => ['nullable', 'required_if:nature,natural', 'string', 'max:255'],
             'name' => ['sometimes', 'string', 'max:255'],
             'legal_name' => ['nullable', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],

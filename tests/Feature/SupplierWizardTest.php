@@ -108,6 +108,46 @@ class SupplierWizardTest extends TestCase
         ]))->assertStatus(422);
     }
 
+    public function test_non_nature_fields_accept_null_on_create(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        // Legal supplier: natural-only fields sent as null must be accepted
+        $this->postJson('/admin/suppliers', $this->wizardPayload([
+            'supplier_name' => null,
+            'national_code' => null,
+            'sales_contact_mobile' => null,
+        ]))->assertCreated();
+
+        // Natural supplier: legal-only fields sent as null must be accepted
+        $this->postJson('/admin/suppliers', $this->wizardPayload([
+            'nature' => 'natural',
+            'company_name' => null,
+            'registration_number' => null,
+            'national_id' => null,
+            'economic_code' => null,
+            'manager_name' => null,
+            'manager_mobile' => null,
+            'second_landline' => null,
+            'supplier_name' => 'تأمین‌کننده حقیقی',
+            'national_code' => '1234567890',
+        ]))->assertCreated();
+    }
+
+    public function test_non_nature_fields_accept_null_on_update(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
+        $supplier = Supplier::firstOrFail();
+
+        $this->putJson("/admin/suppliers/{$supplier->id}", $this->wizardPayload([
+            'supplier_name' => null,
+            'national_code' => null,
+            'sales_contact_mobile' => null,
+        ]))->assertOk();
+    }
+
     public function test_update_supplier_syncs_nested_resources(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

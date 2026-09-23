@@ -2,6 +2,9 @@
 
 namespace App\Models;
 
+use App\Contracts\Approvable;
+use App\Enums\SupplierStatus;
+use App\Traits\HasApproval;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -16,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'email',
     'phone',
     'is_active',
+    'status',
     'address',
     'nature',
     'company_name',
@@ -44,16 +48,32 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'department_id',
     'created_by',
 ])]
-class Supplier extends Model
+class Supplier extends Model implements Approvable
 {
-    use HasAuditLog, HasFactory;
+    use HasApproval, HasAuditLog, HasFactory;
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
             'address' => 'array',
+            'status' => SupplierStatus::class,
         ];
+    }
+
+    public function approvalContext(): string
+    {
+        return 'supplier';
+    }
+
+    public function onApproved(): void
+    {
+        $this->update(['status' => SupplierStatus::Approved->value]);
+    }
+
+    public function onRejected(string $reason): void
+    {
+        $this->update(['status' => SupplierStatus::Rejected->value]);
     }
 
     public function workAreas(): BelongsToMany

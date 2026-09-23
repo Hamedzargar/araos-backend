@@ -4,6 +4,7 @@ namespace App\Actions\Product;
 
 use App\Actions\Media\SyncProductMediaAction;
 use App\Models\Product;
+use App\Support\Slug;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -16,7 +17,7 @@ class UpdateProductAction
     {
         return DB::transaction(function () use ($product, $data) {
             if (isset($data['slug'])) {
-                $data['slug'] = $data['slug'] ?: Str::slug($data['name'] ?? $product->name);
+                $data['slug'] = Slug::unique($data['slug'] ?: Str::slug($data['name'] ?? $product->name), 'products', 'slug', $product->id);
             }
 
             // If product_type not provided but this is a variation with parent, derive from parent

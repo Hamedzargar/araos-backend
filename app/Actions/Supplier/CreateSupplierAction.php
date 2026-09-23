@@ -2,8 +2,9 @@
 
 namespace App\Actions\Supplier;
 
-use App\Models\Admin;
+use App\Enums\SupplierStatus;
 use App\Models\Supplier;
+use App\Services\ApprovalService;
 use Illuminate\Support\Facades\DB;
 
 class CreateSupplierAction
@@ -19,9 +20,11 @@ class CreateSupplierAction
             $workAreas = $data['work_areas'] ?? [];
             $connectedGoods = $data['connected_goods'] ?? [];
             $documents = $data['documents'] ?? [];
-            unset($data['work_areas'], $data['connected_goods'], $data['documents']);
+            $requestType = $data['request_type'] ?? 'registration';
+            unset($data['work_areas'], $data['connected_goods'], $data['documents'], $data['request_type']);
 
             $data['is_active'] = $data['is_active'] ?? true;
+            $data['status'] = SupplierStatus::PendingApproval->value;
             $data['created_by'] = $data['created_by'] ?? auth('admin-api')->user()?->id;
             $data['department_id'] = $data['department_id'] ?? request()->current_department?->id;
 
@@ -31,7 +34,12 @@ class CreateSupplierAction
             $this->syncConnectedGoods($supplier, $connectedGoods);
             $this->syncDocuments($supplier, $documents);
 
-            return $supplier->load(['workAreas', 'connectedGoods', 'documents']);
+            (new ApprovalService)->createRequest($supplier, [
+                'request_type' => $requestType,
+                'created_by' => $data['created_by'],
+            ]);
+
+            return $supplier->load(['workAreas', 'connectedGoods', 'documents', 'approvalRequests.steps']);
         });
     }
 }

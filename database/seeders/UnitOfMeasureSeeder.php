@@ -24,9 +24,9 @@ class UnitOfMeasureSeeder extends Seeder
         // Explicit id insert does not advance the sequence; realign it.
         DB::statement("SELECT setval('unit_of_measures_id_seq', (SELECT COALESCE(MAX(id), 1) FROM unit_of_measures))");
 
-        UnitOfMeasure::firstOrCreate(['name' => 'Piece'], ['symbol' => 'قطعه']);
-        UnitOfMeasure::firstOrCreate(['name' => 'Set'], ['symbol' => 'دست']);
-        UnitOfMeasure::firstOrCreate(['name' => 'Box'], ['symbol' => 'جعبه']);
-        UnitOfMeasure::firstOrCreate(['name' => 'Kilogram'], ['symbol' => 'کیلوگرم']);
+        UnitOfMeasure::firstOrCreate(['name' => 'قطعه'], ['symbol' => 'Piece']);
+        UnitOfMeasure::firstOrCreate(['name' => 'دست'], ['symbol' => 'Set']);
+        UnitOfMeasure::firstOrCreate(['name' => 'جعبه'], ['symbol' => 'Box']);
+        UnitOfMeasure::firstOrCreate(['name' => 'کیلوگرم'], ['symbol' => 'Kilogram']);
     }
 }

@@ -3,7 +3,9 @@
 namespace App\Actions\Supplier;
 
 use App\Enums\SupplierStatus;
+use App\Models\Admin;
 use App\Models\Supplier;
+use App\Notifications\SupplierCreatedNotification;
 use App\Services\ApprovalService;
 use Illuminate\Support\Facades\DB;
 
@@ -38,6 +40,14 @@ class CreateSupplierAction
                 'request_type' => $requestType,
                 'created_by' => $data['created_by'],
             ]);
+
+            if ($supplier->supplier_marketer_id) {
+                $marketer = Admin::find($supplier->supplier_marketer_id);
+
+                if ($marketer) {
+                    $marketer->notify(new SupplierCreatedNotification($supplier, auth('admin-api')->user()));
+                }
+            }
 
             return $supplier->load(['workAreas', 'connectedGoods', 'documents', 'approvalRequests.steps']);
         });

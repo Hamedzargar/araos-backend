@@ -36,9 +36,15 @@ class SyncProductMediaAction
      */
     protected function syncProductFiles(Product $product, array $files): void
     {
+        $mediaIds = array_values(array_unique(array_filter(array_map('intval', array_column($files, 'media_id')))));
+
+        // Replace semantics: delete only product-file media NOT in the new list.
+        // Media being re-attached must be preserved, otherwise an update that
+        // keeps existing files would delete their media rows before re-attaching.
         Media::where('model_type', $product->getMorphClass())
             ->where('model_id', $product->getKey())
             ->where('collection_name', 'product-files')
+            ->when(! empty($mediaIds), fn ($q) => $q->whereNotIn('id', $mediaIds))
             ->delete();
 
         foreach ($files as $file) {

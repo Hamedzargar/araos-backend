@@ -44,6 +44,11 @@ class UpdateBundleAction
                 $data['slug'] = Slug::unique($data['slug'] ?: Str::slug($data['name'] ?? $bundle->name), 'bundles', 'slug', $bundle->id);
             }
 
+            // سطح ۱ — سفارش پایه always equals حداقل مقدار سفارش (MOQ).
+            if (isset($data['moq']) && is_array($data['moq'])) {
+                $data['moq']['level_one'] = $data['minimum_order_quantity'] ?? $bundle->minimum_order_quantity ?? ($data['moq']['level_one'] ?? null);
+            }
+
             $attributes = array_intersect_key($data, array_flip(self::BUNDLE_COLUMNS));
 
             $bundle->update($attributes);

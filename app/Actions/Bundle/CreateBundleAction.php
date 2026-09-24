@@ -46,6 +46,11 @@ class CreateBundleAction
             $data['minimum_order_quantity'] = $data['minimum_order_quantity'] ?? 1;
             $data['bundle_type'] = $data['bundle_type'] ?? 'odm';
 
+            // سطح ۱ — سفارش پایه always equals حداقل مقدار سفارش (MOQ).
+            if (isset($data['moq']) && is_array($data['moq'])) {
+                $data['moq']['level_one'] = $data['minimum_order_quantity'];
+            }
+
             $isLayer = ($data['name'] ?? null) === 'Layer' || ($data['is_layer'] ?? false);
 
             $attributes = array_intersect_key($data, array_flip(self::BUNDLE_COLUMNS));

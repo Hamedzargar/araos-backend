@@ -26,6 +26,7 @@ class CreateProductAction
         'width',
         'height',
         'parent_id',
+        'color_id',
         'is_active',
         'is_archived',
         'is_customizable',
@@ -86,7 +87,7 @@ class CreateProductAction
             $this->syncRelations($product, $data);
             (new SyncProductMediaAction)->execute($product, $data);
 
-            return $product->load(['category', 'brand', 'tags', 'badges', 'unitOfMeasure', 'suppliers']);
+            return $product->load(['category', 'brand', 'color', 'tags', 'badges', 'unitOfMeasure', 'suppliers']);
         });
     }
 
@@ -101,10 +102,6 @@ class CreateProductAction
 
         if (isset($data['product_badge_ids'])) {
             $product->badges()->sync($data['product_badge_ids']);
-        }
-
-        if (isset($data['suppliers'])) {
-            (new AssignProductSuppliersAction)->execute($product, $data['suppliers']);
         }
     }
 }

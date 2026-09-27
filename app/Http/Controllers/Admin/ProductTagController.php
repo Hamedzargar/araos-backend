@@ -40,7 +40,11 @@ class ProductTagController extends Controller
 
         $data = $request->validated();
 
-        $tag->update(['name' => $data['name'], 'slug' => Str::slug($data['name'])]);
+        if (isset($data['name'])) {
+            $data['slug'] = Str::slug($data['name']);
+        }
+
+        $tag->update($data);
 
         return response()->json([
             'message' => 'برچسب محصول به‌روزرسانی شد',

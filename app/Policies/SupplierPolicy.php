@@ -4,13 +4,20 @@ namespace App\Policies;
 
 use App\Models\Admin;
 use App\Models\Supplier;
-use Illuminate\Auth\Access\Response;
 
 class SupplierPolicy
 {
     public function viewAny(Admin $user): bool
     {
         return $user->can('suppliers.view');
+    }
+
+    /**
+     * Supplier lookup for inquiry assignment (approved + active only).
+     */
+    public function supplierBank(Admin $user): bool
+    {
+        return $user->can('inquiries.view');
     }
 
     public function view(Admin $user, Supplier $supplier): bool

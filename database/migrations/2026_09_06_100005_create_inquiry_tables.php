@@ -14,8 +14,9 @@ return new class extends Migration
             $table->foreignId('bundle_id')->nullable()->constrained('bundles')->nullOnDelete();
 
             $table->boolean('is_manual')->default(false);
+            $table->string('request_code')->unique();
 
-            $table->enum('status', ['pending', 'submitted', 'expired', 'cancelled'])->default('pending');
+            $table->enum('status', ['supplier_assignment', 'pricing', 'review', 'approved', 'rejected', 'cancelled', 'expired'])->default('supplier_assignment');
             $table->timestamp('expires_at')->nullable();
 
             $table->string('currency', 3)->default('IRT');
@@ -37,12 +38,21 @@ return new class extends Migration
             $table->foreignId('inquiry_id')->constrained('inquiries')->cascadeOnDelete();
             $table->foreignId('supplier_id')->constrained('suppliers')->cascadeOnDelete();
 
-            $table->enum('status', ['pending', 'submitted', 'declined', 'expired'])->default('pending');
-            $table->decimal('price', 14, 2)->nullable();
-            $table->string('currency', 3)->default('IRT');
-            $table->integer('lead_time_days')->nullable();
-            $table->timestamp('submitted_at')->nullable();
+            $table->enum('status', ['assigned', 'pricing_submitted', 'approved', 'rejected', 'expired'])->default('assigned');
+            $table->boolean('is_primary')->default(false);
+
+            $table->boolean('can_supply')->nullable();
+            $table->decimal('offered_price', 14, 2)->nullable();
+            $table->foreignId('unit_of_measure_id')->nullable()->constrained('unit_of_measures')->nullOnDelete();
+            $table->timestamp('price_ttl')->nullable();
+            $table->text('not_suppliable_reason')->nullable();
             $table->text('notes')->nullable();
+
+            $table->unsignedBigInteger('rejection_reason_id')->nullable();
+            $table->string('rejection_reason_title')->nullable();
+            $table->text('rejection_notes')->nullable();
+
+            $table->timestamp('submitted_at')->nullable();
 
             $table->timestamps();
 
@@ -55,8 +65,9 @@ return new class extends Migration
             $table->foreignId('inquiry_id')->constrained('inquiries')->cascadeOnDelete();
             $table->foreignId('inquiry_supplier_id')->nullable()->constrained('inquiry_suppliers')->cascadeOnDelete();
             $table->foreignId('supplier_id')->constrained('suppliers')->cascadeOnDelete();
-            $table->integer('days')->nullable();
-            $table->text('note')->nullable();
+            $table->integer('max_quantity')->nullable();
+            $table->integer('normal_days')->nullable();
+            $table->integer('vip_days')->nullable();
             $table->timestamp('submitted_at')->nullable();
             $table->timestamps();
         });

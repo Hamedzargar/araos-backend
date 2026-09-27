@@ -11,8 +11,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'inquiry_id',
     'inquiry_supplier_id',
     'supplier_id',
-    'days',
-    'note',
+    'max_quantity',
+    'normal_days',
+    'vip_days',
     'submitted_at',
 ])]
 class LeadTime extends Model
@@ -20,7 +21,9 @@ class LeadTime extends Model
     use HasFactory;
 
     protected $casts = [
-        'days' => 'integer',
+        'max_quantity' => 'integer',
+        'normal_days' => 'integer',
+        'vip_days' => 'integer',
         'submitted_at' => 'datetime',
     ];
 

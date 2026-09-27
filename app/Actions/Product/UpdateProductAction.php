@@ -21,7 +21,7 @@ class UpdateProductAction
             }
 
             // If product_type not provided but this is a variation with parent, derive from parent
-            if (empty($data['product_type']) && $product->parent_id && !$product->is_variation) {
+            if (empty($data['product_type']) && $product->parent_id && ! $product->is_variation) {
                 $parent = Product::find($product->parent_id);
                 if ($parent && $parent->product_type) {
                     $data['product_type'] = $parent->product_type;
@@ -38,13 +38,9 @@ class UpdateProductAction
                 $product->badges()->sync($data['product_badge_ids']);
             }
 
-            if (isset($data['suppliers'])) {
-                (new AssignProductSuppliersAction)->execute($product, $data['suppliers']);
-            }
-
             (new SyncProductMediaAction)->execute($product, $data);
 
-            return $product->load(['category', 'brand', 'tags', 'badges', 'unitOfMeasure', 'suppliers']);
+            return $product->load(['category', 'brand', 'color', 'tags', 'badges', 'unitOfMeasure', 'suppliers']);
         });
     }
 }

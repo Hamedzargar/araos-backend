@@ -17,6 +17,11 @@ class RejectionReasonSeeder extends Seeder
             ['context' => 'contract', 'title' => 'شرایط قرارداد نامطلوب'],
             ['context' => 'contract', 'title' => 'مدارک قرارداد ناقص است'],
             ['context' => 'contract', 'title' => 'تغییرات خارج از محدوده مجاز'],
+            ['context' => 'inquiry', 'title' => 'قیمت پیشنهادی بالاتر از سقف مجاز است'],
+            ['context' => 'inquiry', 'title' => 'زمان تحویل نامناسب است'],
+            ['context' => 'inquiry', 'title' => 'مشخصات فنی منطبق نیست'],
+            ['context' => 'inquiry', 'title' => 'تأمین‌کننده قادر به تأمین نیست'],
+            ['context' => 'inquiry', 'title' => 'مدارک و مستندات ناقص است'],
         ];
 
         foreach ($reasons as $reason) {

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\BundleTag\UpdateBundleTagRequest;
 use App\Http\Resources\BundleTagResource;
 use App\Models\BundleTag;
 use Illuminate\Http\JsonResponse;
@@ -31,6 +32,24 @@ class BundleTagController extends Controller
             'message' => 'برچسب بسته ایجاد شد',
             'tag' => new BundleTagResource($tag),
         ], 201);
+    }
+
+    public function update(UpdateBundleTagRequest $request, BundleTag $tag): JsonResponse
+    {
+        $this->authorize('update', $tag);
+
+        $data = $request->validated();
+
+        if (isset($data['name'])) {
+            $data['slug'] = Str::slug($data['name']);
+        }
+
+        $tag->update($data);
+
+        return response()->json([
+            'message' => 'برچسب بسته به‌روزرسانی شد',
+            'tag' => new BundleTagResource($tag),
+        ]);
     }
 
     public function destroy(BundleTag $tag): JsonResponse

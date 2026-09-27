@@ -29,6 +29,12 @@ return new class extends Migration
             $table->index(['context', 'is_active']);
         });
 
+        // inquiry_suppliers.rejection_reason_id references the lookup table above
+        // (declared here because rejection_reasons is created in this migration).
+        Schema::table('inquiry_suppliers', function (Blueprint $table) {
+            $table->foreign('rejection_reason_id')->references('id')->on('rejection_reasons')->nullOnDelete();
+        });
+
         Schema::create('approval_requests', function (Blueprint $table) {
             $table->id();
             $table->string('approvable_type');
@@ -65,6 +71,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        Schema::table('inquiry_suppliers', function (Blueprint $table) {
+            $table->dropForeign(['rejection_reason_id']);
+        });
+
         Schema::dropIfExists('approval_request_steps');
         Schema::dropIfExists('approval_requests');
         Schema::dropIfExists('rejection_reasons');

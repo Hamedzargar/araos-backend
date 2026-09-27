@@ -114,7 +114,7 @@ class PermissionSeeder extends Seeder
         'media.upload',
         'media.delete',
 
-        // Colors (App Settings)
+        // Colors (product variation lookup)
         'colors.view',
         'colors.create',
         'colors.edit',

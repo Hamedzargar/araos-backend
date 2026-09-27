@@ -2,8 +2,10 @@
 
 namespace Database\Seeders;
 
+use App\Enums\SupplierStatus;
 use App\Models\Supplier;
 use App\Models\SupplierWorkArea;
+use App\Services\ApprovalService;
 use Illuminate\Database\Seeder;
 
 class SupplierSeeder extends Seeder
@@ -70,6 +72,9 @@ class SupplierSeeder extends Seeder
 
             $supplier = Supplier::updateOrCreate(['email' => $data['email']], $data);
 
+            // Reload DB defaults (e.g. status = pending_approval) into the model.
+            $supplier->refresh();
+
             if (! empty($workAreaNames)) {
                 $areaIds = array_map(
                     fn ($name) => SupplierWorkArea::firstOrCreate(['name' => $name], [
@@ -81,6 +86,15 @@ class SupplierSeeder extends Seeder
                 );
 
                 $supplier->workAreas()->sync($areaIds);
+            }
+
+            // Ensure every seeded supplier has a pending approval request so the
+            // approval workflow (approve/reject) can be exercised in dev.
+            if ($supplier->status->value !== SupplierStatus::Approved->value
+                && $supplier->approvalRequests()->doesntExist()) {
+                (new ApprovalService)->createRequest($supplier, [
+                    'request_type' => 'registration',
+                ]);
             }
         }
     }

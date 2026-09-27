@@ -3,9 +3,8 @@
 namespace App\Policies;
 
 use App\Models\Admin;
-use App\Models\Inquiry;
 use App\Models\Department;
-use Illuminate\Auth\Access\Response;
+use App\Models\Inquiry;
 
 class InquiryPolicy
 {
@@ -91,6 +90,66 @@ class InquiryPolicy
     public function createManual(Admin $user): bool
     {
         return $user->can('inquiries.manual.create');
+    }
+
+    /**
+     * Determine whether the user can assign suppliers to the inquiry.
+     */
+    public function assignSuppliers(Admin $user, Inquiry $inquiry): bool
+    {
+        if (! $user->can('inquiries.edit')) {
+            return false;
+        }
+
+        return $this->checkDepartmentScope($user, $inquiry->department_id ?? $inquiry->product?->department_id);
+    }
+
+    /**
+     * Determine whether the user can save pricing for an inquiry supplier.
+     */
+    public function savePricing(Admin $user, Inquiry $inquiry): bool
+    {
+        if (! $user->can('inquiries.submit')) {
+            return false;
+        }
+
+        return $this->checkDepartmentScope($user, $inquiry->department_id ?? $inquiry->product?->department_id);
+    }
+
+    /**
+     * Determine whether the user can finalize pricing (pricing → review).
+     */
+    public function finalizePricing(Admin $user, Inquiry $inquiry): bool
+    {
+        if (! $user->can('inquiries.submit')) {
+            return false;
+        }
+
+        return $this->checkDepartmentScope($user, $inquiry->department_id ?? $inquiry->product?->department_id);
+    }
+
+    /**
+     * Determine whether the user can approve the inquiry.
+     */
+    public function approve(Admin $user, Inquiry $inquiry): bool
+    {
+        if (! $user->can('inquiries.edit')) {
+            return false;
+        }
+
+        return $this->checkDepartmentScope($user, $inquiry->department_id ?? $inquiry->product?->department_id);
+    }
+
+    /**
+     * Determine whether the user can reject all suppliers on the inquiry.
+     */
+    public function rejectAll(Admin $user, Inquiry $inquiry): bool
+    {
+        if (! $user->can('inquiries.edit')) {
+            return false;
+        }
+
+        return $this->checkDepartmentScope($user, $inquiry->department_id ?? $inquiry->product?->department_id);
     }
 
     /**

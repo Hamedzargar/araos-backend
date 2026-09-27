@@ -2,6 +2,7 @@
 
 namespace App\Actions\Bundle;
 
+use App\Actions\Inquiry\GenerateBundleInquiriesAction;
 use App\Actions\Media\SyncBundleMediaAction;
 use App\Models\Bundle;
 use App\Support\Slug;
@@ -76,6 +77,11 @@ class UpdateBundleAction
             }
 
             (new RecalculateBundlePriceAction)->execute($bundle);
+
+            // New/changed BOM products get a supply inquiry (supplier_assignment).
+            if (isset($data['bom'])) {
+                (new GenerateBundleInquiriesAction)->execute($bundle);
+            }
 
             return $bundle->load(['category', 'tags', 'badges', 'extraFees', 'bomItems', 'brandings']);
         });

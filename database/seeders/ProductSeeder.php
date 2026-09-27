@@ -2,13 +2,13 @@
 
 namespace Database\Seeders;
 
+use App\Actions\Product\AssignProductSuppliersAction;
 use App\Actions\Product\CreateProductAction;
 use App\Enums\InquiryStatus;
-use App\Enums\InquirySupplierStatus;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\Color;
 use App\Models\Inquiry;
-use App\Models\InquirySupplier;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\UnitOfMeasure;
@@ -171,84 +171,95 @@ class ProductSeeder extends Seeder
         ];
 
         $created = [];
+        $catalog = [];
 
         foreach ($products as $productData) {
             $quotedPrice = $productData['quoted_price'] ?? null;
-            unset($productData['quoted_price']);
+            $suppliers = $productData['suppliers'] ?? [];
+            unset($productData['quoted_price'], $productData['suppliers']);
 
             $product = (new CreateProductAction)->execute($productData);
             $created[$product->slug] = $product;
+            $catalog[$product->slug] = ['suppliers' => $suppliers, 'quoted_price' => $quotedPrice];
 
-            if ($quotedPrice !== null) {
-                $product->suppliers()->updateExistingPivot($supplier->getKey(), [
-                    'last_quoted_price' => $quotedPrice,
-                    'last_quoted_at' => now(),
-                ]);
-
-                $inquiry = Inquiry::create([
-                    'product_id' => $product->getKey(),
-                    'bundle_id' => null,
-                    'is_manual' => false,
-                    'status' => InquiryStatus::Submitted->value,
-                    'expires_at' => now()->addDays(45),
-                    'currency' => 'IRT',
-                    'submitted_at' => now(),
-                ]);
-
-                InquirySupplier::create([
-                    'inquiry_id' => $inquiry->getKey(),
-                    'supplier_id' => $supplier->getKey(),
-                    'status' => InquirySupplierStatus::Submitted->value,
-                    'price' => $quotedPrice,
-                    'currency' => 'IRT',
-                    'lead_time_days' => 5,
-                    'submitted_at' => now(),
-                ]);
+            if (! empty($suppliers)) {
+                (new AssignProductSuppliersAction)->execute($product, $suppliers);
             }
         }
 
         // Ensure each product has at least one variation
         $variationData = [
             'sample-product' => [
-                'name' => 'نمونه محصول چاپ - قرمز',
+                'name' => 'قرمز',
                 'slug' => 'sample-product-red',
-                'metadata' => ['color' => 'قرمز'],
+                'color' => 'قرمز',
             ],
             'sample-branding-product' => [
-                'name' => 'نمونه محصول برندینگ - آبی',
+                'name' => 'آبی',
                 'slug' => 'sample-branding-product-blue',
-                'metadata' => ['color' => 'آبی'],
+                'color' => 'آبی',
             ],
             'sample-general-product' => [
-                'name' => 'نمونه محصول عمومی - سبز',
+                'name' => 'سبز',
                 'slug' => 'sample-general-product-green',
-                'metadata' => ['color' => 'سبز'],
+                'color' => 'سبز',
             ],
             'sample-printed-mug' => [
-                'name' => 'ماگ چاپی - مشکی',
+                'name' => 'مشکی',
                 'slug' => 'sample-printed-mug-black',
-                'metadata' => ['color' => 'مشکی'],
+                'color' => 'مشکی',
             ],
             'sample-archived-product' => [
-                'name' => 'محصول بایگانی‌شده - خاکستری',
+                'name' => 'خاکستری',
                 'slug' => 'sample-archived-product-gray',
-                'metadata' => ['color' => 'خاکستری'],
+                'color' => 'خاکستری',
             ],
         ];
 
         foreach ($variationData as $parentSlug => $variation) {
-            if (isset($created[$parentSlug])) {
-                $parent = $created[$parentSlug];
-                (new CreateProductAction)->execute([
-                    'name' => $variation['name'],
-                    'slug' => $variation['slug'],
-                    'product_type' => $parent->product_type,
-                    'is_active' => $parent->is_active,
-                    'parent_id' => $parent->getKey(),
-                    'metadata' => $variation['metadata'],
-                    'category_id' => $parent->category_id,
-                    'brand_id' => $parent->brand_id,
-                    'unit_of_measure_id' => $parent->unit_of_measure_id,
+            if (! isset($created[$parentSlug])) {
+                continue;
+            }
+
+            $parent = $created[$parentSlug];
+
+            $variationProduct = (new CreateProductAction)->execute([
+                'name' => $variation['name'],
+                'slug' => $variation['slug'],
+                'product_type' => $parent->product_type,
+                'is_active' => $parent->is_active,
+                'parent_id' => $parent->getKey(),
+                'color_id' => Color::where('name', $variation['color'])->value('id'),
+                'category_id' => $parent->category_id,
+                'brand_id' => $parent->brand_id,
+                'unit_of_measure_id' => $parent->unit_of_measure_id,
+            ]);
+
+            $info = $catalog[$parentSlug] ?? null;
+
+            if (! $info) {
+                continue;
+            }
+
+            // Sourcing happens per variation: connect the suppliers and open the
+            // product-scoped inquiry on the variation (never the root product).
+            if (! empty($info['suppliers'])) {
+                (new AssignProductSuppliersAction)->execute($variationProduct, $info['suppliers']);
+            }
+
+            if ($info['quoted_price'] !== null) {
+                $variationProduct->suppliers()->updateExistingPivot($supplier->getKey(), [
+                    'last_quoted_price' => $info['quoted_price'],
+                    'last_quoted_at' => now(),
+                ]);
+
+                Inquiry::create([
+                    'product_id' => $variationProduct->getKey(),
+                    'is_manual' => false,
+                    'request_code' => Inquiry::generateRequestCode(),
+                    'status' => InquiryStatus::SupplierAssignment->value,
+                    'expires_at' => now()->addDays(45),
+                    'currency' => 'IRT',
                 ]);
             }
         }

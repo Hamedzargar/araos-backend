@@ -2,9 +2,12 @@
 
 namespace App\Actions\Expiration;
 
+use App\Enums\InquiryStatus;
+use App\Enums\InquirySupplierStatus;
 use App\Models\Admin;
 use App\Models\Bundle;
 use App\Models\BundleBomItem;
+use App\Models\Inquiry;
 use App\Models\Operation;
 use App\Models\Product;
 use App\Notifications\PriceExpiredNotification;
@@ -17,6 +20,8 @@ class CheckPriceExpirationsAction
 
     protected int $expiredOperations = 0;
 
+    protected int $expiredInquiryPrices = 0;
+
     /**
      * Daily 45-day expiration cron.
      *
@@ -27,11 +32,13 @@ class CheckPriceExpirationsAction
         DB::transaction(function () {
             $this->checkProducts();
             $this->checkOperations();
+            $this->checkInquiryPriceTtls();
         });
 
         return [
             'expired_products' => $this->expiredProducts,
             'expired_operations' => $this->expiredOperations,
+            'expired_inquiry_prices' => $this->expiredInquiryPrices,
         ];
     }
 
@@ -84,6 +91,30 @@ class CheckPriceExpirationsAction
                 $operation->update(['is_active' => false]);
 
                 $this->notifyProductManager($operation, 'out_of_stock');
+            });
+    }
+
+    /**
+     * When the picked (approved) supplier's price TTL passes, the approved
+     * price is no longer valid: the inquiry regresses to pricing (need price)
+     * and the supplier's approval is revoked (back to pricing_submitted).
+     */
+    protected function checkInquiryPriceTtls(): void
+    {
+        Inquiry::where('status', InquiryStatus::Approved->value)
+            ->whereHas('inquirySuppliers', fn ($q) => $q
+                ->where('status', InquirySupplierStatus::Approved->value)
+                ->whereNotNull('price_ttl')
+                ->where('price_ttl', '<', now()))
+            ->get()
+            ->each(function (Inquiry $inquiry) {
+                $this->expiredInquiryPrices++;
+
+                $inquiry->inquirySuppliers()
+                    ->where('status', InquirySupplierStatus::Approved->value)
+                    ->update(['status' => InquirySupplierStatus::PricingSubmitted->value]);
+
+                $inquiry->update(['status' => InquiryStatus::Pricing->value]);
             });
     }
 

@@ -14,6 +14,8 @@ class ProductResource extends JsonResource
             'product_type' => $this->product_type?->value,
             'product_type_label' => $this->product_type?->label(),
             'name' => $this->name,
+            'display_name' => $this->displayName(),
+            'parent_name' => $this->whenLoaded('parent', fn () => $this->parent?->name),
             'slug' => $this->slug,
             'sku' => $this->sku,
             'short_description' => $this->resolveShortDescription(),
@@ -28,6 +30,8 @@ class ProductResource extends JsonResource
             'has_fixed_size' => $this->has_fixed_size,
             'size_type' => $this->size_type,
             'parent_id' => $this->parent_id,
+            'color_id' => $this->color_id,
+            'color' => new ColorResource($this->whenLoaded('color')),
             'is_variation' => $this->parent_id !== null,
             'has_variations' => $this->whenLoaded('variationsCount', function () {
                 return $this->variationsCount > 0;
@@ -46,8 +50,20 @@ class ProductResource extends JsonResource
             'last_price_updated_at' => $this->last_price_updated_at,
             'expiration_date' => $this->expiration_date,
             'category' => new CategoryResource($this->whenLoaded('category')),
+            'category_path' => $this->categoryPath(),
             'brand' => new BrandResource($this->whenLoaded('brand')),
             'unit_of_measure' => new UnitOfMeasureResource($this->whenLoaded('unitOfMeasure')),
+            'variations' => $this->whenLoaded('variations', function () {
+                return $this->variations->map(fn ($variation) => [
+                    'id' => $variation->id,
+                    'name' => $variation->name,
+                    'sku' => $variation->sku,
+                    'color_id' => $variation->color_id,
+                    'color' => $variation->relationLoaded('color') ? new ColorResource($variation->color) : null,
+                    'metadata' => $variation->metadata,
+                    'is_active' => $variation->is_active,
+                ]);
+            }),
             'tags' => ProductTagResource::collection($this->whenLoaded('tags')),
             'badges' => ProductBadgeResource::collection($this->whenLoaded('badges')),
             'suppliers' => $this->whenLoaded('suppliers', fn () => $this->suppliers->map(fn ($s) => [

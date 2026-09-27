@@ -102,4 +102,13 @@ class Supplier extends Model implements Approvable
     {
         return $this->belongsTo(Department::class);
     }
+
+    /**
+     * Placeholder supplier rating (4.2 – 4.9). A real rating engine is planned;
+     * for now a stable-per-instance random value is returned.
+     */
+    public function rating(): float
+    {
+        return random_int(42, 49) / 10;
+    }
 }

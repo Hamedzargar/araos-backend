@@ -4,7 +4,7 @@ namespace App\Actions\Inquiry;
 
 use App\Enums\InquiryStatus;
 use App\Models\Bundle;
-use App\Models\Product;
+use App\Models\Inquiry;
 use Illuminate\Support\Facades\DB;
 
 class RenewExpiringInquiriesAction
@@ -34,20 +34,14 @@ class RenewExpiringInquiriesAction
                     continue;
                 }
 
-                $primary = $product->primarySupplier()->first();
-
-                if (! $primary) {
-                    continue;
-                }
-
-                // Skip when the supplier disabled inquiries for this product.
-                if (! $primary->pivot->inquiries_enabled) {
-                    continue;
-                }
-
-                // Skip if a valid open inquiry already covers the next 48h.
+                // Skip if a valid open inquiry already covers the next 48h (product-scoped).
                 $covered = Inquiry::where('product_id', $product->getKey())
-                    ->where('status', InquiryStatus::Pending->value)
+                    ->whereNotIn('status', [
+                        InquiryStatus::Approved->value,
+                        InquiryStatus::Rejected->value,
+                        InquiryStatus::Cancelled->value,
+                        InquiryStatus::Expired->value,
+                    ])
                     ->where('expires_at', '>', now()->addHours(48))
                     ->exists();
 
@@ -55,9 +49,12 @@ class RenewExpiringInquiriesAction
                     continue;
                 }
 
-                DB::transaction(function () use ($product, $bundle, &$created) {
-                    (new GenerateBundleInquiryAction)->execute($product, $bundle);
-                    $created++;
+                DB::transaction(function () use ($product, &$created) {
+                    $inquiry = (new GenerateBundleInquiryAction)->execute($product);
+
+                    if ($inquiry && $inquiry->wasRecentlyCreated) {
+                        $created++;
+                    }
                 });
             }
         }

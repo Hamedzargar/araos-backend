@@ -5,68 +5,56 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Color\StoreColorRequest;
 use App\Http\Requests\Color\UpdateColorRequest;
-use App\Models\AppSetting;
+use App\Http\Resources\ColorResource;
+use App\Models\Color;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class ColorController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): AnonymousResourceCollection
     {
-        $this->authorize('viewAny', AppSetting::class);
+        $this->authorize('viewAny', Color::class);
 
-        $colors = AppSetting::getColors();
+        $colors = Color::query()
+            ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
+            ->orderBy('name')
+            ->get();
 
-        return response()->json([
-            'colors' => $colors,
-        ]);
+        return ColorResource::collection($colors);
     }
 
     public function store(StoreColorRequest $request): JsonResponse
     {
-        $this->authorize('create', AppSetting::class);
+        $this->authorize('create', Color::class);
 
-        $validated = $request->validated();
-
-        AppSetting::addColor($validated['name'], $validated['hex']);
+        $color = Color::create($request->validated());
 
         return response()->json([
-            'message' => 'رنگ با موفقیت اضافه شد',
+            'message' => 'رنگ ایجاد شد',
+            'color' => new ColorResource($color),
         ], 201);
     }
 
-    public function update(UpdateColorRequest $request, string $id): JsonResponse
+    public function update(UpdateColorRequest $request, Color $color): JsonResponse
     {
-        $this->authorize('update', AppSetting::class);
+        $this->authorize('update', $color);
 
-        $validated = $request->validated();
-
-        $updated = AppSetting::updateColor($id, $validated['name'], $validated['hex']);
-
-        if (! $updated) {
-            return response()->json([
-                'message' => 'رنگ یافت نشد',
-            ], 404);
-        }
+        $color->update($request->validated());
 
         return response()->json([
-            'message' => 'رنگ با موفقیت به‌روزرسانی شد',
+            'message' => 'رنگ به‌روزرسانی شد',
+            'color' => new ColorResource($color),
         ]);
     }
 
-    public function destroy(string $id): JsonResponse
+    public function destroy(Color $color): JsonResponse
     {
-        $this->authorize('delete', AppSetting::class);
+        $this->authorize('delete', $color);
 
-        $deleted = AppSetting::deleteColor($id);
+        $color->delete();
 
-        if (! $deleted) {
-            return response()->json([
-                'message' => 'رنگ یافت نشد',
-            ], 404);
-        }
-
-        return response()->json([
-            'message' => 'رنگ حذف شد',
-        ]);
+        return response()->json(['message' => 'رنگ حذف شد']);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Bundle;
 
+use App\Actions\Inquiry\GenerateBundleInquiriesAction;
 use App\Actions\Media\SyncBundleMediaAction;
 use App\Models\Bundle;
 use App\Support\Slug;
@@ -84,6 +85,9 @@ class CreateBundleAction
             }
 
             (new RecalculateBundlePriceAction)->execute($bundle);
+
+            // Every product in the bundle gets a supply inquiry (supplier_assignment).
+            (new GenerateBundleInquiriesAction)->execute($bundle);
 
             return $bundle->load(['category', 'tags', 'badges', 'extraFees', 'bomItems', 'brandings']);
         });

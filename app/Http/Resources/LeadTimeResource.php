@@ -14,8 +14,9 @@ class LeadTimeResource extends JsonResource
             'inquiry_id' => $this->inquiry_id,
             'inquiry_supplier_id' => $this->inquiry_supplier_id,
             'supplier_id' => $this->supplier_id,
-            'days' => $this->days,
-            'note' => $this->note,
+            'max_quantity' => $this->max_quantity,
+            'normal_days' => $this->normal_days,
+            'vip_days' => $this->vip_days,
             'submitted_at' => $this->submitted_at,
         ];
     }

@@ -2,10 +2,9 @@
 
 namespace App\Http\Resources;
 
+use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use App\Support\JalaliDate;
-
 
 class SupplierResource extends JsonResource
 {
@@ -43,6 +42,15 @@ class SupplierResource extends JsonResource
             'vat_status' => $this->vat_status,
             'is_active' => $this->is_active,
             'status' => $this->status->value,
+            'rating' => $this->rating(),
+            'specialist' => $this->whenLoaded('marketer', function () {
+                $marketer = $this->marketer;
+
+                return $marketer ? [
+                    'id' => $marketer->id,
+                    'full_name' => $marketer->first_name.' '.$marketer->last_name,
+                ] : null;
+            }),
             'approval_request' => $this->whenLoaded('approvalRequests', function () {
                 $request = $this->approvalRequests->first();
 
@@ -72,7 +80,7 @@ class SupplierResource extends JsonResource
                     'file_name' => $document->file_name,
                 ]);
             }),
-            
+
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'updated_at' => $this->updated_at,
         ];

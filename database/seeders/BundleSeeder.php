@@ -21,12 +21,20 @@ class BundleSeeder extends Seeder
             return;
         }
 
-        $products = Product::whereIn('slug', [
-            'sample-product',
-            'sample-branding-product',
-            'sample-general-product',
-            'sample-printed-mug',
+        $variations = Product::whereIn('slug', [
+            'sample-product-red',
+            'sample-branding-product-blue',
+            'sample-general-product-green',
+            'sample-printed-mug-black',
         ])->get()->keyBy('slug');
+
+        // Bundle BOM/brandings must reference variations, keyed here by their parent slug.
+        $products = collect([
+            'sample-product' => $variations->get('sample-product-red'),
+            'sample-branding-product' => $variations->get('sample-branding-product-blue'),
+            'sample-general-product' => $variations->get('sample-general-product-green'),
+            'sample-printed-mug' => $variations->get('sample-printed-mug-black'),
+        ]);
 
         $category = Category::where('slug', 'printing')->first();
         $bundleCategory = BundleCategory::where('slug', 'promotional-packages')->first();

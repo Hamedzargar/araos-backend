@@ -18,7 +18,7 @@ class BrandController extends Controller
 
         return BrandResource::collection(
             Brand::query()
-                ->when($request->boolean('tree'), fn ($q) => $q->with('children.children.children'))
+                ->when($request->boolean('tree'), fn ($q) => $q->whereNull('parent_id')->with('children.children.children'))
                 ->when(! $request->boolean('tree'), fn ($q) => $q->when($request->filled('parent_id'), fn ($q) => $request->parent_id === 'null' ? $q->whereNull('parent_id') : $q->where('parent_id', $request->parent_id), fn ($q) => $q->whereNull('parent_id')))
                 ->orderBy('name')
                 ->get()

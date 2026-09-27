@@ -10,9 +10,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Bundle\StoreBundleRequest;
 use App\Http\Requests\Bundle\UpdateBundleRequest;
 use App\Http\Resources\BundleResource;
+use App\Http\Resources\ProductOptionResource;
 use App\Models\Bundle;
 use App\Models\BundleBadge;
 use App\Models\BundleTag;
+use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -33,6 +35,31 @@ class BundleController extends Controller
             ->paginate($request->integer('per_page', 15));
 
         return BundleResource::collection($bundles);
+    }
+
+    /**
+     * Variations-only options for the bundle product select field.
+     * Kept separate from the product management listing to avoid conflicts.
+     */
+    public function productOptions(Request $request): AnonymousResourceCollection
+    {
+        $this->authorize('viewAny', Bundle::class);
+
+        $options = Product::query()
+            ->whereNotNull('parent_id')
+            ->with(['parent', 'color', 'unitOfMeasure'])
+            ->when($request->filled('search'), fn ($q) => $q->where(function ($q) use ($request) {
+                $q->where('name', 'like', "%{$request->search}%")
+                    ->orWhere('sku', 'like', "%{$request->search}%")
+                    ->orWhereHas('parent', fn ($p) => $p->where('name', 'like', "%{$request->search}%"));
+            }))
+            ->when($request->filled('parent_id'), fn ($q) => $q->where('parent_id', $request->parent_id))
+            ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
+            ->orderBy('parent_id')
+            ->orderBy('name')
+            ->paginate($request->integer('per_page', 25));
+
+        return ProductOptionResource::collection($options);
     }
 
     public function show(Request $request, Bundle $bundle): JsonResponse

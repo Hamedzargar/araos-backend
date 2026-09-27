@@ -13,11 +13,17 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'inquiry_id',
     'supplier_id',
     'status',
-    'price',
-    'currency',
-    'lead_time_days',
-    'submitted_at',
+    'is_primary',
+    'can_supply',
+    'offered_price',
+    'unit_of_measure_id',
+    'price_ttl',
+    'not_suppliable_reason',
     'notes',
+    'rejection_reason_id',
+    'rejection_reason_title',
+    'rejection_notes',
+    'submitted_at',
 ])]
 class InquirySupplier extends Model
 {
@@ -25,8 +31,10 @@ class InquirySupplier extends Model
 
     protected $casts = [
         'status' => InquirySupplierStatus::class,
-        'price' => 'decimal:2',
-        'lead_time_days' => 'integer',
+        'is_primary' => 'boolean',
+        'can_supply' => 'boolean',
+        'offered_price' => 'decimal:2',
+        'price_ttl' => 'datetime',
         'submitted_at' => 'datetime',
     ];
 
@@ -40,13 +48,23 @@ class InquirySupplier extends Model
         return $this->belongsTo(Supplier::class);
     }
 
+    public function unitOfMeasure(): BelongsTo
+    {
+        return $this->belongsTo(UnitOfMeasure::class);
+    }
+
+    public function rejectionReason(): BelongsTo
+    {
+        return $this->belongsTo(RejectionReason::class);
+    }
+
     public function leadTimes(): HasMany
     {
         return $this->hasMany(LeadTime::class, 'inquiry_supplier_id');
     }
 
-    public function scopeSubmitted($query)
+    public function scopePricingSubmitted($query)
     {
-        return $query->where('status', InquirySupplierStatus::Submitted->value);
+        return $query->where('status', InquirySupplierStatus::PricingSubmitted->value);
     }
 }

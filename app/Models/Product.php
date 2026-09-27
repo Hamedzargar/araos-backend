@@ -28,6 +28,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'width',
     'height',
     'parent_id',
+    'color_id',
     'is_active',
     'is_archived',
     'is_customizable',
@@ -52,25 +53,25 @@ class Product extends Model implements HasMedia
 {
     use HasAuditLog, HasFactory, InteractsWithMedia, SoftDeletes;
 
-protected $casts = [
-    'product_type' => ProductType::class,
-    'weight' => 'decimal:4',
-    'length' => 'decimal:4',
-    'width' => 'decimal:4',
-    'height' => 'decimal:4',
-    'box_length' => 'decimal:4',
-    'box_width' => 'decimal:4',
-    'box_height' => 'decimal:4',
-    'is_active' => 'boolean',
-    'is_archived' => 'boolean',
-    'is_customizable' => 'boolean',
-    'has_fixed_size' => 'boolean',
-    'has_expiration' => 'boolean',
-    'needs_serial' => 'boolean',
-    'metadata' => 'array',
-    'last_price_updated_at' => 'datetime',
-    'expiration_date' => 'datetime',
-];
+    protected $casts = [
+        'product_type' => ProductType::class,
+        'weight' => 'decimal:4',
+        'length' => 'decimal:4',
+        'width' => 'decimal:4',
+        'height' => 'decimal:4',
+        'box_length' => 'decimal:4',
+        'box_width' => 'decimal:4',
+        'box_height' => 'decimal:4',
+        'is_active' => 'boolean',
+        'is_archived' => 'boolean',
+        'is_customizable' => 'boolean',
+        'has_fixed_size' => 'boolean',
+        'has_expiration' => 'boolean',
+        'needs_serial' => 'boolean',
+        'metadata' => 'array',
+        'last_price_updated_at' => 'datetime',
+        'expiration_date' => 'datetime',
+    ];
 
     // ------------------------------------------------------------------
     // Hierarchy & Snapshot fallback (variations fall back to root parent)
@@ -106,6 +107,19 @@ protected $casts = [
         }
 
         return $current === $this ? $this : $current;
+    }
+
+    /**
+     * Human-readable name: variations are shown as "Parent - Variation" when the
+     * parent relation is loaded.
+     */
+    public function displayName(): string
+    {
+        if ($this->parent_id === null || ! $this->relationLoaded('parent') || ! $this->parent) {
+            return $this->name;
+        }
+
+        return "{$this->parent->name} - {$this->name}";
     }
 
     /**
@@ -219,9 +233,41 @@ protected $casts = [
         return $this->belongsTo(Category::class);
     }
 
+    /**
+     * Human-readable category breadcrumb, e.g. "ظروف و آشپزخانه / ماگ".
+     */
+    public function categoryPath(): ?string
+    {
+        $category = $this->category;
+
+        if (! $category) {
+            return null;
+        }
+
+        $segments = [$category->name];
+        $current = $category;
+
+        while ($current->parent_id !== null) {
+            $current = $current->parent()->first();
+
+            if (! $current) {
+                break;
+            }
+
+            $segments[] = $current->name;
+        }
+
+        return implode(' / ', array_reverse($segments));
+    }
+
     public function brand(): BelongsTo
     {
         return $this->belongsTo(Brand::class);
+    }
+
+    public function color(): BelongsTo
+    {
+        return $this->belongsTo(Color::class);
     }
 
     public function unitOfMeasure(): BelongsTo
@@ -264,6 +310,24 @@ protected $casts = [
     }
 
     /**
+     * Ensure a supplier is connected to this product (connected-goods link).
+     * Idempotent: never overwrites an existing pivot row's values.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function connectSupplier(int $supplierId, array $attributes = []): void
+    {
+        if ($this->suppliers()->whereKey($supplierId)->exists()) {
+            return;
+        }
+
+        $this->suppliers()->attach($supplierId, array_merge([
+            'is_primary' => false,
+            'inquiries_enabled' => true,
+        ], $attributes));
+    }
+
+    /**
      * Register media collections (Spatie Media Library).
      */
     public function registerMediaCollections(): void
@@ -303,27 +367,29 @@ protected $casts = [
     {
         return $this->inquiries()
             ->whereHas('inquirySuppliers', function ($q) {
-                $q->where('status', 'submitted')->whereNotNull('price');
+                $q->where('status', 'pricing_submitted')->where('can_supply', true)->whereNotNull('offered_price');
             })
             ->get()
             ->flatMap(fn (Inquiry $inquiry) => $inquiry->inquirySuppliers)
-            ->filter(fn (InquirySupplier $is) => $is->status->value === 'submitted' && $is->price !== null)
-            ->min(fn (InquirySupplier $is) => (float) $is->price);
+            ->filter(fn (InquirySupplier $is) => $is->status->value === 'pricing_submitted' && $is->can_supply && $is->offered_price !== null)
+            ->min(fn (InquirySupplier $is) => (float) $is->offered_price);
     }
 
     /**
-     * Minimum lead time among valid supplier submissions.
+     * Minimum normal lead time among valid supplier submissions.
      */
     public function minimumLeadTime(): ?int
     {
         return $this->inquiries()
             ->whereHas('inquirySuppliers', function ($q) {
-                $q->where('status', 'submitted')->whereNotNull('lead_time_days');
+                $q->where('status', 'pricing_submitted')->where('can_supply', true)->whereHas('leadTimes');
             })
             ->get()
             ->flatMap(fn (Inquiry $inquiry) => $inquiry->inquirySuppliers)
-            ->filter(fn (InquirySupplier $is) => $is->status->value === 'submitted' && $is->lead_time_days !== null)
-            ->min(fn (InquirySupplier $is) => (int) $is->lead_time_days);
+            ->filter(fn (InquirySupplier $is) => $is->status->value === 'pricing_submitted' && $is->can_supply)
+            ->flatMap(fn (InquirySupplier $is) => $is->leadTimes)
+            ->filter(fn (LeadTime $lt) => $lt->normal_days !== null)
+            ->min(fn (LeadTime $lt) => (int) $lt->normal_days);
     }
 
     public function hasValidInquiry(): bool

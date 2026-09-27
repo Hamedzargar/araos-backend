@@ -3,7 +3,8 @@
 namespace Database\Seeders;
 
 use App\Actions\Bundle\CreateBundleAction;
-use App\Actions\Inquiry\SubmitInquiryAction;
+use App\Actions\Bundle\RecalculateBundlePriceAction;
+use App\Actions\Product\AssignProductSuppliersAction;
 use App\Actions\Product\CreateProductAction;
 use App\Models\Brand;
 use App\Models\Category;
@@ -97,9 +98,38 @@ class DemoCatalogSeeder extends Seeder
         ];
 
         $createdProducts = [];
+        $createdVariations = [];
 
         foreach ($products as $productData) {
-            $createdProducts[] = (new CreateProductAction)->execute($productData);
+            $suppliers = $productData['suppliers'] ?? [];
+            unset($productData['suppliers']);
+
+            $product = (new CreateProductAction)->execute($productData);
+
+            if (! empty($suppliers)) {
+                (new AssignProductSuppliersAction)->execute($product, $suppliers);
+            }
+
+            $createdProducts[] = $product;
+
+            // Bundles only accept variations, so give every demo product one.
+            $variation = (new CreateProductAction)->execute([
+                'name' => 'پیش‌فرض',
+                'slug' => $product->slug.'-default',
+                'product_type' => $product->product_type->value,
+                'parent_id' => $product->getKey(),
+                'is_active' => true,
+                'category_id' => $product->category_id,
+                'brand_id' => $product->brand_id,
+                'unit_of_measure_id' => $product->unit_of_measure_id,
+            ]);
+
+            // Sourcing is per variation, so mirror the suppliers onto it.
+            if (! empty($suppliers)) {
+                (new AssignProductSuppliersAction)->execute($variation, $suppliers);
+            }
+
+            $createdVariations[] = $variation;
         }
 
         // Build a demo bundle containing the first two products.
@@ -116,7 +146,7 @@ class DemoCatalogSeeder extends Seeder
             'minimum_order_quantity' => 1,
             'unit_packing_time_min' => 30,
             'category_id' => $printing?->getKey(),
-            'bom' => collect($createdProducts)->take(2)->map(fn (Product $product) => [
+            'bom' => collect($createdVariations)->take(2)->map(fn (Product $product) => [
                 'product_id' => $product->getKey(),
                 'quantity' => 1,
                 'check_mode' => 'normal',
@@ -125,7 +155,7 @@ class DemoCatalogSeeder extends Seeder
                 'alternatives' => null,
                 'children' => [],
             ])->values()->all(),
-            'brandings' => collect($createdProducts)->take(2)->map(fn (Product $product) => [
+            'brandings' => collect($createdVariations)->take(2)->map(fn (Product $product) => [
                 'product_id' => $product->getKey(),
                 'width' => 10,
                 'height' => 5,
@@ -134,28 +164,20 @@ class DemoCatalogSeeder extends Seeder
             ])->values()->all(),
         ]);
 
-        // Simulate a supplier quote so the demo bundle has a price.
+        // Give the demo bundle a price without assigning inquiry suppliers.
+        // Inquiries stay in supplier_assignment with no suppliers; the
+        // specialist assigns approved suppliers through the UI.
         foreach ($createdProducts as $index => $product) {
             if ($index >= 2) {
                 break;
             }
 
-            $inquiry = $product->inquiries()->first();
-
-            if (! $inquiry) {
-                continue;
-            }
-
-            $inquirySupplier = $inquiry->inquirySuppliers()->first();
-
-            if (! $inquirySupplier) {
-                continue;
-            }
-
-            (new SubmitInquiryAction)->execute($inquirySupplier, [
-                'price' => 100000 + ($index * 50000),
-                'lead_time_days' => 5 + $index,
+            $product->suppliers()->updateExistingPivot($primarySupplier->getKey(), [
+                'last_quoted_price' => 100000 + ($index * 50000),
+                'last_quoted_at' => now(),
             ]);
         }
+
+        (new RecalculateBundlePriceAction)->execute($bundle);
     }
 }

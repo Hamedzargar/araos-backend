@@ -2,11 +2,14 @@
 
 namespace App\Http\Requests\Bundle;
 
+use App\Http\Requests\Bundle\Concerns\ValidatesBundleProducts;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class StoreBundleRequest extends FormRequest
 {
+    use ValidatesBundleProducts;
+
     public function authorize(): bool
     {
         return true;
@@ -45,16 +48,16 @@ class StoreBundleRequest extends FormRequest
             'brief_gallery_media_ids' => ['nullable', 'array'],
             'brief_gallery_media_ids.*' => ['integer', 'exists:media,id'],
             'bom' => ['nullable', 'array'],
-            'bom.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'bom.*.product_id' => ['required', 'integer', $this->productVariationRule()],
             'bom.*.quantity' => ['nullable', 'numeric', 'min:0'],
             'bom.*.check_mode' => ['nullable', Rule::in(['normal', 'mandatory'])],
             'bom.*.is_changeable' => ['nullable', 'boolean'],
             'bom.*.change_type' => ['nullable', Rule::in(['alternative', 'custom_design'])],
             'bom.*.alternatives' => ['nullable', 'array'],
-            'bom.*.alternatives.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'bom.*.alternatives.*.product_id' => ['required', 'integer', $this->productVariationRule()],
             'bom.*.alternatives.*.quantity' => ['nullable', 'numeric', 'min:0'],
             'bom.*.children' => ['nullable', 'array'],
-            'bom.*.children.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'bom.*.children.*.product_id' => ['required', 'integer', $this->productVariationRule()],
             'bom.*.children.*.quantity' => ['nullable', 'numeric', 'min:0'],
             'bom.*.children.*.check_mode' => ['nullable', Rule::in(['normal', 'mandatory'])],
             'bom.*.children.*.is_changeable' => ['nullable', 'boolean'],
@@ -62,7 +65,7 @@ class StoreBundleRequest extends FormRequest
             'bom.*.children.*.alternatives' => ['nullable', 'array'],
             'bom.*.children.*.children' => ['nullable', 'array'],
             'brandings' => ['nullable', 'array'],
-            'brandings.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'brandings.*.product_id' => ['required', 'integer', $this->productVariationRule()],
             'brandings.*.width' => ['nullable', 'numeric', 'min:0'],
             'brandings.*.height' => ['nullable', 'numeric', 'min:0'],
             'brandings.*.mockup_media_id' => ['nullable', 'integer', 'exists:media,id'],

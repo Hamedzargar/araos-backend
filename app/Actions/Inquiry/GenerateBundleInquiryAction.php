@@ -4,7 +4,7 @@ namespace App\Actions\Inquiry;
 
 use App\Enums\InquiryStatus;
 use App\Enums\InquirySupplierStatus;
-use App\Models\Bundle;
+use App\Enums\SupplierStatus;
 use App\Models\Inquiry;
 use App\Models\InquirySupplier;
 use App\Models\Product;
@@ -13,29 +13,37 @@ use Illuminate\Support\Facades\DB;
 class GenerateBundleInquiryAction
 {
     /**
-     * Products start with no price. As soon as a product is added to an active
-     * bundle, auto-generate an inquiry to its primary supplier.
+     * Products start with no price. As soon as a product (variation) is added to
+     * an active bundle, ensure it has an open inquiry. Only approved + active
+     * suppliers are assigned; the inquiry is product-scoped and reused across
+     * every bundle containing the same product.
      */
-    public function execute(Product $product, Bundle $bundle): ?Inquiry
+    public function execute(Product $product): ?Inquiry
     {
-        $primary = $product->primarySupplier()->first();
+        $hasAnySupplier = $product->suppliers()
+            ->wherePivot('inquiries_enabled', true)
+            ->exists();
 
-        if (! $primary) {
+        if (! $hasAnySupplier) {
             return null;
         }
 
-        // Respect supplier opt-out.
-        if (! $primary->pivot->inquiries_enabled) {
-            return null;
-        }
+        $suppliers = $product->suppliers()
+            ->wherePivot('inquiries_enabled', true)
+            ->where('suppliers.status', SupplierStatus::Approved->value)
+            ->where('suppliers.is_active', true)
+            ->get();
 
-        return DB::transaction(function () use ($product, $bundle, $primary) {
-            // Avoid creating a duplicate open inquiry for the same product+bundle.
+        return DB::transaction(function () use ($product, $suppliers) {
+            // One open inquiry per product (variation); reused across bundles.
             $existing = Inquiry::where('product_id', $product->getKey())
-                ->where('bundle_id', $bundle->getKey())
                 ->where('is_manual', false)
-                ->where('status', InquiryStatus::Pending->value)
-                ->where('expires_at', '>', now())
+                ->whereNotIn('status', [
+                    InquiryStatus::Approved->value,
+                    InquiryStatus::Rejected->value,
+                    InquiryStatus::Cancelled->value,
+                    InquiryStatus::Expired->value,
+                ])
                 ->first();
 
             if ($existing) {
@@ -44,19 +52,22 @@ class GenerateBundleInquiryAction
 
             $inquiry = Inquiry::create([
                 'product_id' => $product->getKey(),
-                'bundle_id' => $bundle->getKey(),
                 'is_manual' => false,
-                'status' => InquiryStatus::Pending->value,
+                'request_code' => Inquiry::generateRequestCode(),
+                'status' => InquiryStatus::SupplierAssignment->value,
                 'expires_at' => now()->addDays(45),
                 'requested_by_type' => null,
                 'requested_by_id' => null,
             ]);
 
-            InquirySupplier::create([
-                'inquiry_id' => $inquiry->getKey(),
-                'supplier_id' => $primary->getKey(),
-                'status' => InquirySupplierStatus::Pending->value,
-            ]);
+            foreach ($suppliers as $supplier) {
+                InquirySupplier::create([
+                    'inquiry_id' => $inquiry->getKey(),
+                    'supplier_id' => $supplier->getKey(),
+                    'status' => InquirySupplierStatus::Assigned->value,
+                    'is_primary' => (bool) $supplier->pivot->is_primary,
+                ]);
+            }
 
             return $inquiry;
         });

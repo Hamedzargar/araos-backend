@@ -11,10 +11,21 @@ class ApproveInquiryRequest extends FormRequest
         return true;
     }
 
+    /**
+     * `inquiry_supplier_id` is accepted as a backward-compatible alias: in the
+     * variation-scoped model it is the supplier id.
+     */
+    protected function prepareForValidation(): void
+    {
+        if (! $this->has('supplier_id') && $this->has('inquiry_supplier_id')) {
+            $this->merge(['supplier_id' => $this->input('inquiry_supplier_id')]);
+        }
+    }
+
     public function rules(): array
     {
         return [
-            'inquiry_supplier_id' => ['required', 'integer', 'exists:inquiry_suppliers,id'],
+            'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
         ];
     }
 }

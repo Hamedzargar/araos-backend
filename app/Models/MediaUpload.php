@@ -11,6 +11,7 @@ class MediaUpload extends Model implements HasMedia
     use InteractsWithMedia;
 
     protected $table = 'media_uploads';
+
     protected $guarded = [];
 
     public function registerMediaCollections(): void

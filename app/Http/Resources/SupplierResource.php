@@ -60,9 +60,7 @@ class SupplierResource extends JsonResource
                 return $this->workAreas->map(fn ($area) => [
                     'id' => $area->id,
                     'name' => $area->name,
-                    'description' => $area->description,
-                    'main_areas' => $area->main_areas ?? [],
-                    'sub_areas' => $area->sub_areas ?? [],
+                    'slug' => $area->slug,
                 ]);
             }),
             'connected_goods' => $this->whenLoaded('connectedGoods', function () {

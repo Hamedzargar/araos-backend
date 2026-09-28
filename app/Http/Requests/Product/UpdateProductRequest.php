@@ -17,7 +17,7 @@ class UpdateProductRequest extends FormRequest
         return [
             'product_type' => ['sometimes', Rule::in(['general', 'printed', 'branding'])],
             'name' => ['sometimes', 'string', 'max:255'],
-            'slug' => ['sometimes', 'nullable', 'string', 'max:255', Rule::unique('products', 'slug')->ignore($this->route('product'))],
+            'slug' => ['sometimes', 'nullable', 'string', 'max:255'],
             'sku' => ['sometimes', 'nullable', 'string', 'max:255', Rule::unique('products', 'sku')->ignore($this->route('product'))],
             'short_description' => ['nullable', 'string'],
             'long_description' => ['nullable', 'string'],

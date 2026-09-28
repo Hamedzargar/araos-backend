@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\InquiryStatus;
-use App\Enums\InquirySupplierStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -17,11 +16,13 @@ use Illuminate\Support\Str;
     'is_manual',
     'request_code',
     'status',
-    'expires_at',
     'currency',
     'requested_by_type',
     'requested_by_id',
     'notes',
+    'rejection_reason_id',
+    'rejection_reason_title',
+    'rejection_notes',
     'submitted_at',
 ])]
 class Inquiry extends Model
@@ -31,7 +32,6 @@ class Inquiry extends Model
     protected $casts = [
         'is_manual' => 'boolean',
         'status' => InquiryStatus::class,
-        'expires_at' => 'datetime',
         'submitted_at' => 'datetime',
     ];
 
@@ -40,14 +40,13 @@ class Inquiry extends Model
         return $this->belongsTo(Product::class);
     }
 
-    public function inquirySuppliers(): HasMany
+    /**
+     * Quotes are variation-scoped, so an inquiry reads the quotes of its
+     * product (variation) rather than owning participant rows.
+     */
+    public function supplierQuotes(): HasMany
     {
-        return $this->hasMany(InquirySupplier::class);
-    }
-
-    public function leadTimes(): HasMany
-    {
-        return $this->hasMany(LeadTime::class);
+        return $this->hasMany(SupplierQuote::class, 'product_id', 'product_id');
     }
 
     /**
@@ -58,34 +57,39 @@ class Inquiry extends Model
         return $this->morphTo();
     }
 
-    public function isExpired(): bool
-    {
-        return $this->expires_at !== null && $this->expires_at->isPast();
-    }
-
     /**
-     * Purchase checklist derived from the inquiry's supplier state.
-     * Each step reports `done` plus a `status` of done|current|pending|rejected.
+     * Purchase checklist derived from the variation's sourcing state.
+     * Each step reports `done` plus a status of done|current|pending|rejected.
      */
     public function checklist(): array
     {
-        $suppliers = $this->inquirySuppliers;
-        $hasSuppliers = $suppliers->isNotEmpty();
-        $allPriced = $hasSuppliers && $suppliers->every(fn ($is) => in_array($is->status->value, [
-            InquirySupplierStatus::PricingSubmitted->value,
-            InquirySupplierStatus::Approved->value,
-        ]));
+        $product = $this->product;
+
+        $hasSuppliers = $product
+            ? $product->suppliers()->wherePivot('inquiries_enabled', true)->exists()
+            : false;
+
+        $hasPrice = $product ? $product->lowestValidPrice() !== null : false;
+
         $approved = $this->status->value === InquiryStatus::Approved->value;
         $rejected = $this->status->value === InquiryStatus::Rejected->value;
 
-        $assignStatus = $hasSuppliers ? 'done' : 'current';
-        $pricingStatus = $rejected ? 'rejected' : ($allPriced ? 'done' : ($hasSuppliers ? 'current' : 'pending'));
-        $approvalStatus = $approved ? 'done' : ($rejected ? 'rejected' : ($allPriced ? 'current' : 'pending'));
-
         $steps = [
-            ['key' => 'assign_suppliers', 'done' => $hasSuppliers, 'status' => $assignStatus],
-            ['key' => 'pricing', 'done' => $allPriced, 'status' => $pricingStatus],
-            ['key' => 'approval', 'done' => $approved, 'status' => $approvalStatus],
+            [
+                'key' => 'assign_suppliers',
+                'done' => $hasSuppliers,
+                'status' => $hasSuppliers ? 'done' : 'current',
+            ],
+            [
+                'key' => 'pricing',
+                'done' => $hasPrice,
+                'status' => $rejected ? 'rejected' : ($hasPrice ? 'done' : ($hasSuppliers ? 'current' : 'pending')),
+            ],
+            [
+                'key' => 'approval',
+                'done' => $approved,
+                'status' => $approved ? 'done' : ($rejected ? 'rejected' : ($hasPrice ? 'current' : 'pending')),
+            ],
         ];
 
         return [

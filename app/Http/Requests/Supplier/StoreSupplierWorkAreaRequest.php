@@ -15,9 +15,7 @@ class StoreSupplierWorkAreaRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
-            'main_areas' => ['nullable', 'array'],
-            'sub_areas' => ['nullable', 'array'],
+            'slug' => ['nullable', 'string', 'max:255'],
         ];
     }
 }

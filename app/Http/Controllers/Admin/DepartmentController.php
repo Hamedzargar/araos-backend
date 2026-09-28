@@ -40,6 +40,7 @@ class DepartmentController extends Controller
         $this->authorize('view', $department);
 
         $department->loadCount('admins');
+
         return new DepartmentResource($department);
     }
 

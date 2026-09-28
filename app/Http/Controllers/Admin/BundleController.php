@@ -55,6 +55,10 @@ class BundleController extends Controller
             }))
             ->when($request->filled('parent_id'), fn ($q) => $q->where('parent_id', $request->parent_id))
             ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
+            ->when($request->filled('is_customizable'), fn ($q) => $request->boolean('is_customizable')
+                ? $q->customizable()
+                : $q->where('is_customizable', false)
+                    ->whereDoesntHave('parent', fn ($p) => $p->where('is_customizable', true)))
             ->orderBy('parent_id')
             ->orderBy('name')
             ->paginate($request->integer('per_page', 25));

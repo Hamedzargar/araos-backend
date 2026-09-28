@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Http\Controllers\Controller;
 use App\Events\RoleAssigned;
+use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreAdminRequest;
 use App\Http\Requests\Admin\UpdateAdminRequest;
 use App\Http\Resources\AdminResource;
@@ -49,6 +49,7 @@ class AdminController extends Controller
     public function show(Admin $admin): AdminResource
     {
         $admin->load(['globalRoles', 'departmentRoles', 'directPermissions']);
+
         return new AdminResource($admin);
     }
 
@@ -109,13 +110,13 @@ class AdminController extends Controller
 
     /**
      * Sync department roles using Spatie Teams.
-     * 
-     * @param array $departments [{'department_id' => 1, 'role' => 'manager'}, ...]
+     *
+     * @param  array  $departments  [{'department_id' => 1, 'role' => 'manager'}, ...]
      */
     protected function syncDepartmentRoles(Admin $admin, array $departments): void
     {
         $departmentRoles = [];
-        
+
         foreach ($departments as $dept) {
             $departmentRoles[$dept['department_id']] = $dept['role'];
         }

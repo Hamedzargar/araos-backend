@@ -6,7 +6,9 @@ use App\Enums\SupplierStatus;
 use App\Models\Supplier;
 use App\Models\SupplierWorkArea;
 use App\Services\ApprovalService;
+use App\Support\Slug;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 class SupplierSeeder extends Seeder
 {
@@ -76,14 +78,12 @@ class SupplierSeeder extends Seeder
             $supplier->refresh();
 
             if (! empty($workAreaNames)) {
-                $areaIds = array_map(
-                    fn ($name) => SupplierWorkArea::firstOrCreate(['name' => $name], [
-                        'name' => $name,
-                        'main_areas' => [$name],
-                        'sub_areas' => [],
-                    ])->id,
-                    $workAreaNames,
-                );
+                $areaIds = array_map(function ($name) {
+                    return SupplierWorkArea::firstOrCreate(
+                        ['name' => $name],
+                        ['slug' => Slug::unique(Str::slug($name) ?: 'work-area', 'work_areas')],
+                    )->id;
+                }, $workAreaNames);
 
                 $supplier->workAreas()->sync($areaIds);
             }

@@ -43,7 +43,7 @@ class ApprovalWorkflowTest extends TestCase
             'economic_code' => '222222222',
             'name' => 'تأمین‌کننده نمونه',
             'vat_status' => 'yes',
-            'work_areas' => [],
+            'work_area_ids' => [],
             'connected_goods' => [],
             'documents' => [],
         ], $overrides);

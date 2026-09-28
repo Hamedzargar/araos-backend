@@ -81,6 +81,52 @@ class BundleProductOptionsTest extends TestCase
             ->assertJsonPath('data.0.variation_name', 'Red');
     }
 
+    public function test_product_options_filters_by_customizable(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $parent = $this->makeProduct('Parent Product', 'parent-product');
+        $customizable = $this->makeProduct('Red', 'parent-product-red', $parent->id);
+        $customizable->update(['is_customizable' => true]);
+        $this->makeProduct('Blue', 'parent-product-blue', $parent->id);
+
+        $this->getJson('/admin/bundles/product-options?is_customizable=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $customizable->id)
+            ->assertJsonPath('data.0.can_be_branded', true);
+
+        $this->getJson('/admin/bundles/product-options?is_customizable=0')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.variation_name', 'Blue');
+    }
+
+    public function test_product_options_filters_by_customizable_resolved_from_parent(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $customizableParent = $this->makeProduct('Customizable Parent', 'customizable-parent');
+        $customizableParent->update(['is_customizable' => true]);
+        $red = $this->makeProduct('Red', 'customizable-parent-red', $customizableParent->id);
+
+        $plainParent = $this->makeProduct('Plain Parent', 'plain-parent');
+        $blue = $this->makeProduct('Blue', 'plain-parent-blue', $plainParent->id);
+
+        $this->getJson('/admin/bundles/product-options?is_customizable=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $red->id)
+            ->assertJsonPath('data.0.is_customizable', true)
+            ->assertJsonPath('data.0.can_be_branded', true);
+
+        $this->getJson('/admin/bundles/product-options?is_customizable=0')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $blue->id)
+            ->assertJsonPath('data.0.can_be_branded', false);
+    }
+
     public function test_bundle_rejects_root_product_in_bom(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

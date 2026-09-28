@@ -126,6 +126,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('dept.permission:suppliers.view');
     Route::post('suppliers/work-areas', [SupplierWorkAreaController::class, 'store'])
         ->middleware('dept.permission:suppliers.edit');
+    Route::put('suppliers/work-areas/{workArea}', [SupplierWorkAreaController::class, 'update'])
+        ->middleware('dept.permission:suppliers.edit');
+    Route::delete('suppliers/work-areas/{workArea}', [SupplierWorkAreaController::class, 'destroy'])
+        ->middleware('dept.permission:suppliers.edit');
 
     Route::apiResource('suppliers', SupplierController::class)
         ->middleware('dept.permission:suppliers.view'); // index, show
@@ -302,6 +306,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:inquiries.manual.create');
         Route::post('{inquiry}/suppliers', [InquiryController::class, 'assignSuppliers'])
             ->middleware('dept.permission:inquiries.edit');
+        Route::put('{inquiry}/suppliers/{supplier}/pricing', [InquiryController::class, 'savePricing'])
+            ->middleware('dept.permission:inquiries.submit');
         Route::post('{inquiry}/finalize-pricing', [InquiryController::class, 'finalizePricing'])
             ->middleware('dept.permission:inquiries.submit');
         Route::post('{inquiry}/approve', [InquiryController::class, 'approve'])
@@ -310,12 +316,6 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:inquiries.edit');
         Route::post('{inquiry}/cancel', [InquiryController::class, 'cancel'])
             ->middleware('dept.permission:inquiries.cancel');
-    });
-
-    // Inquiry supplier pricing (per assigned supplier)
-    Route::prefix('inquiry-suppliers')->group(function () {
-        Route::put('{inquirySupplier}/pricing', [InquiryController::class, 'savePricing'])
-            ->middleware('dept.permission:inquiries.submit');
     });
 
     // Supplier lookup for inquiry assignment

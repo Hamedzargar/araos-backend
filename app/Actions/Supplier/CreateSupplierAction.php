@@ -19,11 +19,11 @@ class CreateSupplierAction
     public function execute(array $data): Supplier
     {
         return DB::transaction(function () use ($data) {
-            $workAreas = $data['work_areas'] ?? [];
+            $workAreaIds = $data['work_area_ids'] ?? [];
             $connectedGoods = $data['connected_goods'] ?? [];
             $documents = $data['documents'] ?? [];
             $requestType = $data['request_type'] ?? 'registration';
-            unset($data['work_areas'], $data['connected_goods'], $data['documents'], $data['request_type']);
+            unset($data['work_area_ids'], $data['connected_goods'], $data['documents'], $data['request_type']);
 
             $data['is_active'] = $data['is_active'] ?? true;
             $data['status'] = SupplierStatus::PendingApproval->value;
@@ -32,7 +32,7 @@ class CreateSupplierAction
 
             $supplier = Supplier::create($data);
 
-            $this->syncWorkAreas($supplier, $workAreas);
+            $this->syncWorkAreas($supplier, $workAreaIds);
             $this->syncConnectedGoods($supplier, $connectedGoods);
             $this->syncDocuments($supplier, $documents);
 

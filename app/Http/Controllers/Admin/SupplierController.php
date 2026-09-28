@@ -91,6 +91,7 @@ class SupplierController extends Controller
         $this->authorize('view', $supplier);
 
         $goods = $supplier->connectedGoods()
+            ->with(['suppliers' => fn ($q) => $q->where('suppliers.id', $supplier->getKey())])
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
                 ->orWhere('sku', 'like', "%{$request->search}%")))

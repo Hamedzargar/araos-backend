@@ -2,63 +2,71 @@
 
 namespace App\Actions\Inquiry;
 
+use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Enums\InquiryStatus;
-use App\Enums\InquirySupplierStatus;
+use App\Models\Bundle;
+use App\Models\BundleBomItem;
 use App\Models\Inquiry;
+use App\Models\SupplierQuote;
 use Illuminate\Support\Facades\DB;
 
 class ApproveInquiryAction
 {
     /**
-     * Approve a single inquiry supplier; the inquiry becomes approved.
-     * Other suppliers keep their pricing_submitted status.
+     * Pick the main supplier for the variation. The chosen supplier becomes
+     * the product's primary supplier and the inquiry is approved.
      */
-    public function execute(Inquiry $inquiry, int $inquirySupplierId): Inquiry
+    public function execute(Inquiry $inquiry, int $supplierId): Inquiry
     {
-        return DB::transaction(function () use ($inquiry, $inquirySupplierId) {
+        return DB::transaction(function () use ($inquiry, $supplierId) {
             throw_if(
-                $inquiry->status->value !== InquiryStatus::Review->value,
-                'تأیید فقط در مرحله بازبینی (review) مجاز است.'
+                ! in_array($inquiry->status->value, [
+                    InquiryStatus::Pricing->value,
+                    InquiryStatus::Review->value,
+                ]),
+                'تأیید فقط در مرحله قیمت‌گذاری یا بازبینی مجاز است.'
             );
 
-            $inquirySupplier = $inquiry->inquirySuppliers()
-                ->whereKey($inquirySupplierId)
-                ->first();
+            $product = $inquiry->product;
 
-            throw_if(! $inquirySupplier, 'تأمین‌کننده موردنظر در این استعلام یافت نشد.');
+            throw_if(! $product, 'محصول این استعلام یافت نشد.');
 
-            throw_if(
-                $inquirySupplier->status->value !== InquirySupplierStatus::PricingSubmitted->value,
-                'فقط تأمین‌کننده‌ای که قیمت ثبت کرده قابل تأیید است.'
-            );
+            $linked = $product->suppliers()
+                ->where('suppliers.id', $supplierId)
+                ->wherePivot('inquiries_enabled', true)
+                ->exists();
 
-            $inquirySupplier->update(['status' => InquirySupplierStatus::Approved->value]);
+            throw_if(! $linked, 'تأمین‌کننده موردنظر به این تنوع متصل نیست.');
+
+            $hasQuote = SupplierQuote::where('product_id', $product->getKey())
+                ->where('supplier_id', $supplierId)
+                ->where('can_supply', true)
+                ->whereNotNull('offered_price')
+                ->exists();
+
+            throw_if(! $hasQuote, 'فقط تأمین‌کننده‌ای که قیمت ثبت کرده قابل انتخاب است.');
+
+            DB::table('product_supplier')
+                ->where('product_id', $product->getKey())
+                ->update(['is_primary' => false]);
+
+            $product->suppliers()->updateExistingPivot($supplierId, ['is_primary' => true]);
+
             $inquiry->update(['status' => InquiryStatus::Approved->value]);
 
-            $this->markChosenSupplier($inquiry, $inquirySupplier->supplier_id);
+            // Bundle price follows the primary supplier's cached quote.
+            BundleBomItem::where('product_id', $product->getKey())
+                ->pluck('bundle_id')
+                ->unique()
+                ->each(function ($bundleId) {
+                    $bundle = Bundle::find($bundleId);
 
-            return $inquiry->fresh()->load('inquirySuppliers.supplier');
+                    if ($bundle) {
+                        (new RecalculateBundlePriceAction)->execute($bundle);
+                    }
+                });
+
+            return $inquiry->fresh()->load('product.suppliers.marketer');
         });
-    }
-
-    /**
-     * Project the chosen quote onto the product: the approved supplier becomes
-     * the product's primary supplier (its last_quoted_price drives bundle pricing).
-     */
-    protected function markChosenSupplier(Inquiry $inquiry, int $supplierId): void
-    {
-        $product = $inquiry->product;
-
-        if (! $product) {
-            return;
-        }
-
-        $product->connectSupplier($supplierId);
-
-        DB::table('product_supplier')
-            ->where('product_id', $product->getKey())
-            ->update(['is_primary' => false]);
-
-        $product->suppliers()->updateExistingPivot($supplierId, ['is_primary' => true]);
     }
 }

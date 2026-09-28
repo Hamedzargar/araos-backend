@@ -3,10 +3,9 @@
 namespace App\Http\Resources;
 
 use App\Models\Supplier;
+use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use App\Support\JalaliDate;
-
 
 class ApprovalRequestResource extends JsonResource
 {
@@ -49,7 +48,7 @@ class ApprovalRequestResource extends JsonResource
                 ));
             }),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
-            'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at,),
+            'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
     }
 }

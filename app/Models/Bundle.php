@@ -112,11 +112,6 @@ class Bundle extends Model implements HasMedia
         return $this->hasMany(BundlePriceHistory::class);
     }
 
-    public function inquiries(): HasMany
-    {
-        return $this->hasMany(Inquiry::class);
-    }
-
     public function scopeActive($query)
     {
         return $query->where('is_active', true)->where('is_archived', false)->where('out_of_stock', false);

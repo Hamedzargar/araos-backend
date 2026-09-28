@@ -21,9 +21,18 @@ class UpdateSupplierInquiryPreferenceAction
     public function execute(Product $product, Supplier $supplier, bool $enabled): void
     {
         DB::transaction(function () use ($product, $supplier, $enabled) {
-            $product->suppliers()->updateExistingPivot($supplier->getKey(), [
-                'inquiries_enabled' => $enabled,
-            ]);
+            $attributes = ['inquiries_enabled' => $enabled];
+
+            // A supplier that opts out cannot remain the main supplier.
+            if (! $enabled) {
+                $attributes['is_primary'] = false;
+            }
+
+            $product->suppliers()->updateExistingPivot($supplier->getKey(), $attributes);
+
+            if (! $enabled) {
+                (new SyncInquiryStatusAction)->execute($product);
+            }
 
             $notification = $enabled
                 ? new SupplierOptInNotification($product, $supplier)

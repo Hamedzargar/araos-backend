@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
-use App\Models\Department;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -99,12 +99,13 @@ class Admin extends Authenticatable implements HasMedia
         // Need to set team context temporarily to bypass the roles() scope
         $previousTeamId = getPermissionsTeamId();
         setPermissionsTeamId($departmentId);
-        
+
         $role = $this->roles()
             ->where('guard_name', $this->guard_name)
             ->value('name');
-        
+
         setPermissionsTeamId($previousTeamId);
+
         return $role;
     }
 
@@ -116,13 +117,14 @@ class Admin extends Authenticatable implements HasMedia
         // Check Spatie Teams - use model_has_roles.team_id
         $previousTeamId = getPermissionsTeamId();
         setPermissionsTeamId($departmentId);
-        
+
         $hasRole = $this->roles()
             ->where('guard_name', $this->guard_name)
             ->where('name', $role)
             ->exists();
-        
+
         setPermissionsTeamId($previousTeamId);
+
         return $hasRole;
     }
 
@@ -177,7 +179,7 @@ class Admin extends Authenticatable implements HasMedia
     public function syncDepartmentRoles(array $departmentRoles): void
     {
         // $departmentRoles = [department_id => 'role_name', ...]
-        
+
         // Get current team roles directly from model_has_roles table
         // Use distinct on team_id to get first role per team
         $currentTeamRoles = \DB::table('model_has_roles')
@@ -215,7 +217,7 @@ class Admin extends Authenticatable implements HasMedia
     /**
      * Get all departments where user has a role (via Spatie Teams).
      */
-    public function getTeamDepartments(): \Illuminate\Database\Eloquent\Collection
+    public function getTeamDepartments(): Collection
     {
         $departmentIds = $this->roles()
             ->whereNotNull('model_has_roles.team_id')
@@ -243,6 +245,7 @@ class Admin extends Authenticatable implements HasMedia
     public function getDepartmentRoles(int $departmentId): array
     {
         $teamRole = $this->getRoleInDepartment($departmentId);
+
         return $teamRole ? [$teamRole] : [];
     }
 }

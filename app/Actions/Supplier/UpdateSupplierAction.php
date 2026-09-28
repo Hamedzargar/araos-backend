@@ -17,15 +17,15 @@ class UpdateSupplierAction
     public function execute(Supplier $supplier, array $data): Supplier
     {
         return DB::transaction(function () use ($supplier, $data) {
-            $workAreas = $data['work_areas'] ?? null;
+            $workAreaIds = $data['work_area_ids'] ?? null;
             $connectedGoods = $data['connected_goods'] ?? null;
             $documents = $data['documents'] ?? null;
-            unset($data['work_areas'], $data['connected_goods'], $data['documents']);
+            unset($data['work_area_ids'], $data['connected_goods'], $data['documents']);
 
             $supplier->update($data);
 
-            if ($workAreas !== null) {
-                $this->syncWorkAreas($supplier, $workAreas);
+            if ($workAreaIds !== null) {
+                $this->syncWorkAreas($supplier, $workAreaIds);
             }
 
             if ($connectedGoods !== null) {

@@ -11,6 +11,7 @@ use App\Models\Color;
 use App\Models\Inquiry;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Models\SupplierQuote;
 use App\Models\UnitOfMeasure;
 use Illuminate\Database\Seeder;
 
@@ -253,12 +254,19 @@ class ProductSeeder extends Seeder
                     'last_quoted_at' => now(),
                 ]);
 
+                SupplierQuote::create([
+                    'product_id' => $variationProduct->getKey(),
+                    'supplier_id' => $supplier->getKey(),
+                    'can_supply' => true,
+                    'offered_price' => $info['quoted_price'],
+                    'submitted_at' => now(),
+                ]);
+
                 Inquiry::create([
                     'product_id' => $variationProduct->getKey(),
                     'is_manual' => false,
                     'request_code' => Inquiry::generateRequestCode(),
-                    'status' => InquiryStatus::SupplierAssignment->value,
-                    'expires_at' => now()->addDays(45),
+                    'status' => InquiryStatus::Approved->value,
                     'currency' => 'IRT',
                 ]);
             }

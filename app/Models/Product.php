@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
 use Spatie\MediaLibrary\MediaCollections\Models\Collections\MediaCollection;
@@ -224,6 +225,11 @@ class Product extends Model implements HasMedia
         return $this->resolvedValue('needs_serial');
     }
 
+    public function resolveIsCustomizable(): bool
+    {
+        return (bool) $this->resolvedValue('is_customizable');
+    }
+
     // ------------------------------------------------------------------
     // Relations
     // ------------------------------------------------------------------
@@ -356,40 +362,49 @@ class Product extends Model implements HasMedia
         return $this->hasMany(BundleBomItem::class);
     }
 
+    public function supplierQuotes(): HasMany
+    {
+        return $this->hasMany(SupplierQuote::class);
+    }
+
     // ------------------------------------------------------------------
-    // Pricing & Inquiry aggregation (Supplier aligned)
+    // Pricing & Inquiry aggregation (variation scoped)
     // ------------------------------------------------------------------
 
     /**
-     * Lowest valid submitted price across all suppliers for this product.
+     * Latest quote per supplier (quotes keep history; the newest row wins).
      */
-    public function lowestValidPrice(): ?float
+    public function latestQuotes(): Collection
     {
-        return $this->inquiries()
-            ->whereHas('inquirySuppliers', function ($q) {
-                $q->where('status', 'pricing_submitted')->where('can_supply', true)->whereNotNull('offered_price');
-            })
-            ->get()
-            ->flatMap(fn (Inquiry $inquiry) => $inquiry->inquirySuppliers)
-            ->filter(fn (InquirySupplier $is) => $is->status->value === 'pricing_submitted' && $is->can_supply && $is->offered_price !== null)
-            ->min(fn (InquirySupplier $is) => (float) $is->offered_price);
+        $latestIds = SupplierQuote::query()
+            ->where('product_id', $this->getKey())
+            ->selectRaw('MAX(id) as id')
+            ->groupBy('supplier_id')
+            ->pluck('id');
+
+        return SupplierQuote::whereIn('id', $latestIds)->with('leadTimes', 'unitOfMeasure')->get();
     }
 
     /**
-     * Minimum normal lead time among valid supplier submissions.
+     * Lowest valid quoted price across all suppliers for this variation.
+     */
+    public function lowestValidPrice(): ?float
+    {
+        return $this->latestQuotes()
+            ->filter(fn (SupplierQuote $quote) => $quote->can_supply && $quote->offered_price !== null)
+            ->min(fn (SupplierQuote $quote) => (float) $quote->offered_price);
+    }
+
+    /**
+     * Minimum normal lead time among valid supplier quotes.
      */
     public function minimumLeadTime(): ?int
     {
-        return $this->inquiries()
-            ->whereHas('inquirySuppliers', function ($q) {
-                $q->where('status', 'pricing_submitted')->where('can_supply', true)->whereHas('leadTimes');
-            })
-            ->get()
-            ->flatMap(fn (Inquiry $inquiry) => $inquiry->inquirySuppliers)
-            ->filter(fn (InquirySupplier $is) => $is->status->value === 'pricing_submitted' && $is->can_supply)
-            ->flatMap(fn (InquirySupplier $is) => $is->leadTimes)
-            ->filter(fn (LeadTime $lt) => $lt->normal_days !== null)
-            ->min(fn (LeadTime $lt) => (int) $lt->normal_days);
+        return $this->latestQuotes()
+            ->filter(fn (SupplierQuote $quote) => $quote->can_supply)
+            ->flatMap(fn (SupplierQuote $quote) => $quote->leadTimes)
+            ->filter(fn (SupplierQuoteLeadTime $leadTime) => $leadTime->normal_days !== null)
+            ->min(fn (SupplierQuoteLeadTime $leadTime) => (int) $leadTime->normal_days);
     }
 
     public function hasValidInquiry(): bool
@@ -422,6 +437,9 @@ class Product extends Model implements HasMedia
 
     public function scopeCustomizable($query)
     {
-        return $query->where('is_customizable', true);
+        return $query->where(function ($query) {
+            $query->where('is_customizable', true)
+                ->orWhereHas('parent', fn ($parent) => $parent->where('is_customizable', true));
+        });
     }
 }

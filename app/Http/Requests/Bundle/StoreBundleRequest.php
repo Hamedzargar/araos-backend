@@ -65,7 +65,7 @@ class StoreBundleRequest extends FormRequest
             'bom.*.children.*.alternatives' => ['nullable', 'array'],
             'bom.*.children.*.children' => ['nullable', 'array'],
             'brandings' => ['nullable', 'array'],
-            'brandings.*.product_id' => ['required', 'integer', $this->productVariationRule()],
+            'brandings.*.product_id' => ['required', 'integer', $this->productBrandingRule()],
             'brandings.*.width' => ['nullable', 'numeric', 'min:0'],
             'brandings.*.height' => ['nullable', 'numeric', 'min:0'],
             'brandings.*.mockup_media_id' => ['nullable', 'integer', 'exists:media,id'],

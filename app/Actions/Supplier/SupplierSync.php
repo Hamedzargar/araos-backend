@@ -3,7 +3,6 @@
 namespace App\Actions\Supplier;
 
 use App\Models\Supplier;
-use App\Models\SupplierWorkArea;
 
 /**
  * Shared nested-resource sync logic for the supplier wizard payload
@@ -12,27 +11,11 @@ use App\Models\SupplierWorkArea;
 trait SupplierSync
 {
     /**
-     * Replace the supplier's work areas. Items with an id attach the existing
-     * taxonomy entry; items without an id create a new suggested area first.
+     * Replace the supplier's work areas from a list of taxonomy ids.
      */
-    protected function syncWorkAreas(Supplier $supplier, array $workAreas): void
+    protected function syncWorkAreas(Supplier $supplier, array $workAreaIds): void
     {
-        $areaIds = [];
-
-        foreach ($workAreas as $area) {
-            $workArea = $area['id'] ?? null
-                ? SupplierWorkArea::findOrFail($area['id'])
-                : SupplierWorkArea::create([
-                    'name' => $area['name'],
-                    'description' => $area['description'] ?? null,
-                    'main_areas' => $area['main_areas'] ?? [],
-                    'sub_areas' => $area['sub_areas'] ?? [],
-                ]);
-
-            $areaIds[] = $workArea->id;
-        }
-
-        $supplier->workAreas()->sync($areaIds);
+        $supplier->workAreas()->sync($workAreaIds);
     }
 
     /**

@@ -3,7 +3,6 @@
 namespace App\Actions\Inquiry;
 
 use App\Enums\InquiryStatus;
-use App\Enums\InquirySupplierStatus;
 use App\Models\Inquiry;
 use App\Models\RejectionReason;
 use Illuminate\Support\Facades\DB;
@@ -11,8 +10,8 @@ use Illuminate\Support\Facades\DB;
 class RejectAllInquiryAction
 {
     /**
-     * Reject every assigned supplier and move the inquiry to rejected.
-     * Rejected inquiries may re-apply pricing later.
+     * Reject the inquiry (rejection is inquiry-level in the variation-scoped
+     * model). Rejected inquiries may re-apply pricing later.
      */
     public function execute(Inquiry $inquiry, ?int $rejectionReasonId, ?string $rejectionNotes): Inquiry
     {
@@ -22,23 +21,18 @@ class RejectAllInquiryAction
                 'رد کردن فقط در مرحله بازبینی (review) مجاز است.'
             );
 
-            $reasonTitle = null;
+            $reasonTitle = $rejectionReasonId
+                ? RejectionReason::find($rejectionReasonId)?->title
+                : null;
 
-            if ($rejectionReasonId) {
-                $reason = RejectionReason::find($rejectionReasonId);
-                $reasonTitle = $reason?->title;
-            }
-
-            $inquiry->inquirySuppliers()->update([
-                'status' => InquirySupplierStatus::Rejected->value,
+            $inquiry->update([
+                'status' => InquiryStatus::Rejected->value,
                 'rejection_reason_id' => $rejectionReasonId,
                 'rejection_reason_title' => $reasonTitle,
                 'rejection_notes' => $rejectionNotes,
             ]);
 
-            $inquiry->update(['status' => InquiryStatus::Rejected->value]);
-
-            return $inquiry->fresh()->load('inquirySuppliers.supplier');
+            return $inquiry->fresh()->load('product.suppliers.marketer');
         });
     }
 }

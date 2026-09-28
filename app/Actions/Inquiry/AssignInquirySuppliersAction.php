@@ -2,21 +2,18 @@
 
 namespace App\Actions\Inquiry;
 
-use App\Enums\InquiryStatus;
-use App\Enums\InquirySupplierStatus;
 use App\Enums\SupplierStatus;
 use App\Models\Inquiry;
-use App\Models\InquirySupplier;
 use App\Models\Supplier;
 use Illuminate\Support\Facades\DB;
 
 class AssignInquirySuppliersAction
 {
     /**
-     * Idempotent set of suppliers for an inquiry. Allowed in any status:
-     * adding/modifying non-picked suppliers never changes the inquiry status;
-     * removing the picked (approved) supplier invalidates the approval and
-     * regresses the inquiry to the appropriate earlier step.
+     * Suppliers are attached to the variation (product_supplier), and the
+     * variation-scoped inquiry reads them from there. Idempotent sync:
+     * adding suppliers keeps the current step; removing the main supplier
+     * clears the approval and regresses the inquiry.
      */
     public function execute(Inquiry $inquiry, array $supplierIds): Inquiry
     {
@@ -32,70 +29,35 @@ class AssignInquirySuppliersAction
                 'یک یا چند تأمین‌کننده نامعتبر، تأییدنشده یا غیرفعال است.'
             );
 
-            $existingIds = $inquiry->inquirySuppliers()->pluck('supplier_id')->all();
-            $approvedSupplierId = $inquiry->inquirySuppliers()
-                ->where('status', InquirySupplierStatus::Approved->value)
-                ->value('supplier_id');
+            $product = $inquiry->product;
+
+            throw_if(! $product, 'محصول این استعلام یافت نشد.');
+
+            $existingIds = $product->suppliers()->pluck('suppliers.id')->all();
 
             $toRemove = array_diff($existingIds, $validIds);
             $toAdd = array_diff($validIds, $existingIds);
 
             if (! empty($toRemove)) {
-                $inquiry->inquirySuppliers()->whereIn('supplier_id', $toRemove)->delete();
+                $product->suppliers()->detach($toRemove);
             }
 
             foreach ($toAdd as $supplierId) {
-                InquirySupplier::create([
-                    'inquiry_id' => $inquiry->getKey(),
-                    'supplier_id' => $supplierId,
-                    'status' => InquirySupplierStatus::Assigned->value,
+                $product->suppliers()->syncWithoutDetaching([
+                    $supplierId => ['inquiries_enabled' => true, 'is_primary' => false],
                 ]);
             }
 
-            // Suppliers become connected to the product (connected-goods link)
-            // as soon as they take part in an inquiry for it.
-            $this->connectSuppliersToProduct($inquiry, $validIds);
+            $this->recomputeStatus($inquiry);
 
-            $this->recomputeAfterSync($inquiry, $approvedSupplierId);
-
-            return $inquiry->fresh()->load('inquirySuppliers.supplier');
+            return $inquiry->fresh()->load('product.suppliers.marketer');
         });
     }
 
-    /**
-     * @param  array<int, int>  $supplierIds
-     */
-    protected function connectSuppliersToProduct(Inquiry $inquiry, array $supplierIds): void
+    protected function recomputeStatus(Inquiry $inquiry): void
     {
-        $product = $inquiry->product;
-
-        if (! $product) {
-            return;
-        }
-
-        foreach ($supplierIds as $supplierId) {
-            $product->connectSupplier($supplierId);
-        }
-    }
-
-    protected function recomputeAfterSync(Inquiry $inquiry, ?int $previousApprovedSupplierId): void
-    {
-        $remaining = $inquiry->inquirySuppliers()->get();
-
-        if ($remaining->isEmpty()) {
-            $inquiry->update(['status' => InquiryStatus::SupplierAssignment->value]);
-
-            return;
-        }
-
-        // The picked (approved) supplier was removed -> the approval is gone.
-        if ($previousApprovedSupplierId !== null
-            && ! $remaining->contains(fn ($is) => $is->supplier_id === $previousApprovedSupplierId)) {
-            $allPriced = $remaining->every(fn ($is) => $is->status->value === InquirySupplierStatus::PricingSubmitted->value);
-
-            $inquiry->update([
-                'status' => $allPriced ? InquiryStatus::Review->value : InquiryStatus::Pricing->value,
-            ]);
+        if ($inquiry->product) {
+            (new SyncInquiryStatusAction)->execute($inquiry->product);
         }
     }
 }

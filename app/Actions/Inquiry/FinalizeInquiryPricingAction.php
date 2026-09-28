@@ -3,15 +3,14 @@
 namespace App\Actions\Inquiry;
 
 use App\Enums\InquiryStatus;
-use App\Enums\InquirySupplierStatus;
 use App\Models\Inquiry;
 use Illuminate\Support\Facades\DB;
 
 class FinalizeInquiryPricingAction
 {
     /**
-     * Move an inquiry from pricing (or rejected re-apply) into review.
-     * Every assigned supplier must have submitted pricing first.
+     * Move a variation inquiry from pricing (or a rejected re-apply) into
+     * review. At least one valid quote must exist for the variation.
      */
     public function execute(Inquiry $inquiry): Inquiry
     {
@@ -24,15 +23,16 @@ class FinalizeInquiryPricingAction
                 'نهایی‌سازی قیمت فقط در مرحله قیمت‌گذاری یا بازبینی مجدد مجاز است.'
             );
 
-            $unsubmitted = $inquiry->inquirySuppliers()
-                ->whereNot('status', InquirySupplierStatus::PricingSubmitted->value)
-                ->count();
+            $product = $inquiry->product;
 
-            throw_if($unsubmitted > 0, 'همه تأمین‌کنندگان باید پیش از نهایی‌سازی، قیمت ثبت کنند.');
+            throw_if(
+                ! $product || $product->lowestValidPrice() === null,
+                'پیش از نهایی‌سازی باید حداقل یک قیمت برای این تنوع ثبت شود.'
+            );
 
             $inquiry->update(['status' => InquiryStatus::Review->value]);
 
-            return $inquiry->fresh()->load('inquirySuppliers.supplier');
+            return $inquiry->fresh()->load('product.suppliers.marketer');
         });
     }
 }

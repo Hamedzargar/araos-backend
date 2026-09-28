@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Actions\Bundle\CreateBundleAction;
 use App\Models\Admin;
 use App\Models\Inquiry;
-use App\Models\InquirySupplier;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\UnitOfMeasure;
@@ -53,10 +52,19 @@ class InquiryProductScopingTest extends TestCase
         ]);
     }
 
-    protected function attachSupplier(Product $product, Supplier $supplier): void
+    protected function makeVariationOf(Product $parent, string $name): Product
+    {
+        return Product::create([
+            'name' => $name,
+            'slug' => Str::slug($name).'-'.Str::random(4),
+            'parent_id' => $parent->id,
+        ]);
+    }
+
+    protected function attachSupplier(Product $product, Supplier $supplier, bool $primary = true): void
     {
         $product->suppliers()->attach($supplier->id, [
-            'is_primary' => true,
+            'is_primary' => $primary,
             'inquiries_enabled' => true,
         ]);
     }
@@ -68,14 +76,11 @@ class InquiryProductScopingTest extends TestCase
             'is_manual' => true,
             'request_code' => Inquiry::generateRequestCode(),
             'status' => 'supplier_assignment',
-            'expires_at' => now()->addHours(24),
         ]);
 
         foreach ($supplierIds as $supplierId) {
-            InquirySupplier::create([
-                'inquiry_id' => $inquiry->id,
-                'supplier_id' => $supplierId,
-                'status' => 'assigned',
+            $product->suppliers()->syncWithoutDetaching([
+                $supplierId => ['is_primary' => false, 'inquiries_enabled' => true],
             ]);
         }
 
@@ -93,6 +98,11 @@ class InquiryProductScopingTest extends TestCase
             ],
             'price_ttl' => '1405/06/15',
         ];
+    }
+
+    protected function pricingUrl(Inquiry $inquiry, Supplier $supplier): string
+    {
+        return "/admin/inquiries/{$inquiry->id}/suppliers/{$supplier->id}/pricing";
     }
 
     public function test_bundle_inquiries_are_reused_across_bundles_for_same_variation(): void
@@ -114,6 +124,31 @@ class InquiryProductScopingTest extends TestCase
         $this->assertSame(1, Inquiry::where('product_id', $variation->id)->count());
     }
 
+    public function test_bundle_generation_covers_tree_alternatives_and_brandings(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $parent = Product::create(['name' => 'Parent', 'slug' => 'parent-'.Str::random(4), 'is_customizable' => true]);
+        $v1 = $this->makeVariationOf($parent, 'V1');
+        $v2 = $this->makeVariationOf($parent, 'V2');
+        $v3 = $this->makeVariationOf($parent, 'V3');
+        $v4 = $this->makeVariationOf($parent, 'V4');
+
+        $this->postJson('/admin/bundles', [
+            'name' => 'Bundle',
+            'bundle_type' => 'odm',
+            'bom' => [[
+                'product_id' => $v1->id,
+                'quantity' => 1,
+                'alternatives' => [['product_id' => $v3->id, 'quantity' => 1]],
+                'children' => [['product_id' => $v2->id, 'quantity' => 1]],
+            ]],
+            'brandings' => [['product_id' => $v4->id]],
+        ])->assertCreated();
+
+        $this->assertSame(4, Inquiry::whereIn('product_id', [$v1->id, $v2->id, $v3->id, $v4->id])->count());
+    }
+
     public function test_bundle_filter_matches_inquiries_for_products_in_bundle(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
@@ -127,7 +162,7 @@ class InquiryProductScopingTest extends TestCase
             'bom' => [['product_id' => $inBundle->id, 'quantity' => 1]],
         ]);
 
-        $inQuery = $this->makeInquiry($inBundle);
+        $inQuery = Inquiry::where('product_id', $inBundle->id)->firstOrFail();
         $this->makeInquiry($outside);
 
         $this->getJson("/admin/inquiries?bundle_id={$bundle->id}")
@@ -162,15 +197,14 @@ class InquiryProductScopingTest extends TestCase
         $product = $this->makeVariation();
         $supplier = $this->makeSupplier();
         $uom = UnitOfMeasure::create(['name' => 'Count', 'symbol' => 'تعداد']);
-        $inquiry = $this->makeInquiry($product, [$supplier->id]);
-        $inquirySupplier = $inquiry->inquirySuppliers()->first();
+        $inquiry = $this->makeInquiry($product);
 
         $this->assertDatabaseMissing('product_supplier', [
             'product_id' => $product->id,
             'supplier_id' => $supplier->id,
         ]);
 
-        $this->putJson("/admin/inquiry-suppliers/{$inquirySupplier->id}/pricing", $this->pricingPayload($uom, 150000))
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 150000))
             ->assertOk();
 
         $this->assertDatabaseHas('product_supplier', [
@@ -188,18 +222,48 @@ class InquiryProductScopingTest extends TestCase
         $supplier = $this->makeSupplier();
         $uom = UnitOfMeasure::create(['name' => 'Count', 'symbol' => 'تعداد']);
         $inquiry = $this->makeInquiry($product, [$supplier->id]);
-        $inquirySupplier = $inquiry->inquirySuppliers()->first();
 
-        $this->putJson("/admin/inquiry-suppliers/{$inquirySupplier->id}/pricing", $this->pricingPayload($uom))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom))->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", [
-            'inquiry_supplier_id' => $inquirySupplier->id,
+            'supplier_id' => $supplier->id,
         ])->assertOk();
 
         $this->assertDatabaseHas('product_supplier', [
             'product_id' => $product->id,
             'supplier_id' => $supplier->id,
             'is_primary' => true,
+        ]);
+    }
+
+    public function test_main_supplier_opt_out_regresses_inquiry(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeVariation();
+        $supplierA = $this->makeSupplier('Supplier A');
+        $supplierB = $this->makeSupplier('Supplier B');
+        $uom = UnitOfMeasure::create(['name' => 'Count', 'symbol' => 'تعداد']);
+        $inquiry = $this->makeInquiry($product, [$supplierA->id, $supplierB->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplierB), $this->pricingPayload($uom, 120000))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
+
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
+
+        // Main supplier opts out -> approval cleared, back to review (another priced supplier exists).
+        $this->postJson("/admin/products/{$product->id}/supplier-inquiry-preference", [
+            'supplier_id' => $supplierA->id,
+            'inquiries_enabled' => false,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'review']);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierA->id,
+            'is_primary' => false,
         ]);
     }
 }

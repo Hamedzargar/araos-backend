@@ -57,6 +57,14 @@ class SupplierWizardTest extends TestCase
         ]);
     }
 
+    protected function makeWorkArea(string $name): SupplierWorkArea
+    {
+        return SupplierWorkArea::create([
+            'name' => $name,
+            'slug' => Str::slug($name) ?: 'work-area',
+        ]);
+    }
+
     protected function wizardPayload(array $overrides = []): array
     {
         return array_merge([
@@ -67,9 +75,6 @@ class SupplierWizardTest extends TestCase
             'economic_code' => '222222222',
             'name' => 'تأمین‌کننده نمونه',
             'vat_status' => 'yes',
-            'work_areas' => [
-                ['name' => 'تولید مقوا', 'main_areas' => ['تولید'], 'sub_areas' => ['جعبه']],
-            ],
             'connected_goods' => [],
             'documents' => [],
         ], $overrides);
@@ -81,15 +86,17 @@ class SupplierWizardTest extends TestCase
 
         $product = $this->makeProduct('جعبه مقوایی');
         $mediaId = $this->makeMedia();
+        $area = $this->makeWorkArea('تولید مقوا');
 
         $this->postJson('/admin/suppliers', $this->wizardPayload([
+            'work_area_ids' => [$area->id],
             'connected_goods' => [['id' => $product->id]],
             'documents' => [['kind' => 'contract', 'media_id' => $mediaId, 'file_name' => 'contract.pdf']],
         ]))->assertCreated();
 
         $this->assertDatabaseHas('suppliers', ['nature' => 'legal', 'company_name' => 'شرکت نمونه']);
-        $this->assertDatabaseHas('work_areas', ['name' => 'تولید مقوا']);
-        $this->assertDatabaseHas('supplier_work_area', ['supplier_id' => 1]);
+        $this->assertDatabaseHas('work_areas', ['name' => 'تولید مقوا', 'slug' => 'tolyd-mkoa']);
+        $this->assertDatabaseHas('supplier_work_area', ['supplier_id' => 1, 'work_area_id' => $area->id]);
         $this->assertDatabaseHas('product_supplier', ['supplier_id' => 1, 'product_id' => $product->id]);
         $this->assertDatabaseHas('supplier_documents', ['kind' => 'contract', 'media_id' => $mediaId]);
     }
@@ -155,8 +162,11 @@ class SupplierWizardTest extends TestCase
         $productA = $this->makeProduct('کالای الف');
         $productB = $this->makeProduct('کالای ب');
         $mediaId = $this->makeMedia();
+        $oldArea = $this->makeWorkArea('تولید مقوا');
+        $newArea = $this->makeWorkArea('بسته‌بندی');
 
         $this->postJson('/admin/suppliers', $this->wizardPayload([
+            'work_area_ids' => [$oldArea->id],
             'connected_goods' => [['id' => $productA->id]],
             'documents' => [['kind' => 'contract', 'media_id' => $mediaId]],
         ]))->assertCreated();
@@ -166,19 +176,14 @@ class SupplierWizardTest extends TestCase
         // Update: replace work area, switch connected good, drop documents
         $this->putJson("/admin/suppliers/{$supplier->id}", $this->wizardPayload([
             'name' => 'تأمین‌کننده به‌روزرسانی',
-            'work_areas' => [
-                ['name' => 'بسته‌بندی', 'main_areas' => ['بسته‌بندی'], 'sub_areas' => ['کارتن']],
-            ],
+            'work_area_ids' => [$newArea->id],
             'connected_goods' => [['id' => $productB->id]],
             'documents' => [],
         ]))->assertOk();
 
         $this->assertDatabaseHas('suppliers', ['id' => $supplier->id, 'name' => 'تأمین‌کننده به‌روزرسانی']);
-        $this->assertDatabaseHas('work_areas', ['name' => 'بسته‌بندی']);
 
         // The old area row persists in the shared taxonomy; only the pivot link is replaced.
-        $oldArea = SupplierWorkArea::where('name', 'تولید مقوا')->firstOrFail();
-        $newArea = SupplierWorkArea::where('name', 'بسته‌بندی')->firstOrFail();
         $this->assertDatabaseMissing('supplier_work_area', ['supplier_id' => $supplier->id, 'work_area_id' => $oldArea->id]);
         $this->assertDatabaseHas('supplier_work_area', ['supplier_id' => $supplier->id, 'work_area_id' => $newArea->id]);
 
@@ -220,20 +225,34 @@ class SupplierWizardTest extends TestCase
         $this->assertSame($productA->id, $log->metadata['product_id']);
     }
 
-    public function test_work_areas_taxonomy(): void
+    public function test_work_area_crud_generates_unique_slug(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $this->postJson('/admin/suppliers/work-areas', [
-            'name' => 'تولید مقوا',
-            'main_areas' => ['تولید'],
-            'sub_areas' => ['جعبه'],
-        ])->assertCreated();
+        $this->postJson('/admin/suppliers/work-areas', ['name' => 'تولید مقوا'])
+            ->assertCreated()
+            ->assertJsonPath('work_area.slug', 'tolyd-mkoa');
+
+        $area = SupplierWorkArea::firstOrFail();
+
+        // Same name again -> unique suffixed slug.
+        $this->postJson('/admin/suppliers/work-areas', ['name' => 'تولید مقوا'])
+            ->assertCreated()
+            ->assertJsonPath('work_area.slug', 'tolyd-mkoa-2');
 
         $this->getJson('/admin/suppliers/work-areas')
             ->assertOk()
-            ->assertJsonCount(1, 'work_areas')
-            ->assertJsonPath('work_areas.0.name', 'تولید مقوا');
+            ->assertJsonCount(2, 'data')
+            ->assertJsonFragment(['slug' => 'tolyd-mkoa'])
+            ->assertJsonFragment(['slug' => 'tolyd-mkoa-2']);
+
+        $this->putJson("/admin/suppliers/work-areas/{$area->id}", ['name' => 'چاپ'])
+            ->assertOk()
+            ->assertJsonPath('work_area.name', 'چاپ')
+            ->assertJsonPath('work_area.slug', 'chap');
+
+        $this->deleteJson("/admin/suppliers/work-areas/{$area->id}")->assertOk();
+        $this->assertDatabaseMissing('work_areas', ['id' => $area->id]);
     }
 
     public function test_detail_returns_full_object(): void
@@ -242,8 +261,10 @@ class SupplierWizardTest extends TestCase
 
         $product = $this->makeProduct('جعبه مقوایی');
         $mediaId = $this->makeMedia();
+        $area = $this->makeWorkArea('تولید مقوا');
 
         $this->postJson('/admin/suppliers', $this->wizardPayload([
+            'work_area_ids' => [$area->id],
             'connected_goods' => [['id' => $product->id]],
             'documents' => [['kind' => 'vat_cert', 'media_id' => $mediaId]],
         ]))->assertCreated();
@@ -254,8 +275,37 @@ class SupplierWizardTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.nature', 'legal')
             ->assertJsonCount(1, 'data.work_areas')
+            ->assertJsonPath('data.work_areas.0.slug', 'tolyd-mkoa')
             ->assertJsonCount(1, 'data.connected_goods')
             ->assertJsonCount(1, 'data.documents')
             ->assertJsonPath('data.connected_goods.0.id', $product->id);
+    }
+
+    public function test_supplier_goods_endpoint_exposes_inquiries_enabled(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct('کالای الف');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload([
+            'connected_goods' => [['id' => $product->id]],
+        ]))->assertCreated();
+
+        $supplier = Supplier::firstOrFail();
+
+        $this->getJson("/admin/suppliers/{$supplier->id}/goods")
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $product->id)
+            ->assertJsonPath('data.0.suppliers.0.id', $supplier->id)
+            ->assertJsonPath('data.0.suppliers.0.inquiries_enabled', true);
+
+        $this->postJson("/admin/products/{$product->id}/supplier-inquiry-preference", [
+            'supplier_id' => $supplier->id,
+            'inquiries_enabled' => false,
+        ])->assertOk();
+
+        $this->getJson("/admin/suppliers/{$supplier->id}/goods")
+            ->assertOk()
+            ->assertJsonPath('data.0.suppliers.0.inquiries_enabled', false);
     }
 }

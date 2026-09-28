@@ -86,6 +86,11 @@ class Supplier extends Model implements Approvable
         return $this->hasMany(SupplierDocument::class);
     }
 
+    public function quotes(): HasMany
+    {
+        return $this->hasMany(SupplierQuote::class);
+    }
+
     public function connectedGoods(): BelongsToMany
     {
         return $this->belongsToMany(Product::class, 'product_supplier', 'supplier_id', 'product_id')

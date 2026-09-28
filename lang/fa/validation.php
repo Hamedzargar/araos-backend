@@ -371,12 +371,8 @@ return [
         'warehouse_address' => 'نشانی انبار',
         'weight' => 'وزن',
         'width' => 'عرض',
-        'work_areas' => 'حوزه‌های کاری',
-        'work_areas.*.id' => 'حوزه کاری',
-        'work_areas.*.name' => 'نام حوزه کاری',
-        'work_areas.*.description' => 'توضیحات حوزه کاری',
-        'work_areas.*.main_areas' => 'حوزه‌های اصلی',
-        'work_areas.*.sub_areas' => 'زیرحوزه‌ها',
+        'work_area_ids' => 'حوزه‌های کاری',
+        'work_area_ids.*' => 'حوزه کاری',
     ],
 
 ];

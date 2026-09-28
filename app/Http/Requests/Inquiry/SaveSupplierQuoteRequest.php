@@ -4,7 +4,7 @@ namespace App\Http\Requests\Inquiry;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-class SaveInquirySupplierPricingRequest extends FormRequest
+class SaveSupplierQuoteRequest extends FormRequest
 {
     public function authorize(): bool
     {

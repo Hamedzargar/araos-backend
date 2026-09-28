@@ -34,6 +34,19 @@ class SupplierPolicy
         return $user->can('suppliers.create');
     }
 
+    /**
+     * Class-level abilities for the shared work-area taxonomy (no instance).
+     */
+    public function updateAny(Admin $user): bool
+    {
+        return $user->can('suppliers.edit');
+    }
+
+    public function deleteAny(Admin $user): bool
+    {
+        return $user->can('suppliers.delete');
+    }
+
     public function update(Admin $user, Supplier $supplier): bool
     {
         if (! $user->can('suppliers.edit')) {

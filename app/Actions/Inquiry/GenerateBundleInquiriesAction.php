@@ -3,13 +3,15 @@
 namespace App\Actions\Inquiry;
 
 use App\Models\Bundle;
-use Illuminate\Support\Facades\DB;
+use App\Models\BundleBomItem;
+use App\Models\Product;
 
 class GenerateBundleInquiriesAction
 {
     /**
-     * After a bundle is created/updated, ensure every main-branch product has
-     * an open supply inquiry. Supplier opt-outs are respected.
+     * After a bundle is created/updated, ensure every referenced variation has
+     * an inquiry: all BOM tree nodes (any depth), their alternatives, and the
+     * brandings (customizable products only).
      *
      * @return int Number of inquiries created.
      */
@@ -17,22 +19,50 @@ class GenerateBundleInquiriesAction
     {
         $created = 0;
 
-        $bundle->rootBomItems()->get()->each(function ($item) use (&$created) {
-            $product = $item->product;
+        foreach ($this->targetProductIds($bundle) as $productId) {
+            $product = Product::find($productId);
 
             if (! $product) {
-                return;
+                continue;
             }
 
-            DB::transaction(function () use ($product, &$created) {
-                $inquiry = (new GenerateBundleInquiryAction)->execute($product);
+            $inquiry = (new GenerateBundleInquiryAction)->execute($product);
 
-                if ($inquiry && $inquiry->wasRecentlyCreated) {
-                    $created++;
-                }
-            });
-        });
+            if ($inquiry && $inquiry->wasRecentlyCreated) {
+                $created++;
+            }
+        }
 
         return $created;
+    }
+
+    /**
+     * Unique variation ids referenced anywhere in the bundle.
+     *
+     * @return array<int, int>
+     */
+    protected function targetProductIds(Bundle $bundle): array
+    {
+        $ids = [];
+
+        // Every BOM row (root, children, grandchildren...) and each row's alternatives.
+        foreach (BundleBomItem::where('bundle_id', $bundle->getKey())->get() as $item) {
+            $ids[] = $item->product_id;
+
+            foreach ($item->alternatives ?? [] as $alternative) {
+                if (! empty($alternative['product_id'])) {
+                    $ids[] = (int) $alternative['product_id'];
+                }
+            }
+        }
+
+        // Brandings — only customizable variations.
+        foreach ($bundle->brandings()->with('product.parent')->get() as $branding) {
+            if ($branding->product?->resolveIsCustomizable()) {
+                $ids[] = $branding->product_id;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 }

@@ -7,7 +7,7 @@ use App\Actions\Inquiry\AssignInquirySuppliersAction;
 use App\Actions\Inquiry\CreateManualInquiryAction;
 use App\Actions\Inquiry\FinalizeInquiryPricingAction;
 use App\Actions\Inquiry\RejectAllInquiryAction;
-use App\Actions\Inquiry\SaveInquirySupplierPricingAction;
+use App\Actions\Inquiry\SaveSupplierQuoteAction;
 use App\Enums\InquiryStatus;
 use App\Enums\SupplierStatus;
 use App\Http\Controllers\Controller;
@@ -15,13 +15,12 @@ use App\Http\Requests\Inquiry\ApproveInquiryRequest;
 use App\Http\Requests\Inquiry\AssignInquirySuppliersRequest;
 use App\Http\Requests\Inquiry\CreateManualInquiryRequest;
 use App\Http\Requests\Inquiry\RejectAllInquiryRequest;
-use App\Http\Requests\Inquiry\SaveInquirySupplierPricingRequest;
+use App\Http\Requests\Inquiry\SaveSupplierQuoteRequest;
 use App\Http\Resources\InquiryResource;
-use App\Http\Resources\InquirySupplierResource;
 use App\Http\Resources\SupplierBankResource;
+use App\Http\Resources\SupplierQuoteResource;
 use App\Models\BundleBomItem;
 use App\Models\Inquiry;
-use App\Models\InquirySupplier;
 use App\Models\Product;
 use App\Models\Supplier;
 use Illuminate\Http\JsonResponse;
@@ -41,10 +40,7 @@ class InquiryController extends Controller
                 'product.brand',
                 'product.unitOfMeasure',
                 'product.variations',
-                'product.suppliers',
-                'inquirySuppliers.supplier.marketer',
-                'inquirySuppliers.leadTimes',
-                'inquirySuppliers.unitOfMeasure',
+                'product.suppliers.marketer',
             ])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
             ->when($request->filled('is_manual'), fn ($q) => $q->where('is_manual', $request->boolean('is_manual')))
@@ -53,7 +49,10 @@ class InquiryController extends Controller
                 'product_id',
                 BundleBomItem::where('bundle_id', $request->integer('bundle_id'))->pluck('product_id')
             ))
-            ->when($request->filled('supplier_id'), fn ($q) => $q->whereHas('inquirySuppliers', fn ($s) => $s->where('supplier_id', $request->supplier_id)))
+            ->when($request->filled('supplier_id'), fn ($q) => $q->whereHas(
+                'product.suppliers',
+                fn ($s) => $s->where('suppliers.id', $request->integer('supplier_id'))
+            ))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
@@ -70,10 +69,7 @@ class InquiryController extends Controller
             'product.brand',
             'product.unitOfMeasure',
             'product.variations',
-            'product.suppliers',
-            'inquirySuppliers.supplier.marketer',
-            'inquirySuppliers.leadTimes',
-            'inquirySuppliers.unitOfMeasure',
+            'product.suppliers.marketer',
             'requestedBy',
         ]);
 
@@ -93,8 +89,8 @@ class InquiryController extends Controller
         );
 
         return response()->json([
-            'message' => 'استعلام دستی ایجاد شد (اعتبار ۲۴ ساعت)',
-            'inquiry' => new InquiryResource($inquiry->load('inquirySuppliers.supplier')),
+            'message' => 'استعلام دستی ایجاد شد',
+            'inquiry' => new InquiryResource($inquiry),
         ], 201);
     }
 
@@ -141,16 +137,28 @@ class InquiryController extends Controller
         ]);
     }
 
-    public function savePricing(SaveInquirySupplierPricingRequest $request, InquirySupplier $inquirySupplier): JsonResponse
-    {
-        $inquiry = $inquirySupplier->inquiry;
+    public function savePricing(
+        SaveSupplierQuoteRequest $request,
+        Inquiry $inquiry,
+        Supplier $supplier
+    ): JsonResponse {
         $this->authorize('savePricing', $inquiry);
 
-        $inquirySupplier = (new SaveInquirySupplierPricingAction)->execute($inquirySupplier, $request->validated());
+        $quote = (new SaveSupplierQuoteAction)->execute($inquiry, $supplier, $request->validated());
+
+        $inquiry = $inquiry->fresh()->load('product.suppliers.marketer');
+        $inquiryData = (new InquiryResource($inquiry))->resolve();
+
+        // Backward-compatible per-supplier entry (same key/scope the UI already reads).
+        $inquirySupplier = collect($inquiryData['inquiry_suppliers'] ?? [])
+            ->firstWhere('supplier_id', $supplier->getKey());
 
         return response()->json([
             'message' => 'قیمت‌گذاری تأمین‌کننده ثبت شد',
-            'inquiry_supplier' => new InquirySupplierResource($inquirySupplier),
+            'inquiry_supplier' => $inquirySupplier,
+            'supplier_id' => $supplier->getKey(),
+            'quote' => new SupplierQuoteResource($quote),
+            'inquiry' => $inquiryData,
         ]);
     }
 
@@ -170,7 +178,7 @@ class InquiryController extends Controller
     {
         $this->authorize('approve', $inquiry);
 
-        $inquiry = (new ApproveInquiryAction)->execute($inquiry, $request->integer('inquiry_supplier_id'));
+        $inquiry = (new ApproveInquiryAction)->execute($inquiry, $request->integer('supplier_id'));
 
         return response()->json([
             'message' => 'استعلام تأیید شد',

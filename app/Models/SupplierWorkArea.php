@@ -6,16 +6,17 @@ use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['name', 'description', 'main_areas', 'sub_areas'])]
+#[Fillable(['name', 'slug'])]
 class SupplierWorkArea extends Model
 {
     use HasAuditLog, HasFactory;
 
     protected $table = 'work_areas';
 
-    protected $casts = [
-        'main_areas' => 'array',
-        'sub_areas' => 'array',
-    ];
+    public function suppliers(): BelongsToMany
+    {
+        return $this->belongsToMany(Supplier::class, 'supplier_work_area', 'work_area_id', 'supplier_id');
+    }
 }

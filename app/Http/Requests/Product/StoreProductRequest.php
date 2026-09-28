@@ -17,7 +17,7 @@ class StoreProductRequest extends FormRequest
         return [
             'product_type' => ['nullable', Rule::in(['general', 'printed', 'branding'])],
             'name' => ['required', 'string', 'max:255'],
-            'slug' => ['nullable', 'string', 'max:255', 'unique:products,slug'],
+            'slug' => ['nullable', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:255', 'unique:products,sku'],
             'short_description' => ['nullable', 'string'],
             'long_description' => ['nullable', 'string'],

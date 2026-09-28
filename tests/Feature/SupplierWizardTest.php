@@ -35,9 +35,15 @@ class SupplierWizardTest extends TestCase
 
     protected function makeProduct(string $name): Product
     {
+        $parent = Product::create([
+            'name' => $name.' Parent',
+            'slug' => Str::slug($name).'-parent-'.Str::random(4),
+        ]);
+
         return Product::create([
             'name' => $name,
             'slug' => Str::slug($name).'-'.Str::random(4),
+            'parent_id' => $parent->id,
         ]);
     }
 
@@ -279,6 +285,31 @@ class SupplierWizardTest extends TestCase
             ->assertJsonCount(1, 'data.connected_goods')
             ->assertJsonCount(1, 'data.documents')
             ->assertJsonPath('data.connected_goods.0.id', $product->id);
+    }
+
+    public function test_attach_goods_rejects_non_variation(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $root = Product::create(['name' => 'Root', 'slug' => 'root-'.Str::random(4)]);
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
+        $supplier = Supplier::firstOrFail();
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/goods", [
+            'goods_ids' => [$root->id],
+        ])->assertStatus(422)->assertJsonValidationErrors('goods_ids.0');
+    }
+
+    public function test_wizard_rejects_non_variation_connected_goods(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $root = Product::create(['name' => 'Root', 'slug' => 'root-'.Str::random(4)]);
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload([
+            'connected_goods' => [['id' => $root->id]],
+        ]))->assertStatus(422)->assertJsonValidationErrors('connected_goods.0.id');
     }
 
     public function test_supplier_goods_endpoint_exposes_inquiries_enabled(): void

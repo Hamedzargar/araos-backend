@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Supplier;
 
+use App\Support\ProductRules;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -47,7 +48,7 @@ class UpdateSupplierRequest extends FormRequest
             'work_area_ids' => ['nullable', 'array'],
             'work_area_ids.*' => ['integer', 'exists:work_areas,id'],
             'connected_goods' => ['nullable', 'array'],
-            'connected_goods.*.id' => ['required', 'integer', 'exists:products,id'],
+            'connected_goods.*.id' => ['required', 'integer', ProductRules::variation()],
             'connected_goods.*.detach_reason' => ['nullable', 'string'],
             'connected_goods.*.detach_notes' => ['nullable', 'string'],
             'documents' => ['nullable', 'array'],

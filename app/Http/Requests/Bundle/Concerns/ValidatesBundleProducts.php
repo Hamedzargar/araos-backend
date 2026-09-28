@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Bundle\Concerns;
 
 use App\Models\Product;
+use App\Support\ProductRules;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
 
@@ -15,7 +16,7 @@ trait ValidatesBundleProducts
 {
     protected function productVariationRule(): Exists
     {
-        return Rule::exists('products', 'id')->whereNotNull('parent_id');
+        return ProductRules::variation();
     }
 
     protected function productBrandingRule(): Exists

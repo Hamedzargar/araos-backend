@@ -18,6 +18,7 @@ class StoreAdminRequest extends FormRequest
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:admins,email'],
+            'phone' => ['nullable', 'string', 'max:255'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'status' => ['sometimes', 'string', Rule::in(['active', 'suspended'])],
             'is_active' => ['sometimes', 'boolean'],

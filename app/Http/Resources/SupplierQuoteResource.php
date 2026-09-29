@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Support\JalaliDate;
+use App\Support\Price;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -12,7 +13,7 @@ class SupplierQuoteResource extends JsonResource
     {
         return [
             'can_supply' => $this->can_supply,
-            'offered_price' => $this->offered_price,
+            'offered_price' => Price::format($this->offered_price),
             'unit_of_measure_id' => $this->unit_of_measure_id,
             'unit_of_measure' => new UnitOfMeasureResource($this->whenLoaded('unitOfMeasure')),
             'lead_time_ranges' => $this->whenLoaded('leadTimes', fn () => $this->leadTimes->map(fn ($leadTime) => [

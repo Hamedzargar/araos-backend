@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\Price;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -71,7 +72,7 @@ class ProductResource extends JsonResource
                 'is_primary' => (bool) $s->pivot->is_primary,
                 'inquiries_enabled' => (bool) $s->pivot->inquiries_enabled,
                 'supplier_sku' => $s->pivot->supplier_sku,
-                'last_quoted_price' => $s->pivot->last_quoted_price,
+                'last_quoted_price' => Price::format($s->pivot->last_quoted_price),
                 'last_quoted_at' => $s->pivot->last_quoted_at,
             ])),
             'files' => $this->productFiles()->map(fn ($m) => [

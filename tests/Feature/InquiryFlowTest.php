@@ -166,8 +166,8 @@ class InquiryFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('inquiry_supplier.supplier_id', $supplier->id)
             ->assertJsonPath('inquiry_supplier.status', 'pricing_submitted')
-            ->assertJsonPath('inquiry_supplier.pricing.offered_price', '150000.00')
-            ->assertJsonPath('quote.offered_price', '150000.00')
+            ->assertJsonPath('inquiry_supplier.pricing.offered_price', 150000)
+            ->assertJsonPath('quote.offered_price', 150000)
             ->assertJsonPath('inquiry.status', 'pricing');
 
         $this->assertDatabaseHas('supplier_quotes', [
@@ -210,6 +210,36 @@ class InquiryFlowTest extends TestCase
             'supplier_id' => $supplier->id,
             'can_supply' => false,
             'not_suppliable_reason' => 'ظرفیت تولید کافی نیست',
+        ]);
+    }
+
+    public function test_save_pricing_can_supply_false_accepts_empty_supply_fields(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('تأمین‌کننده');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), [
+            'can_supply' => false,
+            'offered_price' => null,
+            'unit_of_measure_id' => $uom->id,
+            'lead_time_ranges' => [],
+            'price_ttl' => null,
+            'notes' => null,
+            'not_suppliable_reason' => 'نشد که بشه',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('supplier_quotes', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'can_supply' => false,
+            'offered_price' => null,
+            'unit_of_measure_id' => null,
+            'price_ttl' => null,
+            'not_suppliable_reason' => 'نشد که بشه',
         ]);
     }
 

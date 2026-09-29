@@ -51,4 +51,13 @@ class UnitOfMeasureController extends Controller
             'uom' => new UnitOfMeasureResource($uom),
         ]);
     }
+
+    public function destroy(UnitOfMeasure $uom): JsonResponse
+    {
+        $this->authorize('delete', $uom);
+
+        $uom->delete();
+
+        return response()->json(['message' => 'واحد اندازه‌گیری حذف شد']);
+    }
 }

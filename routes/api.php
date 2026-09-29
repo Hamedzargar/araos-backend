@@ -55,7 +55,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::delete('product-categories/{category}', [CategoryController::class, 'destroy'])
         ->middleware('can:categories.delete');
 
-    Route::apiResource('bundle-categories', BundleCategoryController::class)->except(['show'])
+    Route::apiResource('bundle-categories', BundleCategoryController::class)->only(['index'])
         ->middleware('can:categories.view');
     Route::post('bundle-categories', [BundleCategoryController::class, 'store'])
         ->middleware('can:categories.create');
@@ -119,6 +119,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:unit-of-measures.create');
     Route::put('unit-of-measures/{uom}', [UnitOfMeasureController::class, 'update'])
         ->middleware('can:unit-of-measures.edit');
+    Route::delete('unit-of-measures/{uom}', [UnitOfMeasureController::class, 'destroy'])
+        ->middleware('can:unit-of-measures.delete');
 
     // Suppliers - Department-scoped
     // Work areas (taxonomy) must be registered before {supplier} routes.

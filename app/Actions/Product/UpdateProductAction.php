@@ -4,6 +4,7 @@ namespace App\Actions\Product;
 
 use App\Actions\Media\SyncProductMediaAction;
 use App\Models\Product;
+use App\Models\UnitOfMeasure;
 use App\Support\Slug;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,6 +26,17 @@ class UpdateProductAction
                 $parent = Product::find($product->parent_id);
                 if ($parent && $parent->product_type) {
                     $data['product_type'] = $parent->product_type;
+                }
+            }
+
+            // Variations inherit their unit of measure from the parent product.
+            $parentId = $data['parent_id'] ?? $product->parent_id;
+
+            if ($parentId !== null) {
+                $parent = Product::find($parentId);
+
+                if ($parent) {
+                    $data['unit_of_measure_id'] = $parent->resolvedValue('unit_of_measure_id') ?? UnitOfMeasure::COUNT_ID;
                 }
             }
 

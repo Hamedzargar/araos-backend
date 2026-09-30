@@ -56,19 +56,22 @@ class CreateProductAction
     public function execute(array $data): Product
     {
         return DB::transaction(function () use ($data) {
-            // Sales constraint: products live inside bundles; default UoM to Count.
-            $data['unit_of_measure_id'] = $data['unit_of_measure_id'] ?? UnitOfMeasure::COUNT_ID;
+            $parent = isset($data['parent_id']) ? Product::find($data['parent_id']) : null;
+
+            // Variations inherit their unit of measure from the parent product;
+            // root products default to Count (products live inside bundles).
+            $data['unit_of_measure_id'] = $parent
+                ? ($parent->resolvedValue('unit_of_measure_id') ?? UnitOfMeasure::COUNT_ID)
+                : ($data['unit_of_measure_id'] ?? UnitOfMeasure::COUNT_ID);
+
             $data['slug'] = Slug::unique($data['slug'] ?? null ?: Str::slug($data['name']), 'products');
             $data['is_active'] = $data['is_active'] ?? true;
             $data['is_archived'] = $data['is_archived'] ?? false;
             $data['is_customizable'] = $data['is_customizable'] ?? false;
 
             // If product_type not provided but parent_id is, derive from parent
-            if (empty($data['product_type']) && isset($data['parent_id'])) {
-                $parent = Product::find($data['parent_id']);
-                if ($parent && $parent->product_type) {
-                    $data['product_type'] = $parent->product_type;
-                }
+            if (empty($data['product_type']) && $parent && $parent->product_type) {
+                $data['product_type'] = $parent->product_type;
             }
 
             // Default to 'general' if still not set

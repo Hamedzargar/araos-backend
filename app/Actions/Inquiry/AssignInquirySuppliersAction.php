@@ -2,18 +2,19 @@
 
 namespace App\Actions\Inquiry;
 
+use App\Enums\InquiryStatus;
 use App\Enums\SupplierStatus;
 use App\Models\Inquiry;
 use App\Models\Supplier;
+use App\Models\SupplierQuote;
 use Illuminate\Support\Facades\DB;
 
 class AssignInquirySuppliersAction
 {
     /**
-     * Suppliers are attached to the variation (product_supplier), and the
-     * variation-scoped inquiry reads them from there. Idempotent sync:
-     * adding suppliers keeps the current step; removing the main supplier
-     * clears the approval and regresses the inquiry.
+     * Suppliers are attached to the variation (product_supplier); the inquiry
+     * reads them from there. Idempotent sync: adding/removing suppliers while a
+     * step is already completed reopens it (status becomes `pending`).
      */
     public function execute(Inquiry $inquiry, array $supplierIds): Inquiry
     {
@@ -35,11 +36,16 @@ class AssignInquirySuppliersAction
 
             $existingIds = $product->suppliers()->pluck('suppliers.id')->all();
 
-            $toRemove = array_diff($existingIds, $validIds);
-            $toAdd = array_diff($validIds, $existingIds);
+            $toRemove = array_values(array_diff($existingIds, $validIds));
+            $toAdd = array_values(array_diff($validIds, $existingIds));
+            $changed = ! empty($toRemove) || ! empty($toAdd);
 
             if (! empty($toRemove)) {
                 $product->suppliers()->detach($toRemove);
+
+                SupplierQuote::where('product_id', $product->getKey())
+                    ->whereIn('supplier_id', $toRemove)
+                    ->delete();
             }
 
             foreach ($toAdd as $supplierId) {
@@ -48,16 +54,14 @@ class AssignInquirySuppliersAction
                 ]);
             }
 
-            $this->recomputeStatus($inquiry);
+            $regress = $changed && in_array($inquiry->status->value, [
+                InquiryStatus::Review->value,
+                InquiryStatus::Approved->value,
+            ]);
+
+            (new SyncInquiryStatusAction)->execute($product, $regress);
 
             return $inquiry->fresh()->load('product.suppliers.marketer');
         });
-    }
-
-    protected function recomputeStatus(Inquiry $inquiry): void
-    {
-        if ($inquiry->product) {
-            (new SyncInquiryStatusAction)->execute($inquiry->product);
-        }
     }
 }

@@ -9,28 +9,29 @@ use Illuminate\Support\Facades\DB;
 class FinalizeInquiryPricingAction
 {
     /**
-     * Move a variation inquiry from pricing (or a rejected re-apply) into
-     * review. At least one valid quote must exist for the variation.
+     * Confirm pricing. Transitions are automatic, so this simply re-derives the
+     * status once every assigned supplier has answered (price or can_supply
+     * false); it is kept for API compatibility.
      */
     public function execute(Inquiry $inquiry): Inquiry
     {
         return DB::transaction(function () use ($inquiry) {
-            throw_if(
-                ! in_array($inquiry->status->value, [
-                    InquiryStatus::Pricing->value,
-                    InquiryStatus::Rejected->value,
-                ]),
-                'نهایی‌سازی قیمت فقط در مرحله قیمت‌گذاری یا بازبینی مجدد مجاز است.'
-            );
-
             $product = $inquiry->product;
 
+            throw_if(! $product, 'محصول این استعلام یافت نشد.');
+
+            $sync = new SyncInquiryStatusAction;
+            $derived = $sync->derive($product);
+
             throw_if(
-                ! $product || $product->lowestValidPrice() === null,
-                'پیش از نهایی‌سازی باید حداقل یک قیمت برای این تنوع ثبت شود.'
+                in_array($derived->value, [
+                    InquiryStatus::SupplierAssignment->value,
+                    InquiryStatus::Pricing->value,
+                ]),
+                'پیش از نهایی‌سازی باید همه تأمین‌کنندگان قیمت یا عدم امکان تأمین ثبت کنند.'
             );
 
-            $inquiry->update(['status' => InquiryStatus::Review->value]);
+            $sync->execute($product);
 
             return $inquiry->fresh()->load('product.suppliers.marketer');
         });

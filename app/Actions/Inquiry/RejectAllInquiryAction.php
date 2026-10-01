@@ -17,7 +17,10 @@ class RejectAllInquiryAction
     {
         return DB::transaction(function () use ($inquiry, $rejectionReasonId, $rejectionNotes) {
             throw_if(
-                $inquiry->status->value !== InquiryStatus::Review->value,
+                ! in_array($inquiry->status->value, [
+                    InquiryStatus::Pending->value,
+                    InquiryStatus::Review->value,
+                ]),
                 'رد کردن فقط در مرحله بازبینی (review) مجاز است.'
             );
 

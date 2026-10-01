@@ -21,8 +21,10 @@ class ApproveInquiryAction
         return DB::transaction(function () use ($inquiry, $supplierId) {
             throw_if(
                 ! in_array($inquiry->status->value, [
+                    InquiryStatus::Pending->value,
                     InquiryStatus::Pricing->value,
                     InquiryStatus::Review->value,
+                    InquiryStatus::Approved->value,
                 ]),
                 'تأیید فقط در مرحله قیمت‌گذاری یا بازبینی مجاز است.'
             );

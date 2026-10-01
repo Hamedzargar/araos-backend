@@ -253,13 +253,13 @@ class InquiryProductScopingTest extends TestCase
 
         $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
 
-        // Main supplier opts out -> approval cleared, back to review (another priced supplier exists).
+        // Main supplier opts out -> approval cleared, step 3 reopened (pending).
         $this->postJson("/admin/products/{$product->id}/supplier-inquiry-preference", [
             'supplier_id' => $supplierA->id,
             'inquiries_enabled' => false,
         ])->assertOk();
 
-        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'review']);
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'pending']);
         $this->assertDatabaseHas('product_supplier', [
             'product_id' => $product->id,
             'supplier_id' => $supplierA->id,

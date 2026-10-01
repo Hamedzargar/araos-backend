@@ -387,11 +387,18 @@ class Product extends Model implements HasMedia
 
     /**
      * Lowest valid quoted price across all suppliers for this variation.
+     *
+     * The merged `inquiries_enabled` pivot is the effective "can supply" flag,
+     * so a supplier disabled from the product page is excluded even if its quote
+     * still carries a price.
      */
     public function lowestValidPrice(): ?float
     {
+        $enabledIds = $this->enabledSupplierIds();
+
         return $this->latestQuotes()
-            ->filter(fn (SupplierQuote $quote) => $quote->can_supply && $quote->offered_price !== null)
+            ->filter(fn (SupplierQuote $quote) => $enabledIds->contains($quote->supplier_id)
+                && $quote->offered_price !== null)
             ->min(fn (SupplierQuote $quote) => (float) $quote->offered_price);
     }
 
@@ -400,11 +407,23 @@ class Product extends Model implements HasMedia
      */
     public function minimumLeadTime(): ?int
     {
+        $enabledIds = $this->enabledSupplierIds();
+
         return $this->latestQuotes()
-            ->filter(fn (SupplierQuote $quote) => $quote->can_supply)
+            ->filter(fn (SupplierQuote $quote) => $enabledIds->contains($quote->supplier_id))
             ->flatMap(fn (SupplierQuote $quote) => $quote->leadTimes)
             ->filter(fn (SupplierQuoteLeadTime $leadTime) => $leadTime->normal_days !== null)
             ->min(fn (SupplierQuoteLeadTime $leadTime) => (int) $leadTime->normal_days);
+    }
+
+    /**
+     * Supplier ids currently enabled for inquiries (merged can-supply flag).
+     */
+    public function enabledSupplierIds(): Collection
+    {
+        return $this->suppliers()
+            ->wherePivot('inquiries_enabled', true)
+            ->pluck('suppliers.id');
     }
 
     public function hasValidInquiry(): bool

@@ -153,7 +153,7 @@ class InquiryFlowTest extends TestCase
         ])->assertStatus(500);
     }
 
-    public function test_save_pricing_moves_inquiry_to_pricing(): void
+    public function test_save_pricing_resolves_single_supplier_and_moves_to_review(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -168,7 +168,7 @@ class InquiryFlowTest extends TestCase
             ->assertJsonPath('inquiry_supplier.status', 'pricing_submitted')
             ->assertJsonPath('inquiry_supplier.pricing.offered_price', 150000)
             ->assertJsonPath('quote.offered_price', 150000)
-            ->assertJsonPath('inquiry.status', 'pricing');
+            ->assertJsonPath('inquiry.status', 'review');
 
         $this->assertDatabaseHas('supplier_quotes', [
             'product_id' => $product->id,
@@ -188,7 +188,7 @@ class InquiryFlowTest extends TestCase
 
         $this->assertDatabaseHas('inquiries', [
             'id' => $inquiry->id,
-            'status' => 'pricing',
+            'status' => 'review',
         ]);
     }
 
@@ -284,6 +284,43 @@ class InquiryFlowTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('inquiry.status', 'approved')
             ->assertJsonPath('inquiry.inquiry_suppliers.0.status', 'approved');
+    }
+
+    public function test_can_switch_chosen_supplier_while_approved(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplierA = $this->makeSupplier('تأمین‌کننده الف');
+        $supplierB = $this->makeSupplier('تأمین‌کننده ب');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplierA->id, $supplierB->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplierB), $this->pricingPayload($uom, 120000))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
+
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierA->id,
+            'is_primary' => true,
+        ]);
+
+        // The final supplier can be switched at any time, even while approved.
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierB->id])
+            ->assertOk()
+            ->assertJsonPath('inquiry.status', 'approved');
+
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierB->id,
+            'is_primary' => true,
+        ]);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierA->id,
+            'is_primary' => false,
+        ]);
     }
 
     public function test_reject_all_then_reapply_pricing(): void
@@ -390,7 +427,7 @@ class InquiryFlowTest extends TestCase
         $this->assertSame('1405/06/15', JalaliDate::toJalali($stored->price_ttl, 'Y/m/d'));
     }
 
-    public function test_modifying_picked_supplier_price_keeps_approved_and_keeps_history(): void
+    public function test_modifying_picked_supplier_price_regresses_to_pending_and_updates_single_quote(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -403,14 +440,20 @@ class InquiryFlowTest extends TestCase
         $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
 
-        // A new quote is appended (history) and the inquiry stays approved.
+        // Editing the picked supplier's price reopens step 3 (pending) and the
+        // single quote row is overwritten (no history).
         $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 95000))->assertOk();
 
-        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
-        $this->assertSame(2, SupplierQuote::where('product_id', $product->id)->count());
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'pending']);
+        $this->assertSame(1, SupplierQuote::where('product_id', $product->id)->count());
+        $this->assertDatabaseHas('supplier_quotes', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'offered_price' => 95000,
+        ]);
     }
 
-    public function test_modifying_non_picked_supplier_keeps_approved(): void
+    public function test_modifying_non_picked_supplier_regresses_to_pending(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -425,14 +468,14 @@ class InquiryFlowTest extends TestCase
         $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
 
-        // Changing the non-picked supplier's price does not affect the approval
+        // Any pricing change reopens step 3, even for a non-picked supplier.
         $this->putJson($this->pricingUrl($inquiry, $supplierB), $this->pricingPayload($uom, 130000))->assertOk();
 
-        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'pending']);
         $this->assertDatabaseHas('product_supplier', [
             'product_id' => $product->id,
             'supplier_id' => $supplierA->id,
-            'is_primary' => true,
+            'is_primary' => false,
         ]);
     }
 
@@ -451,11 +494,11 @@ class InquiryFlowTest extends TestCase
         $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
 
-        // Remove the picked supplier -> remaining supplier is priced -> review
+        // Remove the picked supplier -> approval invalidated -> pending
         $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
             'supplier_ids' => [$supplierB->id],
         ])->assertOk()
-            ->assertJsonPath('inquiry.status', 'review');
+            ->assertJsonPath('inquiry.status', 'pending');
 
         $this->assertDatabaseMissing('product_supplier', ['product_id' => $product->id, 'supplier_id' => $supplierA->id]);
     }
@@ -470,14 +513,14 @@ class InquiryFlowTest extends TestCase
         $uom = $this->makeUom();
         $inquiry = $this->makeInquiry($product, [$supplierA->id]);
 
-        // Move to pricing
+        // Move to review (single supplier priced)
         $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom))->assertOk();
 
-        // Adding another supplier while a quote exists advances to review
+        // Adding another supplier reopens the pricing step -> pending
         $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
             'supplier_ids' => [$supplierA->id, $supplierB->id],
         ])->assertOk()
-            ->assertJsonPath('inquiry.status', 'review')
+            ->assertJsonPath('inquiry.status', 'pending')
             ->assertJsonCount(2, 'inquiry.inquiry_suppliers');
     }
 }

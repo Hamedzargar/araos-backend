@@ -17,8 +17,8 @@ use Illuminate\Support\Facades\DB;
 class SaveSupplierQuoteAction
 {
     /**
-     * Record a supplier's quote for a variation. A new row is inserted every
-     * time (history); the newest row per supplier is the effective quote.
+     * Record a supplier's current answer for a variation. There is exactly one
+     * quote row per (variation, supplier); saving overwrites it.
      *
      * @param  array{can_supply:bool, offered_price?:float|null, unit_of_measure_id?:int|null, lead_time_ranges?:array<int, array{max_quantity?:int|null, normal_days:int, vip_days:int}>|null, price_ttl?:string|null, notes?:string|null, not_suppliable_reason?:string|null}  $data
      */
@@ -26,19 +26,26 @@ class SaveSupplierQuoteAction
     {
         return DB::transaction(function () use ($inquiry, $supplier, $data) {
             $canSupply = (bool) $data['can_supply'];
+            $product = $inquiry->product;
 
-            $quote = SupplierQuote::create([
-                'product_id' => $inquiry->product_id,
-                'supplier_id' => $supplier->getKey(),
-                'can_supply' => $canSupply,
-                'offered_price' => $canSupply ? ($data['offered_price'] ?? null) : null,
-                'unit_of_measure_id' => $canSupply ? ($data['unit_of_measure_id'] ?? null) : null,
-                'price_ttl' => $canSupply ? $this->parsePriceTtl($data['price_ttl'] ?? null) : null,
-                'notes' => $data['notes'] ?? null,
-                'not_suppliable_reason' => $canSupply ? null : ($data['not_suppliable_reason'] ?? null),
-                'submitted_at' => now(),
-                'created_by' => auth('admin-api')->id(),
-            ]);
+            $quote = SupplierQuote::updateOrCreate(
+                [
+                    'product_id' => $inquiry->product_id,
+                    'supplier_id' => $supplier->getKey(),
+                ],
+                [
+                    'can_supply' => $canSupply,
+                    'offered_price' => $canSupply ? ($data['offered_price'] ?? null) : null,
+                    'unit_of_measure_id' => $canSupply ? ($data['unit_of_measure_id'] ?? null) : null,
+                    'price_ttl' => $canSupply ? $this->parsePriceTtl($data['price_ttl'] ?? null) : null,
+                    'notes' => $data['notes'] ?? null,
+                    'not_suppliable_reason' => $canSupply ? null : ($data['not_suppliable_reason'] ?? null),
+                    'submitted_at' => now(),
+                    'created_by' => auth('admin-api')->id(),
+                ]
+            );
+
+            $quote->leadTimes()->delete();
 
             foreach ($data['lead_time_ranges'] ?? [] as $range) {
                 $quote->leadTimes()->create([
@@ -49,10 +56,24 @@ class SaveSupplierQuoteAction
             }
 
             if ($canSupply && ($data['offered_price'] ?? null) !== null) {
-                $this->reflectQuote($inquiry->product, $supplier, (float) $data['offered_price']);
+                $this->reflectQuote($product, $supplier, (float) $data['offered_price']);
             }
 
-            $this->recomputeStatus($inquiry);
+            // Merged concept: the pivot flag mirrors the supplier's answer.
+            if ($product) {
+                $product->suppliers()->updateExistingPivot($supplier->getKey(), [
+                    'inquiries_enabled' => $canSupply,
+                ]);
+            }
+
+            $regress = in_array($inquiry->status->value, [
+                InquiryStatus::Review->value,
+                InquiryStatus::Approved->value,
+            ]);
+
+            if ($product) {
+                (new SyncInquiryStatusAction)->execute($product, $regress);
+            }
 
             return $quote->load('leadTimes', 'unitOfMeasure');
         });
@@ -101,20 +122,5 @@ class SaveSupplierQuoteAction
                     (new RecalculateBundlePriceAction)->execute($bundle);
                 }
             });
-    }
-
-    /**
-     * Advance the inquiry out of supplier_assignment once a quote exists,
-     * unless a main supplier is already chosen (approved).
-     */
-    protected function recomputeStatus(Inquiry $inquiry): void
-    {
-        if ($inquiry->status->value === InquiryStatus::Approved->value) {
-            return;
-        }
-
-        if ($inquiry->status->value === InquiryStatus::SupplierAssignment->value) {
-            $inquiry->update(['status' => InquiryStatus::Pricing->value]);
-        }
     }
 }

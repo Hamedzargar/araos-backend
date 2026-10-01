@@ -2,7 +2,9 @@
 
 namespace App\Actions\Inquiry;
 
+use App\Enums\InquiryStatus;
 use App\Models\Admin;
+use App\Models\Inquiry;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Notifications\SupplierOptInNotification;
@@ -12,11 +14,9 @@ use Illuminate\Support\Facades\DB;
 class UpdateSupplierInquiryPreferenceAction
 {
     /**
-     * Toggle auto-inquiry generation for a product+supplier pair.
-     *
-     * Disabling suppresses auto-inquiry generation and supplier debt notes.
-     * Re-enabling notifies the Product Manager with candidate bundles for
-     * reactivation.
+     * Toggle the merged "can supply / inquiry enabled" flag for a product+supplier
+     * pair. Disabling suppresses auto-inquiry generation and supplier debt notes.
+     * Re-enabling notifies the Product Manager with candidate bundles.
      */
     public function execute(Product $product, Supplier $supplier, bool $enabled): void
     {
@@ -30,9 +30,19 @@ class UpdateSupplierInquiryPreferenceAction
 
             $product->suppliers()->updateExistingPivot($supplier->getKey(), $attributes);
 
-            if (! $enabled) {
-                (new SyncInquiryStatusAction)->execute($product);
-            }
+            $inquiry = Inquiry::where('product_id', $product->getKey())
+                ->whereNotIn('status', [
+                    InquiryStatus::Cancelled->value,
+                    InquiryStatus::Expired->value,
+                ])
+                ->first();
+
+            $regress = $inquiry && in_array($inquiry->status->value, [
+                InquiryStatus::Review->value,
+                InquiryStatus::Approved->value,
+            ]);
+
+            (new SyncInquiryStatusAction)->execute($product, $regress);
 
             $notification = $enabled
                 ? new SupplierOptInNotification($product, $supplier)

@@ -60,16 +60,28 @@ class Inquiry extends Model
     /**
      * Purchase checklist derived from the variation's sourcing state.
      * Each step reports `done` plus a status of done|current|pending|rejected.
+     *
+     * The pricing step completes only once every assigned supplier has answered
+     * (a quote, or can_supply = false / disabled) and at least one can supply.
      */
     public function checklist(): array
     {
         $product = $this->product;
 
-        $hasSuppliers = $product
-            ? $product->suppliers()->wherePivot('inquiries_enabled', true)->exists()
-            : false;
+        $suppliers = $product ? $product->suppliers : collect();
+        $quotes = $product ? $product->latestQuotes()->keyBy('supplier_id') : collect();
 
-        $hasPrice = $product ? $product->lowestValidPrice() !== null : false;
+        $hasSuppliers = $suppliers->isNotEmpty();
+
+        $resolved = $hasSuppliers && $suppliers->every(fn ($supplier) => ! $supplier->pivot->inquiries_enabled
+            || $quotes->has($supplier->id));
+
+        $priced = $suppliers->contains(fn ($supplier) => $supplier->pivot->inquiries_enabled
+            && ($quote = $quotes->get($supplier->id))
+            && $quote->can_supply
+            && $quote->offered_price !== null);
+
+        $pricingDone = $resolved && $priced;
 
         $approved = $this->status->value === InquiryStatus::Approved->value;
         $rejected = $this->status->value === InquiryStatus::Rejected->value;
@@ -82,13 +94,13 @@ class Inquiry extends Model
             ],
             [
                 'key' => 'pricing',
-                'done' => $hasPrice,
-                'status' => $rejected ? 'rejected' : ($hasPrice ? 'done' : ($hasSuppliers ? 'current' : 'pending')),
+                'done' => $pricingDone,
+                'status' => $rejected ? 'rejected' : ($pricingDone ? 'done' : ($hasSuppliers ? 'current' : 'pending')),
             ],
             [
                 'key' => 'approval',
                 'done' => $approved,
-                'status' => $approved ? 'done' : ($rejected ? 'rejected' : ($hasPrice ? 'current' : 'pending')),
+                'status' => $approved ? 'done' : ($rejected ? 'rejected' : ($pricingDone ? 'current' : 'pending')),
             ],
         ];
 

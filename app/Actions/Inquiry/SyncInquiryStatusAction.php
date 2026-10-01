@@ -5,50 +5,109 @@ namespace App\Actions\Inquiry;
 use App\Enums\InquiryStatus;
 use App\Models\Inquiry;
 use App\Models\Product;
+use Illuminate\Support\Facades\DB;
 
 class SyncInquiryStatusAction
 {
     /**
-     * Re-derive the open/approved inquiry status from the variation's sourcing
-     * state. Used after supplier assignment or a supplier's opt-out.
+     * Re-derive the inquiry status from the variation's sourcing state.
      *
-     *   main supplier set        -> approved
-     *   no eligible suppliers    -> supplier_assignment
-     *   quote present, no main   -> review
-     *   suppliers, no quote      -> pricing
+     * `product_supplier.inquiries_enabled` is the merged "can supply" flag: it
+     * mirrors the supplier's quote answer, so a supplier counts as declined when
+     * it is disabled or when its single quote says can_supply = false.
+     *
+     *   no suppliers attached          -> supplier_assignment
+     *   every supplier declined        -> rejected
+     *   any supplier without a quote   -> pricing
+     *   all resolved, a valid primary  -> approved
+     *   all resolved, no primary       -> review
+     *
+     * When $regress is true a change reopened an already-completed step, so the
+     * inquiry is parked in `pending` until that step is completed again.
      */
-    public function execute(Product $product): void
+    public function execute(Product $product, bool $regress = false): void
     {
-        $inquiry = Inquiry::where('product_id', $product->getKey())
-            ->whereNotIn('status', [
-                InquiryStatus::Rejected->value,
-                InquiryStatus::Cancelled->value,
-                InquiryStatus::Expired->value,
-            ])
-            ->first();
+        $inquiry = $this->openInquiry($product);
 
         if (! $inquiry) {
             return;
         }
 
-        if ($product->suppliers()->wherePivot('is_primary', true)->exists()) {
-            if ($inquiry->status->value !== InquiryStatus::Approved->value) {
-                $inquiry->update(['status' => InquiryStatus::Approved->value]);
-            }
+        $derived = $this->derive($product);
+
+        if ($derived === InquiryStatus::Rejected) {
+            $this->clearPrimary($product);
+            $inquiry->update(['status' => InquiryStatus::Rejected->value]);
 
             return;
         }
 
-        if (! $product->suppliers()->wherePivot('inquiries_enabled', true)->exists()) {
-            $inquiry->update(['status' => InquiryStatus::SupplierAssignment->value]);
+        if ($regress) {
+            $this->clearPrimary($product);
+            $inquiry->update(['status' => InquiryStatus::Pending->value]);
 
             return;
         }
 
-        $inquiry->update([
-            'status' => $product->lowestValidPrice() !== null
-                ? InquiryStatus::Review->value
-                : InquiryStatus::Pricing->value,
-        ]);
+        if ($derived !== InquiryStatus::Approved) {
+            $this->clearPrimary($product);
+        }
+
+        $inquiry->update(['status' => $derived->value]);
+    }
+
+    /**
+     * Pure derivation of the status implied by the current sourcing data.
+     */
+    public function derive(Product $product): InquiryStatus
+    {
+        $suppliers = $product->suppliers;
+        $quotes = $product->latestQuotes()->keyBy('supplier_id');
+
+        if ($suppliers->isEmpty()) {
+            return InquiryStatus::SupplierAssignment;
+        }
+
+        $declined = fn ($supplier) => ! $supplier->pivot->inquiries_enabled
+            || (($quote = $quotes->get($supplier->id)) && ! $quote->can_supply);
+
+        $resolved = fn ($supplier) => ! $supplier->pivot->inquiries_enabled
+            || $quotes->has($supplier->id);
+
+        if ($suppliers->every($declined)) {
+            return InquiryStatus::Rejected;
+        }
+
+        if (! $suppliers->every($resolved)) {
+            return InquiryStatus::Pricing;
+        }
+
+        $primary = $suppliers->first(fn ($supplier) => (bool) $supplier->pivot->is_primary);
+
+        $primaryValid = $primary
+            && $primary->pivot->inquiries_enabled
+            && ($quote = $quotes->get($primary->id))
+            && $quote->can_supply
+            && $quote->offered_price !== null;
+
+        return $primaryValid ? InquiryStatus::Approved : InquiryStatus::Review;
+    }
+
+    protected function openInquiry(Product $product): ?Inquiry
+    {
+        return Inquiry::where('product_id', $product->getKey())
+            ->whereNotIn('status', [
+                InquiryStatus::Cancelled->value,
+                InquiryStatus::Expired->value,
+            ])
+            ->first();
+    }
+
+    protected function clearPrimary(Product $product): void
+    {
+        DB::table('product_supplier')
+            ->where('product_id', $product->getKey())
+            ->where('is_primary', true)
+            ->update(['is_primary' => false]);
     }
 }

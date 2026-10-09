@@ -12,21 +12,30 @@ class GenerateBundleInquiryAction
     /**
      * Ensure the variation (product) has an open inquiry. Suppliers are not
      * attached here — they are linked to the variation and assigned explicitly.
+     *
+     * Re-adding a product whose inquiry was cancelled revives that inquiry with
+     * its existing data instead of creating a fresh one.
      */
     public function execute(Product $product): ?Inquiry
     {
         return DB::transaction(function () use ($product) {
-            // Skip when an open/active or approved inquiry already exists.
-            $existing = Inquiry::where('product_id', $product->getKey())
-                ->whereNotIn('status', [
-                    InquiryStatus::Rejected->value,
-                    InquiryStatus::Cancelled->value,
-                    InquiryStatus::Expired->value,
-                ])
-                ->first();
+            $existing = Inquiry::where('product_id', $product->getKey())->latest('id')->first();
 
             if ($existing) {
-                return $existing;
+                if ($existing->status->value === InquiryStatus::Cancelled->value) {
+                    $existing->update([
+                        'status' => (new SyncInquiryStatusAction)->derive($product)->value,
+                    ]);
+
+                    return $existing;
+                }
+
+                if (! in_array($existing->status->value, [
+                    InquiryStatus::Rejected->value,
+                    InquiryStatus::Expired->value,
+                ])) {
+                    return $existing;
+                }
             }
 
             return Inquiry::create([

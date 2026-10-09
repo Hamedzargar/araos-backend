@@ -72,6 +72,9 @@ class SupplierSeeder extends Seeder
             $workAreaNames = $data['work_areas'] ?? [];
             unset($data['work_areas']);
 
+            // Seeded suppliers are approved so they can be assigned to inquiries.
+            $data['status'] = SupplierStatus::Approved->value;
+
             $supplier = Supplier::updateOrCreate(['email' => $data['email']], $data);
 
             // Reload DB defaults (e.g. status = pending_approval) into the model.

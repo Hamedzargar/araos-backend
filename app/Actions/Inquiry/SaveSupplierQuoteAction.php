@@ -10,6 +10,7 @@ use App\Models\Inquiry;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
+use App\Support\ExchangeRate;
 use App\Support\JalaliDate;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,11 @@ class SaveSupplierQuoteAction
             $canSupply = (bool) $data['can_supply'];
             $product = $inquiry->product;
 
+            // Only a change to the chosen (primary) supplier reopens approval.
+            $isPrimary = $product
+                ? $product->suppliers()->whereKey($supplier->getKey())->wherePivot('is_primary', true)->exists()
+                : false;
+
             $quote = SupplierQuote::updateOrCreate(
                 [
                     'product_id' => $inquiry->product_id,
@@ -36,6 +42,9 @@ class SaveSupplierQuoteAction
                 [
                     'can_supply' => $canSupply,
                     'offered_price' => $canSupply ? ($data['offered_price'] ?? null) : null,
+                    'offered_price_dollar' => $canSupply
+                        ? ExchangeRate::tomanToDollar($data['offered_price'] ?? null)
+                        : null,
                     'unit_of_measure_id' => $canSupply ? ($data['unit_of_measure_id'] ?? null) : null,
                     'price_ttl' => $canSupply ? $this->parsePriceTtl($data['price_ttl'] ?? null) : null,
                     'notes' => $data['notes'] ?? null,
@@ -57,6 +66,13 @@ class SaveSupplierQuoteAction
 
             if ($canSupply && ($data['offered_price'] ?? null) !== null) {
                 $this->reflectQuote($product, $supplier, (float) $data['offered_price']);
+            } elseif ($product) {
+                // Supplier cannot supply: drop the cached quote from the pivot.
+                $product->suppliers()->updateExistingPivot($supplier->getKey(), [
+                    'last_quoted_price' => null,
+                    'last_quoted_price_dollar' => null,
+                    'last_quoted_at' => null,
+                ]);
             }
 
             // Merged concept: the pivot flag mirrors the supplier's answer.
@@ -66,7 +82,7 @@ class SaveSupplierQuoteAction
                 ]);
             }
 
-            $regress = in_array($inquiry->status->value, [
+            $regress = $isPrimary && in_array($inquiry->status->value, [
                 InquiryStatus::Review->value,
                 InquiryStatus::Approved->value,
             ]);
@@ -74,6 +90,9 @@ class SaveSupplierQuoteAction
             if ($product) {
                 (new SyncInquiryStatusAction)->execute($product, $regress);
             }
+
+            // Supply changed -> the sale side must review again.
+            $inquiry->update(['need_sale_review' => true]);
 
             return $quote->load('leadTimes', 'unitOfMeasure');
         });
@@ -109,6 +128,7 @@ class SaveSupplierQuoteAction
 
         $product->suppliers()->updateExistingPivot($supplier->getKey(), [
             'last_quoted_price' => $offeredPrice,
+            'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($offeredPrice),
             'last_quoted_at' => now(),
         ]);
 

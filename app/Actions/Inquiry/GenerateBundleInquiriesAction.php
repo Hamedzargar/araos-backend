@@ -56,11 +56,9 @@ class GenerateBundleInquiriesAction
             }
         }
 
-        // Brandings — only customizable variations.
-        foreach ($bundle->brandings()->with('product.parent')->get() as $branding) {
-            if ($branding->product?->resolveIsCustomizable()) {
-                $ids[] = $branding->product_id;
-            }
+        // Brandings — every branding product.
+        foreach ($bundle->brandings()->pluck('product_id') as $productId) {
+            $ids[] = (int) $productId;
         }
 
         return array_values(array_unique($ids));

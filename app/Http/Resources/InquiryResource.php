@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -17,15 +18,19 @@ class InquiryResource extends JsonResource
             'request_code' => $this->request_code,
             'status' => $this->status->value,
             'currency' => $this->currency,
+            'sale_price_toman' => $this->sale_price_toman !== null ? (float) $this->sale_price_toman : null,
+            'sale_price_dollar' => $this->sale_price_dollar !== null ? (float) $this->sale_price_dollar : null,
+            'sale_price_set_at' => JalaliDate::toJalaliDateTime($this->sale_price_set_at),
+            'need_sale_review' => (bool) $this->need_sale_review,
             'requested_by' => $this->whenLoaded('requestedBy'),
             'notes' => $this->notes,
             'rejection_reason_id' => $this->rejection_reason_id,
             'rejection_reason_title' => $this->rejection_reason_title,
             'rejection_notes' => $this->rejection_notes,
-            'submitted_at' => $this->submitted_at,
+            'submitted_at' => JalaliDate::toJalaliDateTime($this->submitted_at),
             'inquiry_suppliers' => $this->whenLoaded('product', fn () => $this->derivedSuppliers()),
             'checklist' => $this->whenLoaded('product', fn () => $this->checklist()),
-            'created_at' => $this->created_at,
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];
     }
 
@@ -62,7 +67,7 @@ class InquiryResource extends JsonResource
                 'rejection_reason_id' => $this->rejection_reason_id,
                 'rejection_reason_title' => $this->rejection_reason_title,
                 'rejection_notes' => $this->rejection_notes,
-                'submitted_at' => $quote?->submitted_at,
+                'submitted_at' => JalaliDate::toJalaliDateTime($quote?->submitted_at),
             ];
         })->values()->all();
     }

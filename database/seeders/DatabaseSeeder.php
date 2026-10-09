@@ -22,13 +22,10 @@ class DatabaseSeeder extends Seeder
             BundleCategorySeeder::class,
             BrandSeeder::class,
             ColorSeeder::class,
-            ProductTagSeeder::class,
             BundleTagSeeder::class,
-            ProductBadgeSeeder::class,
             BundleBadgeSeeder::class,
             SupplierSeeder::class,
             OperationSeeder::class,
-            ExtraFeeSeeder::class,
             RejectionReasonSeeder::class,
 
             // Products & Bundles (always seeded - minimal data)

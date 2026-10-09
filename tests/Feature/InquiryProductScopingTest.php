@@ -266,4 +266,33 @@ class InquiryProductScopingTest extends TestCase
             'is_primary' => false,
         ]);
     }
+
+    public function test_non_main_supplier_opt_out_keeps_inquiry_approved(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeVariation();
+        $supplierA = $this->makeSupplier('Supplier A');
+        $supplierB = $this->makeSupplier('Supplier B');
+        $uom = UnitOfMeasure::create(['name' => 'Count', 'symbol' => 'تعداد']);
+        $inquiry = $this->makeInquiry($product, [$supplierA->id, $supplierB->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplierB), $this->pricingPayload($uom, 120000))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
+
+        // A non-main supplier opting out leaves the approval and chosen supplier intact.
+        $this->postJson("/admin/products/{$product->id}/supplier-inquiry-preference", [
+            'supplier_id' => $supplierB->id,
+            'inquiries_enabled' => false,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierA->id,
+            'is_primary' => true,
+        ]);
+    }
 }

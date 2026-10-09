@@ -36,6 +36,10 @@ return new class extends Migration
 
             $table->timestamp('submitted_at')->nullable();
 
+            // Set when the supply side changes (price or chosen supplier) and
+            // cleared once the sale team updates the sale price.
+            $table->boolean('need_sale_review')->default(false);
+
             $table->timestamps();
 
             $table->index(['product_id', 'status']);
@@ -75,7 +79,7 @@ return new class extends Migration
         Schema::create('bundle_price_history', function (Blueprint $table) {
             $table->id();
             $table->foreignId('bundle_id')->constrained('bundles')->cascadeOnDelete();
-            $table->decimal('price', 14, 2);
+            $table->decimal('price', 14, 2)->nullable();
             $table->string('currency', 3)->default('IRT');
             $table->jsonb('snapshot')->nullable();
             $table->string('reason')->nullable();

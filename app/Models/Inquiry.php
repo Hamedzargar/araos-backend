@@ -24,6 +24,11 @@ use Illuminate\Support\Str;
     'rejection_reason_title',
     'rejection_notes',
     'submitted_at',
+    'sale_price_toman',
+    'sale_price_dollar',
+    'sale_price_set_at',
+    'sale_price_set_by',
+    'need_sale_review',
 ])]
 class Inquiry extends Model
 {
@@ -33,6 +38,10 @@ class Inquiry extends Model
         'is_manual' => 'boolean',
         'status' => InquiryStatus::class,
         'submitted_at' => 'datetime',
+        'sale_price_toman' => 'decimal:2',
+        'sale_price_dollar' => 'decimal:2',
+        'sale_price_set_at' => 'datetime',
+        'need_sale_review' => 'boolean',
     ];
 
     public function product(): BelongsTo

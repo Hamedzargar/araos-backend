@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Bundle\ArchiveBundleAction;
 use App\Actions\Bundle\CreateBundleAction;
+use App\Actions\Bundle\DeleteBundleAction;
 use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Actions\Bundle\UpdateBundleAction;
 use App\Http\Controllers\Controller;
@@ -26,11 +27,11 @@ class BundleController extends Controller
         $this->authorize('viewAny', Bundle::class);
 
         $bundles = $this->scopeFor(Bundle::query(), Bundle::class)
-            ->with(['category', 'tags', 'badges', 'extraFees'])
+            ->with(['category', 'tags', 'badges'])
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
             ->when($request->filled('category_id'), fn ($q) => $q->where('category_id', $request->category_id))
-            ->when($request->boolean('in_stock_only'), fn ($q) => $q->where('out_of_stock', false))
-            ->when($request->boolean('archived'), fn ($q) => $q->where('is_archived', true), fn ($q) => $q->where('is_archived', false))
+            ->when($request->boolean('in_stock_only'), fn ($q) => $q->where('is_sellable', true))
+            ->when($request->filled('archived'), fn ($q) => $q->where('is_archived', $request->boolean('archived')))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
@@ -74,7 +75,6 @@ class BundleController extends Controller
             'category',
             'tags',
             'badges',
-            'extraFees',
             'priceHistory',
             'bomItems.product.unitOfMeasure',
             'bomItems.children.product.unitOfMeasure',
@@ -116,7 +116,7 @@ class BundleController extends Controller
     {
         $this->authorize('delete', $bundle);
 
-        $bundle->delete();
+        (new DeleteBundleAction)->execute($bundle);
 
         return response()->json(['message' => 'باندل حذف شد']);
     }
@@ -151,7 +151,6 @@ class BundleController extends Controller
                 'category',
                 'tags',
                 'badges',
-                'extraFees',
                 'priceHistory',
                 'bomItems.product.unitOfMeasure',
                 'brandings.product.unitOfMeasure',

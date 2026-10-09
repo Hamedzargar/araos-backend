@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Models\UnitOfMeasure;
+use App\Support\ExchangeRate;
 use Illuminate\Database\Seeder;
 
 class ProductSeeder extends Seeder
@@ -231,7 +232,6 @@ class ProductSeeder extends Seeder
                 'is_active' => $parent->is_active,
                 'parent_id' => $parent->getKey(),
                 'color_id' => Color::where('name', $variation['color'])->value('id'),
-                'category_id' => $parent->category_id,
                 'brand_id' => $parent->brand_id,
                 'unit_of_measure_id' => $parent->unit_of_measure_id,
             ]);
@@ -251,15 +251,24 @@ class ProductSeeder extends Seeder
             if ($info['quoted_price'] !== null) {
                 $variationProduct->suppliers()->updateExistingPivot($supplier->getKey(), [
                     'last_quoted_price' => $info['quoted_price'],
+                    'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($info['quoted_price']),
                     'last_quoted_at' => now(),
                 ]);
 
-                SupplierQuote::create([
+                $quote = SupplierQuote::create([
                     'product_id' => $variationProduct->getKey(),
                     'supplier_id' => $supplier->getKey(),
                     'can_supply' => true,
                     'offered_price' => $info['quoted_price'],
+                    'offered_price_dollar' => ExchangeRate::tomanToDollar($info['quoted_price']),
+                    'price_ttl' => now()->addDays(30),
                     'submitted_at' => now(),
+                ]);
+
+                $quote->leadTimes()->create([
+                    'max_quantity' => 100,
+                    'normal_days' => 7,
+                    'vip_days' => 3,
                 ]);
 
                 Inquiry::create([
@@ -268,6 +277,8 @@ class ProductSeeder extends Seeder
                     'request_code' => Inquiry::generateRequestCode(),
                     'status' => InquiryStatus::Approved->value,
                     'currency' => 'IRT',
+                    // Supply is priced but sale has not reviewed yet.
+                    'need_sale_review' => true,
                 ]);
             }
         }

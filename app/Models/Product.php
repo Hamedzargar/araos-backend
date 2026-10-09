@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 use Spatie\MediaLibrary\HasMedia;
@@ -240,11 +241,49 @@ class Product extends Model implements HasMedia
     }
 
     /**
+     * Category is product-scoped: variations always inherit the root parent's
+     * category and ignore any category stored on the variation itself.
+     */
+    public function resolvedCategory(): ?Category
+    {
+        if ($this->parent_id === null) {
+            return $this->category;
+        }
+
+        return $this->rootParent()?->category;
+    }
+
+    /**
+     * Featured image is product-scoped: variations always use the root parent's
+     * featured image and ignore any media stored on the variation itself.
+     */
+    public function resolvedFeaturedImageUrl(): ?string
+    {
+        $url = $this->rootParent()?->getFirstMediaUrl('featured_image');
+
+        return $url !== null && $url !== '' ? $url : null;
+    }
+
+    public function resolvedFeaturedImageId(): ?int
+    {
+        return $this->rootParent()?->getFirstMedia('featured_image')?->getKey();
+    }
+
+    /**
+     * Auto-generated SKU: ap-{parent_id or own id}-{id}.
+     * Parents use their own id as the parent segment (e.g. ap-5-5).
+     */
+    public function generateSku(): string
+    {
+        return 'ap-'.($this->parent_id ?? $this->getKey()).'-'.$this->getKey();
+    }
+
+    /**
      * Human-readable category breadcrumb, e.g. "ظروف و آشپزخانه / ماگ".
      */
     public function categoryPath(): ?string
     {
-        $category = $this->category;
+        $category = $this->resolvedCategory();
 
         if (! $category) {
             return null;
@@ -291,27 +330,17 @@ class Product extends Model implements HasMedia
         return $this->belongsTo(UnitOfMeasure::class, 'material_uom_id');
     }
 
-    public function tags(): BelongsToMany
-    {
-        return $this->belongsToMany(ProductTag::class, 'product_product_tag');
-    }
-
-    public function badges(): BelongsToMany
-    {
-        return $this->belongsToMany(ProductBadge::class, 'product_product_badge');
-    }
-
     public function suppliers(): BelongsToMany
     {
         return $this->belongsToMany(Supplier::class, 'product_supplier')
-            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_at')
+            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_price_dollar', 'last_quoted_at')
             ->withTimestamps();
     }
 
     public function primarySupplier(): BelongsToMany
     {
         return $this->belongsToMany(Supplier::class, 'product_supplier')
-            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_at')
+            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_price_dollar', 'last_quoted_at')
             ->wherePivot('is_primary', true);
     }
 
@@ -403,6 +432,56 @@ class Product extends Model implements HasMedia
     }
 
     /**
+     * Lowest valid quoted price in dollars (calculation source).
+     */
+    public function lowestValidPriceDollar(): ?float
+    {
+        $enabledIds = $this->enabledSupplierIds();
+
+        return $this->latestQuotes()
+            ->filter(fn (SupplierQuote $quote) => $enabledIds->contains($quote->supplier_id)
+                && $quote->offered_price_dollar !== null)
+            ->min(fn (SupplierQuote $quote) => (float) $quote->offered_price_dollar);
+    }
+
+    /**
+     * Supply price used for bundle pricing: the chosen (primary) supplier's
+     * cached dollar quote. Null when no supplier has been chosen.
+     */
+    public function supplyPriceDollar(): ?float
+    {
+        $primary = $this->primarySupplier()->first();
+
+        if ($primary
+            && $primary->pivot->inquiries_enabled
+            && $primary->pivot->last_quoted_price_dollar !== null) {
+            return (float) $primary->pivot->last_quoted_price_dollar;
+        }
+
+        return null;
+    }
+
+    /**
+     * Sale price (dollars) set by the sale team on the product's latest inquiry.
+     */
+    public function salePriceDollar(): ?float
+    {
+        $inquiry = $this->latestInquiry;
+
+        return $inquiry?->sale_price_dollar !== null
+            ? (float) $inquiry->sale_price_dollar
+            : null;
+    }
+
+    /**
+     * The most recent inquiry for this variation (sale pricing lives here).
+     */
+    public function latestInquiry(): HasOne
+    {
+        return $this->hasOne(Inquiry::class)->latestOfMany();
+    }
+
+    /**
      * Minimum normal lead time among valid supplier quotes.
      */
     public function minimumLeadTime(): ?int
@@ -414,6 +493,31 @@ class Product extends Model implements HasMedia
             ->flatMap(fn (SupplierQuote $quote) => $quote->leadTimes)
             ->filter(fn (SupplierQuoteLeadTime $leadTime) => $leadTime->normal_days !== null)
             ->min(fn (SupplierQuoteLeadTime $leadTime) => (int) $leadTime->normal_days);
+    }
+
+    /**
+     * Lead time of the chosen (primary) supplier. Null when no supplier is
+     * chosen.
+     */
+    public function chosenLeadTime(): ?int
+    {
+        $primary = $this->primarySupplier()->first();
+
+        if ($primary && $primary->pivot->inquiries_enabled) {
+            $quote = $this->latestQuotes()->firstWhere('supplier_id', $primary->getKey());
+
+            if ($quote) {
+                $leadTime = $quote->leadTimes
+                    ->filter(fn (SupplierQuoteLeadTime $leadTime) => $leadTime->normal_days !== null)
+                    ->min(fn (SupplierQuoteLeadTime $leadTime) => (int) $leadTime->normal_days);
+
+                if ($leadTime !== null) {
+                    return (int) $leadTime;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

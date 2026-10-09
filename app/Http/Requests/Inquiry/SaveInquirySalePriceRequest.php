@@ -1,10 +1,10 @@
 <?php
 
-namespace App\Http\Requests\ProductTag;
+namespace App\Http\Requests\Inquiry;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-class UpdateProductTagRequest extends FormRequest
+class SaveInquirySalePriceRequest extends FormRequest
 {
     public function authorize(): bool
     {
@@ -14,7 +14,7 @@ class UpdateProductTagRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'price_toman' => ['required', 'numeric', 'min:0'],
         ];
     }
 }

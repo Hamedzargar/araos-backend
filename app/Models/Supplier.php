@@ -94,7 +94,7 @@ class Supplier extends Model implements Approvable
     public function connectedGoods(): BelongsToMany
     {
         return $this->belongsToMany(Product::class, 'product_supplier', 'supplier_id', 'product_id')
-            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_at')
+            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_price_dollar', 'last_quoted_at')
             ->withTimestamps();
     }
 

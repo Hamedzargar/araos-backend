@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'supplier_id',
     'can_supply',
     'offered_price',
+    'offered_price_dollar',
     'unit_of_measure_id',
     'price_ttl',
     'notes',
@@ -27,6 +28,7 @@ class SupplierQuote extends Model
     protected $casts = [
         'can_supply' => 'boolean',
         'offered_price' => 'decimal:2',
+        'offered_price_dollar' => 'decimal:2',
         'price_ttl' => 'datetime',
         'submitted_at' => 'datetime',
     ];

@@ -11,6 +11,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\UnitOfMeasure;
+use App\Support\ExchangeRate;
 use Illuminate\Database\Seeder;
 
 class DemoCatalogSeeder extends Seeder
@@ -119,7 +120,6 @@ class DemoCatalogSeeder extends Seeder
                 'product_type' => $product->product_type->value,
                 'parent_id' => $product->getKey(),
                 'is_active' => true,
-                'category_id' => $product->category_id,
                 'brand_id' => $product->brand_id,
                 'unit_of_measure_id' => $product->unit_of_measure_id,
             ]);
@@ -174,6 +174,7 @@ class DemoCatalogSeeder extends Seeder
 
             $product->suppliers()->updateExistingPivot($primarySupplier->getKey(), [
                 'last_quoted_price' => 100000 + ($index * 50000),
+                'last_quoted_price_dollar' => ExchangeRate::tomanToDollar(100000 + ($index * 50000)),
                 'last_quoted_at' => now(),
             ]);
         }

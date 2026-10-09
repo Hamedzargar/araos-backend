@@ -47,10 +47,15 @@ return new class extends Migration
 
             $table->boolean('is_active')->default(true);
             $table->boolean('is_archived')->default(false);
-            $table->boolean('out_of_stock')->default(false);
+            $table->boolean('is_sellable')->default(false);
 
             $table->unsignedInteger('minimum_order_quantity')->default(1);
             $table->unsignedInteger('unit_packing_time_min')->nullable();
+
+            // Operation / completion
+            $table->unsignedInteger('assemble_time')->nullable(); // minutes
+            $table->decimal('extra_fees', 8, 2)->nullable(); // percentage
+            $table->text('operation_description')->nullable();
 
             $table->decimal('price', 14, 2)->nullable();
             $table->timestamp('price_computed_at')->nullable();
@@ -101,30 +106,10 @@ return new class extends Migration
             $table->text('description')->nullable();
             $table->timestamps();
         });
-
-        Schema::create('extra_fees', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->enum('type', ['flat', 'percentage'])->default('flat');
-            $table->decimal('value', 14, 4)->default(0);
-            $table->boolean('is_active')->default(true);
-            $table->enum('visibility', ['public', 'private'])->default('public');
-            $table->timestamps();
-        });
-
-        Schema::create('bundle_extra_fee', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('bundle_id')->constrained('bundles')->cascadeOnDelete();
-            $table->foreignId('extra_fee_id')->constrained('extra_fees')->cascadeOnDelete();
-            $table->timestamps();
-            $table->unique(['bundle_id', 'extra_fee_id']);
-        });
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('bundle_extra_fee');
-        Schema::dropIfExists('extra_fees');
         Schema::dropIfExists('bundle_brandings');
         Schema::dropIfExists('bundle_bom_items');
         Schema::dropIfExists('bundle_bundle_badge');

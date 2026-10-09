@@ -69,42 +69,10 @@ return new class extends Migration
 
             $table->unique(['product_id', 'supplier_id']);
         });
-
-        Schema::create('product_tags', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->string('slug')->unique();
-            $table->timestamps();
-        });
-
-        Schema::create('product_badges', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->string('slug')->unique();
-            $table->string('color')->nullable();
-            $table->string('icon')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('product_product_tag', function (Blueprint $table) {
-            $table->foreignId('product_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('product_tag_id')->constrained('product_tags')->cascadeOnDelete();
-            $table->primary(['product_id', 'product_tag_id']);
-        });
-
-        Schema::create('product_product_badge', function (Blueprint $table) {
-            $table->foreignId('product_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('product_badge_id')->constrained('product_badges')->cascadeOnDelete();
-            $table->primary(['product_id', 'product_badge_id']);
-        });
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('product_product_badge');
-        Schema::dropIfExists('product_product_tag');
-        Schema::dropIfExists('product_badges');
-        Schema::dropIfExists('product_tags');
         Schema::dropIfExists('product_supplier');
         Schema::dropIfExists('products');
     }

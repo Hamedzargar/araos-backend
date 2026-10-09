@@ -50,7 +50,9 @@ class ProductResource extends JsonResource
             'metadata' => $this->resolveMetadata(),
             'last_price_updated_at' => $this->last_price_updated_at,
             'expiration_date' => $this->expiration_date,
-            'category' => new CategoryResource($this->whenLoaded('category')),
+            'category' => $this->resolvedCategory()
+                ? new CategoryResource($this->resolvedCategory())
+                : null,
             'category_path' => $this->categoryPath(),
             'brand' => new BrandResource($this->whenLoaded('brand')),
             'unit_of_measure' => new UnitOfMeasureResource($this->whenLoaded('unitOfMeasure')),
@@ -65,8 +67,6 @@ class ProductResource extends JsonResource
                     'is_active' => $variation->is_active,
                 ]);
             }),
-            'tags' => ProductTagResource::collection($this->whenLoaded('tags')),
-            'badges' => ProductBadgeResource::collection($this->whenLoaded('badges')),
             'suppliers' => $this->whenLoaded('suppliers', fn () => $this->suppliers->map(fn ($s) => [
                 ...(new SupplierResource($s))->toArray($request),
                 'is_primary' => (bool) $s->pivot->is_primary,
@@ -87,8 +87,8 @@ class ProductResource extends JsonResource
             'lowest_valid_price' => $this->lowestValidPrice(),
             'minimum_lead_time' => $this->minimumLeadTime(),
             'allow_inquiry' => $this->allowInquiry(),
-            'featured_image' => $this->getFirstMediaUrl('featured_image'),
-            'featured_image_id' => $this->getFirstMedia('featured_image')?->getKey(),
+            'featured_image' => $this->resolvedFeaturedImageUrl(),
+            'featured_image_id' => $this->resolvedFeaturedImageId(),
             'gallery' => $this->getMedia('gallery')->map(fn ($m) => [
                 'id' => $m->getKey(),
                 'url' => $m->getUrl(),

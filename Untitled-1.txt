@@ -1,0 +1,36 @@
+fields needed:
+full_name
+company_name
+contact_number
+input_channel (google,instagram ...)
+rating_score
+customer_level
+initial_note
+legal_name
+trade_name
+organization_type
+industry
+number_of_employees
+website
+
+addresses:
+address_title
+province
+city
+full_address
+postal_code
+phone
+is_default_address
+
+
+
+persons:
+full_name
+organizational_role
+phone
+email
+role_description
+is_primary_contact
+
+
+

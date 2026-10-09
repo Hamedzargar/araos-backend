@@ -2,9 +2,11 @@
 
 namespace App\Actions\Bundle;
 
+use App\Actions\Inquiry\DisableUnusedProductInquiriesAction;
 use App\Actions\Inquiry\GenerateBundleInquiriesAction;
 use App\Actions\Media\SyncBundleMediaAction;
 use App\Models\Bundle;
+use App\Support\BundleProductUsage;
 use App\Support\Slug;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -26,7 +28,6 @@ class UpdateBundleAction
         'moq',
         'is_active',
         'is_archived',
-        'out_of_stock',
         'minimum_order_quantity',
         'unit_packing_time_min',
         'price',
@@ -62,11 +63,10 @@ class UpdateBundleAction
                 $bundle->badges()->sync($data['bundle_badge_ids']);
             }
 
-            if (isset($data['extra_fee_ids'])) {
-                $bundle->extraFees()->sync($data['extra_fee_ids']);
-            }
-
             (new SyncBundleMediaAction)->execute($bundle, $data);
+
+            $usage = new BundleProductUsage;
+            $oldProductIds = $usage->usedProductIds($bundle);
 
             if (isset($data['bom'])) {
                 (new SyncBundleBomAction)->execute($bundle, $data['bom']);
@@ -78,12 +78,19 @@ class UpdateBundleAction
 
             (new RecalculateBundlePriceAction)->execute($bundle);
 
-            // New/changed BOM products get a supply inquiry (supplier_assignment).
-            if (isset($data['bom'])) {
+            // New/changed BOM or branding products get a supply inquiry.
+            if (isset($data['bom']) || isset($data['brandings'])) {
                 (new GenerateBundleInquiriesAction)->execute($bundle);
+
+                // Removed products lose their inquiry unless used by another bundle.
+                $newProductIds = $usage->usedProductIds($bundle);
+                (new DisableUnusedProductInquiriesAction)->execute(
+                    array_diff($oldProductIds, $newProductIds),
+                    $bundle->getKey()
+                );
             }
 
-            return $bundle->load(['category', 'tags', 'badges', 'extraFees', 'bomItems', 'brandings']);
+            return $bundle->load(['category', 'tags', 'badges', 'bomItems', 'brandings']);
         });
     }
 }

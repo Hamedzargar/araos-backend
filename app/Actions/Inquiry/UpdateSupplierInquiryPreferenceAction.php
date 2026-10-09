@@ -21,6 +21,12 @@ class UpdateSupplierInquiryPreferenceAction
     public function execute(Product $product, Supplier $supplier, bool $enabled): void
     {
         DB::transaction(function () use ($product, $supplier, $enabled) {
+            // Only a change to the chosen (primary) supplier reopens approval.
+            $isPrimary = $product->suppliers()
+                ->whereKey($supplier->getKey())
+                ->wherePivot('is_primary', true)
+                ->exists();
+
             $attributes = ['inquiries_enabled' => $enabled];
 
             // A supplier that opts out cannot remain the main supplier.
@@ -37,7 +43,7 @@ class UpdateSupplierInquiryPreferenceAction
                 ])
                 ->first();
 
-            $regress = $inquiry && in_array($inquiry->status->value, [
+            $regress = $isPrimary && $inquiry && in_array($inquiry->status->value, [
                 InquiryStatus::Review->value,
                 InquiryStatus::Approved->value,
             ]);

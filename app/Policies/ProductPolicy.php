@@ -4,7 +4,6 @@ namespace App\Policies;
 
 use App\Models\Admin;
 use App\Models\Product;
-use Illuminate\Auth\Access\Response;
 
 class ProductPolicy
 {
@@ -48,24 +47,6 @@ class ProductPolicy
     public function archive(Admin $user, Product $product): bool
     {
         if (! $user->can('products.archive')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $product->department_id);
-    }
-
-    public function manageTags(Admin $user, Product $product): bool
-    {
-        if (! $user->can('products.tags.manage')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $product->department_id);
-    }
-
-    public function manageBadges(Admin $user, Product $product): bool
-    {
-        if (! $user->can('products.badges.manage')) {
             return false;
         }
 

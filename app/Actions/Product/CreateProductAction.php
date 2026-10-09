@@ -18,7 +18,6 @@ class CreateProductAction
         'product_type',
         'name',
         'slug',
-        'sku',
         'short_description',
         'long_description',
         'weight',
@@ -58,6 +57,11 @@ class CreateProductAction
         return DB::transaction(function () use ($data) {
             $parent = isset($data['parent_id']) ? Product::find($data['parent_id']) : null;
 
+            // Category is product-scoped: variations never store their own.
+            if ($parent) {
+                unset($data['category_id']);
+            }
+
             // Variations inherit their unit of measure from the parent product;
             // root products default to Count (products live inside bundles).
             $data['unit_of_measure_id'] = $parent
@@ -87,24 +91,12 @@ class CreateProductAction
 
             $product = Product::create($attributes);
 
-            $this->syncRelations($product, $data);
+            // SKU is always auto-generated from the product ids.
+            $product->update(['sku' => $product->generateSku()]);
+
             (new SyncProductMediaAction)->execute($product, $data);
 
-            return $product->load(['category', 'brand', 'color', 'tags', 'badges', 'unitOfMeasure', 'suppliers']);
+            return $product->load(['category', 'brand', 'color', 'unitOfMeasure', 'suppliers']);
         });
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    protected function syncRelations(Product $product, array $data): void
-    {
-        if (isset($data['product_tag_ids'])) {
-            $product->tags()->sync($data['product_tag_ids']);
-        }
-
-        if (isset($data['product_badge_ids'])) {
-            $product->badges()->sync($data['product_badge_ids']);
-        }
     }
 }

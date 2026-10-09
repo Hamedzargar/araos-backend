@@ -5,8 +5,8 @@ namespace App\Actions\Bundle;
 use App\Models\Bundle;
 use App\Models\BundleBomItem;
 use App\Models\BundlePriceHistory;
-use App\Models\ExtraFee;
-use App\Models\Product;
+use App\Support\BundlePricingCalculator;
+use App\Support\ExchangeRate;
 use Illuminate\Support\Facades\DB;
 
 class RecalculateBundlePriceAction
@@ -14,84 +14,34 @@ class RecalculateBundlePriceAction
     public function execute(Bundle $bundle): Bundle
     {
         return DB::transaction(function () use ($bundle) {
-            $nodeTotal = $this->sumRootBomItems($bundle);
-            $feeTotal = $this->sumFees($bundle, $nodeTotal);
-
-            $price = round($nodeTotal + $feeTotal, 2);
+            $pricing = (new BundlePricingCalculator)->calculate($bundle);
 
             $bundle->update([
-                'price' => $price,
+                'price' => $pricing['supply_price_toman'],
+                'supply_price_dollar' => $pricing['supply_price_dollar'],
+                'sale_price' => $pricing['sale_price_toman'],
+                'sale_price_dollar' => $pricing['sale_price_dollar'],
+                'profit_margin' => $pricing['profit_margin'],
+                'is_sellable' => $pricing['is_sellable'],
                 'price_computed_at' => now(),
             ]);
 
-            $this->snapshot($bundle, $price, $nodeTotal);
-
-            (new RecalculateBundleStockAction)->execute($bundle);
+            $this->snapshot($bundle, $pricing);
 
             return $bundle->fresh();
         });
     }
 
     /**
-     * Sum the prices of the root BOM items (quantity × product price).
+     * @param  array{supply_price_dollar: float, sale_price_dollar: float, profit_margin: float|null, supply_price_toman: float, sale_price_toman: float}  $pricing
      */
-    protected function sumRootBomItems(Bundle $bundle): float
-    {
-        $total = 0.0;
-
-        $bundle->rootBomItems()->get()->each(function (BundleBomItem $item) use (&$total) {
-            $product = $item->product;
-
-            if (! $product) {
-                return;
-            }
-
-            $total += (float) ($this->productPriceForBundle($product) ?? 0) * (float) $item->quantity;
-        });
-
-        return $total;
-    }
-
-    /**
-     * Bundle price is aligned with the product's Primary Supplier.
-     */
-    protected function productPriceForBundle(Product $product): ?float
-    {
-        $primary = $product->primarySupplier()->first();
-
-        if ($primary && $primary->pivot->last_quoted_price !== null) {
-            return (float) $primary->pivot->last_quoted_price;
-        }
-
-        return $product->lowestValidPrice();
-    }
-
-    /**
-     * Extra fees attach to the entire bundle (flat or percentage of node subtotal).
-     */
-    protected function sumFees(Bundle $bundle, float $nodeTotal): float
-    {
-        $total = 0.0;
-
-        $bundle->extraFees()
-            ->where('extra_fees.is_active', true)
-            ->get()
-            ->each(function (ExtraFee $fee) use (&$total, $nodeTotal) {
-                if ($fee->type->value === 'flat') {
-                    $total += (float) $fee->value;
-                } else {
-                    $total += $nodeTotal * ((float) $fee->value / 100);
-                }
-            });
-
-        return $total;
-    }
-
-    protected function snapshot(Bundle $bundle, float $price, float $nodeTotal): void
+    protected function snapshot(Bundle $bundle, array $pricing): void
     {
         $snapshot = [
-            'node_total' => $nodeTotal,
-            'fee_total' => round($price - $nodeTotal, 2),
+            'supply_price_dollar' => $pricing['supply_price_dollar'],
+            'sale_price_dollar' => $pricing['sale_price_dollar'],
+            'profit_margin' => $pricing['profit_margin'],
+            'dollar_to_toman' => ExchangeRate::dollarToToman(),
             'bom' => $bundle->rootBomItems()->get()->map(fn (BundleBomItem $item) => [
                 'id' => $item->id,
                 'product_id' => $item->product_id,
@@ -102,7 +52,7 @@ class RecalculateBundlePriceAction
 
         BundlePriceHistory::create([
             'bundle_id' => $bundle->getKey(),
-            'price' => $price,
+            'price' => $pricing['supply_price_toman'],
             'snapshot' => $snapshot,
             'reason' => 'recalculation',
         ]);

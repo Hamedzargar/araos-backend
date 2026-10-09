@@ -40,8 +40,6 @@ class StoreBundleRequest extends FormRequest
             'bundle_tag_ids.*' => ['integer', 'exists:bundle_tags,id'],
             'bundle_badge_ids' => ['nullable', 'array'],
             'bundle_badge_ids.*' => ['integer', 'exists:bundle_badges,id'],
-            'extra_fee_ids' => ['nullable', 'array'],
-            'extra_fee_ids.*' => ['integer', 'exists:extra_fees,id'],
             'featured_media_id' => ['nullable', 'integer', 'exists:media,id'],
             'gallery_media_ids' => ['nullable', 'array'],
             'gallery_media_ids.*' => ['integer', 'exists:media,id'],

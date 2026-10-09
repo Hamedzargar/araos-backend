@@ -48,13 +48,22 @@ class ApproveInquiryAction
 
             throw_if(! $hasQuote, 'فقط تأمین‌کننده‌ای که قیمت ثبت کرده قابل انتخاب است.');
 
+            $previousPrimaryId = (int) DB::table('product_supplier')
+                ->where('product_id', $product->getKey())
+                ->where('is_primary', true)
+                ->value('supplier_id');
+
             DB::table('product_supplier')
                 ->where('product_id', $product->getKey())
                 ->update(['is_primary' => false]);
 
             $product->suppliers()->updateExistingPivot($supplierId, ['is_primary' => true]);
 
-            $inquiry->update(['status' => InquiryStatus::Approved->value]);
+            $inquiry->update([
+                'status' => InquiryStatus::Approved->value,
+                // A different chosen supplier changes the supply price -> sale must review.
+                'need_sale_review' => $previousPrimaryId !== $supplierId ? true : $inquiry->need_sale_review,
+            ]);
 
             // Bundle price follows the primary supplier's cached quote.
             BundleBomItem::where('product_id', $product->getKey())

@@ -12,17 +12,16 @@ use App\Http\Controllers\Admin\BundleTagController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\ColorController;
 use App\Http\Controllers\Admin\DepartmentController;
-use App\Http\Controllers\Admin\ExtraFeeController;
 use App\Http\Controllers\Admin\InquiryController;
 use App\Http\Controllers\Admin\MediaController;
 use App\Http\Controllers\Admin\NotificationController;
+use App\Http\Controllers\Admin\OperationBundleController;
 use App\Http\Controllers\Admin\OperationController;
 use App\Http\Controllers\Admin\PermissionController;
-use App\Http\Controllers\Admin\ProductBadgeController;
 use App\Http\Controllers\Admin\ProductController;
-use App\Http\Controllers\Admin\ProductTagController;
 use App\Http\Controllers\Admin\RejectionReasonController;
 use App\Http\Controllers\Admin\RoleController;
+use App\Http\Controllers\Admin\SalePricingController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\SupplierWorkAreaController;
 use App\Http\Controllers\Admin\UnitOfMeasureController;
@@ -73,16 +72,6 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::delete('product-brands/{brand}', [BrandController::class, 'destroy'])
         ->middleware('can:brands.delete');
 
-    // Product Tags - Global lookup
-    Route::get('product-tags', [ProductTagController::class, 'index'])
-        ->middleware('can:tags.view');
-    Route::post('product-tags', [ProductTagController::class, 'store'])
-        ->middleware('can:tags.create');
-    Route::put('product-tags/{tag}', [ProductTagController::class, 'update'])
-        ->middleware('can:tags.edit');
-    Route::delete('product-tags/{tag}', [ProductTagController::class, 'destroy'])
-        ->middleware('can:tags.delete');
-
     // Bundle Tags - Global lookup
     Route::get('bundle-tags', [BundleTagController::class, 'index'])
         ->middleware('can:tags.view');
@@ -92,16 +81,6 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:tags.edit');
     Route::delete('bundle-tags/{tag}', [BundleTagController::class, 'destroy'])
         ->middleware('can:tags.delete');
-
-    // Product Badges - Global lookup
-    Route::get('product-badges', [ProductBadgeController::class, 'index'])
-        ->middleware('can:badges.view');
-    Route::post('product-badges', [ProductBadgeController::class, 'store'])
-        ->middleware('can:badges.create');
-    Route::put('product-badges/{badge}', [ProductBadgeController::class, 'update'])
-        ->middleware('can:badges.edit');
-    Route::delete('product-badges/{badge}', [ProductBadgeController::class, 'destroy'])
-        ->middleware('can:badges.delete');
 
     // Bundle Badges - Global lookup
     Route::get('bundle-badges', [BundleBadgeController::class, 'index'])
@@ -218,18 +197,6 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:products.archive');
         Route::post('{product}/supplier-inquiry-preference', [ProductController::class, 'updateSupplierInquiryPreference'])
             ->middleware('dept.permission:products.supplier-inquiry.manage');
-
-        // Product Tags
-        Route::post('{product}/product-tags', [ProductController::class, 'attachProductTag'])
-            ->middleware('dept.permission:products.tags.manage');
-        Route::delete('{product}/product-tags/{tag}', [ProductController::class, 'detachProductTag'])
-            ->middleware('dept.permission:products.tags.manage');
-
-        // Product Badges
-        Route::post('{product}/product-badges', [ProductController::class, 'attachProductBadge'])
-            ->middleware('dept.permission:products.badges.manage');
-        Route::delete('{product}/product-badges/{badge}', [ProductController::class, 'detachProductBadge'])
-            ->middleware('dept.permission:products.badges.manage');
     });
 
     // Bundles - Department-scoped
@@ -288,15 +255,15 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:operations.groups.manage');
     });
 
-    // Extra Fees - Department-scoped
-    Route::apiResource('extra-fees', ExtraFeeController::class)
-        ->middleware('dept.permission:extra-fees.view');
-    Route::post('extra-fees', [ExtraFeeController::class, 'store'])
-        ->middleware('dept.permission:extra-fees.create');
-    Route::put('extra-fees/{extraFee}', [ExtraFeeController::class, 'update'])
-        ->middleware('dept.permission:extra-fees.edit');
-    Route::delete('extra-fees/{extraFee}', [ExtraFeeController::class, 'destroy'])
-        ->middleware('dept.permission:extra-fees.delete');
+    // Operation / completion — bundle assembly time & extra fees
+    Route::prefix('operation/bundles')->group(function () {
+        Route::get('/', [OperationBundleController::class, 'index'])
+            ->middleware('dept.permission:operations.view');
+        Route::get('{bundle}', [OperationBundleController::class, 'show'])
+            ->middleware('dept.permission:operations.view');
+        Route::put('{bundle}', [OperationBundleController::class, 'update'])
+            ->middleware('dept.permission:operations.edit');
+    });
 
     // Inquiries - Department-scoped
     Route::prefix('inquiries')->group(function () {
@@ -323,6 +290,21 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     // Supplier lookup for inquiry assignment
     Route::get('supplier-bank', [InquiryController::class, 'supplierBank'])
         ->middleware('dept.permission:inquiries.view');
+
+    // Sale-side pricing (قیمت‌گذاری از سمت فروش)
+    Route::prefix('sale-pricing')->group(function () {
+        Route::get('products', [SalePricingController::class, 'products'])
+            ->middleware('dept.permission:sale-pricing.view');
+        Route::get('bundles', [SalePricingController::class, 'bundles'])
+            ->middleware('dept.permission:sale-pricing.view');
+        Route::get('bundles/{bundle}', [SalePricingController::class, 'showBundle'])
+            ->middleware('dept.permission:sale-pricing.view');
+    });
+
+    Route::post('inquiries/{inquiry}/sale-price/preview', [SalePricingController::class, 'preview'])
+        ->middleware('dept.permission:sale-pricing.view');
+    Route::put('inquiries/{inquiry}/sale-price', [SalePricingController::class, 'save'])
+        ->middleware('dept.permission:sale-pricing.edit');
 
     // Audit logs - super-admin only, read-only (append-only history)
     Route::prefix('audit-logs')->middleware('role:super-admin,admin-api')->group(function () {

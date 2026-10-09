@@ -38,21 +38,19 @@ class UpdateProductAction
                 if ($parent) {
                     $data['unit_of_measure_id'] = $parent->resolvedValue('unit_of_measure_id') ?? UnitOfMeasure::COUNT_ID;
                 }
+
+                // Category is product-scoped: variations never store their own.
+                unset($data['category_id']);
             }
 
             $product->update($data);
 
-            if (isset($data['product_tag_ids'])) {
-                $product->tags()->sync($data['product_tag_ids']);
-            }
-
-            if (isset($data['product_badge_ids'])) {
-                $product->badges()->sync($data['product_badge_ids']);
-            }
+            // SKU is always auto-generated from the product ids.
+            $product->update(['sku' => $product->generateSku()]);
 
             (new SyncProductMediaAction)->execute($product, $data);
 
-            return $product->load(['category', 'brand', 'color', 'tags', 'badges', 'unitOfMeasure', 'suppliers']);
+            return $product->load(['category', 'brand', 'color', 'unitOfMeasure', 'suppliers']);
         });
     }
 }

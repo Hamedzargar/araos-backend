@@ -12,8 +12,6 @@ use App\Http\Requests\Product\UpdateProductRequest;
 use App\Http\Requests\Product\UpdateSupplierInquiryPreferenceRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
-use App\Models\ProductBadge;
-use App\Models\ProductTag;
 use App\Models\Supplier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,7 +26,7 @@ class ProductController extends Controller
         $includeVariations = $request->boolean('include_variations') || $request->filled('parent_id');
 
         $products = $this->scopeFor(Product::query(), Product::class)
-            ->with(['category', 'brand', 'color', 'tags', 'badges', 'unitOfMeasure', 'suppliers'])
+            ->with(['category', 'brand', 'color', 'unitOfMeasure', 'suppliers'])
             ->when($includeVariations, fn ($q) => $q->with('variations.color'))
             ->withCount(['variations' => fn ($q) => $q->whereNull('deleted_at')])
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
@@ -51,7 +49,7 @@ class ProductController extends Controller
     {
         $this->authorize('view', $product);
 
-        $product->load(['category', 'brand', 'color', 'tags', 'badges', 'unitOfMeasure', 'suppliers']);
+        $product->load(['category', 'brand', 'color', 'unitOfMeasure', 'suppliers']);
         $product->loadCount(['variations' => fn ($q) => $q->whereNull('deleted_at')]);
 
         return new ProductResource($product);
@@ -125,53 +123,5 @@ class ProductController extends Controller
         return response()->json([
             'message' => 'تنظیم استعلام تأمین‌کننده به‌روزرسانی شد',
         ]);
-    }
-
-    // ------------------------------------------------------------------
-    // Product Tags & Badges
-    // ------------------------------------------------------------------
-
-    public function attachProductTag(Product $product, Request $request): JsonResponse
-    {
-        $this->authorize('manageTags', $product);
-
-        $data = $request->validate([
-            'product_tag_id' => ['required', 'integer', 'exists:product_tags,id'],
-        ]);
-
-        $product->tags()->attach($data['product_tag_id']);
-
-        return response()->json(['message' => 'برچسب محصول به محصول متصل شد']);
-    }
-
-    public function detachProductTag(Product $product, ProductTag $tag): JsonResponse
-    {
-        $this->authorize('manageTags', $product);
-
-        $product->tags()->detach($tag->id);
-
-        return response()->json(['message' => 'برچسب محصول از محصول جدا شد']);
-    }
-
-    public function attachProductBadge(Product $product, Request $request): JsonResponse
-    {
-        $this->authorize('manageBadges', $product);
-
-        $data = $request->validate([
-            'product_badge_id' => ['required', 'integer', 'exists:product_badges,id'],
-        ]);
-
-        $product->badges()->attach($data['product_badge_id']);
-
-        return response()->json(['message' => 'نشان محصول به محصول متصل شد']);
-    }
-
-    public function detachProductBadge(Product $product, ProductBadge $badge): JsonResponse
-    {
-        $this->authorize('manageBadges', $product);
-
-        $product->badges()->detach($badge->id);
-
-        return response()->json(['message' => 'نشان محصول از محصول جدا شد']);
     }
 }

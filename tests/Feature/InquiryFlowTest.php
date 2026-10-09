@@ -453,7 +453,7 @@ class InquiryFlowTest extends TestCase
         ]);
     }
 
-    public function test_modifying_non_picked_supplier_regresses_to_pending(): void
+    public function test_modifying_non_picked_supplier_keeps_chosen_supplier(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -468,14 +468,20 @@ class InquiryFlowTest extends TestCase
         $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
 
-        // Any pricing change reopens step 3, even for a non-picked supplier.
+        // Changing a non-picked supplier must not reopen the approval and the
+        // chosen supplier stays selected.
         $this->putJson($this->pricingUrl($inquiry, $supplierB), $this->pricingPayload($uom, 130000))->assertOk();
 
-        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'pending']);
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
         $this->assertDatabaseHas('product_supplier', [
             'product_id' => $product->id,
             'supplier_id' => $supplierA->id,
-            'is_primary' => false,
+            'is_primary' => true,
+        ]);
+        $this->assertDatabaseHas('supplier_quotes', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierB->id,
+            'offered_price' => 130000,
         ]);
     }
 
@@ -503,6 +509,40 @@ class InquiryFlowTest extends TestCase
         $this->assertDatabaseMissing('product_supplier', ['product_id' => $product->id, 'supplier_id' => $supplierA->id]);
     }
 
+    public function test_adding_supplier_keeps_chosen_supplier_approved(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplierA = $this->makeSupplier('تأمین‌کننده الف');
+        $supplierB = $this->makeSupplier('تأمین‌کننده ب');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplierA->id]);
+
+        // Choose supplier A.
+        $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
+
+        // Adding a new supplier must not require choosing again.
+        $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
+            'supplier_ids' => [$supplierA->id, $supplierB->id],
+        ])->assertOk()
+            ->assertJsonPath('inquiry.status', 'approved')
+            ->assertJsonCount(2, 'inquiry.inquiry_suppliers');
+
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierA->id,
+            'is_primary' => true,
+        ]);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierB->id,
+            'is_primary' => false,
+        ]);
+    }
+
     public function test_assign_suppliers_allowed_after_pricing_started(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
@@ -516,11 +556,11 @@ class InquiryFlowTest extends TestCase
         // Move to review (single supplier priced)
         $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom))->assertOk();
 
-        // Adding another supplier reopens the pricing step -> pending
+        // No supplier chosen yet: adding another supplier moves to pricing.
         $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
             'supplier_ids' => [$supplierA->id, $supplierB->id],
         ])->assertOk()
-            ->assertJsonPath('inquiry.status', 'pending')
+            ->assertJsonPath('inquiry.status', 'pricing')
             ->assertJsonCount(2, 'inquiry.inquiry_suppliers');
     }
 }

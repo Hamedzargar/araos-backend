@@ -8,7 +8,6 @@ use App\Models\BundleBadge;
 use App\Models\BundleCategory;
 use App\Models\BundleTag;
 use App\Models\Category;
-use App\Models\ExtraFee;
 use App\Models\Product;
 use Illuminate\Database\Seeder;
 
@@ -42,7 +41,6 @@ class BundleSeeder extends Seeder
         $tag2 = BundleTag::where('name', 'ویژه')->first();
         $tag3 = BundleTag::where('name', 'جدید')->first();
         $badge = BundleBadge::where('name', 'پرفروش')->first();
-        $fee = ExtraFee::where('name', 'هزینه بسته‌بندی')->first();
 
         if ($products->count() < 4 || ! $category || ! $bundleCategory) {
             return;
@@ -67,7 +65,6 @@ class BundleSeeder extends Seeder
             'bundle_category_id' => $bundleCategory->getKey(),
             'bundle_tag_ids' => [$tag1?->getKey(), $tag2?->getKey()],
             'bundle_badge_ids' => [$badge?->getKey()],
-            'extra_fee_ids' => [$fee?->getKey()],
             'bom' => [
                 [
                     'product_id' => $products['sample-product']->getKey(),

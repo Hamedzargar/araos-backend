@@ -13,8 +13,9 @@ class AssignInquirySuppliersAction
 {
     /**
      * Suppliers are attached to the variation (product_supplier); the inquiry
-     * reads them from there. Idempotent sync: adding/removing suppliers while a
-     * step is already completed reopens it (status becomes `pending`).
+     * reads them from there. Idempotent sync: adding suppliers never reopens a
+     * completed step, while removing the already-chosen (primary) supplier does
+     * (status becomes `pending`).
      */
     public function execute(Inquiry $inquiry, array $supplierIds): Inquiry
     {
@@ -35,10 +36,10 @@ class AssignInquirySuppliersAction
             throw_if(! $product, 'محصول این استعلام یافت نشد.');
 
             $existingIds = $product->suppliers()->pluck('suppliers.id')->all();
+            $primaryIds = $product->suppliers()->wherePivot('is_primary', true)->pluck('suppliers.id')->all();
 
             $toRemove = array_values(array_diff($existingIds, $validIds));
             $toAdd = array_values(array_diff($validIds, $existingIds));
-            $changed = ! empty($toRemove) || ! empty($toAdd);
 
             if (! empty($toRemove)) {
                 $product->suppliers()->detach($toRemove);
@@ -54,12 +55,22 @@ class AssignInquirySuppliersAction
                 ]);
             }
 
-            $regress = $changed && in_array($inquiry->status->value, [
-                InquiryStatus::Review->value,
-                InquiryStatus::Approved->value,
-            ]);
+            // Only losing the chosen supplier invalidates the approval.
+            $primaryRemoved = ! empty(array_intersect($toRemove, $primaryIds));
 
-            (new SyncInquiryStatusAction)->execute($product, $regress);
+            if ($primaryRemoved) {
+                $regress = in_array($inquiry->status->value, [
+                    InquiryStatus::Review->value,
+                    InquiryStatus::Approved->value,
+                ]);
+
+                (new SyncInquiryStatusAction)->execute($product, $regress);
+            } elseif (empty($toAdd) || empty($primaryIds)) {
+                (new SyncInquiryStatusAction)->execute($product);
+            }
+
+            // Adding a supplier while one is already chosen leaves the chosen
+            // supplier, the status and the sale-review flag untouched.
 
             return $inquiry->fresh()->load('product.suppliers.marketer');
         });

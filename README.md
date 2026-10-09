@@ -40,10 +40,9 @@ The seeder creates a super-admin (credentials from `ADMIN_SEED_EMAIL` / `ADMIN_S
 | Bundles | `GET/POST /admin/bundles`, `GET/PUT/DELETE /admin/bundles/{id}`, `POST /admin/bundles/{id}/archive`, `POST /admin/bundles/{id}/recalculate` |
 | Categories | `GET/POST /admin/product-categories`, `GET/POST /admin/bundle-categories` |
 | Brands | `GET/POST /admin/product-brands` |
-| Tags/Badges | `/admin/product-tags`, `/admin/bundle-tags`, `/admin/product-badges`, `/admin/bundle-badges` |
+| Tags/Badges | `/admin/bundle-tags`, `/admin/bundle-badges` |
 | Suppliers | `GET/POST /admin/suppliers` |
 | Operations | `GET/POST /admin/operations`, groups, bulk price updates |
-| Extra fees | `GET/POST /admin/extra-fees` |
 | Inquiries | `GET /admin/inquiries`, `POST /admin/inquiries/manual`, `POST /admin/inquiries/{inquirySupplier}/submit` |
 | Media | `POST /admin/media/upload`, `DELETE /admin/media/{media}` |
 

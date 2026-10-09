@@ -14,6 +14,7 @@ class SupplierQuoteResource extends JsonResource
         return [
             'can_supply' => $this->can_supply,
             'offered_price' => Price::format($this->offered_price),
+            'offered_price_dollar' => $this->offered_price_dollar !== null ? (float) $this->offered_price_dollar : null,
             'unit_of_measure_id' => $this->unit_of_measure_id,
             'unit_of_measure' => new UnitOfMeasureResource($this->whenLoaded('unitOfMeasure')),
             'lead_time_ranges' => $this->whenLoaded('leadTimes', fn () => $this->leadTimes->map(fn ($leadTime) => [

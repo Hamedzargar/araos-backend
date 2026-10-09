@@ -26,7 +26,6 @@ class CreateBundleAction
         'moq',
         'is_active',
         'is_archived',
-        'out_of_stock',
         'minimum_order_quantity',
         'unit_packing_time_min',
         'price',
@@ -59,7 +58,7 @@ class CreateBundleAction
             $bundle = Bundle::create($attributes);
 
             if ($isLayer) {
-                $bundle->update(['name' => 'Layer ' . $bundle->id]);
+                $bundle->update(['name' => 'Layer '.$bundle->id]);
             }
 
             if (isset($data['bundle_tag_ids'])) {
@@ -68,10 +67,6 @@ class CreateBundleAction
 
             if (isset($data['bundle_badge_ids'])) {
                 $bundle->badges()->sync($data['bundle_badge_ids']);
-            }
-
-            if (isset($data['extra_fee_ids'])) {
-                $bundle->extraFees()->sync($data['extra_fee_ids']);
             }
 
             (new SyncBundleMediaAction)->execute($bundle, $data);
@@ -89,7 +84,7 @@ class CreateBundleAction
             // Every product in the bundle gets a supply inquiry (supplier_assignment).
             (new GenerateBundleInquiriesAction)->execute($bundle);
 
-            return $bundle->load(['category', 'tags', 'badges', 'extraFees', 'bomItems', 'brandings']);
+            return $bundle->load(['category', 'tags', 'badges', 'bomItems', 'brandings']);
         });
     }
 }

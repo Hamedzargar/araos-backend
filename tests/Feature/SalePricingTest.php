@@ -1,0 +1,315 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Actions\Bundle\CreateBundleAction;
+use App\Models\Admin;
+use App\Models\Bundle;
+use App\Models\Category;
+use App\Models\Inquiry;
+use App\Models\Product;
+use App\Models\Supplier;
+use App\Models\UnitOfMeasure;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class SalePricingTest extends TestCase
+{
+    use DatabaseMigrations;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Pin the exchange rate so expectations are deterministic.
+        config(['pricing.dollar_to_toman' => 100000]);
+    }
+
+    protected function makeAdmin(): Admin
+    {
+        $role = Role::firstOrCreate(['name' => 'super-admin', 'guard_name' => 'admin-api']);
+
+        $admin = Admin::create([
+            'first_name' => 'Actor',
+            'last_name' => 'Admin',
+            'email' => 'actor@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        $admin->assignRole($role);
+
+        return $admin;
+    }
+
+    protected function makeSupplier(): Supplier
+    {
+        return Supplier::create(['name' => 'Supplier', 'status' => 'approved', 'is_active' => true]);
+    }
+
+    protected function makeVariation(): Product
+    {
+        $parent = Product::create(['name' => 'Parent', 'slug' => 'parent-'.Str::random(4)]);
+
+        return Product::create([
+            'name' => 'Red',
+            'slug' => 'parent-red-'.Str::random(4),
+            'parent_id' => $parent->id,
+        ]);
+    }
+
+    protected function makeUom(): UnitOfMeasure
+    {
+        return UnitOfMeasure::create(['name' => 'Count', 'symbol' => 'تعداد']);
+    }
+
+    protected function makeInquiry(Product $product, array $supplierIds = []): Inquiry
+    {
+        $inquiry = Inquiry::create([
+            'product_id' => $product->id,
+            'is_manual' => true,
+            'request_code' => Inquiry::generateRequestCode(),
+            'status' => 'supplier_assignment',
+        ]);
+
+        foreach ($supplierIds as $supplierId) {
+            $product->suppliers()->syncWithoutDetaching([
+                $supplierId => ['is_primary' => false, 'inquiries_enabled' => true],
+            ]);
+        }
+
+        return $inquiry;
+    }
+
+    protected function pricingPayload(UnitOfMeasure $uom, float $price): array
+    {
+        return [
+            'can_supply' => true,
+            'offered_price' => $price,
+            'unit_of_measure_id' => $uom->id,
+            'lead_time_ranges' => [
+                ['max_quantity' => 100, 'normal_days' => 7, 'vip_days' => 3],
+            ],
+            'price_ttl' => '1405/06/15',
+        ];
+    }
+
+    protected function pricingUrl(Inquiry $inquiry, Supplier $supplier): string
+    {
+        return "/admin/inquiries/{$inquiry->id}/suppliers/{$supplier->id}/pricing";
+    }
+
+    protected function makeBundle(Product $product, int $quantity = 1): Bundle
+    {
+        return (new CreateBundleAction)->execute([
+            'name' => 'Bundle '.Str::random(4),
+            'bundle_type' => 'odm',
+            'bom' => [['product_id' => $product->id, 'quantity' => $quantity]],
+        ]);
+    }
+
+    public function test_supply_quote_stores_dollar_price(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeVariation();
+        $supplier = $this->makeSupplier();
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 250000))
+            ->assertOk();
+
+        $this->assertDatabaseHas('supplier_quotes', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'offered_price' => 250000,
+            'offered_price_dollar' => 2.5,
+        ]);
+
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'last_quoted_price_dollar' => 2.5,
+        ]);
+    }
+
+    public function test_saving_sale_price_stores_both_currencies_and_recalculates_bundles(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeVariation();
+        $supplier = $this->makeSupplier();
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        // Supply: 100,000 toman => 1.00 dollar.
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+
+        // Choose the supplier: bundle supply price requires a chosen supplier.
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
+
+        $bundle = $this->makeBundle($product, 2);
+
+        // Supply = 2 * 1.00 = 2.00; no explicit sale price yet => sale is null.
+        $this->assertSame('2.00', $bundle->fresh()->supply_price_dollar);
+        $this->assertNull($bundle->fresh()->sale_price_dollar);
+
+        // Sale: 150,000 toman => 1.50 dollar.
+        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_toman' => 150000])
+            ->assertOk();
+
+        $this->assertDatabaseHas('inquiries', [
+            'id' => $inquiry->id,
+            'sale_price_toman' => 150000,
+            'sale_price_dollar' => 1.5,
+        ]);
+
+        $bundle->refresh();
+
+        // Sale = 2 * 1.50 = 3.00; margin = (3 - 2) / 3 * 100 = 33.33.
+        $this->assertSame('3.00', $bundle->sale_price_dollar);
+        $this->assertSame('33.33', $bundle->profit_margin);
+        $this->assertSame('200000.00', $bundle->price);
+        $this->assertSame('300000.00', $bundle->sale_price);
+    }
+
+    public function test_preview_returns_current_and_after_bundle_pricing(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeVariation();
+        $supplier = $this->makeSupplier();
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
+
+        $bundle = $this->makeBundle($product, 2);
+
+        $this->postJson("/admin/inquiries/{$inquiry->id}/sale-price/preview", ['price_toman' => 150000])
+            ->assertOk()
+            ->assertJsonPath('price_dollar', 1.5)
+            ->assertJsonPath('bundles.0.bundle_id', $bundle->id)
+            ->assertJsonPath('bundles.0.current.sale_price_dollar', null)
+            ->assertJsonPath('bundles.0.after.sale_price_dollar', 3)
+            ->assertJsonPath('bundles.0.after.profit_margin', 33.33);
+
+        // Preview must not persist anything.
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'sale_price_dollar' => null]);
+    }
+
+    public function test_bundle_sale_pricing_page_returns_products_and_totals(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeVariation();
+        $supplier = $this->makeSupplier();
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
+        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_toman' => 150000])->assertOk();
+
+        $bundle = $this->makeBundle($product, 1);
+
+        $this->getJson("/admin/sale-pricing/bundles/{$bundle->id}")
+            ->assertOk()
+            ->assertJsonPath('bundle.id', $bundle->id)
+            ->assertJsonPath('bundle.supply_price.dollar', 1)
+            ->assertJsonPath('bundle.sale_price.dollar', 1.5)
+            ->assertJsonPath('bundle.profit_margin', 33.33)
+            ->assertJsonPath('bundle.products.0.product_id', $product->id)
+            ->assertJsonPath('bundle.products.0.supply_price.dollar', 1)
+            ->assertJsonPath('bundle.products.0.sale_price.dollar', 1.5)
+            ->assertJsonStructure([
+                'bundle' => [
+                    'supply_price' => ['dollar', 'toman'],
+                    'sale_price' => ['dollar', 'toman'],
+                    'profit_margin',
+                    'products',
+                ],
+            ]);
+    }
+
+    public function test_supply_change_flags_need_sale_review_and_sale_price_clears_it(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeVariation();
+        $supplier = $this->makeSupplier();
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        // Supply pricing -> needs sale review.
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => true]);
+
+        // Sale price update clears it.
+        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_toman' => 150000])->assertOk();
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => false]);
+
+        // Another supply price change flags it again.
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 120000))->assertOk();
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => true]);
+    }
+
+    public function test_changing_chosen_supplier_flags_need_sale_review(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeVariation();
+        $supplierA = $this->makeSupplier();
+        $supplierB = $this->makeSupplier();
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplierA->id, $supplierB->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom, 100000))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplierB), $this->pricingPayload($uom, 120000))->assertOk();
+
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
+        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_toman' => 150000])->assertOk();
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => false]);
+
+        // Switching the chosen supplier flags it again.
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierB->id])->assertOk();
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => true]);
+    }
+
+    public function test_sale_pricing_products_resource_exposes_need_sale_review(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeVariation();
+        $supplier = $this->makeSupplier();
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+
+        $this->getJson('/admin/sale-pricing/products')
+            ->assertOk()
+            ->assertJsonPath('data.0.inquiry_id', $inquiry->id)
+            ->assertJsonPath('data.0.name', $product->parent->name.' - '.$product->name)
+            ->assertJsonPath('data.0.product.name', $product->parent->name.' - '.$product->name)
+            ->assertJsonPath('data.0.need_sale_review', true);
+    }
+
+    public function test_products_listing_resolves_category_from_root_parent(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.Str::random(4)]);
+        $parent = Product::create(['name' => 'Parent', 'slug' => 'p-'.Str::random(4), 'category_id' => $cat->id]);
+        $variation = Product::create(['name' => 'Red', 'slug' => 'r-'.Str::random(4), 'parent_id' => $parent->id]);
+        $this->makeInquiry($variation);
+
+        $this->getJson('/admin/sale-pricing/products')
+            ->assertOk()
+            ->assertJsonPath('data.0.product.category.id', $cat->id)
+            ->assertJsonPath('data.0.product.category_path', 'Cat');
+    }
+}

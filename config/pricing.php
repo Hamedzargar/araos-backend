@@ -12,5 +12,5 @@ return [
     | value from an external API.
     |
     */
-    'dollar_to_toman' => 270000,
+    'dollar_to_toman' => 280000,
 ];

@@ -2,10 +2,10 @@
 
 namespace App\Http\Resources;
 
+use App\Support\BundlePricingCalculator;
 use App\Support\BundleProductUsage;
 use App\Support\ExchangeRate;
 use App\Support\JalaliDate;
-use App\Support\Price;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -28,63 +28,54 @@ class SalePricingBundleResource extends JsonResource
             'extra_fees' => $this->extra_fees !== null ? (float) $this->extra_fees : null,
             'supply_price' => [
                 'dollar' => $this->supply_price_dollar !== null ? (float) $this->supply_price_dollar : null,
-                'toman' => Price::format($this->price),
+                'toman' => ExchangeRate::dollarToTomanValue($this->supply_price_dollar),
             ],
             'sale_price' => [
                 'dollar' => $this->sale_price_dollar !== null ? (float) $this->sale_price_dollar : null,
-                'toman' => Price::format($this->sale_price),
+                'toman' => ExchangeRate::dollarToTomanValue($this->sale_price_dollar),
+            ],
+            'bundle_price' => [
+                'dollar' => $this->bundle_price_dollar !== null ? (float) $this->bundle_price_dollar : null,
+                'toman' => ExchangeRate::dollarToTomanValue($this->bundle_price_dollar),
             ],
             'profit_margin' => $this->profit_margin !== null ? (float) $this->profit_margin : null,
             'price_computed_at' => JalaliDate::toJalaliDateTime($this->price_computed_at),
-            'products' => $this->whenLoaded('bomItems', fn () => $this->rootProducts()),
+            'nodes' => $this->nodes(),
         ];
     }
 
     /**
+     * Flat list of every BOM node (any depth) + brandings, each with its own
+     * supply/sale price and margin.
+     *
      * @return array<int, array<string, mixed>>
      */
-    protected function rootProducts(): array
+    protected function nodes(): array
     {
-        $items = $this->bomItems->whereNull('parent_id')->values();
-        $counts = (new BundleProductUsage)->bundleCounts($items->pluck('product_id')->all());
+        $rows = (new BundlePricingCalculator)->breakdown($this->resource);
+        $counts = (new BundleProductUsage)->bundleCounts(
+            array_map(fn (array $node) => $node['product']->getKey(), $rows)
+        );
 
-        return $items
-            ->map(function ($item) use ($counts) {
-                $product = $item->product;
-                $supplyDollar = $product?->supplyPriceDollar();
-                $saleDollar = $product?->salePriceDollar();
-
-                return [
-                    'bom_item_id' => $item->id,
-                    'product_id' => $item->product_id,
-                    'inquiry_id' => $product?->latestInquiry?->getKey(),
-                    'name' => $product?->displayName(),
-                    'product' => $product ? array_merge(
-                        (new ProductResource($product))->resolve(),
-                        ['name' => $product->displayName()]
-                    ) : null,
-                    'quantity' => (float) $item->quantity,
-                    'bundles_count' => $counts[$item->product_id] ?? 0,
-                    'supply_price' => [
-                        'dollar' => $supplyDollar,
-                        'toman' => ExchangeRate::dollarToTomanValue($supplyDollar),
-                    ],
-                    'sale_price' => [
-                        'dollar' => $saleDollar,
-                        'toman' => ExchangeRate::dollarToTomanValue($saleDollar),
-                    ],
-                    'profit_margin' => $this->margin($supplyDollar, $saleDollar),
-                ];
-            })
-            ->all();
-    }
-
-    protected function margin(?float $supply, ?float $sale): ?float
-    {
-        if ($supply === null || $supply <= 0 || $sale === null) {
-            return null;
-        }
-
-        return round(($sale - $supply) / $supply * 100, 2);
+        return array_map(fn (array $node) => [
+            'type' => $node['type'],
+            'id' => $node['id'],
+            'parent_id' => $node['parent_id'],
+            'product_id' => $node['product']->getKey(),
+            'inquiry_id' => $node['product']->latestInquiry?->getKey(),
+            'name' => $node['product']->displayName(),
+            'quantity' => $node['quantity'],
+            'badge' => $node['badge'],
+            'bundles_count' => $counts[$node['product']->getKey()] ?? 0,
+            'supply_price' => [
+                'dollar' => $node['supply_price_dollar'],
+                'toman' => $node['supply_price_toman'],
+            ],
+            'sale_price' => [
+                'dollar' => $node['sale_price_dollar'],
+                'toman' => $node['sale_price_toman'],
+            ],
+            'profit_margin' => $node['profit_margin'],
+        ], $rows);
     }
 }

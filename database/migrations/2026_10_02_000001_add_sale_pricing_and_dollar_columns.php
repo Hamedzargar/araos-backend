@@ -36,7 +36,9 @@ return new class extends Migration
             $table->decimal('supply_price_dollar', 14, 2)->nullable()->after('price');
             $table->decimal('sale_price', 14, 2)->nullable()->after('supply_price_dollar');
             $table->decimal('sale_price_dollar', 14, 2)->nullable()->after('sale_price');
-            $table->decimal('profit_margin', 8, 2)->nullable()->after('sale_price_dollar');
+            $table->decimal('bundle_price', 14, 2)->nullable()->after('sale_price_dollar');
+            $table->decimal('bundle_price_dollar', 14, 2)->nullable()->after('bundle_price');
+            $table->decimal('profit_margin', 8, 2)->nullable()->after('bundle_price_dollar');
         });
 
         $rate = (float) config('pricing.dollar_to_toman');
@@ -55,7 +57,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('bundles', function (Blueprint $table) {
-            $table->dropColumn(['supply_price_dollar', 'sale_price', 'sale_price_dollar', 'profit_margin']);
+            $table->dropColumn(['supply_price_dollar', 'sale_price', 'sale_price_dollar', 'bundle_price', 'bundle_price_dollar', 'profit_margin']);
         });
 
         Schema::table('product_supplier', function (Blueprint $table) {

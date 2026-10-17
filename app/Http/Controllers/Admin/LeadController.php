@@ -1,0 +1,363 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Actions\Crm\CompleteLeadAction;
+use App\Actions\Crm\FinalizeLeadAction;
+use App\Actions\Crm\InvoiceLeadAction;
+use App\Actions\Crm\RejectLeadAction;
+use App\Actions\Crm\RejectSalesLeadAction;
+use App\Actions\Crm\RequestLeadAction;
+use App\Actions\Crm\RequestSalesLeadAction;
+use App\Actions\Crm\ReturnLeadToPoolAction;
+use App\Actions\Crm\ReviveLeadAction;
+use App\Actions\Crm\SaveLeadAction;
+use App\Actions\Crm\ScheduleLeadAction;
+use App\Actions\Crm\SetLeadFinalInfoAction;
+use App\Actions\Crm\SetLeadProductsAction;
+use App\Enums\LeadStage;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Lead\CompleteLeadRequest;
+use App\Http\Requests\Lead\RejectLeadRequest;
+use App\Http\Requests\Lead\ReviveLeadRequest;
+use App\Http\Requests\Lead\ScheduleLeadRequest;
+use App\Http\Requests\Lead\StoreLeadNoteRequest;
+use App\Http\Requests\Lead\StoreLeadRequest;
+use App\Http\Requests\Lead\UpdateLeadRequest;
+use App\Http\Requests\Sales\UpdateSalesLeadFinalInfoRequest;
+use App\Http\Requests\Sales\UpdateSalesLeadProductsRequest;
+use App\Http\Resources\LeadNoteResource;
+use App\Http\Resources\LeadResource;
+use App\Models\Lead;
+use App\Support\ApiResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+
+class LeadController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        return $this->listLeads($request);
+    }
+
+    /**
+     * The acting admin's cartable: leads assigned to them that are still in
+     * marketing (leads sent to sale are excluded).
+     */
+    public function myLeads(Request $request): JsonResponse
+    {
+        return $this->listLeads($request, $request->user()->id, cartable: true);
+    }
+
+    protected function listLeads(Request $request, ?int $adminId = null, bool $cartable = false): JsonResponse
+    {
+        $sortBy = in_array($request->input('sort_by'), ['id', 'score', 'deadline', 'created_at'])
+            ? $request->input('sort_by')
+            : 'id';
+        $sortDir = $request->input('sort_dir') === 'asc' ? 'asc' : 'desc';
+
+        $adminFilter = $adminId ?? ($request->filled('admin_id') ? $request->integer('admin_id') : null);
+
+        $leads = Lead::query()
+            ->with(['inputSource', 'admin', 'customer', 'customerUser.user', 'bundles.bundle'])
+            ->when($cartable, fn ($q) => $q->whereIn('stage', LeadStage::marketingStages()))
+            ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
+                ->whereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"))
+                ->orWhereHas('customerUser.user', fn ($u) => $u
+                    ->where('first_name', 'like', "%{$request->search}%")
+                    ->orWhere('last_name', 'like', "%{$request->search}%")
+                    ->orWhere('phone_number', 'like', "%{$request->search}%"))))
+            ->when($request->filled('stage'), fn ($q) => $q->where('stage', $request->stage))
+            ->when($request->filled('pool'), fn ($q) => $q->where('pool', $request->input('pool')))
+            ->when($adminFilter !== null, fn ($q) => $q->where('admin_id', $adminFilter))
+            ->when($request->filled('input_source_id'), fn ($q) => $q->where('input_source_id', $request->integer('input_source_id')))
+            ->when($request->filled('is_outbound'), fn ($q) => $q->where('is_outbound', $request->boolean('is_outbound')))
+            ->orderBy($sortBy, $sortDir)
+            ->paginate($request->integer('per_page', 15));
+
+        return ApiResponse::success(
+            LeadResource::collection($leads),
+            ApiResponse::paginationMeta($leads)
+        );
+    }
+
+    public function show(Lead $lead): JsonResponse
+    {
+        $lead->load([
+            'inputSource', 'admin', 'customer', 'customerUser.user', 'bundles.bundle', 'notes.noter',
+            'salesMeetings.expert', 'showroomSlot', 'customerSiteAddress',
+        ]);
+
+        return ApiResponse::success(new LeadResource($lead));
+    }
+
+    public function store(StoreLeadRequest $request): JsonResponse
+    {
+        $lead = (new SaveLeadAction)->execute($request->validated());
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+    }
+
+    public function update(UpdateLeadRequest $request, Lead $lead): JsonResponse
+    {
+        $lead = (new SaveLeadAction)->execute($request->validated(), $lead);
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+    }
+
+    public function destroy(Lead $lead): Response
+    {
+        $lead->delete();
+
+        return response()->noContent();
+    }
+
+    public function stats(): JsonResponse
+    {
+        $byStage = Lead::query()
+            ->selectRaw('stage, COUNT(*) as total')
+            ->groupBy('stage')
+            ->pluck('total', 'stage');
+
+        $data = [];
+        foreach (LeadStage::cases() as $stage) {
+            $data[$stage->value] = (int) ($byStage[$stage->value] ?? 0);
+        }
+        $data['total'] = Lead::query()->count();
+
+        return ApiResponse::success($data);
+    }
+
+    public function poolStats(Request $request): JsonResponse
+    {
+        $pool = (string) $request->input('pool', 'pool');
+
+        $stats = [
+            'total' => 0,
+            'negotiation' => 0,
+            'revivable' => 0,
+            'follow_up_this_week' => 0,
+            'refollowable' => 0,
+            'correctable' => 0,
+            'duplicate' => 0,
+        ];
+
+        if ($pool === 'cold_pool') {
+            $stats['total'] = Lead::where('stage', LeadStage::ColdPool->value)->count();
+            $stats['revivable'] = $stats['total'];
+            $stats['follow_up_this_week'] = Lead::where('stage', LeadStage::ColdPool->value)
+                ->whereNotNull('follow_up_at')
+                ->where('follow_up_at', '<=', now()->addDays(7))
+                ->count();
+        } elseif ($pool === 'death_pool') {
+            $stats['total'] = Lead::where('stage', LeadStage::DeathPool->value)->count();
+            $stats['correctable'] = Lead::where('stage', LeadStage::DeathPool->value)->where('is_correctable', true)->count();
+            $stats['refollowable'] = $stats['correctable'];
+            $stats['duplicate'] = Lead::where('stage', LeadStage::DeathPool->value)->where('is_duplicate', true)->count();
+        } else {
+            $scope = fn ($q) => $q
+                ->where('stage', LeadStage::BasePool->value)
+                ->when($pool !== 'pool', fn ($q) => $q->where('pool', $pool));
+
+            $stats['total'] = $scope(Lead::query())->count();
+            $stats['negotiation'] = Lead::whereIn('stage', [
+                LeadStage::AssignedToAdmin->value,
+                LeadStage::ReachedToSale->value,
+                LeadStage::ShowroomMeeting->value,
+                LeadStage::SaleManager->value,
+            ])->count();
+        }
+
+        return ApiResponse::success($stats);
+    }
+
+    /**
+     * An admin requests a random lead from the Base Pool.
+     */
+    public function requestLead(Request $request): JsonResponse
+    {
+        $lead = (new RequestLeadAction)->execute($request->user());
+
+        if (! $lead) {
+            return ApiResponse::error('no_leads', 'هیچ لیدی در استخر پایه موجود نیست.', [], 404);
+        }
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+    }
+
+    /**
+     * A sales admin requests a random lead from the sales queue (Reached to Sale).
+     */
+    public function requestSalesLead(Request $request): JsonResponse
+    {
+        $lead = (new RequestSalesLeadAction)->execute($request->user());
+
+        if (! $lead) {
+            return ApiResponse::error('no_leads', 'هیچ لیدی در صف فروش موجود نیست.', [], 404);
+        }
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+    }
+
+    /**
+     * Sales captures the lead's final budget/volume (sale stages only).
+     */
+    public function updateSalesFinalInfo(UpdateSalesLeadFinalInfoRequest $request, Lead $lead): JsonResponse
+    {
+        $lead = (new SetLeadFinalInfoAction)->execute($lead, $request->validated());
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+    }
+
+    /**
+     * Sales adds/modifies the lead's requested products (sale stages only).
+     */
+    public function updateSalesProducts(UpdateSalesLeadProductsRequest $request, Lead $lead): JsonResponse
+    {
+        $lead = (new SetLeadProductsAction)->execute($lead, $request->validated()['requested_products']);
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'bundles.bundle'])));
+    }
+
+    /**
+     * Finalize the sale: record the visit and advance the lead one step along
+     * the pipeline (the pre-invoice code is generated on reaching Invoice).
+     */
+    public function finalizeSalesLead(Lead $lead): JsonResponse
+    {
+        $lead = (new FinalizeLeadAction)->execute($lead);
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+    }
+
+    /**
+     * Sales rejects the lead: it is sent to the Cold Pool with a reason.
+     */
+    public function rejectSalesLead(RejectLeadRequest $request, Lead $lead): Response
+    {
+        (new RejectSalesLeadAction)->execute(
+            $lead,
+            $request->integer('rejection_reason_id'),
+            $request->input('rejection_notes')
+        );
+
+        return response()->noContent();
+    }
+
+    /**
+     * Return a lead to the Base Pool (from Assigned to Admin or Cold Pool).
+     */
+    public function returnToPool(Lead $lead): JsonResponse
+    {
+        $lead = (new ReturnLeadToPoolAction)->execute($lead);
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+    }
+
+    /**
+     * Complete the lead's data and deliver it to the sales department.
+     */
+    public function complete(CompleteLeadRequest $request, Lead $lead): JsonResponse
+    {
+        $lead = (new CompleteLeadAction)->execute($lead, $request->validated());
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+    }
+
+    public function finalInfo(Lead $lead): JsonResponse
+    {
+        $lead->load('bundles.bundle');
+
+        return ApiResponse::success([
+            'lead_id' => $lead->id,
+            'total_budget' => $lead->total_budget !== null ? (float) $lead->total_budget : null,
+            'purchase_volume' => $lead->purchase_volume !== null ? (float) $lead->purchase_volume : null,
+            'order_size' => $lead->order_size?->value,
+            'purchase_intent' => $lead->purchase_intent?->value,
+            'lead_goal' => $lead->lead_goal,
+            'occasion' => $lead->occasion,
+            'time_lead_needs_to_order' => $lead->time_lead_needs_to_order,
+            'requested_products' => $lead->bundles->map(fn ($item) => [
+                'bundle_id' => $item->bundle_id,
+                'name' => $item->bundle?->name,
+                'quantity' => (float) $item->quantity,
+                'bundle_needed_date' => $item->bundle_needed_date,
+            ])->all(),
+        ]);
+    }
+
+    /**
+     * Schedule a showroom/meeting for a lead delivered to sales.
+     */
+    public function scheduleLead(ScheduleLeadRequest $request, Lead $lead): JsonResponse
+    {
+        $lead = (new ScheduleLeadAction)->execute($lead, $request->validated());
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'salesMeetings'])));
+    }
+
+    public function schedule(Lead $lead): JsonResponse
+    {
+        return ApiResponse::success([
+            'lead_id' => $lead->id,
+            'suggested_date' => $lead->customer_site_suggested_date,
+            'suggested_time' => $lead->customer_site_suggested_time,
+            'customer_address' => $lead->customer_site_address,
+            'showroom_slot_id' => $lead->showroom_slot_id,
+            'preferred_interaction_type' => $lead->preferred_interaction_type?->value,
+        ]);
+    }
+
+    /**
+     * Lead made an invoice: move to the Invoice stage and generate its code.
+     */
+    public function invoice(Lead $lead): JsonResponse
+    {
+        $lead = (new InvoiceLeadAction)->execute($lead);
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+    }
+
+    public function reject(RejectLeadRequest $request, Lead $lead): Response
+    {
+        (new RejectLeadAction)->execute(
+            $lead,
+            $request->integer('rejection_reason_id'),
+            $request->input('rejection_notes')
+        );
+
+        return response()->noContent();
+    }
+
+    public function revive(ReviveLeadRequest $request, Lead $lead): JsonResponse
+    {
+        $lead = (new ReviveLeadAction)->execute(
+            $lead,
+            $request->input('contact_result'),
+            $request->input('new_sla'),
+            $request->input('notes')
+        );
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+    }
+
+    public function notesIndex(Lead $lead): JsonResponse
+    {
+        return ApiResponse::success(
+            LeadNoteResource::collection($lead->notes()->with('noter')->get())
+        );
+    }
+
+    public function notesStore(StoreLeadNoteRequest $request, Lead $lead): JsonResponse
+    {
+        $note = $lead->notes()->create([
+            'title' => $request->input('title'),
+            'body' => $request->input('body'),
+            'lead_stage' => $request->input('lead_stage') ?? $lead->stage?->value,
+            'noted_by' => auth('admin-api')->id(),
+        ]);
+
+        return ApiResponse::success(new LeadNoteResource($note->load('noter')));
+    }
+}

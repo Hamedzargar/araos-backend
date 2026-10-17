@@ -5,9 +5,9 @@ namespace App\Actions\Inquiry;
 use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Enums\InquiryStatus;
 use App\Models\Bundle;
-use App\Models\BundleBomItem;
 use App\Models\Inquiry;
 use App\Models\SupplierQuote;
+use App\Support\BundleProductUsage;
 use Illuminate\Support\Facades\DB;
 
 class ApproveInquiryAction
@@ -65,17 +65,15 @@ class ApproveInquiryAction
                 'need_sale_review' => $previousPrimaryId !== $supplierId ? true : $inquiry->need_sale_review,
             ]);
 
-            // Bundle price follows the primary supplier's cached quote.
-            BundleBomItem::where('product_id', $product->getKey())
-                ->pluck('bundle_id')
-                ->unique()
-                ->each(function ($bundleId) {
-                    $bundle = Bundle::find($bundleId);
+            // Bundle price follows the primary supplier's cached quote. Brandings
+            // count too, so resolve every bundle that uses this product.
+            foreach ((new BundleProductUsage)->bundleIdsUsingProduct($product->getKey()) as $bundleId) {
+                $bundle = Bundle::find($bundleId);
 
-                    if ($bundle) {
-                        (new RecalculateBundlePriceAction)->execute($bundle);
-                    }
-                });
+                if ($bundle) {
+                    (new RecalculateBundlePriceAction)->execute($bundle);
+                }
+            }
 
             return $inquiry->fresh()->load('product.suppliers.marketer');
         });

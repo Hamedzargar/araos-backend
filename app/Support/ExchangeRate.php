@@ -14,6 +14,7 @@ class ExchangeRate
 
     /**
      * Convert a toman amount to dollars (dollar is the calculation source).
+     * Rounds UP to 2 decimals.
      */
     public static function tomanToDollar(int|float|string|null $toman): ?float
     {
@@ -27,7 +28,8 @@ class ExchangeRate
             return null;
         }
 
-        return round((float) $toman / $rate, 2);
+        // Round up to 2 decimals (epsilon absorbs float representation noise).
+        return ceil(((float) $toman / $rate) * 100 - 1e-6) / 100;
     }
 
     /**

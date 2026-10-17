@@ -10,9 +10,19 @@ use App\Http\Controllers\Admin\BundleCategoryController;
 use App\Http\Controllers\Admin\BundleController;
 use App\Http\Controllers\Admin\BundleTagController;
 use App\Http\Controllers\Admin\CategoryController;
+use App\Http\Controllers\Admin\CityController;
 use App\Http\Controllers\Admin\ColorController;
+use App\Http\Controllers\Admin\CrmDataRuleController;
+use App\Http\Controllers\Admin\CrmQualificationQuestionController;
+use App\Http\Controllers\Admin\CrmSlaStageController;
+use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\CustomerRejectionReasonController;
 use App\Http\Controllers\Admin\DepartmentController;
+use App\Http\Controllers\Admin\InputRequestController;
+use App\Http\Controllers\Admin\InputSourceController;
 use App\Http\Controllers\Admin\InquiryController;
+use App\Http\Controllers\Admin\LeadController;
+use App\Http\Controllers\Admin\LeadRejectionReasonController;
 use App\Http\Controllers\Admin\MediaController;
 use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\OperationBundleController;
@@ -22,6 +32,10 @@ use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\RejectionReasonController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SalePricingController;
+use App\Http\Controllers\Admin\SalesMeetingController;
+use App\Http\Controllers\Admin\ShowroomScheduleController;
+use App\Http\Controllers\Admin\ShowroomSlotController;
+use App\Http\Controllers\Admin\StateController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\SupplierWorkAreaController;
 use App\Http\Controllers\Admin\UnitOfMeasureController;
@@ -217,10 +231,6 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{bundle}/archive', [BundleController::class, 'archive'])
             ->middleware('dept.permission:bundles.archive');
 
-        // Pricing
-        Route::post('{bundle}/recalculate', [BundleController::class, 'recalculate'])
-            ->middleware('dept.permission:bundles.recalculate');
-
         // Bundle Tags
         Route::post('{bundle}/bundle-tags', [BundleController::class, 'attachBundleTag'])
             ->middleware('dept.permission:bundles.tags.manage');
@@ -340,5 +350,186 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{notification}/seen', [NotificationController::class, 'markSeen']);
         Route::post('{notification}/read', [NotificationController::class, 'markRead']);
         Route::delete('{notification}', [NotificationController::class, 'destroy']);
+    });
+
+    // =====================================================================
+    // CRM settings
+    // =====================================================================
+
+    Route::prefix('crm/settings')->group(function () {
+        Route::get('sla-stages', [CrmSlaStageController::class, 'index'])
+            ->middleware('dept.permission:crm.settings.view');
+        Route::put('sla-stages/{slaStage}', [CrmSlaStageController::class, 'update'])
+            ->middleware('dept.permission:crm.settings.manage');
+
+        Route::get('data-rules', [CrmDataRuleController::class, 'index'])
+            ->middleware('dept.permission:crm.settings.view');
+        Route::put('data-rules/{dataRule}', [CrmDataRuleController::class, 'update'])
+            ->middleware('dept.permission:crm.settings.manage');
+
+        Route::get('qualification-questions', [CrmQualificationQuestionController::class, 'index'])
+            ->middleware('dept.permission:crm.settings.view');
+        Route::post('qualification-questions', [CrmQualificationQuestionController::class, 'store'])
+            ->middleware('dept.permission:crm.settings.manage');
+        Route::put('qualification-questions/{qualificationQuestion}', [CrmQualificationQuestionController::class, 'update'])
+            ->middleware('dept.permission:crm.settings.manage');
+        Route::delete('qualification-questions/{qualificationQuestion}', [CrmQualificationQuestionController::class, 'destroy'])
+            ->middleware('dept.permission:crm.settings.manage');
+    });
+
+    // States & cities (reference)
+    Route::get('states', [StateController::class, 'index'])
+        ->middleware('dept.permission:crm.customers.view');
+    Route::get('cities', [CityController::class, 'index'])
+        ->middleware('dept.permission:crm.customers.view');
+
+    // Customers
+    Route::get('customer-rejection-reasons', [CustomerRejectionReasonController::class, 'index'])
+        ->middleware('dept.permission:crm.customers.view');
+
+    Route::prefix('customers')->group(function () {
+        Route::get('/', [CustomerController::class, 'index'])
+            ->middleware('dept.permission:crm.customers.view');
+        Route::get('{customer}', [CustomerController::class, 'show'])
+            ->middleware('dept.permission:crm.customers.view');
+        Route::post('/', [CustomerController::class, 'store'])
+            ->middleware('dept.permission:crm.customers.create');
+        Route::put('{customer}', [CustomerController::class, 'update'])
+            ->middleware('dept.permission:crm.customers.edit');
+        Route::delete('{customer}', [CustomerController::class, 'destroy'])
+            ->middleware('dept.permission:crm.customers.delete');
+        Route::post('{customer}/reject', [CustomerController::class, 'reject'])
+            ->middleware('dept.permission:crm.customers.edit');
+    });
+
+    // =====================================================================
+    // Marketing - input sources
+    // =====================================================================
+
+    Route::prefix('input-sources')->group(function () {
+        Route::get('/', [InputSourceController::class, 'index'])
+            ->middleware('dept.permission:marketing.input-sources.view');
+        Route::post('/', [InputSourceController::class, 'store'])
+            ->middleware('dept.permission:marketing.input-sources.manage');
+        Route::put('{inputSource}', [InputSourceController::class, 'update'])
+            ->middleware('dept.permission:marketing.input-sources.manage');
+        Route::delete('{inputSource}', [InputSourceController::class, 'destroy'])
+            ->middleware('dept.permission:marketing.input-sources.manage');
+    });
+
+    // =====================================================================
+    // Marketing - leads & showroom
+    // =====================================================================
+
+    Route::get('lead-rejection-reasons', [LeadRejectionReasonController::class, 'index'])
+        ->middleware('dept.permission:marketing.leads.view');
+
+    Route::prefix('leads')->group(function () {
+        Route::get('/', [LeadController::class, 'index'])
+            ->middleware('dept.permission:marketing.leads.view');
+        Route::get('stats', [LeadController::class, 'stats'])
+            ->middleware('dept.permission:marketing.leads.view');
+        Route::get('pool-stats', [LeadController::class, 'poolStats'])
+            ->middleware('dept.permission:marketing.leads.view');
+        Route::get('my', [LeadController::class, 'myLeads'])
+            ->middleware('dept.permission:marketing.leads.view');
+        Route::post('request', [LeadController::class, 'requestLead'])
+            ->middleware('dept.permission:marketing.leads.evaluate');
+        Route::get('{lead}', [LeadController::class, 'show'])
+            ->middleware('dept.permission:marketing.leads.view');
+        Route::post('/', [LeadController::class, 'store'])
+            ->middleware('dept.permission:marketing.leads.create');
+        Route::put('{lead}', [LeadController::class, 'update'])
+            ->middleware('dept.permission:marketing.leads.edit');
+        Route::delete('{lead}', [LeadController::class, 'destroy'])
+            ->middleware('dept.permission:marketing.leads.delete');
+        Route::post('{lead}/reject', [LeadController::class, 'reject'])
+            ->middleware('dept.permission:marketing.leads.evaluate');
+        Route::post('{lead}/revive', [LeadController::class, 'revive'])
+            ->middleware('dept.permission:marketing.leads.edit');
+        Route::post('{lead}/return-to-pool', [LeadController::class, 'returnToPool'])
+            ->middleware('dept.permission:marketing.leads.edit');
+        Route::post('{lead}/complete', [LeadController::class, 'complete'])
+            ->middleware('dept.permission:marketing.leads.edit');
+        Route::get('{lead}/final-info', [LeadController::class, 'finalInfo'])
+            ->middleware('dept.permission:marketing.leads.view');
+        Route::post('{lead}/schedule', [LeadController::class, 'scheduleLead'])
+            ->middleware('dept.permission:marketing.leads.edit');
+        Route::get('{lead}/schedule', [LeadController::class, 'schedule'])
+            ->middleware('dept.permission:marketing.leads.view');
+        Route::post('{lead}/invoice', [LeadController::class, 'invoice'])
+            ->middleware('dept.permission:marketing.leads.edit');
+        Route::get('{lead}/notes', [LeadController::class, 'notesIndex'])
+            ->middleware('dept.permission:marketing.leads.view');
+        Route::post('{lead}/notes', [LeadController::class, 'notesStore'])
+            ->middleware('dept.permission:marketing.leads.edit');
+    });
+
+    Route::prefix('showroom-slots')->group(function () {
+        Route::get('availability', [ShowroomSlotController::class, 'availability'])
+            ->middleware('dept.permission:marketing.showroom.view');
+        Route::get('/', [ShowroomSlotController::class, 'index'])
+            ->middleware('dept.permission:marketing.showroom.view');
+        Route::post('/', [ShowroomSlotController::class, 'store'])
+            ->middleware('dept.permission:marketing.showroom.manage');
+        Route::put('{showroomSlot}', [ShowroomSlotController::class, 'update'])
+            ->middleware('dept.permission:marketing.showroom.manage');
+        Route::delete('{showroomSlot}', [ShowroomSlotController::class, 'destroy'])
+            ->middleware('dept.permission:marketing.showroom.manage');
+    });
+
+    // Showroom schedule rules (weekly template + dated exceptions -> generated slots)
+    Route::prefix('showroom')->group(function () {
+        Route::get('weekly-hours', [ShowroomScheduleController::class, 'weeklyHours'])
+            ->middleware('dept.permission:marketing.showroom.view');
+        Route::put('weekly-hours', [ShowroomScheduleController::class, 'updateWeeklyHours'])
+            ->middleware('dept.permission:marketing.showroom.manage');
+        Route::get('rules', [ShowroomScheduleController::class, 'rules'])
+            ->middleware('dept.permission:marketing.showroom.view');
+        Route::post('rules', [ShowroomScheduleController::class, 'storeRule'])
+            ->middleware('dept.permission:marketing.showroom.manage');
+        Route::put('rules/{rule}', [ShowroomScheduleController::class, 'updateRule'])
+            ->middleware('dept.permission:marketing.showroom.manage');
+        Route::delete('rules/{rule}', [ShowroomScheduleController::class, 'destroyRule'])
+            ->middleware('dept.permission:marketing.showroom.manage');
+    });
+
+    // =====================================================================
+    // Sales
+    // =====================================================================
+
+    Route::post('sales/request', [LeadController::class, 'requestSalesLead'])
+        ->middleware('dept.permission:sales.input-requests.manage');
+
+    Route::post('sales/leads/{lead}/final-info', [LeadController::class, 'updateSalesFinalInfo'])
+        ->middleware('dept.permission:sales.input-requests.manage');
+
+    Route::post('sales/leads/{lead}/products', [LeadController::class, 'updateSalesProducts'])
+        ->middleware('dept.permission:sales.input-requests.manage');
+
+    Route::post('sales/leads/{lead}/finalize', [LeadController::class, 'finalizeSalesLead'])
+        ->middleware('dept.permission:sales.input-requests.manage');
+
+    Route::post('sales/leads/{lead}/reject', [LeadController::class, 'rejectSalesLead'])
+        ->middleware('dept.permission:sales.input-requests.manage');
+
+    Route::prefix('input-requests')->group(function () {
+        Route::get('/', [InputRequestController::class, 'index'])
+            ->middleware('dept.permission:marketing.leads.view');
+        Route::post('{lead}/approve', [InputRequestController::class, 'approve'])
+            ->middleware('dept.permission:marketing.leads.evaluate');
+        Route::post('{lead}/reject', [InputRequestController::class, 'reject'])
+            ->middleware('dept.permission:marketing.leads.evaluate');
+    });
+
+    Route::prefix('sales-meetings')->group(function () {
+        Route::get('/', [SalesMeetingController::class, 'index'])
+            ->middleware('dept.permission:sales.meetings.view');
+        Route::get('stats', [SalesMeetingController::class, 'stats'])
+            ->middleware('dept.permission:sales.meetings.view');
+        Route::get('my', [SalesMeetingController::class, 'myMeetings'])
+            ->middleware('dept.permission:sales.meetings.view');
+        Route::post('{salesMeeting}/no-show', [SalesMeetingController::class, 'noShow'])
+            ->middleware('dept.permission:sales.meetings.manage');
     });
 });

@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Actions\Crm;
+
+use App\Enums\LeadPool;
+use App\Enums\LeadStage;
+use App\Models\Lead;
+use App\Models\RejectionReason;
+use Illuminate\Support\Facades\DB;
+
+class QualifyLeadAction
+{
+    /**
+     * Qualification approve: move the lead into the Base Pool with the chosen
+     * pool (1–5).
+     */
+    public function approve(Lead $lead, LeadPool $pool): Lead
+    {
+        return DB::transaction(function () use ($lead, $pool) {
+            $lead->update([
+                'stage' => LeadStage::BasePool->value,
+                'pool' => $pool->value,
+                'entered_stage_at' => now(),
+            ]);
+
+            return (new RecalculateLeadAction)->execute($lead->fresh());
+        });
+    }
+
+    /**
+     * Qualification reject: move the lead to the Death Pool with a reason.
+     */
+    public function reject(Lead $lead, int $rejectionReasonId, ?string $notes): Lead
+    {
+        return DB::transaction(function () use ($lead, $rejectionReasonId, $notes) {
+            $reason = RejectionReason::find($rejectionReasonId);
+
+            $lead->update([
+                'stage' => LeadStage::DeathPool->value,
+                'rejection_reason_id' => $rejectionReasonId,
+                'rejection_reason_title' => $reason?->title,
+                'rejection_notes' => $notes,
+                'entered_stage_at' => now(),
+            ]);
+
+            return (new RecalculateLeadAction)->execute($lead->fresh());
+        });
+    }
+}

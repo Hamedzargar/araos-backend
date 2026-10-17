@@ -22,6 +22,14 @@ class RejectionReasonSeeder extends Seeder
             ['context' => 'inquiry', 'title' => 'مشخصات فنی منطبق نیست'],
             ['context' => 'inquiry', 'title' => 'تأمین‌کننده قادر به تأمین نیست'],
             ['context' => 'inquiry', 'title' => 'مدارک و مستندات ناقص است'],
+            ['context' => 'lead', 'title' => 'اطلاعات تماس نامعتبر است'],
+            ['context' => 'lead', 'title' => 'بودجه کافی ندارد'],
+            ['context' => 'lead', 'title' => 'نیاز واقعی ندارد'],
+            ['context' => 'lead', 'title' => 'خارج از حوزه فعالیت ماست'],
+            ['context' => 'customer', 'title' => 'اطلاعات شرکت ناقص است'],
+            ['context' => 'customer', 'title' => 'مدارک شرکت معتبر نیست'],
+            ['context' => 'customer', 'title' => 'سابقه اعتباری نامطلوب است'],
+            ['context' => 'customer', 'title' => 'خارج از حوزه فعالیت ماست'],
         ];
 
         foreach ($reasons as $reason) {

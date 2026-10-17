@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Admin;
 use App\Actions\Bundle\ArchiveBundleAction;
 use App\Actions\Bundle\CreateBundleAction;
 use App\Actions\Bundle\DeleteBundleAction;
-use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Actions\Bundle\UpdateBundleAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Bundle\StoreBundleRequest;
@@ -132,30 +131,6 @@ class BundleController extends Controller
         return response()->json([
             'message' => $archive ? 'باندل بایگانی شد' : 'باندل از بایگانی خارج شد',
             'bundle' => new BundleResource($bundle),
-        ]);
-    }
-
-    // ------------------------------------------------------------------
-    // Pricing
-    // ------------------------------------------------------------------
-
-    public function recalculate(Bundle $bundle): JsonResponse
-    {
-        $this->authorize('recalculate', $bundle);
-
-        $bundle = (new RecalculateBundlePriceAction)->execute($bundle);
-
-        return response()->json([
-            'message' => 'قیمت باندل محاسبه شد',
-            'bundle' => new BundleResource($bundle->load([
-                'category',
-                'tags',
-                'badges',
-                'priceHistory',
-                'bomItems.product.unitOfMeasure',
-                'brandings.product.unitOfMeasure',
-                'brandings.mockup',
-            ])),
         ]);
     }
 

@@ -4,8 +4,8 @@ namespace App\Actions\Inquiry;
 
 use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Models\Bundle;
-use App\Models\BundleBomItem;
 use App\Models\Inquiry;
+use App\Support\BundleProductUsage;
 use App\Support\ExchangeRate;
 use Illuminate\Support\Facades\DB;
 
@@ -35,15 +35,12 @@ class SaveInquirySalePriceAction
 
     protected function recalculateBundles(int $productId): void
     {
-        BundleBomItem::where('product_id', $productId)
-            ->pluck('bundle_id')
-            ->unique()
-            ->each(function ($bundleId) {
-                $bundle = Bundle::find($bundleId);
+        foreach ((new BundleProductUsage)->bundleIdsUsingProduct($productId) as $bundleId) {
+            $bundle = Bundle::find($bundleId);
 
-                if ($bundle) {
-                    (new RecalculateBundlePriceAction)->execute($bundle);
-                }
-            });
+            if ($bundle) {
+                (new RecalculateBundlePriceAction)->execute($bundle);
+            }
+        }
     }
 }

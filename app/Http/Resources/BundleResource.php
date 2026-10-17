@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\BundlePricingCalculator;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -26,10 +27,14 @@ class BundleResource extends JsonResource
             'is_sellable' => $this->is_sellable,
             'minimum_order_quantity' => $this->minimum_order_quantity,
             'unit_packing_time_min' => $this->unit_packing_time_min,
+            'extra_fees' => $this->extra_fees !== null ? (float) $this->extra_fees : null,
+            // price/supply = cost; sale_price = Σ(node sale); bundle_price = final (sale + operation %).
             'price' => $this->price,
             'supply_price_dollar' => $this->supply_price_dollar !== null ? (float) $this->supply_price_dollar : null,
             'sale_price' => $this->sale_price,
             'sale_price_dollar' => $this->sale_price_dollar !== null ? (float) $this->sale_price_dollar : null,
+            'bundle_price' => $this->bundle_price,
+            'bundle_price_dollar' => $this->bundle_price_dollar !== null ? (float) $this->bundle_price_dollar : null,
             'profit_margin' => $this->profit_margin !== null ? (float) $this->profit_margin : null,
             'products_count' => $this->productsCount(),
             'need_sale_review' => $this->needsSaleReview(),
@@ -38,6 +43,7 @@ class BundleResource extends JsonResource
             'bundle_category' => new BundleCategoryResource($this->whenLoaded('bundleCategory')),
             'tags' => BundleTagResource::collection($this->whenLoaded('tags')),
             'badges' => BundleBadgeResource::collection($this->whenLoaded('badges')),
+            'nodes' => $this->nodes(),
             'bom' => BundleBomItemResource::collection(
                 $this->whenLoaded('bomItems', fn ($items) => $items->whereNull('parent_id')->values())
             ),
@@ -62,5 +68,33 @@ class BundleResource extends JsonResource
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
+    }
+
+    /**
+     * Flat list of every BOM node (any depth) + brandings, each with its own
+     * supply/sale price and margin.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function nodes(): array
+    {
+        return array_map(fn (array $node) => [
+            'type' => $node['type'],
+            'id' => $node['id'],
+            'parent_id' => $node['parent_id'],
+            'product_id' => $node['product']->getKey(),
+            'name' => $node['product']->displayName(),
+            'quantity' => $node['quantity'],
+            'badge' => $node['badge'],
+            'supply_price' => [
+                'dollar' => $node['supply_price_dollar'],
+                'toman' => $node['supply_price_toman'],
+            ],
+            'sale_price' => [
+                'dollar' => $node['sale_price_dollar'],
+                'toman' => $node['sale_price_toman'],
+            ],
+            'profit_margin' => $node['profit_margin'],
+        ], (new BundlePricingCalculator)->breakdown($this->resource));
     }
 }

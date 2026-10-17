@@ -9,7 +9,9 @@ use App\Models\Category;
 use App\Models\Inquiry;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Models\SupplierQuote;
 use App\Models\UnitOfMeasure;
+use App\Support\ExchangeRate;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
@@ -193,9 +195,11 @@ class SalePricingTest extends TestCase
             ->assertOk()
             ->assertJsonPath('price_dollar', 1.5)
             ->assertJsonPath('bundles.0.bundle_id', $bundle->id)
-            ->assertJsonPath('bundles.0.current.sale_price_dollar', null)
-            ->assertJsonPath('bundles.0.after.sale_price_dollar', 3)
-            ->assertJsonPath('bundles.0.after.profit_margin', 33.33);
+            // Preview bypasses the completeness gate -> numbers are never null.
+            ->assertJsonPath('bundles.0.current.profit_margin', 0)
+            ->assertJsonPath('bundles.0.current.bundle_price_toman', 0)
+            ->assertJsonPath('bundles.0.after.profit_margin', 33.33)
+            ->assertJsonPath('bundles.0.after.bundle_price_toman', 300000);
 
         // Preview must not persist anything.
         $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'sale_price_dollar' => null]);
@@ -222,15 +226,16 @@ class SalePricingTest extends TestCase
             ->assertJsonPath('bundle.supply_price.dollar', 1)
             ->assertJsonPath('bundle.sale_price.dollar', 1.5)
             ->assertJsonPath('bundle.profit_margin', 33.33)
-            ->assertJsonPath('bundle.products.0.product_id', $product->id)
-            ->assertJsonPath('bundle.products.0.supply_price.dollar', 1)
-            ->assertJsonPath('bundle.products.0.sale_price.dollar', 1.5)
+            ->assertJsonPath('bundle.nodes.0.product_id', $product->id)
+            ->assertJsonPath('bundle.nodes.0.supply_price.dollar', 1)
+            ->assertJsonPath('bundle.nodes.0.sale_price.dollar', 1.5)
             ->assertJsonStructure([
                 'bundle' => [
                     'supply_price' => ['dollar', 'toman'],
                     'sale_price' => ['dollar', 'toman'],
+                    'bundle_price' => ['dollar', 'toman'],
                     'profit_margin',
-                    'products',
+                    'nodes',
                 ],
             ]);
     }
@@ -244,15 +249,13 @@ class SalePricingTest extends TestCase
         $uom = $this->makeUom();
         $inquiry = $this->makeInquiry($product, [$supplier->id]);
 
-        // Supply pricing -> needs sale review.
+        // Choose the supplier, then clear the initial review flag with a sale price.
         $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
-        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => true]);
-
-        // Sale price update clears it.
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
         $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_toman' => 150000])->assertOk();
         $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => false]);
 
-        // Another supply price change flags it again.
+        // A change to the CHOSEN supplier's price flags it again.
         $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 120000))->assertOk();
         $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => true]);
     }
@@ -289,6 +292,7 @@ class SalePricingTest extends TestCase
         $inquiry = $this->makeInquiry($product, [$supplier->id]);
 
         $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
 
         $this->getJson('/admin/sale-pricing/products')
             ->assertOk()
@@ -311,5 +315,57 @@ class SalePricingTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.product.category.id', $cat->id)
             ->assertJsonPath('data.0.product.category_path', 'Cat');
+    }
+
+    protected function priceProduct(Product $product, Supplier $supplier, float $toman): void
+    {
+        $product->suppliers()->syncWithoutDetaching([
+            $supplier->id => ['is_primary' => true, 'inquiries_enabled' => true],
+        ]);
+
+        $product->suppliers()->updateExistingPivot($supplier->id, [
+            'last_quoted_price' => $toman,
+            'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($toman),
+        ]);
+
+        SupplierQuote::create([
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'can_supply' => true,
+            'offered_price' => $toman,
+            'offered_price_dollar' => ExchangeRate::tomanToDollar($toman),
+            'submitted_at' => now(),
+        ]);
+    }
+
+    public function test_preview_ignores_unpriced_nodes(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $supplier = $this->makeSupplier();
+        $a = $this->makeVariation();
+        $b = $this->makeVariation();
+        $this->priceProduct($a, $supplier, 100000); // supply 1.00
+        $this->priceProduct($b, $supplier, 200000); // supply 2.00, no sale yet
+
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Bundle '.Str::random(4),
+            'bundle_type' => 'odm',
+            'bom' => [
+                ['product_id' => $a->id, 'quantity' => 2],
+                ['product_id' => $b->id, 'quantity' => 1],
+            ],
+        ]);
+
+        $inquiry = Inquiry::where('product_id', $a->id)->firstOrFail();
+
+        // Only product A gets a proposed sale price; B is still unpriced and is
+        // ignored (no negative/distorted margin).
+        $this->postJson("/admin/inquiries/{$inquiry->id}/sale-price/preview", ['price_toman' => 150000])
+            ->assertOk()
+            ->assertJsonPath('bundles.0.bundle_id', $bundle->id)
+            // sale = 1.50×2 = 3.00; cost = 1.00×2 = 2.00 (B ignored) -> 33.33%
+            ->assertJsonPath('bundles.0.after.profit_margin', 33.33)
+            ->assertJsonPath('bundles.0.after.bundle_price_toman', 300000);
     }
 }

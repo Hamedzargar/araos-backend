@@ -4,7 +4,6 @@ namespace App\Http\Resources;
 
 use App\Support\ExchangeRate;
 use App\Support\JalaliDate;
-use App\Support\Price;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -30,8 +29,9 @@ class SalePricingProductResource extends JsonResource
             ],
             'sale_price' => [
                 'dollar' => $saleDollar,
-                'toman' => Price::format($this->sale_price_toman),
+                'toman' => ExchangeRate::dollarToTomanValue($saleDollar),
             ],
+            'has_sale_price' => $saleDollar !== null,
             'profit_margin' => $this->margin($supplyDollar, $saleDollar),
             'bundles_count' => (int) ($this->bundles_count ?? 0),
             'need_sale_review' => (bool) $this->need_sale_review,

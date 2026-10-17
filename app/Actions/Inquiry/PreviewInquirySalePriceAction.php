@@ -11,7 +11,7 @@ class PreviewInquirySalePriceAction
 {
     /**
      * Read-only preview of how a proposed sale price affects every bundle that
-     * uses the product. Returns the current and resulting bundle pricing.
+     * uses the product. Returns the slimmed current/after pricing summary.
      *
      * @return array<int, array{bundle_id:int, bundle_name:string, current:array, after:array}>
      */
@@ -32,8 +32,9 @@ class PreviewInquirySalePriceAction
                 return [
                     'bundle_id' => $bundle->id,
                     'bundle_name' => $bundle->name,
-                    'current' => $calculator->calculate($bundle),
-                    'after' => $calculator->calculate($bundle, [$productId => $dollar]),
+                    // Preview bypasses the completeness gate (partial totals, op% = 0 default).
+                    'current' => $calculator->preview($bundle),
+                    'after' => $calculator->preview($bundle, [$productId => $dollar]),
                 ];
             })
             ->all();

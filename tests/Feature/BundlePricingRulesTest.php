@@ -6,12 +6,14 @@ use App\Actions\Bundle\CreateBundleAction;
 use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Actions\Bundle\UpdateBundleAction;
 use App\Actions\Inquiry\PreviewInquirySalePriceAction;
+use App\Actions\Inquiry\SaveSupplierQuoteAction;
 use App\Models\Admin;
 use App\Models\Bundle;
 use App\Models\Inquiry;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
+use App\Models\UnitOfMeasure;
 use App\Support\ExchangeRate;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Str;
@@ -179,8 +181,9 @@ class BundlePricingRulesTest extends TestCase
         $bundle->refresh();
 
         $this->assertTrue($bundle->is_sellable);
-        $this->assertSame('3.30', $bundle->sale_price_dollar); // 3.00 + 10%
-        $this->assertSame('330000.00', $bundle->sale_price);
+        $this->assertSame('3.00', $bundle->sale_price_dollar); // pure sale
+        $this->assertSame('3.30', $bundle->bundle_price_dollar); // 3.00 + 10%
+        $this->assertSame('330000.00', $bundle->bundle_price);
         $this->assertSame('33.33', $bundle->profit_margin); // fee excluded from margin
         $this->assertSame(30000.0, $bundle->extraFeesAmount());
     }
@@ -317,7 +320,65 @@ class BundlePricingRulesTest extends TestCase
             ->assertOk()
             ->assertJsonPath('bundle.featured_image', null)
             ->assertJsonPath('bundle.extra_fees', null)
-            ->assertJsonPath('bundle.products.0.inquiry_id', $inquiry->id)
-            ->assertJsonPath('bundle.products.0.bundles_count', 1);
+            ->assertJsonPath('bundle.nodes.0.inquiry_id', $inquiry->id)
+            ->assertJsonPath('bundle.nodes.0.bundles_count', 1);
+    }
+
+    public function test_branding_supply_change_recalculates_bundle(): void
+    {
+        $supplier = $this->makeSupplier();
+        $bom = $this->makeVariation();
+        $branding = $this->makeVariation();
+        $uom = UnitOfMeasure::create(['name' => 'Count', 'symbol' => 'تعداد']);
+
+        $bundle = $this->makeBundle(
+            [['product_id' => $bom->id, 'quantity' => 1]],
+            [['product_id' => $branding->id]],
+        );
+
+        // BOM is priced; the branding has no chosen supplier yet -> supply null.
+        $this->priceProduct($bom, $supplier, 100000);
+        (new RecalculateBundlePriceAction)->execute($bundle);
+        $this->assertNull($bundle->fresh()->supply_price_dollar);
+
+        // Choosing + quoting a supplier for the BRANDING must recalc the bundle.
+        $this->priceProduct($branding, $supplier, 200000);
+        $inquiry = Inquiry::where('product_id', $branding->id)->firstOrFail();
+
+        (new SaveSupplierQuoteAction)->execute($inquiry, $supplier, [
+            'can_supply' => true,
+            'offered_price' => 200000,
+            'unit_of_measure_id' => $uom->id,
+            'lead_time_ranges' => [['normal_days' => 3, 'vip_days' => 1]],
+            'price_ttl' => '1405/06/15',
+        ]);
+
+        // 1.00 (bom) + 2.00 (branding) = 3.00
+        $this->assertSame('3.00', $bundle->fresh()->supply_price_dollar);
+    }
+
+    public function test_nodes_show_parent_name_and_alternative_badge(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $supplier = $this->makeSupplier();
+        $a = $this->makeVariation();
+        $alt = $this->makeVariation();
+        $this->priceProduct($a, $supplier, 100000);
+
+        $bundle = $this->makeBundle([
+            ['product_id' => $a->id, 'quantity' => 1, 'alternatives' => [['product_id' => $alt->id]]],
+        ]);
+
+        $this->getJson("/admin/sale-pricing/bundles/{$bundle->id}")
+            ->assertOk()
+            // Node name = parent product name + child name.
+            ->assertJsonPath('bundle.nodes.0.name', $a->parent->name.' - '.$a->name)
+            // Alternative is listed with the جایگزین badge.
+            ->assertJsonFragment([
+                'type' => 'alternative',
+                'product_id' => $alt->id,
+                'badge' => 'جایگزین',
+            ]);
     }
 }

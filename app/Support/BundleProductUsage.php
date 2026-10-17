@@ -37,6 +37,28 @@ class BundleProductUsage
     }
 
     /**
+     * Distinct bundle ids that use the product as a price-affecting node:
+     * BOM rows at any depth + brandings (alternatives excluded).
+     *
+     * @return array<int, int>
+     */
+    public function bundleIdsUsingProduct(int $productId): array
+    {
+        return BundleBomItem::query()
+            ->where('product_id', $productId)
+            ->pluck('bundle_id')
+            ->merge(
+                BundleBranding::query()
+                    ->where('product_id', $productId)
+                    ->pluck('bundle_id')
+            )
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
      * Is the product referenced by any bundle other than $exceptBundleId?
      * Considers BOM (any depth), alternatives and brandings.
      */

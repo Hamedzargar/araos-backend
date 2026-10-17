@@ -28,6 +28,15 @@ class DatabaseSeeder extends Seeder
             OperationSeeder::class,
             RejectionReasonSeeder::class,
 
+            // CRM / Marketing reference data
+            StateSeeder::class,
+            CitySeeder::class,
+            InputSourceSeeder::class,
+            CrmSlaStageSeeder::class,
+            CrmDataRuleSeeder::class,
+            CrmQualificationQuestionSeeder::class,
+            ShowroomWeekdayHoursSeeder::class,
+
             // Products & Bundles (always seeded - minimal data)
             ProductSeeder::class,
             BundleSeeder::class,

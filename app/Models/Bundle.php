@@ -37,6 +37,8 @@ use Spatie\MediaLibrary\InteractsWithMedia;
     'supply_price_dollar',
     'sale_price',
     'sale_price_dollar',
+    'bundle_price',
+    'bundle_price_dollar',
     'profit_margin',
     'price_computed_at',
     'category_id',
@@ -60,6 +62,8 @@ class Bundle extends Model implements HasMedia
         'supply_price_dollar' => 'decimal:2',
         'sale_price' => 'decimal:2',
         'sale_price_dollar' => 'decimal:2',
+        'bundle_price' => 'decimal:2',
+        'bundle_price_dollar' => 'decimal:2',
         'profit_margin' => 'decimal:2',
         'price_computed_at' => 'datetime',
     ];
@@ -176,19 +180,16 @@ class Bundle extends Model implements HasMedia
     }
 
     /**
-     * Extra-fees amount in toman: the portion of the customer sale price added
-     * by the operations extra_fees percentage (applied on top of the net total).
+     * Extra-fees amount in toman: the operation percentage applied to the sale
+     * total (i.e. final bundle price − pure sale price).
      */
     public function extraFeesAmount(): ?float
     {
-        if ($this->extra_fees === null || $this->sale_price === null) {
+        if ($this->extra_fees === null || $this->bundle_price === null || $this->sale_price === null) {
             return null;
         }
 
-        $rate = (float) $this->extra_fees / 100;
-        $net = (float) $this->sale_price / (1 + $rate);
-
-        return round((float) $this->sale_price - $net, 2);
+        return round((float) $this->bundle_price - (float) $this->sale_price, 2);
     }
 
     /**

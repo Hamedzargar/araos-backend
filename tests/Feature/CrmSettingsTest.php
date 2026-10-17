@@ -1,0 +1,149 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Admin;
+use App\Models\City;
+use App\Models\CrmDataRule;
+use App\Models\CrmQualificationQuestion;
+use App\Models\CrmSlaStage;
+use App\Models\InputSource;
+use App\Models\State;
+use Database\Seeders\CitySeeder;
+use Database\Seeders\StateSeeder;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class CrmSettingsTest extends TestCase
+{
+    use DatabaseMigrations;
+
+    protected function makeAdmin(): Admin
+    {
+        $role = Role::firstOrCreate(['name' => 'super-admin', 'guard_name' => 'admin-api']);
+
+        $admin = Admin::create([
+            'first_name' => 'Actor',
+            'last_name' => 'Admin',
+            'email' => 'actor@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        $admin->assignRole($role);
+
+        return $admin;
+    }
+
+    public function test_sla_stages_index_and_update(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $stage = CrmSlaStage::create([
+            'name' => 'فانل ۱',
+            'key' => 'funnel_1',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $this->getJson('/admin/crm/settings/sla-stages')
+            ->assertOk()
+            ->assertJsonPath('data.0.key', 'funnel_1')
+            ->assertJsonPath('data.0.deadline_hours', 24);
+
+        $this->putJson("/admin/crm/settings/sla-stages/{$stage->id}", ['deadline_hours' => 48])
+            ->assertOk()
+            ->assertJsonPath('data.deadline_hours', 48);
+
+        $this->assertDatabaseHas('crm_sla_stages', ['id' => $stage->id, 'deadline_hours' => 48]);
+    }
+
+    public function test_data_rules_index_and_update(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $rule = CrmDataRule::create(['name' => 'یکتایی نام حقوقی', 'key' => 'legal_name', 'is_active' => true]);
+
+        $this->getJson('/admin/crm/settings/data-rules')
+            ->assertOk()
+            ->assertJsonPath('data.0.key', 'legal_name');
+
+        $this->putJson("/admin/crm/settings/data-rules/{$rule->id}", ['is_active' => false])
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false);
+    }
+
+    public function test_qualification_questions_crud(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/crm/settings/qualification-questions', [
+            'question' => 'سوال تست',
+            'description' => 'توضیح',
+            'is_active' => true,
+        ])->assertOk()->assertJsonPath('data.question', 'سوال تست');
+
+        $question = CrmQualificationQuestion::firstOrFail();
+
+        $this->putJson("/admin/crm/settings/qualification-questions/{$question->id}", [
+            'question' => 'سوال ویرایش‌شده',
+        ])->assertOk()->assertJsonPath('data.question', 'سوال ویرایش‌شده');
+
+        $this->deleteJson("/admin/crm/settings/qualification-questions/{$question->id}")->assertNoContent();
+        $this->assertDatabaseMissing('crm_qualification_questions', ['id' => $question->id]);
+    }
+
+    public function test_input_sources_crud(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/input-sources', [
+            'name' => 'اینستاگرام',
+            'description' => 'شبکه اجتماعی',
+            'is_active' => true,
+        ])->assertOk()->assertJsonPath('data.name', 'اینستاگرام');
+
+        $source = InputSource::firstOrFail();
+
+        $this->getJson('/admin/input-sources')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'اینستاگرام')
+            ->assertJsonStructure(['data', 'meta' => ['current_page', 'total']]);
+
+        $this->putJson("/admin/input-sources/{$source->id}", ['name' => 'اینستاگرام ۲'])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'اینستاگرام ۲');
+
+        $this->deleteJson("/admin/input-sources/{$source->id}")->assertNoContent();
+        $this->assertDatabaseMissing('input_sources', ['id' => $source->id]);
+    }
+
+    public function test_states_and_cities_endpoints(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $state = State::create(['name' => 'تهران']);
+        City::create(['state_id' => $state->id, 'name' => 'تهران']);
+
+        $this->getJson('/admin/states')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'تهران');
+
+        $this->getJson("/admin/cities?state_id={$state->id}")
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'تهران')
+            ->assertJsonPath('data.0.state_id', $state->id);
+    }
+
+    public function test_state_and_city_seeders_load_csv(): void
+    {
+        $this->seed(StateSeeder::class);
+        $this->seed(CitySeeder::class);
+
+        $this->assertGreaterThan(0, State::count());
+        $this->assertGreaterThan(0, City::count());
+
+        $first = State::orderBy('id')->firstOrFail();
+        $this->assertFalse(str_starts_with($first->name, "\xEF\xBB\xBF"));
+    }
+}

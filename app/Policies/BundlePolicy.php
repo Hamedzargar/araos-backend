@@ -4,7 +4,6 @@ namespace App\Policies;
 
 use App\Models\Admin;
 use App\Models\Bundle;
-use Illuminate\Auth\Access\Response;
 
 class BundlePolicy
 {
@@ -48,15 +47,6 @@ class BundlePolicy
     public function archive(Admin $user, Bundle $bundle): bool
     {
         if (! $user->can('bundles.archive')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $bundle->department_id);
-    }
-
-    public function recalculate(Admin $user, Bundle $bundle): bool
-    {
-        if (! $user->can('bundles.recalculate')) {
             return false;
         }
 

@@ -8,24 +8,22 @@ use App\Models\Product;
 class BundlePricingCalculator
 {
     /**
-     * Compute a bundle's customer price, supply (cost) price and profit margin.
+     * Compute a bundle's supply (cost), sale and final bundle prices.
      *
      * Nodes = every BOM row at any depth + brandings (alternatives are excluded,
      * they do not affect price or availability). Dollar is the calculation source.
      *
-     *   cost_total   = Σ(quantity × chosen supplier dollar price)
+     *   supply_total = Σ(quantity × chosen supplier dollar price)
      *   sale_total   = Σ(quantity × sale dollar price)
-     *   extra_amount = sale_total × (operations extra_fees %)
-     *   bundle price = sale_total + extra_amount
-     *   margin       = (sale_total − cost_total) / sale_total (extra fees excluded)
+     *   bundle price = sale_total + sale_total × (operations extra_fees %)
+     *   margin       = (sale_total − supply_total) / sale_total
      *
-     * A node without a chosen supplier makes the supply price null; a node
-     * without a sale price makes the customer price null. The bundle is only
-     * sellable when every node has both, the margin is at least 30% and the
-     * operation details (assemble_time + extra_fees) are set.
+     * The final bundle price is only produced when supply, sale and the
+     * operation percentage are ALL present; otherwise it is null. The operation
+     * percentage affects only the final bundle price (not supply or sale).
      *
      * @param  array<int, float|null>  $salePriceOverrides  product_id => sale dollar
-     * @return array{supply_price_dollar: float|null, sale_price_dollar: float|null, profit_margin: float|null, supply_price_toman: float|null, sale_price_toman: float|null, is_sellable: bool}
+     * @return array{supply_price_dollar: float|null, sale_price_dollar: float|null, bundle_price_dollar: float|null, profit_margin: float|null, supply_price_toman: float|null, sale_price_toman: float|null, bundle_price_toman: float|null, is_sellable: bool}
      */
     public function calculate(Bundle $bundle, array $salePriceOverrides = []): array
     {
@@ -38,10 +36,7 @@ class BundlePricingCalculator
             $product = $node['product'];
             $quantity = $node['quantity'];
 
-            $sale = array_key_exists($product->getKey(), $salePriceOverrides)
-                ? $salePriceOverrides[$product->getKey()]
-                : $product->salePriceDollar();
-
+            $sale = $this->saleDollar($product, $salePriceOverrides);
             $cost = $product->supplyPriceDollar();
 
             if ($sale === null) {
@@ -58,17 +53,21 @@ class BundlePricingCalculator
         }
 
         $extraFees = $bundle->extra_fees !== null ? (float) $bundle->extra_fees : null;
-        $extraAmount = $extraFees !== null ? $saleTotal * ($extraFees / 100) : 0.0;
 
-        $bundlePrice = $allSalePriced ? round($saleTotal + $extraAmount, 2) : null;
         $supplyPrice = $allCostKnown ? round($costTotal, 2) : null;
+        $salePrice = $allSalePriced ? round($saleTotal, 2) : null;
+
+        // Final bundle price waits for supply + sale + operation percentage.
+        $bundlePrice = $allCostKnown && $allSalePriced && $extraFees !== null
+            ? round($saleTotal + ($saleTotal * ($extraFees / 100)), 2)
+            : null;
 
         $margin = $allSalePriced && $allCostKnown && $saleTotal > 0
             ? round(($saleTotal - $costTotal) / $saleTotal * 100, 2)
             : null;
 
-        $isSellable = $allSalePriced
-            && $allCostKnown
+        $isSellable = $allCostKnown
+            && $allSalePriced
             && $margin !== null
             && $margin >= 30
             && $bundle->assemble_time !== null
@@ -76,35 +75,172 @@ class BundlePricingCalculator
 
         return [
             'supply_price_dollar' => $supplyPrice,
-            'sale_price_dollar' => $bundlePrice,
+            'sale_price_dollar' => $salePrice,
+            'bundle_price_dollar' => $bundlePrice,
             'profit_margin' => $margin,
             'supply_price_toman' => ExchangeRate::dollarToTomanValue($supplyPrice),
-            'sale_price_toman' => ExchangeRate::dollarToTomanValue($bundlePrice),
+            'sale_price_toman' => ExchangeRate::dollarToTomanValue($salePrice),
+            'bundle_price_toman' => ExchangeRate::dollarToTomanValue($bundlePrice),
             'is_sellable' => $isSellable,
+        ];
+    }
+
+    /**
+     * Preview-only projection. Bypasses the completeness gate by summing only
+     * the nodes that already have BOTH a supply and a sale price (with the
+     * proposed sale override applied); a missing operation percent counts as 0.
+     * Nodes that are not priced yet are ignored, so the preview is never null
+     * and never distorted by unpriced nodes.
+     *
+     * @param  array<int, float|null>  $salePriceOverrides  product_id => sale dollar
+     * @return array{profit_margin: float, bundle_price_toman: float}
+     */
+    public function preview(Bundle $bundle, array $salePriceOverrides = []): array
+    {
+        $saleTotal = 0.0;
+        $costTotal = 0.0;
+
+        foreach ($this->nodes($bundle) as $node) {
+            $product = $node['product'];
+            $quantity = $node['quantity'];
+
+            $sale = $this->saleDollar($product, $salePriceOverrides);
+            $cost = $product->supplyPriceDollar();
+
+            // Ignore nodes that aren't fully priced yet (no sale or no supply).
+            if ($sale === null || $cost === null) {
+                continue;
+            }
+
+            $saleTotal += $sale * $quantity;
+            $costTotal += $cost * $quantity;
+        }
+
+        $extraFees = $bundle->extra_fees !== null ? (float) $bundle->extra_fees : 0.0;
+        $bundlePrice = round($saleTotal + ($saleTotal * ($extraFees / 100)), 2);
+
+        return [
+            'profit_margin' => $saleTotal > 0
+                ? round(($saleTotal - $costTotal) / $saleTotal * 100, 2)
+                : 0.0,
+            'bundle_price_toman' => ExchangeRate::dollarToTomanValue($bundlePrice),
+        ];
+    }
+
+    /**
+     * Flat breakdown of every priced node: BOM rows at any depth + brandings
+     * (alternatives excluded). Each row carries its own supply/sale/margin.
+     *
+     * @param  array<int, float|null>  $salePriceOverrides  product_id => sale dollar
+     * @return array<int, array{type: string, id: int, parent_id: int|null, product: Product|null, quantity: float, supply_price_dollar: float|null, sale_price_dollar: float|null, profit_margin: float|null, supply_price_toman: float|null, sale_price_toman: float|null}>
+     */
+    public function breakdown(Bundle $bundle, array $salePriceOverrides = []): array
+    {
+        $rows = array_map(
+            fn (array $node) => $this->nodeRow($node, $salePriceOverrides),
+            $this->nodes($bundle)
+        );
+
+        // Alternatives are shown for completeness but never affect the bundle price.
+        foreach ($bundle->bomItems()->get() as $item) {
+            foreach ($item->alternatives ?? [] as $alternative) {
+                $product = Product::with('parent')->find($alternative['product_id'] ?? null);
+
+                if ($product) {
+                    $rows[] = $this->nodeRow([
+                        'type' => 'alternative',
+                        'id' => (int) $product->getKey(),
+                        'parent_id' => (int) $item->id,
+                        'product' => $product,
+                        'quantity' => (float) ($alternative['quantity'] ?? 1),
+                    ], $salePriceOverrides);
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  array{type: string, id: int, parent_id: int|null, product: Product, quantity: float}  $node
+     * @param  array<int, float|null>  $salePriceOverrides
+     * @return array<string, mixed>
+     */
+    protected function nodeRow(array $node, array $salePriceOverrides): array
+    {
+        $product = $node['product'];
+        $sale = $this->saleDollar($product, $salePriceOverrides);
+        $cost = $product->supplyPriceDollar();
+
+        return [
+            'type' => $node['type'],
+            'id' => $node['id'],
+            'parent_id' => $node['parent_id'],
+            'product' => $product,
+            'quantity' => $node['quantity'],
+            'badge' => $node['type'] === 'alternative' ? 'جایگزین' : null,
+            'supply_price_dollar' => $cost,
+            'sale_price_dollar' => $sale,
+            'profit_margin' => $this->margin($cost, $sale),
+            'supply_price_toman' => ExchangeRate::dollarToTomanValue($cost),
+            'sale_price_toman' => ExchangeRate::dollarToTomanValue($sale),
         ];
     }
 
     /**
      * All priced nodes: BOM rows at any depth + brandings (alternatives excluded).
      *
-     * @return array<int, array{product: Product, quantity: float}>
+     * @return array<int, array{type: string, id: int, parent_id: int|null, product: Product, quantity: float}>
      */
     protected function nodes(Bundle $bundle): array
     {
         $nodes = [];
 
-        foreach ($bundle->bomItems()->with('product')->get() as $item) {
+        foreach ($bundle->bomItems()->with('product.parent')->get() as $item) {
             if ($item->product) {
-                $nodes[] = ['product' => $item->product, 'quantity' => (float) $item->quantity];
+                $nodes[] = [
+                    'type' => 'bom',
+                    'id' => (int) $item->id,
+                    'parent_id' => $item->parent_id !== null ? (int) $item->parent_id : null,
+                    'product' => $item->product,
+                    'quantity' => (float) $item->quantity,
+                ];
             }
         }
 
-        foreach ($bundle->brandings()->with('product')->get() as $branding) {
+        foreach ($bundle->brandings()->with('product.parent')->get() as $branding) {
             if ($branding->product) {
-                $nodes[] = ['product' => $branding->product, 'quantity' => 1.0];
+                $nodes[] = [
+                    'type' => 'branding',
+                    'id' => (int) $branding->id,
+                    'parent_id' => null,
+                    'product' => $branding->product,
+                    'quantity' => 1.0,
+                ];
             }
         }
 
         return $nodes;
+    }
+
+    /**
+     * @param  array<int, float|null>  $salePriceOverrides
+     */
+    protected function saleDollar(Product $product, array $salePriceOverrides): ?float
+    {
+        if (array_key_exists($product->getKey(), $salePriceOverrides)) {
+            return $salePriceOverrides[$product->getKey()];
+        }
+
+        return $product->salePriceDollar();
+    }
+
+    protected function margin(?float $supply, ?float $sale): ?float
+    {
+        if ($supply === null || $sale === null || $sale <= 0) {
+            return null;
+        }
+
+        return round(($sale - $supply) / $sale * 100, 2);
     }
 }

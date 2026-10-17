@@ -5,11 +5,11 @@ namespace App\Actions\Inquiry;
 use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Enums\InquiryStatus;
 use App\Models\Bundle;
-use App\Models\BundleBomItem;
 use App\Models\Inquiry;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
+use App\Support\BundleProductUsage;
 use App\Support\ExchangeRate;
 use App\Support\JalaliDate;
 use Carbon\Carbon;
@@ -33,6 +33,21 @@ class SaveSupplierQuoteAction
             $isPrimary = $product
                 ? $product->suppliers()->whereKey($supplier->getKey())->wherePivot('is_primary', true)->exists()
                 : false;
+
+            $previous = SupplierQuote::with('leadTimes')
+                ->where('product_id', $inquiry->product_id)
+                ->where('supplier_id', $supplier->getKey())
+                ->first();
+
+            $newPrice = $canSupply ? ($data['offered_price'] ?? null) : null;
+            $newLeadTimes = $this->normalizeLeadTimes($data['lead_time_ranges'] ?? []);
+            $previousLeadTimes = $previous
+                ? $this->normalizeLeadTimes($previous->leadTimes->toArray())
+                : [];
+
+            // A change to the CHOSEN supplier's price or lead time needs sale review.
+            $chosenChanged = $isPrimary
+                && ($this->priceDiffers($previous?->offered_price, $newPrice) || $previousLeadTimes !== $newLeadTimes);
 
             $quote = SupplierQuote::updateOrCreate(
                 [
@@ -91,11 +106,46 @@ class SaveSupplierQuoteAction
                 (new SyncInquiryStatusAction)->execute($product, $regress);
             }
 
-            // Supply changed -> the sale side must review again.
-            $inquiry->update(['need_sale_review' => true]);
+            // Only a change to the chosen supplier's price/lead time needs sale review.
+            if ($chosenChanged) {
+                $inquiry->update(['need_sale_review' => true]);
+            }
 
             return $quote->load('leadTimes', 'unitOfMeasure');
         });
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $ranges
+     * @return array<int, array{max_quantity: int|null, normal_days: int, vip_days: int}>
+     */
+    protected function normalizeLeadTimes(array $ranges): array
+    {
+        $normalized = array_map(fn ($range) => [
+            'max_quantity' => isset($range['max_quantity']) && $range['max_quantity'] !== null
+                ? (int) $range['max_quantity']
+                : null,
+            'normal_days' => (int) $range['normal_days'],
+            'vip_days' => (int) $range['vip_days'],
+        ], $ranges);
+
+        usort($normalized, fn ($a, $b) => [$a['max_quantity'], $a['normal_days'], $a['vip_days']]
+            <=> [$b['max_quantity'], $b['normal_days'], $b['vip_days']]);
+
+        return $normalized;
+    }
+
+    protected function priceDiffers(mixed $a, mixed $b): bool
+    {
+        if ($a === null && $b === null) {
+            return false;
+        }
+
+        if ($a === null || $b === null) {
+            return true;
+        }
+
+        return abs((float) $a - (float) $b) > 0.0001;
     }
 
     /**
@@ -132,15 +182,12 @@ class SaveSupplierQuoteAction
             'last_quoted_at' => now(),
         ]);
 
-        BundleBomItem::where('product_id', $product->getKey())
-            ->pluck('bundle_id')
-            ->unique()
-            ->each(function ($bundleId) {
-                $bundle = Bundle::find($bundleId);
+        foreach ((new BundleProductUsage)->bundleIdsUsingProduct($product->getKey()) as $bundleId) {
+            $bundle = Bundle::find($bundleId);
 
-                if ($bundle) {
-                    (new RecalculateBundlePriceAction)->execute($bundle);
-                }
-            });
+            if ($bundle) {
+                (new RecalculateBundlePriceAction)->execute($bundle);
+            }
+        }
     }
 }

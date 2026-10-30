@@ -1,9 +1,8 @@
 # AraOS Backend API
 
-Laravel 13 backend for the AraOS E-commerce Catalog System. Serves two first-party clients:
+Laravel 13 backend for the AraOS E-commerce Catalog System. Serves a single first-party frontend app on port 3000:
 
-- **Web** (customer-facing, port 3000) — `auth_token` cookies, `sanctum` guard
-- **Admin** (dashboard, port 3001) — `admin_auth_token` cookies, `admin-api` sanctum guard
+- **App** (port 3000) — one SPA for both customer and admin flows; `auth_token` (customer, `sanctum` guard) and `admin_auth_token` (admin, `admin-api` guard) cookies
 
 ## Stack
 

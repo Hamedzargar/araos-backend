@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -19,7 +20,7 @@ class AuditLogResource extends JsonResource
             'before' => $this->before,
             'after' => $this->after,
             'metadata' => $this->metadata,
-            'created_at' => $this->created_at,
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];
     }
 }

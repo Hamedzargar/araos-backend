@@ -6,8 +6,10 @@ use App\Actions\Bundle\CreateBundleAction;
 use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Actions\Product\AssignProductSuppliersAction;
 use App\Actions\Product\CreateProductAction;
+use App\Enums\InquiryStatus;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\Inquiry;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\UnitOfMeasure;
@@ -146,38 +148,87 @@ class DemoCatalogSeeder extends Seeder
             'minimum_order_quantity' => 1,
             'unit_packing_time_min' => 30,
             'category_id' => $printing?->getKey(),
-            'bom' => collect($createdVariations)->take(2)->map(fn (Product $product) => [
-                'product_id' => $product->getKey(),
-                'quantity' => 1,
-                'check_mode' => 'normal',
-                'is_changeable' => true,
-                'change_type' => null,
-                'alternatives' => null,
-                'children' => [],
-            ])->values()->all(),
-            'brandings' => collect($createdVariations)->take(2)->map(fn (Product $product) => [
-                'product_id' => $product->getKey(),
-                'width' => 10,
-                'height' => 5,
-                'mockup_media_id' => null,
-                'description' => 'برندینگ نمونه',
-            ])->values()->all(),
+            'bom' => [
+                [
+                    'product_id' => $createdVariations[0]->getKey(),
+                    'quantity' => 1,
+                    'check_mode' => 'mandatory',
+                    'is_changeable' => false,
+                    'change_type' => null,
+                    'alternatives' => null,
+                    'children' => [
+                        [
+                            'product_id' => $createdVariations[1]->getKey(),
+                            'quantity' => 1,
+                            'check_mode' => 'normal',
+                            'is_changeable' => true,
+                            'change_type' => 'alternative',
+                            'alternatives' => [[
+                                'product_id' => $createdVariations[2]->getKey(),
+                                'quantity' => 1,
+                            ]],
+                            'children' => [],
+                        ],
+                    ],
+                ],
+                [
+                    'product_id' => $createdVariations[3]->getKey(),
+                    'quantity' => 1,
+                    'check_mode' => 'normal',
+                    'is_changeable' => true,
+                    'change_type' => 'custom_design',
+                    'alternatives' => null,
+                    'children' => [],
+                ],
+            ],
+            'brandings' => [
+                [
+                    'product_id' => $createdVariations[0]->getKey(),
+                    'width' => 10,
+                    'height' => 5,
+                    'mockup_media_id' => null,
+                    'description' => 'برندینگ نمونه ۱',
+                ],
+                [
+                    'product_id' => $createdVariations[3]->getKey(),
+                    'width' => 12,
+                    'height' => 6,
+                    'mockup_media_id' => null,
+                    'description' => 'برندینگ نمونه ۲',
+                ],
+            ],
         ]);
 
-        // Give the demo bundle a price without assigning inquiry suppliers.
-        // Inquiries stay in supplier_assignment with no suppliers; the
-        // specialist assigns approved suppliers through the UI.
-        foreach ($createdProducts as $index => $product) {
-            if ($index >= 2) {
-                break;
-            }
+        // Complete the sourcing + sale flow for the bundle's variations so the
+        // bundle becomes sellable: supply price on the variation and a sale
+        // price on its inquiry, then finish the operation step.
+        foreach ($createdVariations as $index => $variation) {
+            $supplyToman = 100000 + ($index * 50000);
+            $saleToman = (int) round($supplyToman * 1.6);
 
-            $product->suppliers()->updateExistingPivot($primarySupplier->getKey(), [
-                'last_quoted_price' => 100000 + ($index * 50000),
-                'last_quoted_price_dollar' => ExchangeRate::tomanToDollar(100000 + ($index * 50000)),
+            $variation->suppliers()->updateExistingPivot($primarySupplier->getKey(), [
+                'last_quoted_price' => $supplyToman,
+                'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($supplyToman),
                 'last_quoted_at' => now(),
             ]);
+
+            $inquiry = Inquiry::where('product_id', $variation->getKey())->latest('id')->first();
+
+            if ($inquiry) {
+                $inquiry->update([
+                    'status' => InquiryStatus::Approved->value,
+                    'sale_price_toman' => $saleToman,
+                    'sale_price_dollar' => ExchangeRate::tomanToDollar($saleToman),
+                    'sale_price_set_at' => now(),
+                    'need_sale_review' => false,
+                ]);
+            }
         }
+
+        $bundle->update([
+            'assemble_time' => 60,
+            'extra_fees' => 8,
+        ]);
 
         (new RecalculateBundlePriceAction)->execute($bundle);
     }

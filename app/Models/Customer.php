@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
@@ -52,5 +53,10 @@ class Customer extends Model
     public function rejectionReason(): BelongsTo
     {
         return $this->belongsTo(RejectionReason::class);
+    }
+
+    public function wallet(): HasOne
+    {
+        return $this->hasOne(CustomerWallet::class);
     }
 }

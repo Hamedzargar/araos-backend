@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Product;
 
+use App\Rules\JalaliDateTime;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -30,7 +31,7 @@ class UpdateProductRequest extends FormRequest
             'is_active' => ['nullable', 'boolean'],
             'is_customizable' => ['nullable', 'boolean'],
             'metadata' => ['nullable', 'array'],
-            'expiration_date' => ['nullable', 'date'],
+            'expiration_date' => ['nullable', new JalaliDateTime],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
             'unit_of_measure_id' => ['nullable', 'integer', 'exists:unit_of_measures,id'],

@@ -44,7 +44,7 @@ class SupplierController extends Controller
     {
         $this->authorize('view', $supplier);
 
-        $supplier->load(['workAreas', 'connectedGoods', 'documents', 'approvalRequests.steps']);
+        $supplier->load(['workAreas', 'connectedGoods.parent', 'documents', 'approvalRequests.steps']);
 
         return new SupplierResource($supplier);
     }
@@ -91,7 +91,10 @@ class SupplierController extends Controller
         $this->authorize('view', $supplier);
 
         $goods = $supplier->connectedGoods()
-            ->with(['suppliers' => fn ($q) => $q->where('suppliers.id', $supplier->getKey())])
+            ->with([
+                'parent',
+                'suppliers' => fn ($q) => $q->where('suppliers.id', $supplier->getKey()),
+            ])
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
                 ->orWhere('sku', 'like', "%{$request->search}%")))

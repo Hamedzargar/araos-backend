@@ -26,7 +26,7 @@ class ProductController extends Controller
         $includeVariations = $request->boolean('include_variations') || $request->filled('parent_id');
 
         $products = $this->scopeFor(Product::query(), Product::class)
-            ->with(['category', 'brand', 'color', 'unitOfMeasure', 'suppliers'])
+            ->with(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers'])
             ->when($includeVariations, fn ($q) => $q->with('variations.color'))
             ->withCount(['variations' => fn ($q) => $q->whereNull('deleted_at')])
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
@@ -49,7 +49,7 @@ class ProductController extends Controller
     {
         $this->authorize('view', $product);
 
-        $product->load(['category', 'brand', 'color', 'unitOfMeasure', 'suppliers']);
+        $product->load(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers']);
         $product->loadCount(['variations' => fn ($q) => $q->whereNull('deleted_at')]);
 
         return new ProductResource($product);

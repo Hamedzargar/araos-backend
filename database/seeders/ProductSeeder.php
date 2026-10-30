@@ -18,6 +18,12 @@ use Illuminate\Database\Seeder;
 
 class ProductSeeder extends Seeder
 {
+    /**
+     * Sale = supply × this markup, which keeps the bundle margin above the
+     * 30% sellability threshold (1.6 → ~37%).
+     */
+    protected const SALE_MARKUP = 1.6;
+
     public function run(): void
     {
         // Idempotent: skip when products already exist.
@@ -160,6 +166,57 @@ class ProductSeeder extends Seeder
                 'quoted_price' => 65000,
             ],
             [
+                'name' => 'ساک دستی تبلیغاتی',
+                'slug' => 'sample-tote-bag',
+                'product_type' => 'printed',
+                'short_description' => 'ساک دستی پارچه‌ای با قابلیت چاپ',
+                'is_customizable' => true,
+                'is_active' => true,
+                'weight' => 0.3,
+                'has_fixed_size' => true,
+                'size_type' => 'unboxed',
+                'material' => 'پارچه',
+                'material_uom_id' => $kgUom?->getKey(),
+                'storage_info' => 'دور از رطوبت نگهداری شود',
+                'has_expiration' => false,
+                'needs_serial' => false,
+                'category_id' => $printing->getKey(),
+                'brand_id' => $brand->getKey(),
+                'unit_of_measure_id' => $countUom->getKey(),
+                'suppliers' => [[
+                    'id' => $supplier->getKey(),
+                    'is_primary' => true,
+                    'inquiries_enabled' => true,
+                    'supplier_sku' => 'SP-005',
+                ]],
+                'quoted_price' => 95000,
+            ],
+            [
+                'name' => 'دفتر یادداشت',
+                'slug' => 'sample-notebook',
+                'product_type' => 'general',
+                'short_description' => 'دفتر یادداشت جلددار',
+                'is_active' => true,
+                'has_fixed_size' => true,
+                'size_type' => 'boxed',
+                'box_length' => 15,
+                'box_width' => 21,
+                'box_height' => 2,
+                'storage_info' => 'در جای خشک نگهداری شود',
+                'has_expiration' => false,
+                'needs_serial' => false,
+                'category_id' => $printing->getKey(),
+                'brand_id' => $brand->getKey(),
+                'unit_of_measure_id' => $countUom->getKey(),
+                'suppliers' => [[
+                    'id' => $supplier->getKey(),
+                    'is_primary' => true,
+                    'inquiries_enabled' => true,
+                    'supplier_sku' => 'SP-006',
+                ]],
+                'quoted_price' => 35000,
+            ],
+            [
                 'name' => 'محصول بایگانی‌شده',
                 'slug' => 'sample-archived-product',
                 'product_type' => 'general',
@@ -210,6 +267,16 @@ class ProductSeeder extends Seeder
                 'name' => 'مشکی',
                 'slug' => 'sample-printed-mug-black',
                 'color' => 'مشکی',
+            ],
+            'sample-tote-bag' => [
+                'name' => 'زرد',
+                'slug' => 'sample-tote-bag-yellow',
+                'color' => 'زرد',
+            ],
+            'sample-notebook' => [
+                'name' => 'بنفش',
+                'slug' => 'sample-notebook-purple',
+                'color' => 'بنفش',
             ],
             'sample-archived-product' => [
                 'name' => 'خاکستری',
@@ -271,14 +338,20 @@ class ProductSeeder extends Seeder
                     'vip_days' => 3,
                 ]);
 
+                $saleToman = (int) round($info['quoted_price'] * self::SALE_MARKUP);
+
                 Inquiry::create([
                     'product_id' => $variationProduct->getKey(),
                     'is_manual' => false,
                     'request_code' => Inquiry::generateRequestCode(),
                     'status' => InquiryStatus::Approved->value,
                     'currency' => 'IRT',
-                    // Supply is priced but sale has not reviewed yet.
-                    'need_sale_review' => true,
+                    // Supply + sale both priced so every bundle using this
+                    // variation can become sellable.
+                    'sale_price_toman' => $saleToman,
+                    'sale_price_dollar' => ExchangeRate::tomanToDollar($saleToman),
+                    'sale_price_set_at' => now(),
+                    'need_sale_review' => false,
                 ]);
             }
         }

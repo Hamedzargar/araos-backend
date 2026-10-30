@@ -1,0 +1,218 @@
+<?php
+
+namespace App\Actions\Production;
+
+use App\Enums\ProductionBatchSource;
+use App\Enums\ProductionBatchStatus;
+use App\Enums\ProductionSlotStatus;
+use App\Enums\ProductionUnitStatus;
+use App\Enums\SupplyOrderStatus;
+use App\Models\Invoice;
+use App\Models\InvoiceItem;
+use App\Models\InvoiceItemComponent;
+use App\Models\Product;
+use App\Models\ProductionBatch;
+use App\Models\ProductionSlot;
+use App\Models\SupplyOrder;
+use App\Models\Warehouse;
+use App\Models\WarehouseStock;
+use App\Support\SupplierCapacityChecker;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Commits an invoice to production: reserves warehouse stock, places the
+ * invoice's components on supply orders (one per supplier), and schedules the
+ * assembly work into production slots.
+ *
+ * Runs when the invoice reaches `finance_approved`. The components were already
+ * materialized when the pre-invoice was created.
+ */
+class ScheduleProductionAction
+{
+    public function execute(Invoice $invoice, ?int $createdBy = null): void
+    {
+        DB::transaction(function () use ($invoice, $createdBy) {
+            $invoice->load(['items.bundle', 'items.components.product']);
+
+            $main = Warehouse::main();
+
+            foreach ($invoice->items as $item) {
+                $this->scheduleItem($item, $main, $createdBy);
+            }
+        });
+    }
+
+    protected function scheduleItem(InvoiceItem $item, ?Warehouse $main, ?int $createdBy): void
+    {
+        $bundle = $item->bundle;
+        $quantity = (int) $item->quantity;
+
+        if ($bundle === null || $bundle->assemble_time === null) {
+            throw ValidationException::withMessages([
+                'production' => "باندل «{$bundle?->name}» زمان مونتاژ ندارد.",
+            ]);
+        }
+
+        $materials = $this->materials($item);
+
+        $shortfalls = (new SupplierCapacityChecker)->shortfalls($materials);
+
+        if ($shortfalls !== []) {
+            throw ValidationException::withMessages([
+                'production' => "ظرفیت تأمین‌کننده برای باندل «{$bundle->name}» کافی نیست.",
+            ]);
+        }
+
+        $this->reserveMaterials($main, $item->components, $item->invoice_id, $createdBy);
+        $this->scheduleCapacity($item, $quantity, $materials, $createdBy);
+    }
+
+    /**
+     * The invoice line's required materials (product + total quantity).
+     *
+     * @return array<int, array{product_id: int, quantity: int}>
+     */
+    protected function materials(InvoiceItem $item): array
+    {
+        return $item->components
+            ->map(fn ($component) => [
+                'product_id' => (int) $component->product_id,
+                'quantity' => (int) round((float) $component->quantity),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Reserve available stock and place every component on a supply order
+     * (grouped by supplier). The ordered quantity is the stock shortfall; a
+     * component fully covered by stock still gets a line (ordered quantity 0)
+     * so its design/approval flags exist for the supplier.
+     *
+     * @param  Collection<int, InvoiceItemComponent>  $components
+     */
+    protected function reserveMaterials(?Warehouse $main, Collection $components, ?int $invoiceId, ?int $createdBy): void
+    {
+        if (! $main) {
+            return;
+        }
+
+        $bySupplier = [];
+
+        foreach ($components as $component) {
+            $required = (int) round((float) $component->quantity);
+
+            $stock = WarehouseStock::firstOrCreate(
+                ['warehouse_id' => $main->id, 'product_id' => $component->product_id],
+                ['on_hand' => 0, 'reserved' => 0],
+            );
+
+            $reserve = min($stock->available(), $required);
+
+            if ($reserve > 0) {
+                $stock->increment('reserved', $reserve);
+            }
+
+            $component->update(['ordered_quantity' => max(0, $required - $reserve)]);
+
+            $supplier = Product::find($component->product_id)?->primarySupplier()->first();
+
+            if ($supplier) {
+                $bySupplier[$supplier->id][] = $component;
+            }
+        }
+
+        foreach ($bySupplier as $supplierId => $supplierComponents) {
+            $order = SupplyOrder::create([
+                'supplier_id' => $supplierId,
+                'warehouse_id' => $main->id,
+                'invoice_id' => $invoiceId,
+                'status' => SupplyOrderStatus::Ordered->value,
+                'ordered_at' => now(),
+                'created_by' => $createdBy,
+            ]);
+
+            foreach ($supplierComponents as $component) {
+                $component->update(['supply_order_id' => $order->id]);
+
+                if ($component->ordered_quantity > 0) {
+                    DB::table('product_supplier')
+                        ->where('product_id', $component->product_id)
+                        ->where('supplier_id', $supplierId)
+                        ->increment('used_capacity', $component->ordered_quantity);
+                }
+            }
+        }
+    }
+
+    /**
+     * Fill auto capacity across open slots, creating batches + units.
+     *
+     * @param  array<int, array{product_id: int, quantity: int}>  $materials
+     */
+    protected function scheduleCapacity(InvoiceItem $item, int $quantity, array $materials, ?int $createdBy): void
+    {
+        $assembleTime = (int) $item->bundle->assemble_time;
+        $remaining = $assembleTime * $quantity;
+
+        $slots = ProductionSlot::query()
+            ->where('status', ProductionSlotStatus::Open->value)
+            ->where('date', '>=', now()->toDateString())
+            ->withSum(
+                ['batches as auto_consumed' => fn ($q) => $q->where('source', ProductionBatchSource::Auto->value)],
+                'capacity_minutes',
+            )
+            ->orderBy('date')
+            ->orderBy('shift')
+            ->get();
+
+        foreach ($slots as $slot) {
+            if ($remaining <= 0) {
+                break;
+            }
+
+            $free = max(0, $slot->autoCeiling() - (int) ($slot->auto_consumed ?? 0));
+            $batchQuantity = intdiv(min($free, $remaining), $assembleTime);
+
+            if ($batchQuantity <= 0) {
+                continue;
+            }
+
+            $capacity = $batchQuantity * $assembleTime;
+
+            $batch = ProductionBatch::create([
+                'production_slot_id' => $slot->id,
+                'invoice_item_id' => $item->id,
+                'quantity' => $batchQuantity,
+                'capacity_minutes' => $capacity,
+                'source' => ProductionBatchSource::Auto->value,
+                'status' => ProductionBatchStatus::Queued->value,
+            ]);
+
+            foreach ($materials as $material) {
+                $batch->items()->create([
+                    'product_id' => $material['product_id'],
+                    'required_quantity' => (int) round($material['quantity'] * $batchQuantity / $quantity),
+                ]);
+            }
+
+            for ($i = 1; $i <= $batchQuantity; $i++) {
+                $batch->units()->create([
+                    'assemble_barcode' => $batch->id.'-'.str_pad((string) $i, 4, '0', STR_PAD_LEFT),
+                    'status' => ProductionUnitStatus::Queued->value,
+                ]);
+            }
+
+            $slot->increment('consumed_capacity', $capacity);
+            $remaining -= $capacity;
+        }
+
+        if ($remaining > 0) {
+            throw ValidationException::withMessages([
+                'production' => 'ظرفیت تولید کافی برای این سفارش وجود ندارد.',
+            ]);
+        }
+    }
+}

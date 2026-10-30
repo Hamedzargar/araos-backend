@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -15,9 +16,9 @@ class OperationResource extends JsonResource
             'operation_group_id' => $this->operation_group_id,
             'price' => $this->price,
             'is_active' => $this->is_active,
-            'last_price_updated_at' => $this->last_price_updated_at,
+            'last_price_updated_at' => JalaliDate::toJalaliDateTime($this->last_price_updated_at),
             'group' => new OperationGroupResource($this->whenLoaded('group')),
-            'created_at' => $this->created_at,
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];
     }
 }

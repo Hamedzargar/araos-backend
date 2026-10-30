@@ -11,7 +11,7 @@ class RequestSalesLeadAction
 {
     /**
      * A sales admin requests a lead: a random unassigned lead from the sales
-     * queue (Reached to Sale) is assigned to them. The stage is unchanged.
+     * queue (Reached to Sale) is assigned to them and moves to "Sale Assigned".
      *
      * The lead's sales meetings are handed over to the requesting admin too,
      * since they are created at the marketing handoff without an expert.
@@ -29,11 +29,15 @@ class RequestSalesLeadAction
                 return null;
             }
 
-            $lead->update(['admin_id' => $admin->id]);
+            $lead->update([
+                'stage' => LeadStage::SaleAssigned->value,
+                'admin_id' => $admin->id,
+                'entered_stage_at' => now(),
+            ]);
 
             $lead->salesMeetings()->update(['expert_id' => $admin->id]);
 
-            return $lead->fresh();
+            return (new RecalculateLeadAction)->execute($lead->fresh());
         });
     }
 }

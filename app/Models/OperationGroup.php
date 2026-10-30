@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\JalaliDateTime;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,7 +15,7 @@ class OperationGroup extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
-        'paused_at' => 'datetime',
+        'paused_at' => JalaliDateTime::class,
     ];
 
     public function operations(): HasMany

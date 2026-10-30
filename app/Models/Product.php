@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\JalaliDateTime;
 use App\Enums\ProductType;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 use Spatie\MediaLibrary\HasMedia;
@@ -71,8 +73,8 @@ class Product extends Model implements HasMedia
         'has_expiration' => 'boolean',
         'needs_serial' => 'boolean',
         'metadata' => 'array',
-        'last_price_updated_at' => 'datetime',
-        'expiration_date' => 'datetime',
+        'last_price_updated_at' => JalaliDateTime::class,
+        'expiration_date' => JalaliDateTime::class,
     ];
 
     // ------------------------------------------------------------------
@@ -112,16 +114,19 @@ class Product extends Model implements HasMedia
     }
 
     /**
-     * Human-readable name: variations are shown as "Parent - Variation" when the
-     * parent relation is loaded.
+     * Human-readable name: variations are always shown as "Parent - Variation".
+     * The parent is resolved lazily when the relation is not eager-loaded, so
+     * every listing consistently appends the parent name.
      */
     public function displayName(): string
     {
-        if ($this->parent_id === null || ! $this->relationLoaded('parent') || ! $this->parent) {
+        if ($this->parent_id === null) {
             return $this->name;
         }
 
-        return "{$this->parent->name} - {$this->name}";
+        $parent = $this->relationLoaded('parent') ? $this->parent : $this->parent()->first();
+
+        return $parent ? "{$parent->name} - {$this->name}" : $this->name;
     }
 
     /**
@@ -333,15 +338,38 @@ class Product extends Model implements HasMedia
     public function suppliers(): BelongsToMany
     {
         return $this->belongsToMany(Supplier::class, 'product_supplier')
-            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_price_dollar', 'last_quoted_at')
+            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_price_dollar', 'last_quoted_at', 'max_capacity', 'used_capacity')
             ->withTimestamps();
     }
 
     public function primarySupplier(): BelongsToMany
     {
         return $this->belongsToMany(Supplier::class, 'product_supplier')
-            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_price_dollar', 'last_quoted_at')
+            ->withPivot('is_primary', 'inquiries_enabled', 'supplier_sku', 'last_quoted_price', 'last_quoted_price_dollar', 'last_quoted_at', 'max_capacity', 'used_capacity')
             ->wherePivot('is_primary', true);
+    }
+
+    /**
+     * Capacity of the chosen (primary) supplier for this variation.
+     *
+     * @return array{max: int|null, used: int, available: int|null}|null
+     */
+    public function supplierCapacity(): ?array
+    {
+        $primary = $this->primarySupplier()->first();
+
+        if (! $primary) {
+            return null;
+        }
+
+        $max = $primary->pivot->max_capacity;
+        $used = (int) ($primary->pivot->used_capacity ?? 0);
+
+        return [
+            'max' => $max !== null ? (int) $max : null,
+            'used' => $used,
+            'available' => $max !== null ? max(0, (int) $max - $used) : null,
+        ];
     }
 
     /**
@@ -379,6 +407,27 @@ class Product extends Model implements HasMedia
     public function productFiles(): MediaCollection
     {
         return $this->getMedia('product-files');
+    }
+
+    /**
+     * Eager-loadable relation for the 'product-files' media collection.
+     */
+    public function productFileMedia(): MorphMany
+    {
+        return $this->media()->where('collection_name', 'product-files');
+    }
+
+    /**
+     * Whether the product has any files (die-cut, templates, ...). Uses the
+     * eager-loaded relation when available to avoid an extra query per row.
+     */
+    public function hasProductFiles(): bool
+    {
+        if ($this->relationLoaded('productFileMedia')) {
+            return $this->productFileMedia->isNotEmpty();
+        }
+
+        return $this->productFiles()->isNotEmpty();
     }
 
     public function inquiries(): HasMany

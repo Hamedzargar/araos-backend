@@ -139,6 +139,25 @@ class PermissionSeeder extends Seeder
         'sales.input-requests.manage',
         'sales.meetings.view',
         'sales.meetings.manage',
+        'sales.pre-invoices.manage',
+
+        // Finance
+        'finance.pre-invoices.view',
+        'finance.pre-invoices.approve',
+
+        // Design
+        'design.projects.view',
+        'design.projects.manage',
+
+        // Production & Warehouse
+        'production.warehouses.view',
+        'production.warehouses.manage',
+        'production.supply-orders.view',
+        'production.supply-orders.manage',
+        'production.slots.view',
+        'production.slots.manage',
+        'production.batches.view',
+        'production.batches.manage',
     ];
 
     /**
@@ -235,6 +254,19 @@ class PermissionSeeder extends Seeder
             'sales.input-requests.manage',
             'sales.meetings.view',
             'sales.meetings.manage',
+            'sales.pre-invoices.manage',
+            'finance.pre-invoices.view',
+            'finance.pre-invoices.approve',
+            'design.projects.view',
+            'design.projects.manage',
+            'production.warehouses.view',
+            'production.warehouses.manage',
+            'production.supply-orders.view',
+            'production.supply-orders.manage',
+            'production.slots.view',
+            'production.slots.manage',
+            'production.batches.view',
+            'production.batches.manage',
         ],
 
         'specialist' => [
@@ -287,6 +319,19 @@ class PermissionSeeder extends Seeder
             'sales.input-requests.manage',
             'sales.meetings.view',
             'sales.meetings.manage',
+            'sales.pre-invoices.manage',
+            'finance.pre-invoices.view',
+            'finance.pre-invoices.approve',
+            'design.projects.view',
+            'design.projects.manage',
+            'production.warehouses.view',
+            'production.warehouses.manage',
+            'production.supply-orders.view',
+            'production.supply-orders.manage',
+            'production.slots.view',
+            'production.slots.manage',
+            'production.batches.view',
+            'production.batches.manage',
         ],
 
         'viewer' => [

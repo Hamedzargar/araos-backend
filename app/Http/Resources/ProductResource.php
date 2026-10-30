@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\JalaliDate;
 use App\Support\Price;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -14,7 +15,7 @@ class ProductResource extends JsonResource
             'id' => $this->id,
             'product_type' => $this->product_type?->value,
             'product_type_label' => $this->product_type?->label(),
-            'name' => $this->name,
+            'name' => $this->displayName(),
             'display_name' => $this->displayName(),
             'parent_name' => $this->whenLoaded('parent', fn () => $this->parent?->name),
             'slug' => $this->slug,
@@ -48,8 +49,8 @@ class ProductResource extends JsonResource
             'has_expiration' => $this->resolveHasExpiration(),
             'needs_serial' => $this->resolveNeedsSerial(),
             'metadata' => $this->resolveMetadata(),
-            'last_price_updated_at' => $this->last_price_updated_at,
-            'expiration_date' => $this->expiration_date,
+            'last_price_updated_at' => JalaliDate::toJalaliDateTimeValue($this->last_price_updated_at),
+            'expiration_date' => JalaliDate::toJalaliDate($this->expiration_date),
             'category' => $this->resolvedCategory()
                 ? new CategoryResource($this->resolvedCategory())
                 : null,
@@ -57,15 +58,21 @@ class ProductResource extends JsonResource
             'brand' => new BrandResource($this->whenLoaded('brand')),
             'unit_of_measure' => new UnitOfMeasureResource($this->whenLoaded('unitOfMeasure')),
             'variations' => $this->whenLoaded('variations', function () {
-                return $this->variations->map(fn ($variation) => [
-                    'id' => $variation->id,
-                    'name' => $variation->name,
-                    'sku' => $variation->sku,
-                    'color_id' => $variation->color_id,
-                    'color' => $variation->relationLoaded('color') ? new ColorResource($variation->color) : null,
-                    'metadata' => $variation->metadata,
-                    'is_active' => $variation->is_active,
-                ]);
+                $parent = $this->resource;
+
+                return $this->variations->map(function ($variation) use ($parent) {
+                    $variation->setRelation('parent', $parent);
+
+                    return [
+                        'id' => $variation->id,
+                        'name' => $variation->displayName(),
+                        'sku' => $variation->sku,
+                        'color_id' => $variation->color_id,
+                        'color' => $variation->relationLoaded('color') ? new ColorResource($variation->color) : null,
+                        'metadata' => $variation->metadata,
+                        'is_active' => $variation->is_active,
+                    ];
+                });
             }),
             'suppliers' => $this->whenLoaded('suppliers', fn () => $this->suppliers->map(fn ($s) => [
                 ...(new SupplierResource($s))->toArray($request),
@@ -73,7 +80,7 @@ class ProductResource extends JsonResource
                 'inquiries_enabled' => (bool) $s->pivot->inquiries_enabled,
                 'supplier_sku' => $s->pivot->supplier_sku,
                 'last_quoted_price' => Price::format($s->pivot->last_quoted_price),
-                'last_quoted_at' => $s->pivot->last_quoted_at,
+                'last_quoted_at' => JalaliDate::toJalaliDateTime($s->pivot->last_quoted_at),
             ])),
             'files' => $this->productFiles()->map(fn ($m) => [
                 'id' => $m->getKey(),

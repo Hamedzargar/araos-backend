@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\JalaliDate;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,6 +14,7 @@ class LeadBundle extends Model
 
     protected $casts = [
         'quantity' => 'decimal:2',
+        'bundle_needed_date' => JalaliDate::class,
     ];
 
     public function lead(): BelongsTo

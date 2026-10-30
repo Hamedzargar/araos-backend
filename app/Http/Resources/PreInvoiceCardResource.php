@@ -1,0 +1,64 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Enums\InvoiceStatus;
+use App\Support\JalaliDate;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * Lightweight card for the pre-invoice/invoice control-center list: order header
+ * + item rows (bundle image/description, delivery date, quantity, line total).
+ */
+class PreInvoiceCardResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        $isInvoice = $this->status?->isInvoice() ?? false;
+
+        return [
+            'id' => $this->id,
+            'order_number' => $this->id,
+            'pre_invoice_code' => $this->pre_invoice_code,
+            'status' => $this->status?->value,
+            'status_label' => $this->status?->label(),
+            'is_invoice' => $isInvoice,
+            'stage' => $this->stage(),
+            'stage_label' => $this->stageLabel(),
+            'customer_approved' => (bool) $this->customer_approved,
+            'supply_done' => (bool) $this->supply_done,
+            'design_done' => (bool) $this->design_done,
+            'paid_amount' => $this->totalPaid(),
+            'total' => (float) $this->total,
+            'expired' => $this->valid_until !== null
+                && $this->valid_until->isPast()
+                && ! in_array($this->status, [InvoiceStatus::Completed, InvoiceStatus::Cancelled], true),
+            'valid_until' => JalaliDate::toJalaliDateTime($this->valid_until),
+            'issued_at' => JalaliDate::toJalaliDateTime($this->issued_at),
+            'customer' => $this->whenLoaded('customer', fn () => $this->customer ? [
+                'id' => $this->customer->id,
+                'legal_name' => $this->customer->legal_name,
+            ] : null),
+            'items' => $this->items->map(fn ($item) => [
+                'id' => $item->id,
+                'type' => $isInvoice ? 'invoice' : 'pre_invoice',
+                'bundle_id' => $item->bundle_id,
+                'bundle' => $item->bundle ? [
+                    'id' => $item->bundle->id,
+                    'name' => $item->bundle->name,
+                    'slug' => $item->bundle->slug,
+                    'bundle_type' => $item->bundle->bundle_type?->value,
+                    'featured_image' => $item->bundle->getFirstMediaUrl('featured_image') ?: null,
+                    'description' => $item->bundle->sale_description ?? $item->bundle->short_description,
+                ] : null,
+                'quantity' => (float) $item->quantity,
+                'unit_price' => (float) $item->unit_price,
+                'line_total' => (float) $item->line_total,
+                'delivery_timing' => $item->delivery_timing?->value,
+                'delivery_timing_label' => $item->delivery_timing?->label(),
+                'delivery_date' => JalaliDate::toJalaliDate($item->delivery_date),
+            ]),
+        ];
+    }
+}

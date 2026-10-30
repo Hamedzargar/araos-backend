@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Department;
+use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -17,7 +18,7 @@ class AdminResource extends JsonResource
             'full_name' => $this->first_name.' '.$this->last_name,
             'email' => $this->email,
             'phone' => $this->phone,
-            'email_verified_at' => $this->email_verified_at,
+            'email_verified_at' => JalaliDate::toJalaliDateTime($this->email_verified_at),
             'is_active' => $this->is_active,
             'status' => $this->status,
             'roles' => $this->globalRoles->pluck('name')->toArray(),
@@ -43,8 +44,8 @@ class AdminResource extends JsonResource
             'direct_permissions' => $this->whenLoaded('directPermissions', function () {
                 return $this->directPermissions->pluck('name')->toArray();
             }),
-            'created_at' => $this->created_at,
-            'updated_at' => $this->updated_at,
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
+            'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
     }
 }

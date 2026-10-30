@@ -11,8 +11,6 @@ use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Support\BundleProductUsage;
 use App\Support\ExchangeRate;
-use App\Support\JalaliDate;
-use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class SaveSupplierQuoteAction
@@ -61,7 +59,7 @@ class SaveSupplierQuoteAction
                         ? ExchangeRate::tomanToDollar($data['offered_price'] ?? null)
                         : null,
                     'unit_of_measure_id' => $canSupply ? ($data['unit_of_measure_id'] ?? null) : null,
-                    'price_ttl' => $canSupply ? $this->parsePriceTtl($data['price_ttl'] ?? null) : null,
+                    'price_ttl' => $canSupply ? ($data['price_ttl'] ?? null) : null,
                     'notes' => $data['notes'] ?? null,
                     'not_suppliable_reason' => $canSupply ? null : ($data['not_suppliable_reason'] ?? null),
                     'submitted_at' => now(),
@@ -149,23 +147,9 @@ class SaveSupplierQuoteAction
     }
 
     /**
-     * Frontend sends the price TTL as a Jalali date (e.g. 1405/02/12).
+     * Frontend sends the price TTL as a Jalali date (e.g. 1405/02/12). The
+     * SupplierQuote model's JalaliDateTime cast converts it on save.
      */
-    protected function parsePriceTtl(mixed $value): Carbon
-    {
-        $carbon = null;
-
-        try {
-            $carbon = JalaliDate::toGregorian((string) $value, 'Y/m/d');
-        } catch (\Throwable $e) {
-            // fall through to the guard below
-        }
-
-        throw_if($carbon === null, 'مدت اعتبار قیمت (Price TTL) معتبر نیست.');
-
-        return $carbon;
-    }
-
     protected function reflectQuote(?Product $product, Supplier $supplier, float $offeredPrice): void
     {
         if (! $product) {

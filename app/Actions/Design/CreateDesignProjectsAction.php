@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Actions\Design;
+
+use App\Models\Bundle;
+use App\Models\DesignProject;
+use App\Models\Invoice;
+
+/**
+ * Creates one design project per invoice item. The project's component rows are
+ * the invoice item's `invoice_item_components` (materialized when the
+ * pre-invoice was created); here we create the header and freeze the bundle
+ * brief fields onto the final brief.
+ *
+ * Runs when the invoice reaches `finance_approved`.
+ */
+class CreateDesignProjectsAction
+{
+    public function execute(Invoice $invoice): void
+    {
+        $invoice->load('items.bundle');
+
+        foreach ($invoice->items as $item) {
+            $project = DesignProject::firstOrCreate(['invoice_item_id' => $item->id]);
+
+            $brief = $project->finalBrief()->firstOrCreate([]);
+
+            if ($brief->snapshots === null && $item->bundle) {
+                $brief->update(['snapshots' => $this->briefSnapshot($item->bundle)]);
+            }
+        }
+    }
+
+    /**
+     * Frozen bundle brief fields for the final brief checklist row.
+     *
+     * @return array<string, mixed>
+     */
+    protected function briefSnapshot(Bundle $bundle): array
+    {
+        return [
+            'brief_description' => $bundle->brief_description,
+            'brief_gallery' => $bundle->getMedia('brief_gallery')->map(fn ($media) => [
+                'id' => $media->getKey(),
+                'url' => $media->getUrl(),
+            ])->values()->all(),
+        ];
+    }
+}

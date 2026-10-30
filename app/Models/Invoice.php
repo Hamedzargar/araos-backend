@@ -1,0 +1,222 @@
+<?php
+
+namespace App\Models;
+
+use App\Casts\JalaliDateTime;
+use App\Enums\DeliveryMethod;
+use App\Enums\DeliveryMode;
+use App\Enums\InvoiceStatus;
+use App\Enums\PaymentMode;
+use App\Enums\PaymentStatus;
+use App\Enums\SaleMethod;
+use App\Traits\HasAuditLog;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
+
+#[Fillable([
+    'lead_id',
+    'pre_invoice_code',
+    'customer_id',
+    'customer_user_id',
+    'status',
+    'customer_approved',
+    'supply_done',
+    'design_done',
+    'sla_media_id',
+    'sla_uploaded_at',
+    'rejection_reason_id',
+    'rejection_reason_title',
+    'rejection_notes',
+    'delivery_method',
+    'delivery_address_id',
+    'delivery_mode',
+    'sale_method',
+    'payment_mode',
+    'items_subtotal',
+    'vip_amount',
+    'sale_method_amount',
+    'tax_amount',
+    'total',
+    'advance_amount',
+    'remaining_amount',
+    'notes',
+    'created_by',
+    'issued_at',
+    'valid_until',
+])]
+class Invoice extends Model
+{
+    use HasAuditLog, HasFactory, SoftDeletes;
+
+    protected $casts = [
+        'status' => InvoiceStatus::class,
+        'customer_approved' => 'boolean',
+        'supply_done' => 'boolean',
+        'design_done' => 'boolean',
+        'sla_uploaded_at' => JalaliDateTime::class,
+        'delivery_method' => DeliveryMethod::class,
+        'delivery_mode' => DeliveryMode::class,
+        'sale_method' => SaleMethod::class,
+        'payment_mode' => PaymentMode::class,
+        'items_subtotal' => 'decimal:2',
+        'vip_amount' => 'decimal:2',
+        'sale_method_amount' => 'decimal:2',
+        'tax_amount' => 'decimal:2',
+        'total' => 'decimal:2',
+        'advance_amount' => 'decimal:2',
+        'remaining_amount' => 'decimal:2',
+        'issued_at' => JalaliDateTime::class,
+        'valid_until' => JalaliDateTime::class,
+    ];
+
+    public function lead(): BelongsTo
+    {
+        return $this->belongsTo(Lead::class);
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function customerUser(): BelongsTo
+    {
+        return $this->belongsTo(CustomerUser::class);
+    }
+
+    public function deliveryAddress(): BelongsTo
+    {
+        return $this->belongsTo(CustomerAddress::class, 'delivery_address_id');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'created_by');
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(InvoiceItem::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(InvoicePayment::class);
+    }
+
+    public function supplyOrders(): HasMany
+    {
+        return $this->hasMany(SupplyOrder::class);
+    }
+
+    public function designProjects(): HasManyThrough
+    {
+        return $this->hasManyThrough(DesignProject::class, InvoiceItem::class);
+    }
+
+    public function sla(): BelongsTo
+    {
+        return $this->belongsTo(Media::class, 'sla_media_id');
+    }
+
+    /**
+     * Sum of the invoice's payments that have been paid.
+     */
+    public function totalPaid(): float
+    {
+        if ($this->relationLoaded('payments')) {
+            return (float) $this->payments
+                ->where('status', PaymentStatus::Paid)
+                ->sum('amount');
+        }
+
+        return (float) $this->payments()
+            ->where('status', PaymentStatus::Paid->value)
+            ->sum('amount');
+    }
+
+    /**
+     * Joined bundle names of the invoice's items (e.g. "پک یلدا، پک نوروز").
+     */
+    public function orderName(): ?string
+    {
+        $names = $this->items
+            ->map(fn (InvoiceItem $item) => $item->bundle?->name)
+            ->filter()
+            ->unique()
+            ->values();
+
+        return $names->isEmpty() ? null : $names->implode('، ');
+    }
+
+    /**
+     * The payment currently awaiting finance approval (first pending), if any.
+     */
+    public function currentPayment(): ?InvoicePayment
+    {
+        return $this->payments->firstWhere('status', PaymentStatus::Pending);
+    }
+
+    public function hasRegisteredPayment(): bool
+    {
+        if ($this->relationLoaded('payments')) {
+            return $this->payments->isNotEmpty();
+        }
+
+        return $this->payments()->exists();
+    }
+
+    /**
+     * The sale-side pipeline stage (derived, not stored). Once the invoice is
+     * past the pre-invoice phase it follows the status; before that it follows
+     * the SLA flag and whether a payment/receipt has been registered.
+     */
+    public function stage(): string
+    {
+        if ($this->status === InvoiceStatus::Cancelled) {
+            return 'cancelled';
+        }
+
+        if ($this->status?->isInvoice()) {
+            return match ($this->status) {
+                InvoiceStatus::FinanceApproved => 'finance_approved',
+                InvoiceStatus::Supply => 'supply',
+                InvoiceStatus::Production => 'production',
+                InvoiceStatus::ReadyForDelivery => 'ready_for_delivery',
+                InvoiceStatus::Completed => 'completed',
+                default => 'finance_approved',
+            };
+        }
+
+        if ($this->hasRegisteredPayment()) {
+            return 'receipt_registered';
+        }
+
+        if ($this->customer_approved) {
+            return 'customer_approved';
+        }
+
+        return 'pre_invoice';
+    }
+
+    public function stageLabel(): string
+    {
+        return match ($this->stage()) {
+            'customer_approved' => 'تایید مشتری',
+            'receipt_registered' => 'ثبت فیش',
+            'finance_approved' => 'تایید مالی',
+            'supply' => 'تامین',
+            'production' => 'تولید',
+            'ready_for_delivery' => 'آماده تحویل',
+            'completed' => 'تحویل شده',
+            'cancelled' => 'لغو شده',
+            default => 'پیش‌فاکتور',
+        };
+    }
+}

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\JalaliDateTime;
 use App\Enums\InquiryStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -37,10 +38,10 @@ class Inquiry extends Model
     protected $casts = [
         'is_manual' => 'boolean',
         'status' => InquiryStatus::class,
-        'submitted_at' => 'datetime',
+        'submitted_at' => JalaliDateTime::class,
         'sale_price_toman' => 'decimal:2',
         'sale_price_dollar' => 'decimal:2',
-        'sale_price_set_at' => 'datetime',
+        'sale_price_set_at' => JalaliDateTime::class,
         'need_sale_review' => 'boolean',
     ];
 

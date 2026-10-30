@@ -66,7 +66,7 @@ class SupplierResource extends JsonResource
             'connected_goods' => $this->whenLoaded('connectedGoods', function () {
                 return $this->connectedGoods->map(fn ($product) => [
                     'id' => $product->id,
-                    'name' => $product->name,
+                    'name' => $product->displayName(),
                     'sku' => $product->sku,
                 ]);
             }),
@@ -80,7 +80,7 @@ class SupplierResource extends JsonResource
             }),
 
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
-            'updated_at' => $this->updated_at,
+            'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
     }
 }

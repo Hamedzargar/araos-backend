@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Casts\JalaliDate;
+use App\Casts\JalaliDateTime;
 use App\Enums\LeadLevel;
 use App\Enums\LeadPool;
 use App\Enums\LeadStage;
@@ -13,6 +15,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
@@ -42,6 +45,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'customer_site_address',
     'customer_site_address_id',
     'pre_invoice_code',
+    'pre_invoice_created_at',
     'final_info_submitted_at',
     'follow_up_at',
     'is_duplicate',
@@ -67,10 +71,12 @@ class Lead extends Model
         'is_correctable' => 'boolean',
         'total_budget' => 'decimal:2',
         'purchase_volume' => 'decimal:2',
-        'entered_stage_at' => 'datetime',
-        'deadline' => 'datetime',
-        'final_info_submitted_at' => 'datetime',
-        'follow_up_at' => 'datetime',
+        'customer_site_suggested_date' => JalaliDate::class,
+        'entered_stage_at' => JalaliDateTime::class,
+        'deadline' => JalaliDateTime::class,
+        'pre_invoice_created_at' => JalaliDateTime::class,
+        'final_info_submitted_at' => JalaliDateTime::class,
+        'follow_up_at' => JalaliDateTime::class,
     ];
 
     public function inputSource(): BelongsTo
@@ -134,6 +140,11 @@ class Lead extends Model
     public function salesMeetings(): HasMany
     {
         return $this->hasMany(SalesMeeting::class);
+    }
+
+    public function invoice(): HasOne
+    {
+        return $this->hasOne(Invoice::class);
     }
 
     public function completionPercent(): int

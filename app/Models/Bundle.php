@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\JalaliDateTime;
 use App\Enums\BundleType;
 use App\Support\BundleProductUsage;
 use App\Traits\HasAuditLog;
@@ -65,7 +66,7 @@ class Bundle extends Model implements HasMedia
         'bundle_price' => 'decimal:2',
         'bundle_price_dollar' => 'decimal:2',
         'profit_margin' => 'decimal:2',
-        'price_computed_at' => 'datetime',
+        'price_computed_at' => JalaliDateTime::class,
     ];
 
     public function category(): BelongsTo

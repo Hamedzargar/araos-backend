@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\JalaliDateTime;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
@@ -23,7 +24,7 @@ class AuditLog extends Model
         'before' => 'array',
         'after' => 'array',
         'metadata' => 'array',
-        'created_at' => 'datetime',
+        'created_at' => JalaliDateTime::class,
     ];
 
     public function actor(): MorphTo

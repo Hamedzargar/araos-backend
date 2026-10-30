@@ -26,10 +26,14 @@ class BundleBrandingResource extends JsonResource
     {
         return [
             'id' => $this->product->id,
-            'name' => $this->product->name,
+            'name' => $this->product->displayName(),
             'slug' => $this->product->slug,
             'product_type' => $this->product->product_type->value,
             'is_customizable' => $this->product->is_customizable,
+            'category' => $this->product->resolvedCategory()
+                ? new CategoryResource($this->product->resolvedCategory())
+                : null,
+            'category_path' => $this->product->categoryPath(),
             'unit_of_measure' => new UnitOfMeasureResource($this->product->unitOfMeasure),
         ];
     }

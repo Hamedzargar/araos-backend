@@ -8,6 +8,7 @@ use App\Enums\OrganizationalPosition;
 use App\Enums\OrganizationalUnit;
 use App\Enums\PreferredInteractionType;
 use App\Enums\PurchaseIntent;
+use App\Rules\JalaliDate;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -43,13 +44,13 @@ class UpdateLeadRequest extends FormRequest
             'time_lead_needs_to_order' => ['nullable', 'string'],
             'preferred_interaction_type' => ['nullable', Rule::enum(PreferredInteractionType::class)],
             'showroom_slot_id' => ['nullable', 'integer', 'exists:showroom_slots,id'],
-            'customer_site_suggested_date' => ['nullable', 'string', 'max:20'],
+            'customer_site_suggested_date' => ['nullable', new JalaliDate],
             'customer_site_suggested_time' => ['nullable', 'string', 'max:10'],
             'customer_site_address' => ['nullable', 'string'],
             'requested_products' => ['nullable', 'array'],
             'requested_products.*.bundle_id' => ['required', 'integer', 'exists:bundles,id'],
             'requested_products.*.quantity' => ['nullable', 'numeric', 'min:0'],
-            'requested_products.*.bundle_needed_date' => ['nullable', 'string', 'max:20'],
+            'requested_products.*.bundle_needed_date' => ['nullable', new JalaliDate],
         ];
     }
 }

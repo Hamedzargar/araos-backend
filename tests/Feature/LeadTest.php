@@ -51,7 +51,7 @@ class LeadTest extends TestCase
     {
         return Lead::create(array_merge([
             'stage' => $stage,
-            'pool' => in_array($stage, ['lead', 'cold_pool', 'death_pool', 'invoice'], true) ? null : 'second_pool',
+            'pool' => in_array($stage, ['lead', 'cold_pool', 'death_pool', 'pre_invoice', 'invoiced'], true) ? null : 'second_pool',
         ], $overrides));
     }
 
@@ -184,12 +184,12 @@ class LeadTest extends TestCase
 
         $this->postJson("/admin/leads/{$lead->id}/schedule", ['showroom_slot_id' => $slot->id])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'showroom_meeting');
+            ->assertJsonPath('data.stage', 'reached_to_sale');
         $this->assertDatabaseHas('showroom_slots', ['id' => $slot->id, 'status' => 'reserved']);
 
         $this->postJson("/admin/leads/{$lead->id}/invoice")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'invoice');
+            ->assertJsonPath('data.stage', 'pre_invoice');
         $this->assertNotNull($lead->fresh()->pre_invoice_code);
 
         $reason = $this->makeReason();
@@ -283,7 +283,7 @@ class LeadTest extends TestCase
         $past = now()->subHour();
 
         $assigned = $this->makeLead('assigned_to_admin', ['admin_id' => $this->makeAdmin('c@example.com')->id, 'deadline' => $past]);
-        $reached = $this->makeLead('reached_to_sale', ['deadline' => $past]);
+        $saleAssigned = $this->makeLead('sale_assigned', ['deadline' => $past]);
         $manager = $this->makeLead('sale_manager', ['deadline' => $past]);
 
         $moved = (new SlaLeadAction)->execute();
@@ -291,7 +291,7 @@ class LeadTest extends TestCase
         $this->assertSame(3, $moved);
         $this->assertSame('base_pool', $assigned->fresh()->stage->value);
         $this->assertNull($assigned->fresh()->admin_id);
-        $this->assertSame('sale_manager', $reached->fresh()->stage->value);
+        $this->assertSame('sale_manager', $saleAssigned->fresh()->stage->value);
         $this->assertSame('cold_pool', $manager->fresh()->stage->value);
     }
 
@@ -342,7 +342,7 @@ class LeadTest extends TestCase
 
         $assigned = $this->makeLead('assigned_to_admin', ['admin_id' => $admin->id]);
         $this->makeLead('reached_to_sale', ['admin_id' => $admin->id]);
-        $this->makeLead('showroom_meeting', ['admin_id' => $admin->id]);
+        $this->makeLead('sale_assigned', ['admin_id' => $admin->id]);
 
         $this->getJson('/admin/leads/my')
             ->assertOk()
@@ -374,10 +374,10 @@ class LeadTest extends TestCase
         $this->postJson('/admin/sales/request')
             ->assertOk()
             ->assertJsonPath('data.id', $lead->id)
-            ->assertJsonPath('data.stage', 'reached_to_sale')
+            ->assertJsonPath('data.stage', 'sale_assigned')
             ->assertJsonPath('data.admin_id', $admin->id);
 
-        $this->assertDatabaseHas('leads', ['id' => $lead->id, 'stage' => 'reached_to_sale', 'admin_id' => $admin->id]);
+        $this->assertDatabaseHas('leads', ['id' => $lead->id, 'stage' => 'sale_assigned', 'admin_id' => $admin->id]);
     }
 
     public function test_sales_final_info_can_be_set_on_a_sale_stage_lead(): void

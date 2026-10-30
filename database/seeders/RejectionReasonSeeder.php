@@ -30,6 +30,22 @@ class RejectionReasonSeeder extends Seeder
             ['context' => 'customer', 'title' => 'مدارک شرکت معتبر نیست'],
             ['context' => 'customer', 'title' => 'سابقه اعتباری نامطلوب است'],
             ['context' => 'customer', 'title' => 'خارج از حوزه فعالیت ماست'],
+            ['context' => 'payment', 'title' => 'مبلغ پرداخت با مبلغ سفارش مطابقت ندارد'],
+            ['context' => 'payment', 'title' => 'رسید پرداخت نامعتبر است'],
+            ['context' => 'payment', 'title' => 'اطلاعات چک ناقص است'],
+            ['context' => 'payment', 'title' => 'پرداخت توسط مشتری تایید نشده است'],
+            ['context' => 'pre_invoice', 'title' => 'انصراف مشتری'],
+            ['context' => 'pre_invoice', 'title' => 'عدم تایید مالی'],
+            ['context' => 'pre_invoice', 'title' => 'عدم تایید مشتری'],
+            ['context' => 'pre_invoice', 'title' => 'تغییر شرایط سفارش'],
+            // Supply order — design files step
+            ['context' => 'supply_order_design', 'title' => 'فایل چاپی نامعتبر است'],
+            ['context' => 'supply_order_design', 'title' => 'کیفیت فایل مناسب نیست'],
+            ['context' => 'supply_order_design', 'title' => 'ابعاد/مشخصات با سفارش مطابقت ندارد'],
+            // Supply order — feasibility step
+            ['context' => 'supply_order', 'title' => 'امکان تامین در موعد پروژه نیست'],
+            ['context' => 'supply_order', 'title' => 'موجودی کافی نیست'],
+            ['context' => 'supply_order', 'title' => 'قیمت قابل تامین نیست'],
         ];
 
         foreach ($reasons as $reason) {

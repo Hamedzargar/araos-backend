@@ -21,7 +21,7 @@ class AdvanceLeadStageAction
             return $lead;
         }
 
-        if ($next === LeadStage::Invoice) {
+        if ($next === LeadStage::PreInvoice) {
             return (new InvoiceLeadAction)->execute($lead);
         }
 

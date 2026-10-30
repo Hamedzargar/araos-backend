@@ -2,7 +2,6 @@
 
 namespace App\Actions\Crm;
 
-use App\Enums\LeadStage;
 use App\Enums\PreferredInteractionType;
 use App\Models\Lead;
 use Illuminate\Support\Facades\DB;
@@ -12,8 +11,9 @@ class ScheduleLeadAction
 {
     /**
      * Schedule a showroom/meeting for a lead delivered to sales: save the
-     * interaction, move to Showroom/Meeting and keep the showroom slot and
-     * sales meeting in sync with the chosen interaction type.
+     * interaction and keep the showroom slot and sales meeting in sync with the
+     * chosen interaction type. The lead stage is not changed (the interaction
+     * type is not a stage).
      *
      * @param  array<string, mixed>  $data
      */
@@ -42,8 +42,6 @@ class ScheduleLeadAction
                 'customer_site_suggested_time' => $data['suggested_time'] ?? null,
                 'customer_site_address' => $data['customer_address'] ?? null,
                 'showroom_slot_id' => $slot?->id,
-                'stage' => LeadStage::ShowroomMeeting->value,
-                'entered_stage_at' => now(),
             ]);
 
             if ($type !== null) {

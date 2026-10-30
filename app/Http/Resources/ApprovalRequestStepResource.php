@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -19,8 +20,8 @@ class ApprovalRequestStepResource extends JsonResource
             'rejection_reason_title' => $this->rejection_reason_title,
             'rejection_notes' => $this->rejection_notes,
             'decided_by' => $this->decided_by,
-            'created_at' => $this->created_at,
-            'updated_at' => $this->updated_at,
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
+            'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
     }
 }

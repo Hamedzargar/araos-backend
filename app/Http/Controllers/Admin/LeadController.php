@@ -30,6 +30,7 @@ use App\Http\Resources\LeadNoteResource;
 use App\Http\Resources\LeadResource;
 use App\Models\Lead;
 use App\Support\ApiResponse;
+use App\Support\JalaliDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -164,7 +165,7 @@ class LeadController extends Controller
             $stats['negotiation'] = Lead::whereIn('stage', [
                 LeadStage::AssignedToAdmin->value,
                 LeadStage::ReachedToSale->value,
-                LeadStage::ShowroomMeeting->value,
+                LeadStage::SaleAssigned->value,
                 LeadStage::SaleManager->value,
             ])->count();
         }
@@ -282,7 +283,7 @@ class LeadController extends Controller
                 'bundle_id' => $item->bundle_id,
                 'name' => $item->bundle?->name,
                 'quantity' => (float) $item->quantity,
-                'bundle_needed_date' => $item->bundle_needed_date,
+                'bundle_needed_date' => JalaliDate::toJalaliDate($item->bundle_needed_date),
             ])->all(),
         ]);
     }
@@ -301,7 +302,7 @@ class LeadController extends Controller
     {
         return ApiResponse::success([
             'lead_id' => $lead->id,
-            'suggested_date' => $lead->customer_site_suggested_date,
+            'suggested_date' => JalaliDate::toJalaliDate($lead->customer_site_suggested_date),
             'suggested_time' => $lead->customer_site_suggested_time,
             'customer_address' => $lead->customer_site_address,
             'showroom_slot_id' => $lead->showroom_slot_id,

@@ -8,9 +8,10 @@ enum LeadStage: string
     case BasePool = 'base_pool';
     case AssignedToAdmin = 'assigned_to_admin';
     case ReachedToSale = 'reached_to_sale';
-    case ShowroomMeeting = 'showroom_meeting';
+    case SaleAssigned = 'sale_assigned';
     case SaleManager = 'sale_manager';
-    case Invoice = 'invoice';
+    case PreInvoice = 'pre_invoice';
+    case Invoiced = 'invoiced';
     case ColdPool = 'cold_pool';
     case DeathPool = 'death_pool';
 
@@ -21,9 +22,10 @@ enum LeadStage: string
             self::BasePool => 'استخر پایه',
             self::AssignedToAdmin => 'تخصیص‌یافته به ادمین',
             self::ReachedToSale => 'رسیده به واحد فروش',
-            self::ShowroomMeeting => 'شوروم/ملاقات',
+            self::SaleAssigned => 'تخصیص‌یافته به فروش',
             self::SaleManager => 'مدیر فروش',
-            self::Invoice => 'فاکتور شده',
+            self::PreInvoice => 'پیش‌فاکتور',
+            self::Invoiced => 'فاکتور شده',
             self::ColdPool => 'استخر سرد',
             self::DeathPool => 'استخر مرگ',
         };
@@ -39,16 +41,19 @@ enum LeadStage: string
             self::BasePool => 10,
             self::AssignedToAdmin => 30,
             self::ReachedToSale => 50,
-            self::ShowroomMeeting => 70,
-            self::SaleManager => 80,
-            self::Invoice => 100,
+            self::SaleAssigned => 60,
+            self::SaleManager => 70,
+            self::PreInvoice => 90,
+            self::Invoiced => 100,
             self::ColdPool, self::DeathPool => 0,
         };
     }
 
     /**
      * The next stage in the linear pipeline, or null for terminal/off-track
-     * stages (Invoice, Cold Pool, Death Pool).
+     * stages. `sale_manager` is reached via SLA (not linearly) but finalizing it
+     * still produces a pre-invoice. `pre_invoice` becomes `invoiced` when the
+     * order is confirmed (not via finalize).
      */
     public function next(): ?self
     {
@@ -56,10 +61,10 @@ enum LeadStage: string
             self::Lead => self::BasePool,
             self::BasePool => self::AssignedToAdmin,
             self::AssignedToAdmin => self::ReachedToSale,
-            self::ReachedToSale => self::ShowroomMeeting,
-            self::ShowroomMeeting => self::SaleManager,
-            self::SaleManager => self::Invoice,
-            self::Invoice, self::ColdPool, self::DeathPool => null,
+            self::ReachedToSale => self::SaleAssigned,
+            self::SaleAssigned => self::PreInvoice,
+            self::SaleManager => self::PreInvoice,
+            self::PreInvoice, self::Invoiced, self::ColdPool, self::DeathPool => null,
         };
     }
 
@@ -87,9 +92,10 @@ enum LeadStage: string
     {
         return [
             self::ReachedToSale->value,
-            self::ShowroomMeeting->value,
+            self::SaleAssigned->value,
             self::SaleManager->value,
-            self::Invoice->value,
+            self::PreInvoice->value,
+            self::Invoiced->value,
         ];
     }
 
@@ -105,7 +111,7 @@ enum LeadStage: string
             self::BasePool->value,
             self::AssignedToAdmin->value,
             self::ReachedToSale->value,
-            self::ShowroomMeeting->value,
+            self::SaleAssigned->value,
             self::SaleManager->value,
         ];
     }

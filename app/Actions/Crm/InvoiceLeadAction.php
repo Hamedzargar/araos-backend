@@ -9,31 +9,21 @@ use Illuminate\Support\Facades\DB;
 class InvoiceLeadAction
 {
     /**
-     * A sale/invoice happened: move the lead to the Invoice stage and generate
-     * its one-time code.
+     * A sale/invoice happened: move the lead to the Invoice stage. The one-time
+     * pre-invoice code is generated earlier (when the meeting reaches the
+     * pre-invoice step) and is kept here.
      */
     public function execute(Lead $lead): Lead
     {
         return DB::transaction(function () use ($lead) {
             $lead->update([
-                'stage' => LeadStage::Invoice->value,
-                'pre_invoice_code' => $lead->pre_invoice_code ?: $this->generateCode(),
+                'stage' => LeadStage::PreInvoice->value,
                 'entered_stage_at' => now(),
             ]);
 
+            (new GeneratePreInvoiceCodeAction)->execute($lead);
+
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });
-    }
-
-    /**
-     * Short unique numeric one-time code.
-     */
-    protected function generateCode(): string
-    {
-        do {
-            $code = (string) random_int(10000, 99999);
-        } while (Lead::where('pre_invoice_code', $code)->exists());
-
-        return $code;
     }
 }

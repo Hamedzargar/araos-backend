@@ -10,8 +10,9 @@ class AdvanceSalesMeetingStatusAction
 {
     /**
      * Move a sales meeting one step forward in its lifecycle. Reaching the
-     * Completed step reuses CompleteSalesMeetingAction (records the visit and
-     * books the showroom slot); terminal/off-track statuses are left untouched.
+     * pre-invoice step generates the lead's one-time pre-invoice code; reaching
+     * Completed reuses CompleteSalesMeetingAction (records the visit and books
+     * the showroom slot). Terminal/off-track statuses are left untouched.
      */
     public function execute(SalesMeeting $meeting): SalesMeeting
     {
@@ -27,6 +28,14 @@ class AdvanceSalesMeetingStatusAction
 
         return DB::transaction(function () use ($meeting, $next) {
             $meeting->update(['status' => $next->value]);
+
+            if ($next === SalesMeetingStatus::PreInvoice) {
+                $lead = $meeting->lead;
+
+                if ($lead) {
+                    (new GeneratePreInvoiceCodeAction)->execute($lead);
+                }
+            }
 
             return $meeting->fresh();
         });

@@ -1,0 +1,505 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Actions\PreInvoice\AddInvoicePaymentAction;
+use App\Actions\PreInvoice\CancelPreInvoiceAction;
+use App\Actions\PreInvoice\CreatePreInvoiceAction;
+use App\Actions\PreInvoice\TransitionInvoiceStatusAction;
+use App\Actions\PreInvoice\UploadInvoiceSlaAction;
+use App\Enums\DeliveryTiming;
+use App\Enums\InvoiceStatus;
+use App\Enums\PaymentMode;
+use App\Enums\SaleMethod;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\PreInvoice\CancelPreInvoiceRequest;
+use App\Http\Requests\PreInvoice\PreInvoicePreviewRequest;
+use App\Http\Requests\PreInvoice\PreInvoiceResolveRequest;
+use App\Http\Requests\PreInvoice\StoreInvoicePaymentRequest;
+use App\Http\Requests\PreInvoice\StorePreInvoiceRequest;
+use App\Http\Requests\PreInvoice\TransitionInvoiceStatusRequest;
+use App\Http\Requests\PreInvoice\UploadInvoiceSlaRequest;
+use App\Http\Resources\CustomerResource;
+use App\Http\Resources\CustomerUserResource;
+use App\Http\Resources\PreInvoiceCardResource;
+use App\Http\Resources\PreInvoiceResource;
+use App\Models\Bundle;
+use App\Models\Invoice;
+use App\Models\Lead;
+use App\Models\Warehouse;
+use App\Models\WarehouseStock;
+use App\Support\ApiResponse;
+use App\Support\BankAccount;
+use App\Support\BundleMaterialExplosion;
+use App\Support\BundleSelectionResolver;
+use App\Support\JalaliDate;
+use App\Support\LeadTimeCalculator;
+use App\Support\PreInvoicePdf;
+use App\Support\PreInvoicePricingCalculator;
+use App\Support\PreInvoiceTotalsCalculator;
+use App\Support\ProductionCapacitySimulator;
+use App\Support\SupplierCapacityChecker;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
+
+class PreInvoiceController extends Controller
+{
+    /** Control-center stage filters (derived, not stored). */
+    protected const STAGES = [
+        'all',
+        'customer_approved',
+        'receipt_registered',
+        'finance_approved',
+        'ready_for_operations',
+        'supply',
+        'design',
+        'production',
+        'ready_for_delivery',
+        'completed',
+        'cancelled',
+        'expired',
+    ];
+
+    /**
+     * Control-center list: one card per order (pre-invoice/invoice), with stage
+     * filters and per-stage counts. `type` separates the two pages:
+     * `pre_invoice` (sales phase) / `invoice` (operations phase) / omitted = all.
+     */
+    public function index(Request $request): AnonymousResourceCollection
+    {
+        $type = $request->input('type');
+
+        $base = Invoice::query()
+            ->when($type === 'pre_invoice', fn ($q) => $q->where('status', InvoiceStatus::PreInvoice->value))
+            ->when($type === 'invoice', fn ($q) => $q->whereIn('status', $this->invoiceStatuses()))
+            ->when($request->filled('search'), fn ($q) => $q->where(function ($q) use ($request) {
+                $q->where('pre_invoice_code', 'like', "%{$request->search}%")
+                    ->orWhereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"));
+            }));
+
+        $invoices = $this->applyStage(clone $base, $request->input('stage', 'all'))
+            ->with(['customer', 'items.bundle.media', 'payments'])
+            ->orderByDesc('id')
+            ->paginate($request->integer('per_page', 15));
+
+        $stages = collect($this->stagesFor($type))
+            ->mapWithKeys(fn (string $stage) => [$stage => $this->applyStage(clone $base, $stage)->count()])
+            ->all();
+
+        return PreInvoiceCardResource::collection($invoices)->additional([
+            'meta' => array_merge(
+                ApiResponse::paginationMeta($invoices),
+                ['type' => $type, 'stages' => $stages],
+            ),
+        ]);
+    }
+
+    /**
+     * Statuses that count as a real invoice (past the pre-invoice phase).
+     *
+     * @return array<int, string>
+     */
+    protected function invoiceStatuses(): array
+    {
+        return [
+            InvoiceStatus::FinanceApproved->value,
+            InvoiceStatus::Supply->value,
+            InvoiceStatus::Production->value,
+            InvoiceStatus::ReadyForDelivery->value,
+            InvoiceStatus::Completed->value,
+        ];
+    }
+
+    /**
+     * The stage pills available for a given `type`.
+     *
+     * @return array<int, string>
+     */
+    protected function stagesFor(?string $type): array
+    {
+        return match ($type) {
+            'pre_invoice' => ['all', 'customer_approved', 'receipt_registered', 'expired', 'cancelled'],
+            'invoice' => ['all', 'finance_approved', 'supply', 'design', 'production', 'ready_for_delivery', 'completed', 'cancelled'],
+            default => self::STAGES,
+        };
+    }
+
+    /**
+     * Apply a control-center stage filter. Stages are derived from the existing
+     * status/flag/payments/valid_until — nothing extra is stored.
+     */
+    protected function applyStage(Builder $query, string $stage): Builder
+    {
+        if ($stage === 'cancelled') {
+            return $query->where('status', InvoiceStatus::Cancelled->value);
+        }
+
+        // Every other stage excludes cancelled orders.
+        $query = $query->where('status', '!=', InvoiceStatus::Cancelled->value);
+
+        return match ($stage) {
+            'customer_approved' => $query->where('customer_approved', true),
+            'receipt_registered' => $query->whereRaw(
+                '(SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE invoice_id = invoices.id AND deleted_at IS NULL) < invoices.total * ?',
+                [(float) config('pricing.invoice_conversion_threshold', 0.70)],
+            ),
+            'finance_approved' => $query->where('status', InvoiceStatus::FinanceApproved->value),
+            'ready_for_operations' => $query->where('status', InvoiceStatus::Supply->value),
+            'supply' => $query->where('status', InvoiceStatus::Supply->value),
+            'design' => $query->where('status', InvoiceStatus::Supply->value)->where('design_done', false),
+            'production' => $query->where('status', InvoiceStatus::Production->value),
+            'ready_for_delivery' => $query->where('status', InvoiceStatus::ReadyForDelivery->value),
+            'completed' => $query->where('status', InvoiceStatus::Completed->value),
+            'expired' => $query->where('valid_until', '<', now())
+                ->whereNotIn('status', [InvoiceStatus::Completed->value, InvoiceStatus::Cancelled->value]),
+            default => $query,
+        };
+    }
+
+    /**
+     * Company bank accounts for the payment "destination bank" select.
+     */
+    public function bankAccounts(): JsonResponse
+    {
+        return ApiResponse::success(['bank_accounts' => BankAccount::all()]);
+    }
+
+    /**
+     * Bridge: resolve a lead (and its customer/person + requested bundles) from
+     * the pre-invoice code entered at checkout. The customer/person are shown
+     * readonly; the bundles are offered for optional add.
+     */
+    public function resolveLead(PreInvoiceResolveRequest $request): JsonResponse
+    {
+        $lead = Lead::where('pre_invoice_code', $request->validated()['pre_invoice_code'])
+            ->with(['customer', 'customerUser.user', 'bundles.bundle'])
+            ->first();
+
+        if (! $lead) {
+            return ApiResponse::error('lead_not_found', 'کد پیش‌فاکتور معتبر نیست.', [], 404);
+        }
+
+        return ApiResponse::success([
+            'lead' => [
+                'id' => $lead->id,
+                'pre_invoice_code' => $lead->pre_invoice_code,
+                'stage' => $lead->stage?->value,
+                'stage_label' => $lead->stage?->label(),
+            ],
+            'customer' => $lead->customer ? new CustomerResource($lead->customer) : null,
+            'customer_user' => $lead->customerUser ? new CustomerUserResource($lead->customerUser) : null,
+            'bundles' => $lead->bundles->map(fn ($item) => [
+                'bundle_id' => $item->bundle_id,
+                'name' => $item->bundle?->name,
+                'quantity' => (float) $item->quantity,
+                'bundle_needed_date' => JalaliDate::toJalaliDate($item->bundle_needed_date),
+            ])->values(),
+            'already_invoiced' => Invoice::where('lead_id', $lead->id)->exists(),
+        ]);
+    }
+
+    /**
+     * Create a pre-invoice from the admin's checkout cart.
+     */
+    public function store(StorePreInvoiceRequest $request): JsonResponse
+    {
+        $invoice = (new CreatePreInvoiceAction)->execute(
+            $request->validated(),
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
+    }
+
+    /**
+     * Sales adds a payment to an existing order (e.g. to reach the conversion
+     * threshold). The payment starts pending and is approved by finance later.
+     */
+    public function addPayment(StoreInvoicePaymentRequest $request, Invoice $invoice): JsonResponse
+    {
+        $invoice = (new AddInvoicePaymentAction)->execute(
+            $invoice,
+            $request->validated(),
+            auth('admin-api')->id(),
+        );
+
+        $invoice->load([
+            'lead', 'customer', 'customerUser.user', 'deliveryAddress',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla',
+        ]);
+
+        return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
+    }
+
+    /**
+     * Sales uploads the signed SLA file, which marks the customer as approved.
+     */
+    public function uploadSla(UploadInvoiceSlaRequest $request, Invoice $invoice): JsonResponse
+    {
+        $invoice = (new UploadInvoiceSlaAction)->execute($invoice, (int) $request->validated()['media_id']);
+
+        $invoice->load([
+            'lead', 'customer', 'customerUser.user', 'deliveryAddress',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla',
+        ]);
+
+        return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
+    }
+
+    /**
+     * The «فرم تعهد سفارش» (order commitment form) as a printable PDF. The admin
+     * prints it, signs it, and re-uploads the signed copy via the SLA endpoint.
+     */
+    public function commitmentForm(Invoice $invoice): Response
+    {
+        $pdf = (new PreInvoicePdf)->commitmentForm($invoice);
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="commitment-form-'.$invoice->pre_invoice_code.'.pdf"',
+        ]);
+    }
+
+    /**
+     * Sales cancels a pre-invoice with a reason; the paid amount is refunded to
+     * the customer's wallet.
+     */
+    public function cancel(CancelPreInvoiceRequest $request, Invoice $invoice): JsonResponse
+    {
+        $invoice = (new CancelPreInvoiceAction)->execute(
+            $invoice,
+            (int) $request->validated()['rejection_reason_id'],
+            $request->validated()['rejection_notes'] ?? null,
+            auth('admin-api')->id(),
+        );
+
+        $invoice->load([
+            'lead', 'customer', 'customerUser.user', 'deliveryAddress',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla',
+        ]);
+
+        return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
+    }
+
+    public function show(Invoice $invoice): JsonResponse
+    {
+        $invoice->load([
+            'lead', 'customer', 'customerUser.user', 'deliveryAddress',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla',
+        ]);
+
+        return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
+    }
+
+    /**
+     * Advance the invoice along its lifecycle. Reaching `finance_approved`
+     * commits the order to production.
+     */
+    public function transitionStatus(TransitionInvoiceStatusRequest $request, Invoice $invoice): JsonResponse
+    {
+        $invoice = (new TransitionInvoiceStatusAction)->execute(
+            $invoice,
+            InvoiceStatus::from($request->validated()['status']),
+            auth('admin-api')->id(),
+        );
+
+        $invoice->load([
+            'lead', 'customer', 'customerUser.user', 'deliveryAddress',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla',
+        ]);
+
+        return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
+    }
+
+    /**
+     * Live cart preview: selection-aware unit price, MOQ, supplier capacity,
+     * material readiness and the production-aware earliest delivery date.
+     * Nothing is persisted.
+     */
+    public function preview(PreInvoicePreviewRequest $request): JsonResponse
+    {
+        $pricing = new PreInvoicePricingCalculator;
+        $leadTime = new LeadTimeCalculator;
+        $explosion = new BundleMaterialExplosion;
+        $capacityChecker = new SupplierCapacityChecker;
+
+        $items = [];
+
+        foreach ($request->validated()['items'] as $index => $row) {
+            $bundle = Bundle::findOrFail($row['bundle_id']);
+            $resolver = BundleSelectionResolver::fromArray($row['selections'] ?? []);
+            $quantity = (float) $row['quantity'];
+            $timing = DeliveryTiming::from($row['delivery_timing']);
+
+            $calculated = $pricing->calculate($bundle, $resolver);
+            $requiredMoq = $calculated['required_moq'];
+            $unitPrice = $calculated['unit_price'];
+
+            $materials = $explosion->explode($bundle, $resolver, (int) $quantity);
+            $shortfalls = $capacityChecker->shortfalls($materials);
+            $supplyDays = $leadTime->calculate($bundle, $quantity, $timing, $resolver);
+            $missingLeadTime = $supplyDays === null;
+
+            $items[] = [
+                'index' => $index,
+                'bundle_id' => $bundle->id,
+                'quantity' => $quantity,
+                'delivery_timing' => $timing->value,
+                'unit_price' => $unitPrice,
+                'line_total' => round($unitPrice * $quantity, 2),
+                'required_moq' => $requiredMoq,
+                'below_moq' => $requiredMoq !== null && $quantity < $requiredMoq,
+                'missing_pricing' => $calculated['missing_product_ids'] !== [],
+                'exceeds_capacity' => $shortfalls !== [] || $missingLeadTime,
+                'capacity_shortfalls' => $shortfalls,
+                'missing_lead_time' => $missingLeadTime,
+                'normal_days' => $leadTime->calculate($bundle, $quantity, DeliveryTiming::Normal, $resolver),
+                'vip_days' => $leadTime->calculate($bundle, $quantity, DeliveryTiming::Vip, $resolver),
+                'missing_process_time' => $bundle->assemble_time === null,
+                'material_ready_date' => null,
+                'production_ready_date' => null,
+                'earliest_date' => null,
+                'over_horizon' => false,
+                'unavailable_reason' => null,
+                // internal
+                '_materials' => $materials,
+                '_supply_days' => (int) ($supplyDays ?? 0),
+                '_assemble_time' => $bundle->assemble_time,
+            ];
+        }
+
+        $this->simulateProduction($items);
+
+        $items = array_map(function (array $item) {
+            unset($item['index'], $item['_materials'], $item['_supply_days'], $item['_assemble_time']);
+
+            return $item;
+        }, $items);
+
+        return ApiResponse::success([
+            'items' => $items,
+            'totals' => $this->totals($items, $request),
+        ]);
+    }
+
+    /**
+     * Fill production capacity for the cart's items in ascending supply lead
+     * time, then set each item's production/earliest date. Production starts
+     * after `material_ready_date + buffer_days` (the process/buffer gap).
+     * In-memory only.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    protected function simulateProduction(array &$items): void
+    {
+        $simulator = (new ProductionCapacitySimulator((int) config('production.horizon_days', 60)))->load();
+        $mainWarehouse = Warehouse::main();
+        $bufferDays = (int) config('production.buffer_days', 1);
+
+        $order = array_keys($items);
+        usort($order, fn ($a, $b) => $items[$a]['_supply_days'] <=> $items[$b]['_supply_days']);
+
+        foreach ($order as $i) {
+            // The supplier can't cover the item (capacity shortfall or no lead
+            // time), so there is no meaningful material-ready date.
+            if ($items[$i]['exceeds_capacity']) {
+                continue;
+            }
+
+            $covered = $this->mainWarehouseCovers($mainWarehouse, $items[$i]['_materials']);
+            $materialReady = $covered
+                ? Carbon::today()
+                : Carbon::today()->addDays($items[$i]['_supply_days']);
+
+            $items[$i]['material_ready_date'] = JalaliDate::toJalaliDate($materialReady);
+
+            if ($items[$i]['missing_process_time'] || $items[$i]['missing_pricing']) {
+                continue;
+            }
+
+            $productionStart = $materialReady->copy()->addDays($bufferDays);
+            $requiredCapacity = (int) round($items[$i]['_assemble_time'] * $items[$i]['quantity']);
+            $completion = $simulator->consume($requiredCapacity, $productionStart);
+
+            if ($completion === null) {
+                $items[$i]['over_horizon'] = true;
+                $items[$i]['unavailable_reason'] = $simulator->hasSlots() ? 'capacity_exhausted' : 'no_slots';
+
+                continue;
+            }
+
+            $items[$i]['production_ready_date'] = JalaliDate::toJalaliDate($completion);
+            $items[$i]['earliest_date'] = JalaliDate::toJalaliDate($completion);
+        }
+    }
+
+    /**
+     * @param  array<int, array{product_id: int, quantity: int}>  $materials
+     */
+    protected function mainWarehouseCovers(?Warehouse $warehouse, array $materials): bool
+    {
+        if (! $warehouse) {
+            return false;
+        }
+
+        foreach ($materials as $material) {
+            $stock = WarehouseStock::query()
+                ->where('warehouse_id', $warehouse->id)
+                ->where('product_id', $material['product_id'])
+                ->first();
+
+            if (($stock?->available() ?? 0) < $material['quantity']) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Cart totals. The subtotal + VIP amount are always known; the sale-method
+     * amount, tax and total need the checkout's `sale_method`.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     * @return array<string, mixed>
+     */
+    protected function totals(array $items, PreInvoicePreviewRequest $request): array
+    {
+        $calculator = new PreInvoiceTotalsCalculator;
+
+        $lines = array_map(fn (array $item) => [
+            'line_total' => $item['line_total'],
+            'delivery_timing' => $item['delivery_timing'],
+        ], $items);
+
+        $saleMethodValue = $request->validated('sale_method');
+
+        if ($saleMethodValue === null) {
+            return [
+                'items_subtotal' => round(array_sum(array_column($lines, 'line_total')), 2),
+                'vip_amount' => round($calculator->vipAmount($lines), 2),
+                'sale_method_amount' => null,
+                'tax_amount' => null,
+                'total' => null,
+                'advance_amount' => null,
+                'remaining_amount' => null,
+                'complete' => false,
+            ];
+        }
+
+        $paymentModeValue = $request->validated('payment_mode');
+
+        return [
+            ...$calculator->calculate(
+                $lines,
+                SaleMethod::from($saleMethodValue),
+                $paymentModeValue !== null ? PaymentMode::from($paymentModeValue) : PaymentMode::Full,
+            ),
+            'complete' => true,
+        ];
+    }
+}

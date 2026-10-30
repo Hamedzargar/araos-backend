@@ -40,6 +40,9 @@ class DatabaseSeeder extends Seeder
             // Products & Bundles (always seeded - minimal data)
             ProductSeeder::class,
             BundleSeeder::class,
+
+            // Warehouse (main) for production
+            WarehouseSeeder::class,
         ]);
 
         // Demo catalog data (products + bundle + inquiry quotes) only when enabled.

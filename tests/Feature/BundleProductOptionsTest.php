@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Admin;
 use App\Models\Product;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -125,6 +127,28 @@ class BundleProductOptionsTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $blue->id)
             ->assertJsonPath('data.0.can_be_branded', false);
+    }
+
+    public function test_product_options_reports_has_files_flag(): void
+    {
+        Storage::fake('public');
+
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $parent = $this->makeProduct('Parent Product', 'parent-product');
+        $withFile = $this->makeProduct('Red', 'parent-product-red', $parent->id);
+        $withoutFile = $this->makeProduct('Blue', 'parent-product-blue', $parent->id);
+
+        $withFile->addMedia(UploadedFile::fake()->create('die-cut.pdf', 10))
+            ->toMediaCollection('product-files');
+
+        $this->getJson('/admin/bundles/product-options')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $withoutFile->id)
+            ->assertJsonPath('data.0.has_files', false)
+            ->assertJsonPath('data.1.id', $withFile->id)
+            ->assertJsonPath('data.1.has_files', true);
     }
 
     public function test_bundle_rejects_root_product_in_bom(): void

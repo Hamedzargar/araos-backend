@@ -27,6 +27,7 @@ class ProductOptionResource extends JsonResource
             'is_active' => $this->is_active,
             'is_customizable' => $this->resolveIsCustomizable(),
             'can_be_branded' => $this->resolveIsCustomizable(),
+            'has_files' => $this->hasProductFiles(),
             'unit_of_measure' => new UnitOfMeasureResource($this->whenLoaded('unitOfMeasure')),
             'color' => new ColorResource($this->whenLoaded('color')),
             'featured_image' => $this->getFirstMediaUrl('featured_image'),

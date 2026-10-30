@@ -1,0 +1,88 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Support\JalaliDate;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class PreInvoiceResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'pre_invoice_code' => $this->pre_invoice_code,
+            'status' => $this->status?->value,
+            'status_label' => $this->status?->label(),
+            'is_invoice' => $this->status?->isInvoice() ?? false,
+            'customer_approved' => (bool) $this->customer_approved,
+            'supply_done' => (bool) $this->supply_done,
+            'design_done' => (bool) $this->design_done,
+            'sla_media_id' => $this->sla_media_id,
+            'sla_url' => $this->sla?->getUrl(),
+            'sla_uploaded_at' => JalaliDate::toJalaliDateTime($this->sla_uploaded_at),
+
+            'lead_id' => $this->lead_id,
+            'lead' => $this->whenLoaded('lead', fn () => $this->lead ? [
+                'id' => $this->lead->id,
+                'full_name' => $this->lead->contactName(),
+            ] : null),
+
+            // Snapshotted customer / person (readonly on the document).
+            'customer_id' => $this->customer_id,
+            'customer' => new CustomerResource($this->whenLoaded('customer')),
+            'customer_user' => new CustomerUserResource($this->whenLoaded('customerUser')),
+
+            'delivery_method' => $this->delivery_method?->value,
+            'delivery_method_label' => $this->delivery_method?->label(),
+            'delivery_mode' => $this->delivery_mode?->value,
+            'delivery_mode_label' => $this->delivery_mode?->label(),
+            'delivery_address' => new CustomerAddressResource($this->whenLoaded('deliveryAddress')),
+
+            'sale_method' => $this->sale_method?->value,
+            'sale_method_label' => $this->sale_method?->label(),
+            'sale_method_rate' => $this->sale_method?->rate(),
+            'payment_mode' => $this->payment_mode?->value,
+            'payment_mode_label' => $this->payment_mode?->label(),
+
+            'items_subtotal' => (float) $this->items_subtotal,
+            'vip_amount' => (float) $this->vip_amount,
+            'sale_method_amount' => (float) $this->sale_method_amount,
+            'tax_amount' => (float) $this->tax_amount,
+            'total' => (float) $this->total,
+            'advance_amount' => (float) $this->advance_amount,
+            'remaining_amount' => (float) $this->remaining_amount,
+
+            'notes' => $this->notes,
+            'rejection_reason_id' => $this->rejection_reason_id,
+            'rejection_reason_title' => $this->rejection_reason_title,
+            'rejection_notes' => $this->rejection_notes,
+            'created_by' => $this->created_by,
+            'creator' => $this->whenLoaded('creator', fn () => $this->creator ? [
+                'id' => $this->creator->id,
+                'full_name' => trim($this->creator->first_name.' '.$this->creator->last_name),
+            ] : null),
+            'issued_at' => JalaliDate::toJalaliDateTime($this->issued_at),
+            'valid_until' => JalaliDate::toJalaliDateTime($this->valid_until),
+
+            'items' => InvoiceItemResource::collection($this->whenLoaded('items')),
+            'payments' => InvoicePaymentResource::collection($this->whenLoaded('payments')),
+
+            // Sale-side tracking: SLA, customer approval, payment progress.
+            'tracking' => [
+                'sla_uploaded' => $this->sla_media_id !== null,
+                'customer_approved' => (bool) $this->customer_approved,
+                'paid_amount' => $this->totalPaid(),
+                'paid_percent' => (float) $this->total > 0
+                    ? round($this->totalPaid() / (float) $this->total * 100, 2)
+                    : 0.0,
+                'threshold_percent' => round((float) config('pricing.invoice_conversion_threshold', 0.70) * 100, 2),
+                'finance_approved' => $this->status?->isInvoice() ?? false,
+            ],
+
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
+            'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
+        ];
+    }
+}

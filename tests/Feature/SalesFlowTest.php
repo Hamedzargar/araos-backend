@@ -51,7 +51,7 @@ class SalesFlowTest extends TestCase
 
         $lead = $this->createLead();
         $lead->update([
-            'stage' => 'showroom_meeting',
+            'stage' => 'sale_assigned',
             'pool' => 'first_pool',
             'preferred_interaction_type' => 'showroom',
             'total_budget' => 5000000,
@@ -65,22 +65,14 @@ class SalesFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.pending_decision', 1);
 
-        // showroom_meeting -> sale_manager; the meeting steps to pre_invoice.
-        // Only one step each, so no pre-invoice code yet.
+        // sale_assigned -> pre_invoice; the meeting steps to pre_invoice and the
+        // one-time pre-invoice code is generated.
         $this->postJson("/admin/sales/leads/{$lead->id}/finalize")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'sale_manager');
-
-        $this->assertNull($lead->fresh()->pre_invoice_code);
-        $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'pre_invoice']);
-
-        // sale_manager -> invoice; the meeting completes and the code is generated.
-        $this->postJson("/admin/sales/leads/{$lead->id}/finalize")
-            ->assertOk()
-            ->assertJsonPath('data.stage', 'invoice');
+            ->assertJsonPath('data.stage', 'pre_invoice');
 
         $this->assertNotNull($lead->fresh()->pre_invoice_code);
-        $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'completed']);
+        $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'pre_invoice']);
 
         $noShow = SalesMeeting::create(['lead_id' => $lead->id, 'status' => 'pending_decision']);
         $this->postJson("/admin/sales-meetings/{$noShow->id}/no-show", ['who' => 'expert'])->assertNoContent();
@@ -132,6 +124,7 @@ class SalesFlowTest extends TestCase
         $this->postJson('/admin/sales/request')
             ->assertOk()
             ->assertJsonPath('data.id', $lead->id)
+            ->assertJsonPath('data.stage', 'sale_assigned')
             ->assertJsonPath('data.admin_id', $admin->id);
 
         $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'expert_id' => $admin->id]);
@@ -166,7 +159,7 @@ class SalesFlowTest extends TestCase
 
         $this->postJson("/admin/sales/leads/{$lead->id}/finalize")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'invoice');
+            ->assertJsonPath('data.stage', 'pre_invoice');
 
         $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'pre_invoice']);
     }

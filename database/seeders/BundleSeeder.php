@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Actions\Bundle\CreateBundleAction;
+use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Models\Bundle;
 use App\Models\BundleBadge;
 use App\Models\BundleCategory;
@@ -25,6 +26,8 @@ class BundleSeeder extends Seeder
             'sample-branding-product-blue',
             'sample-general-product-green',
             'sample-printed-mug-black',
+            'sample-tote-bag-yellow',
+            'sample-notebook-purple',
         ])->get()->keyBy('slug');
 
         // Bundle BOM/brandings must reference variations, keyed here by their parent slug.
@@ -33,6 +36,8 @@ class BundleSeeder extends Seeder
             'sample-branding-product' => $variations->get('sample-branding-product-blue'),
             'sample-general-product' => $variations->get('sample-general-product-green'),
             'sample-printed-mug' => $variations->get('sample-printed-mug-black'),
+            'sample-tote-bag' => $variations->get('sample-tote-bag-yellow'),
+            'sample-notebook' => $variations->get('sample-notebook-purple'),
         ]);
 
         $category = Category::where('slug', 'printing')->first();
@@ -42,14 +47,14 @@ class BundleSeeder extends Seeder
         $tag3 = BundleTag::where('name', 'جدید')->first();
         $badge = BundleBadge::where('name', 'پرفروش')->first();
 
-        if ($products->count() < 4 || ! $category || ! $bundleCategory) {
+        if ($products->count() < 6 || ! $category || ! $bundleCategory) {
             return;
         }
 
         // ------------------------------------------------------------------
         // Bundle 1: ODM, active, 3-level BOM tree, brandings, moq, tags/badges/fees
         // ------------------------------------------------------------------
-        (new CreateBundleAction)->execute([
+        $odmBundle = (new CreateBundleAction)->execute([
             'name' => 'نمونه باندل ODM',
             'slug' => 'sample-bundle',
             'bundle_type' => 'odm',
@@ -126,10 +131,12 @@ class BundleSeeder extends Seeder
             ],
         ]);
 
+        $this->completeOperations($odmBundle, assembleTime: 90, extraFees: 10);
+
         // ------------------------------------------------------------------
         // Bundle 2: OEM, active, simple BOM, moq, tag
         // ------------------------------------------------------------------
-        (new CreateBundleAction)->execute([
+        $oemBundle = (new CreateBundleAction)->execute([
             'name' => 'نمونه باندل OEM',
             'slug' => 'sample-bundle-oem',
             'bundle_type' => 'oem',
@@ -146,16 +153,45 @@ class BundleSeeder extends Seeder
             'bundle_tag_ids' => [$tag3?->getKey()],
             'bom' => [
                 [
-                    'product_id' => $products['sample-printed-mug']->getKey(),
+                    'product_id' => $products['sample-tote-bag']->getKey(),
                     'quantity' => 1,
+                    'check_mode' => 'mandatory',
+                    'is_changeable' => false,
+                    'change_type' => null,
+                    'alternatives' => null,
+                    'children' => [
+                        [
+                            'product_id' => $products['sample-notebook']->getKey(),
+                            'quantity' => 1,
+                            'check_mode' => 'normal',
+                            'is_changeable' => true,
+                            'change_type' => 'alternative',
+                            'alternatives' => [[
+                                'product_id' => $products['sample-general-product']->getKey(),
+                                'quantity' => 1,
+                            ]],
+                            'children' => [],
+                        ],
+                    ],
+                ],
+                [
+                    'product_id' => $products['sample-printed-mug']->getKey(),
+                    'quantity' => 2,
                     'check_mode' => 'normal',
                     'is_changeable' => true,
-                    'change_type' => null,
+                    'change_type' => 'custom_design',
                     'alternatives' => null,
                     'children' => [],
                 ],
             ],
             'brandings' => [
+                [
+                    'product_id' => $products['sample-tote-bag']->getKey(),
+                    'width' => 20,
+                    'height' => 15,
+                    'mockup_media_id' => null,
+                    'description' => 'چاپ روی ساک',
+                ],
                 [
                     'product_id' => $products['sample-printed-mug']->getKey(),
                     'width' => 8,
@@ -165,6 +201,8 @@ class BundleSeeder extends Seeder
                 ],
             ],
         ]);
+
+        $this->completeOperations($oemBundle, assembleTime: 120, extraFees: 12);
 
         // ------------------------------------------------------------------
         // Bundle 3: archived (tests ?archived=true filter)
@@ -195,5 +233,20 @@ class BundleSeeder extends Seeder
                 ],
             ],
         ]);
+    }
+
+    /**
+     * Complete the operation step so the bundle becomes sellable: the pricing
+     * calculator requires assemble_time + extra_fees, then recalculates the
+     * bundle price and the is_sellable flag.
+     */
+    protected function completeOperations(Bundle $bundle, int $assembleTime, float $extraFees): void
+    {
+        $bundle->update([
+            'assemble_time' => $assembleTime,
+            'extra_fees' => $extraFees,
+        ]);
+
+        (new RecalculateBundlePriceAction)->execute($bundle);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\JalaliDateTime;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -29,8 +30,8 @@ class SupplierQuote extends Model
         'can_supply' => 'boolean',
         'offered_price' => 'decimal:2',
         'offered_price_dollar' => 'decimal:2',
-        'price_ttl' => 'datetime',
-        'submitted_at' => 'datetime',
+        'price_ttl' => JalaliDateTime::class,
+        'submitted_at' => JalaliDateTime::class,
     ];
 
     public function product(): BelongsTo

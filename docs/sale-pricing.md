@@ -77,17 +77,27 @@ Exchange rate lives in `config/pricing.php`:
     {
       "inquiry_id": 4,
       "product_id": 12,
+      "name": "ماگ سرامیکی",
       "product": { "id": 12, "name": "ماگ سرامیکی", "sku": "MUG-01" },
       "supply_price": { "dollar": 1.5, "toman": 150000 },
       "sale_price": { "dollar": 2, "toman": 200000 },
+      "has_sale_price": true,
       "profit_margin": 33.33,
-      "sale_price_set_at": "2026-10-02T10:00:00.000000Z"
+      "bundles_count": 3,
+      "need_sale_review": false,
+      "updated_at": "1405/07/28 13:05"
     }
   ],
   "links": { "...": "..." },
   "meta": { "...": "..." }
 }
 ```
+
+- `name` / `product.name` = the variation's display name (`parent - variation`).
+- `has_sale_price` = `sale_price.dollar !== null`.
+- `bundles_count` = how many bundles use this product.
+- `need_sale_review` = the chosen supplier's price changed after the sale price was set.
+- `updated_at` = Jalali datetime (there is **no** `sale_price_set_at` on this row).
 
 ### 6.2 Bundles tab
 
@@ -129,26 +139,14 @@ Response:
     {
       "bundle_id": 7,
       "bundle_name": "Bundle A",
-      "current": {
-        "supply_price_dollar": 2,
-        "sale_price_dollar": 2,
-        "profit_margin": 0,
-        "supply_price_toman": 200000,
-        "sale_price_toman": 200000
-      },
-      "after": {
-        "supply_price_dollar": 2,
-        "sale_price_dollar": 3,
-        "profit_margin": 50,
-        "supply_price_toman": 200000,
-        "sale_price_toman": 300000
-      }
+      "current": { "profit_margin": 0, "bundle_price_toman": 0 },
+      "after": { "profit_margin": 33.33, "bundle_price_toman": 300000 }
     }
   ]
 }
 ```
 
-`current` = bundle pricing before the change, `after` = with the proposed sale price applied. Nothing is persisted.
+`current` = bundle pricing before the change, `after` = with the proposed sale price applied. Each is just `{ profit_margin, bundle_price_toman }`. The preview bypasses the completeness gate (unpriced nodes are ignored), so the numbers are never null. Nothing is persisted.
 
 ### 6.4 Save sale price
 
@@ -170,7 +168,7 @@ Response:
     "product_id": 12,
     "sale_price_toman": 150000,
     "sale_price_dollar": 1.5,
-    "sale_price_set_at": "2026-10-02T10:00:00.000000Z"
+    "sale_price_set_at": "1405/07/28 13:05"
   },
   "bundles": [
     {
@@ -201,24 +199,43 @@ Response:
     "is_active": true,
     "is_archived": false,
     "is_sellable": true,
+    "featured_image": null,
+    "description": "توضیح فروش",
+    "site_description": "توضیح سایت",
+    "extra_fees": 10,
     "supply_price": { "dollar": 2, "toman": 200000 },
     "sale_price": { "dollar": 3, "toman": 300000 },
+    "bundle_price": { "dollar": 3.3, "toman": 330000 },
     "profit_margin": 50,
-    "price_computed_at": "2026-10-02T10:00:00.000000Z",
-    "products": [
+    "price_computed_at": "1405/07/28 13:05",
+    "nodes": [
       {
-        "bom_item_id": 21,
+        "type": "bom",
+        "id": 21,
+        "parent_id": null,
         "product_id": 12,
-        "product": { "id": 12, "name": "ماگ سرامیکی", "sku": "MUG-01" },
+        "inquiry_id": 4,
+        "name": "ماگ سرامیکی",
         "quantity": 2,
+        "badge": null,
+        "bundles_count": 3,
         "supply_price": { "dollar": 1, "toman": 100000 },
         "sale_price": { "dollar": 1.5, "toman": 150000 },
-        "profit_margin": 50
+        "profit_margin": 33.33
       }
     ]
   }
 }
 ```
+
+- `nodes` is a **flat** list of every BOM row (any depth) + brandings + alternatives.
+  `type` is `bom` | `branding` | `alternative`; `badge` is «جایگزین» for alternatives.
+  Alternatives are shown for completeness but never affect the bundle price.
+- `id` is the BOM item id (or branding id / product id for alternatives); `parent_id`
+  links a nested BOM row to its parent.
+- `inquiry_id` is the product's latest inquiry (for the sale-price modal); `bundles_count`
+  is how many bundles use the product.
+- `price_computed_at` is a Jalali datetime.
 
 ## 7. Notes for the frontend
 

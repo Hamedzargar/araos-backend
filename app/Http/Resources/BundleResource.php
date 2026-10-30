@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Support\BundlePricingCalculator;
+use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -38,7 +39,7 @@ class BundleResource extends JsonResource
             'profit_margin' => $this->profit_margin !== null ? (float) $this->profit_margin : null,
             'products_count' => $this->productsCount(),
             'need_sale_review' => $this->needsSaleReview(),
-            'price_computed_at' => $this->price_computed_at,
+            'price_computed_at' => JalaliDate::toJalaliDateTime($this->price_computed_at),
             'category' => new CategoryResource($this->whenLoaded('category')),
             'bundle_category' => new BundleCategoryResource($this->whenLoaded('bundleCategory')),
             'tags' => BundleTagResource::collection($this->whenLoaded('tags')),
@@ -63,10 +64,10 @@ class BundleResource extends JsonResource
                 'price' => $h->price,
                 'currency' => $h->currency,
                 'reason' => $h->reason,
-                'created_at' => $h->created_at,
+                'created_at' => JalaliDate::toJalaliDateTime($h->created_at),
             ])),
-            'created_at' => $this->created_at,
-            'updated_at' => $this->updated_at,
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
+            'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
     }
 

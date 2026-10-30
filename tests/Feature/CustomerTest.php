@@ -143,7 +143,7 @@ class CustomerTest extends TestCase
 
         $invoiced = Lead::create([
             'customer_id' => $customer->id,
-            'stage' => 'invoice',
+            'stage' => 'pre_invoice',
         ]);
 
         $reason = RejectionReason::create(['context' => 'customer', 'title' => 'اطلاعات شرکت ناقص است', 'is_active' => true]);

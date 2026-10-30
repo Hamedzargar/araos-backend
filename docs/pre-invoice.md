@@ -1,0 +1,694 @@
+# Pre-invoice (پیش‌فاکتور)
+
+Frontend integration guide.
+
+## 1. Concept
+
+The **admin (sales department)** builds a cart and, at checkout, enters the lead's
+one-time `pre_invoice_code`. That is the **only** way to create a pre-invoice.
+
+- One lead ↔ one pre-invoice, **1:1 and mandatory**. A pre-invoice cannot exist
+  without a code, and a code can be used only once.
+- The **customer** and the **person** (`customer_user`) are **snapshotted** from
+  the lead and are **readonly** afterwards.
+- The `pre_invoice_code` is entered at creation and **locked** (there is no
+  update endpoint that changes it).
+- Pre-invoice and invoice share one table (`invoices`) driven by `status`:
+  `pre_invoice → finance_approved (becomes an invoice) → supply → production →
+  ready_for_delivery → completed` (+ `cancelled`). Customer approval is a separate
+  boolean flag (`customer_approved`), set by the sales SLA upload — **not** a status.
+
+## 2. Flow
+
+1. Add a bundle to the cart (from the catalog).
+2. Read the bundle's BOM tree + brandings → render the required option choices.
+3. On each change call **preview** → live unit price, MOQ state and earliest
+   delivery date per line.
+4. At checkout, enter the `pre_invoice_code` → call **resolve lead** → show the
+   readonly customer/person and offer the lead's bundles for optional add.
+5. Choose delivery / sale / payment options.
+6. **Create** the pre-invoice.
+
+## 3. Auth & permission
+
+- Sanctum `admin-api` guard — send `Authorization: Bearer <admin_access_token>`.
+- All endpoints require the `sales.pre-invoices.manage` permission.
+- Base path: `/admin/pre-invoices`.
+
+## 4. Routes
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/admin/pre-invoices/lead?pre_invoice_code=12345` | Resolve the lead (bridge) |
+| GET | `/admin/pre-invoices/bank-accounts` | Company bank accounts (payment select) |
+| POST | `/admin/pre-invoices/preview` | Cart line preview (price + MOQ + lead time) |
+| POST | `/admin/pre-invoices` | Create the pre-invoice |
+| POST | `/admin/pre-invoices/{invoice}/payments` | Add a payment to an order |
+| GET | `/admin/pre-invoices/{invoice}/commitment-form` | Commitment form PDF (print) |
+| POST | `/admin/pre-invoices/{invoice}/sla` | Upload the signed SLA file |
+| POST | `/admin/pre-invoices/{invoice}/cancel` | Cancel (refunds paid to the wallet) |
+| GET | `/admin/pre-invoices/{invoice}` | Show a pre-invoice |
+
+All responses use the envelope: `{ "data": ... }` on success,
+`{ "error": { "code", "message", "details" } }` on failure.
+
+## 5. Reading the bundle for cart options
+
+`GET /admin/bundles/{bundle}` returns `bundle.bom` (the nested BOM tree) and
+`bundle.brandings`. Walk the tree recursively (`bom[].children[]`) and for each
+node look at `change_type`:
+
+| Node | Frontend must |
+|---|---|
+| `change_type = "alternative"` | Let the user pick the node's `product_id` (default) **or** one of `alternatives[].product_id` |
+| `change_type = "custom_design"` | Ask **needed** yes/no |
+| `change_type = null` | Nothing — always included |
+
+Plus: for **every** row in `brandings`, ask **needed** yes/no.
+
+The same options are then sent in each cart item under `selections` (see §9).
+
+## 6. Price & MOQ rules
+
+**Unit price of one bundle** (computed server-side):
+
+```
+plain node        → product.sale_price × node.quantity
+alternative node  → chosen_product.sale_price × alternative.quantity
+custom_design     → product.sale_price × node.quantity   (always, the choice does NOT change price)
+branding row      → branding.product.sale_price × 1         (only when needed)
+unit_price        = Σ above × (1 + bundle.extra_fees%)
+```
+
+**Required MOQ** (depends on the selections):
+
+```
+base                 = bundle.moq.level_one
+alternative used     → raise to bundle.moq.level_two
+custom_design needed → raise to bundle.moq.level_three
+required_moq         = highest triggered level
+```
+
+> `custom_design` never changes the price — it only moves the MOQ.
+> Branding **does** change the price (only needed rows count).
+
+## 7. Resolve lead (the bridge)
+
+`GET /admin/pre-invoices/lead?pre_invoice_code=12345`
+
+```json
+{
+  "data": {
+    "lead": { "id": 88, "pre_invoice_code": "12345", "stage": "invoice", "stage_label": "فاکتور شده" },
+    "customer": { "id": 4, "legal_name": "شرکت درجی کالا", "national_id": "14008824060", "economic_code": "15698", "..." : "..." },
+    "customer_user": { "id": 9, "full_name": "مدیر منابع انسانی", "organizational_unit": "hr", "organizational_position": "manager" },
+    "bundles": [
+      { "bundle_id": 7, "name": "پک شب یلدا", "quantity": 100, "bundle_needed_date": "1405/08/10" }
+    ],
+    "already_invoiced": false
+  }
+}
+```
+
+- `404` → `{ "error": { "code": "lead_not_found", ... } }` when the code is unknown.
+- Show `customer` / `customer_user` in the **readonly** box and list `bundles` as
+  “add to cart” suggestions.
+- Block creation in the UI when `already_invoiced = true`.
+
+## 8. Preview (cart lines + totals)
+
+`POST /admin/pre-invoices/preview`
+
+Request (one entry per cart line, same shape as create `items`). `sale_method`
+and `payment_mode` are **optional** — send them once the user has chosen them at
+checkout to get the full totals breakdown:
+
+```json
+{
+  "sale_method": "online",
+  "payment_mode": "advance",
+  "items": [
+    {
+      "bundle_id": 7,
+      "quantity": 100,
+      "delivery_timing": "vip",
+      "selections": {
+        "alternatives": [ { "bundle_bom_item_id": 21, "product_id": 55 } ],
+        "custom_design": [ { "bundle_bom_item_id": 22, "needed": true } ],
+        "branding": [ { "bundle_branding_id": 9, "needed": true } ]
+      }
+    }
+  ]
+}
+```
+
+Response:
+
+```json
+{
+  "data": {
+    "items": [
+      {
+        "bundle_id": 7,
+        "quantity": 100,
+        "delivery_timing": "vip",
+        "unit_price": 1400000,
+        "line_total": 140000000,
+        "required_moq": 100,
+        "below_moq": false,
+        "missing_pricing": false,
+        "normal_days": 10,
+        "vip_days": 4,
+        "earliest_date": "1405/08/08"
+      }
+    ],
+    "totals": {
+      "items_subtotal": 140000000,
+      "vip_amount": 7000000,
+      "sale_method_amount": 5600000,
+      "tax_amount": 15260000,
+      "total": 167860000,
+      "advance_amount": 67144000,
+      "remaining_amount": 100716000,
+      "complete": true
+    }
+  }
+}
+```
+
+- **Cart page** (no `sale_method` yet): `totals.items_subtotal` and `totals.vip_amount`
+  are filled; the rate-dependent fields are `null` and `complete = false`. Show the
+  subtotal; leave tax/total blank until checkout.
+- **Checkout** (with `sale_method`, optionally `payment_mode`): `complete = true` and
+  the full breakdown is returned — identical to what `create` will persist.
+- `below_moq = true` or `missing_pricing = true` → block checkout.
+- `delivery_date` entered later must be **≥** `earliest_date`.
+- Nothing is persisted (call it debounced on every change).
+
+## 9. Create
+
+`POST /admin/pre-invoices`
+
+```json
+{
+  "pre_invoice_code": "12345",
+  "delivery_method": "ship_to_address",
+  "delivery_address_id": 12,
+  "delivery_mode": "consolidated",
+  "sale_method": "online",
+  "payment_mode": "advance",
+  "notes": "توضیح اختیاری",
+  "items": [
+    {
+      "bundle_id": 7,
+      "quantity": 100,
+      "delivery_timing": "vip",
+      "delivery_date": "1405/08/15",
+      "selections": {
+        "alternatives": [ { "bundle_bom_item_id": 21, "product_id": 55 } ],
+        "custom_design": [ { "bundle_bom_item_id": 22, "needed": true } ],
+        "branding": [ { "bundle_branding_id": 9, "needed": true } ]
+      }
+    }
+  ],
+  "payments": [
+    { "method": "check", "amount": 50000000, "receipt_media_id": 91, "payment_date": "1405/07/28", "check_number": "CH-1029", "check_due_date": "1405/09/10", "bank_account_id": "mellat-ara" }
+  ]
+}
+```
+
+Notes:
+
+- `delivery_address_id` is **required** when `delivery_method = "ship_to_address"`.
+- Dates are **Jalali** (`1405/07/28`) - see §14. The API accepts and returns Jalali; you never convert.
+- `payments` is **exactly one** row. `role` is derived server-side (`settlement` for
+  full, `advance` for advance) — do not send it.
+- **Full payment** (`payment_mode = "full"`) → the row's amount is the whole `total`
+  (don't send `amount`).
+- **Advance payment** (`payment_mode = "advance"`) → send `amount` (the pre-payment).
+  The frontend converts the chosen percentage to an amount and shows the remaining
+  (`total − amount`). `amount` must be `> 0` and `≤ total`.
+- `receipt_media_id` is **required** for every payment (all methods). Upload the file
+  via `POST /admin/media/upload` first, then send the returned `id`.
+- `payment_date` — optional Jalali date the payment was made.
+- `bank_account_id` — optional; the chosen company account (see §9.5). The backend
+  resolves and stores `bank_name` from it.
+- Method-specific fields: `check_number`/`check_due_date` for `check`;
+  `transfer_reference` for `bank_transfer`.
+- **Every payment starts `pending`** and must be approved by finance (§15.3).
+
+Response: `201` is not used; success is `200` with the created document:
+
+```json
+{
+  "data": {
+    "invoice": {
+      "id": 31,
+      "pre_invoice_code": "12345",
+      "status": "pre_invoice",
+      "status_label": "پیش‌فاکتور",
+      "is_invoice": false,
+      "customer": { "id": 4, "legal_name": "شرکت درجی کالا" },
+      "customer_user": { "id": 9, "full_name": "مدیر منابع انسانی" },
+      "delivery_method": "ship_to_address",
+      "delivery_mode": "consolidated",
+      "delivery_address": { "id": 12, "address_name": "دفتر مرکزی" },
+      "sale_method": "online",
+      "sale_method_rate": 0.04,
+      "payment_mode": "advance",
+      "items_subtotal": 140000000,
+      "vip_amount": 7000000,
+      "sale_method_amount": 5600000,
+      "tax_amount": 15260000,
+      "total": 167860000,
+      "advance_amount": 50000000,
+      "remaining_amount": 117860000,
+      "notes": "توضیح اختیاری",
+      "issued_at": "1405/07/28 13:05",
+      "valid_until": "1405/08/01 13:05",
+      "items": [
+        {
+          "id": 51,
+          "bundle_id": 7,
+          "bundle": { "id": 7, "name": "پک شب یلدا", "slug": "yalda-pack", "bundle_type": "odm" },
+          "quantity": 100,
+          "unit_price": 1400000,
+          "line_total": 140000000,
+          "delivery_timing": "vip",
+          "delivery_timing_label": "ویژه",
+          "delivery_date": "1405/08/15",
+          "components": [
+            { "id": 1, "product_id": 55, "quantity": 100, "ordered_quantity": 100,
+              "is_bom": true, "is_branding": false, "is_custom_print": true, "is_cloud": true,
+              "kinds": ["bom", "custom_print", "cloud"],
+              "design_sync_needed": true, "design_review_needed": true,
+              "design_control_status": "unchanged" },
+            { "id": 2, "product_id": 9, "quantity": 100, "ordered_quantity": 100,
+              "is_bom": false, "is_branding": true, "kinds": ["branding"],
+              "design_sync_needed": true, "design_review_needed": true }
+          ]
+        }
+      ],
+      "payments": [
+        { "id": 61, "role": "advance", "role_label": "علی‌الحساب", "method": "check", "method_label": "چک", "amount": 50000000, "status": "pending", "receipt_media_id": 91, "receipt_url": "https://example.com/storage/91/receipt.pdf", "payment_date": "1405/07/28", "check_number": "CH-1029", "check_due_date": "1405/09/10", "bank_account_id": "mellat-ara", "bank_name": "بانک ملت - حساب شرکت آراهنر" }
+      ],
+      "created_at": "1405/07/28 13:05",
+      "updated_at": "1405/07/28 13:05"
+    }
+  }
+}
+```
+
+### 9.1 Add a payment to an order
+
+`POST /admin/pre-invoices/{invoice}/payments`
+
+Sales adds a payment to an existing order — typically to push the paid share up
+to the conversion threshold (see §15).
+
+```json
+{ "amount": 30000000, "method": "bank_transfer", "receipt_media_id": 91, "payment_date": "1405/08/01", "bank_account_id": "mellat-ara", "transfer_reference": "TR-1" }
+```
+
+- `amount` — required, `> 0`.
+- `method` — required (`cash` | `bank_transfer` | `check`).
+- `receipt_media_id` — **required** (all methods); upload via `POST /admin/media/upload`.
+- `payment_date` — optional Jalali date the payment was made.
+- `bank_account_id` — optional company account (see §9.5).
+- `role` — optional (`advance` | `settlement`); defaults to `settlement`.
+- Method-specific fields as in §9.
+- **Every payment starts `pending`** and is approved/rejected by finance (§15.3).
+
+Response: `{ "data": { "invoice": { ... } } }` (the §10 shape).
+
+### 9.2 Upload the SLA file
+
+`POST /admin/pre-invoices/{invoice}/sla`
+
+```json
+{ "media_id": 91 }
+```
+
+- Upload the signed SLA via `POST /admin/media/upload` first, then send the returned `id`.
+- Sets `customer_approved = true` and stores `sla_media_id` / `sla_uploaded_at`.
+- Response: `{ "data": { "invoice": { ... } } }` (the §10 shape, now including
+  `customer_approved`, `sla_media_id`, `sla_url`, `sla_uploaded_at`).
+
+### 9.3 Cancel a pre-invoice
+
+`POST /admin/pre-invoices/{invoice}/cancel`
+
+```json
+{ "rejection_reason_id": 12, "rejection_notes": "توضیح اختیاری" }
+```
+
+- `rejection_reason_id` — **required**; a `rejection_reasons` row with
+  `context = "pre_invoice"` (fetch from `GET /admin/rejection-reasons?context=pre_invoice`).
+- `rejection_notes` — optional.
+- Sets `status = cancelled`, stores the reason, releases production/supplier capacity,
+  and **credits the customer's wallet** with the paid amount.
+- Response: `{ "data": { "invoice": { ... } } }`.
+
+> **Wallet:** the refund is a `credit` on the customer's wallet — a stored balance
+> (`customer_wallets.balance`) plus a ledger row (`wallet_transactions`) that
+> references the cancelled invoice. Balance and ledger are written together.
+
+### 9.4 Commitment form (PDF)
+
+`GET /admin/pre-invoices/{invoice}/commitment-form`
+
+Returns the «فرم تعهد سفارش» as a printable **PDF** (`Content-Type: application/pdf`,
+`Content-Disposition: inline`). The admin prints it, signs it, and re-uploads the
+signed copy via §9.2.
+
+The form contains: company specs, order items, payment terms, and totals. It is
+generated server-side (mPDF + the Vazirmatn font, so Persian/RTL renders correctly).
+
+### 9.5 Company bank accounts
+
+`GET /admin/pre-invoices/bank-accounts`
+
+Config-driven list for the payment "destination bank" select (extend in
+`config/bank_accounts.php`).
+
+```json
+{
+  "data": {
+    "bank_accounts": [
+      { "id": "mellat-ara", "bank": "بانک ملت", "title": "حساب شرکت آراهنر", "number": "0000000000", "label": "بانک ملت - حساب شرکت آراهنر" }
+    ]
+  }
+}
+```
+
+- Send the chosen `id` as `bank_account_id` on a payment; the backend stores it and
+  resolves `bank_name` to `label`.
+
+## 10. Show
+
+`GET /admin/pre-invoices/{invoice}` → same `data.invoice` shape as §9, plus a
+sale-side `tracking` block:
+
+```json
+"tracking": {
+  "sla_uploaded": true,
+  "customer_approved": true,
+  "paid_amount": 50000000,
+  "paid_percent": 60,
+  "threshold_percent": 70,
+  "finance_approved": false
+}
+```
+
+- `sla_uploaded` = an SLA file is attached; `customer_approved` = the flag is set.
+- `paid_amount` / `paid_percent` = Σ paid payments and its share of `total`.
+- `threshold_percent` = the conversion threshold (default 70).
+- `finance_approved` = the invoice has passed the pre-invoice phase (`is_invoice`).
+
+### 10.1 Control-center list
+
+`GET /admin/pre-invoices?type=&stage=&search=&per_page=15`
+
+One card per order (pre-invoice/invoice), with stage filters and per-stage counts.
+
+| Query | Notes |
+|---|---|
+| `type` | `pre_invoice` \| `invoice` \| omitted = all |
+| `stage` | `all` \| `customer_approved` \| `receipt_registered` \| `finance_approved` \| `ready_for_operations` \| `expired` (default `all`) |
+| `search` | `pre_invoice_code` / customer `legal_name` |
+| `per_page` | default 15 |
+
+**`type` separates the two pages:**
+
+| `type` | Scope | Stage pills |
+|---|---|---|
+| `pre_invoice` | `status = pre_invoice` | `all`, `customer_approved`, `receipt_registered`, `expired`, `cancelled` |
+| `invoice` | `status ∈ finance_approved, supply, production, ready_for_delivery, completed` | `all`, `finance_approved`, `supply`, `design`, `production`, `ready_for_delivery`, `completed`, `cancelled` |
+| omitted | everything | the full list (below) |
+
+`meta.type` echoes the filter and `meta.stages` is scoped to it.
+
+```json
+{
+  "data": [
+    {
+      "id": 31, "order_number": 31, "pre_invoice_code": "12345",
+      "status": "pre_invoice", "status_label": "پیش‌فاکتور", "is_invoice": false,
+      "stage": "customer_approved", "stage_label": "تایید مشتری",
+      "customer_approved": true,
+      "paid_amount": 50000000, "total": 167860000, "expired": false,
+      "valid_until": "1405/08/01 13:05",
+      "issued_at": "1405/07/28 13:05",
+      "customer": { "id": 4, "legal_name": "شرکت درجی کالا" },
+      "items": [
+        { "id": 51, "type": "pre_invoice", "bundle_id": 7,
+          "bundle": { "id": 7, "name": "پک شب یلدا", "slug": "yalda-pack", "bundle_type": "odm",
+                      "featured_image": "https://...", "description": "..." },
+          "quantity": 100, "unit_price": 1400000, "line_total": 140000000,
+          "delivery_timing": "vip", "delivery_timing_label": "ویژه", "delivery_date": "1405/08/15" }
+      ]
+    }
+  ],
+  "links": { "...": "..." },
+  "meta": { "current_page": 1, "last_page": 1, "per_page": 15, "total": 5, "from": 1, "to": 5,
+            "stages": { "all": 5, "customer_approved": 1, "receipt_registered": 1,
+                        "finance_approved": 2, "ready_for_operations": 1, "expired": 3 } }
+}
+```
+
+**Stage filters** (all exclude `cancelled` except the `cancelled` key):
+
+| Pill | Key | Condition |
+|---|---|---|
+| همه | `all` | every non-cancelled invoice |
+| تایید مشتری | `customer_approved` | `customer_approved = true` |
+| ثبت فیش | `receipt_registered` | Σ(all payments) < `total × threshold` (70%) |
+| تایید مالی | `finance_approved` | `status = finance_approved` |
+| آماده عملیات | `ready_for_operations` | `status = supply` |
+| تامین | `supply` | `status = supply` |
+| طراحی | `design` | `status = supply` and `design_done = false` |
+| تولید | `production` | `status = production` |
+| آماده تحویل | `ready_for_delivery` | `status = ready_for_delivery` |
+| تحویل شده | `completed` | `status = completed` |
+| لغو شده | `cancelled` | `status = cancelled` |
+| مقضی شده | `expired` | `valid_until < now`, not completed/cancelled |
+
+- **Card header pill** = `stage` / `stage_label` (server-derived, the furthest stage
+  reached): `pre_invoice` → `customer_approved` (SLA) → `receipt_registered` (a payment
+  exists) → `finance_approved` → `supply` → `production` → `ready_for_delivery` →
+  `completed`. It is **not** `status_label` (a `pre_invoice` with an SLA shows
+  `customer_approved`).
+- `supply_done` / `design_done` are the operations-phase flags (parallel); the status
+  advances `supply → production` when both are set, and `production → ready_for_delivery`
+  when all production batches complete (see §10.2).
+- `customer_approved`, `paid_amount` (Σ paid), `total`, and `expired` are included so
+  the frontend can render the pill/progress without extra calls.
+- `type` on an item is derived from the parent: `invoice` when `is_invoice`, else `pre_invoice`.
+- `valid_until` = `issued_at + pre_invoice_validity_hours` (default 72h, `config/pricing.php`).
+
+### 10.2 Operations stage (auto-advanced)
+
+The operations pipeline is a **stored** status (not derived on read). A single
+`SyncInvoiceStageAction` advances it from the underlying state:
+
+| From | To | When |
+|---|---|---|
+| `supply` | `production` | `supply_done` **and** `design_done` are both true |
+| `production` | `ready_for_delivery` | all production batches are `completed` |
+
+- `supply_done` is set automatically when **all** of the invoice's supply orders are delivered.
+- `design_done` is a flag set by the design module (not built yet).
+- `ready_for_delivery → completed` and `→ cancelled` are advanced via the status endpoint.
+
+## 11. Totals formula (server, toman)
+
+```
+line_total        = unit_price × quantity
+items_subtotal    = Σ line_total
+vip_amount        = Σ(line_total of VIP lines) × vip_delivery_rate      (5%)
+sale_method_amount= items_subtotal × sale_method_rate
+pre_tax_total     = items_subtotal + vip_amount + sale_method_amount
+tax_amount        = pre_tax_total × pre_invoice_tax_rate                 (10%)
+total             = pre_tax_total + tax_amount
+advance_amount    = (payment_mode = advance) ? the sent pre-payment amount : 0
+remaining_amount  = (payment_mode = advance) ? total − advance_amount : 0
+```
+
+Rates live in `config/pricing.php` (`pre_invoice_tax_rate`, `vip_delivery_rate`,
+`advance_payment_rate`, `sale_method_rates`). `advance_payment_rate` (40%) is now
+only a **preview suggestion** — the actual pre-payment amount is chosen by the
+admin and sent at creation.
+
+## 12. Enums
+
+| Field | Values |
+|---|---|
+| `delivery_method` | `ship_to_address`, `customer_pickup` |
+| `delivery_mode` | `consolidated`, `split` |
+| `delivery_timing` | `normal`, `vip` |
+| `sale_method` | `online` (4%), `broker` (8%), `internal` (10%) |
+| `payment_mode` | `full` (پرداخت کامل), `advance` (پیش‌پرداخت) |
+| `payments[].method` | `cash`, `bank_transfer`, `check` |
+| `payments[].role` | `advance`, `settlement` (derived on create; optional on add-payment) |
+| `status` (read) | `pre_invoice`, `finance_approved`, `supply`, `production`, `ready_for_delivery`, `completed`, `cancelled` |
+| `customer_approved` (read) | boolean flag — customer approval (set by the sales SLA upload) |
+
+## 13. Errors
+
+| HTTP | When |
+|---|---|
+| 401 | Missing/invalid admin token |
+| 403 | Missing `sales.pre-invoices.manage` |
+| 404 | `pre_invoice_code` not found (resolve lead) |
+| 422 | Validation, plus business rules: unknown code, lead not at `invoice` stage, lead already invoiced, quantity below required MOQ, missing sale price, `delivery_date` before `earliest_date`, or wrong `payments` combination for the `payment_mode` |
+
+## 14. Dates (Jalali)
+
+Dates are **Jalali on the wire and Gregorian in the database**. You send and
+receive Jalali (`1405/07/28`); the backend converts centrally — the frontend
+never does calendar math.
+
+| Direction | Field(s) | Format |
+|---|---|---|
+| **Send** | `items[].delivery_date`, `requested_products[].bundle_needed_date`, `customer_site_suggested_date`, `payments[].due_date`, `payments[].check_due_date` | Jalali date `1405/07/28` |
+| **Receive (date)** | `delivery_date`, `bundle_needed_date`, `customer_site_suggested_date`, `due_date`, `check_due_date`, `earliest_date`, `expiration_date` | Jalali date `1405/07/28` |
+| **Receive (datetime)** | `price_ttl`, `deadline`, `follow_up_at`, `last_price_updated_at`, `paused_at` | Jalali datetime `1405/07/28 13:05` |
+| **Display-only** | `created_at`, `updated_at`, `issued_at`, `paid_at` | Jalali display string (`۱۳ دقیقه پیش` or `1405/07/28 13:05`) |
+
+Notes:
+- Send the date exactly as the picker gives it (`1405/07/28`). Zero-padded is
+  safest, but non-padded (`1405/7/8`) is accepted.
+- Gregorian/ISO input is still tolerated for backwards compatibility, but the
+  contract is Jalali.
+- Timezone: datetime values are interpreted as **Tehran** local time. A Jalali
+  date has no time component and is not shifted.
+- Do not format/parse dates in the frontend; just echo what the API returns and
+  post what the user picked.
+
+## 15. Finance approval (پرداخت)
+
+The finance department reviews a pre-invoice's payments and approves/rejects each
+one. These endpoints live under `/admin/finance/pre-invoices`, use the
+`admin-api` guard, and are gated by `finance.pre-invoices.view` (read) /
+`finance.pre-invoices.approve` (write) — **separate** from the sales
+`sales.pre-invoices.manage`.
+
+### 15.1 Listing — one row per payment
+
+`GET /admin/finance/pre-invoices`
+
+| Query | Notes |
+|---|---|
+| `status` | **payment** status: `pending` \| `paid` \| `bounced` \| `overdue` |
+| `invoice_status` | **invoice** status: `pre_invoice` \| `finance_approved` \| `supply` \| ... |
+| `per_page` | default 15 |
+
+The listing is **payment-centric**: an order with 5 payments appears as 5 rows,
+each carrying its order context.
+
+```json
+{
+  "data": [
+    {
+      "id": 62,
+      "order_number": 31,
+      "pre_invoice_code": "12345",
+      "customer": { "id": 4, "legal_name": "شرکت درجی کالا" },
+      "current_payment": 100716000,
+      "total_paid": 67144000,
+      "status": "pending",
+      "status_label": "در انتظار",
+      "invoice_status": "pre_invoice",
+      "invoice_status_label": "پیش‌فاکتور",
+      "created_at": "1405/07/28 13:05"
+    }
+  ],
+  "links": { "...": "..." },
+  "meta": { "current_page": 1, "last_page": 1, "per_page": 15, "total": 2, "from": 1, "to": 2 }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | the **payment** row id (used by approve/reject) |
+| `order_number` | the **invoice** id (same across that order's payment rows) |
+| `pre_invoice_code` | the order's one-time code |
+| `customer` | `{ id, legal_name }` snapshot |
+| `current_payment` | this payment row's amount |
+| `total_paid` | the order's total paid (Σ its `paid` payments) |
+| `status` / `status_label` | this payment's status |
+| `invoice_status` / `invoice_status_label` | the parent invoice's status |
+
+### 15.2 Detail
+
+`GET /admin/finance/pre-invoices/{invoice}` → `{ "data": { "invoice": { ... } } }`
+
+Returns the standard pre-invoice shape (§10) **plus** the finance extras:
+
+| Field | Meaning |
+|---|---|
+| `order_name` | joined bundle names of the items (e.g. «پک یلدا، پک نوروز») |
+| `customer_approved` | boolean flag — customer approval (set by the sales SLA upload) |
+| `paid_amount` | Σ the invoice's `paid` payments |
+| `paid_percent` | `paid_amount / total × 100` (0–100) |
+| `remaining_amount` | `total − paid_amount` (the actual unpaid balance) |
+| `invoice_threshold_percent` | the conversion threshold (0–100, default 70) |
+| `current_payment` | amount of the pending payment awaiting approval, else `null` |
+| `payments[].receipt_url` | URL of the payment's receipt file, else `null` |
+| `payments[].rejection_reason_id` / `rejection_reason_title` / `rejection_notes` | rejection details (set on reject) |
+
+> `remaining_amount` here is **total − paid** (the finance meaning). The sales
+> show/create endpoints keep their own `remaining_amount` = total − advance.
+
+### 15.3 Approve / reject a payment
+
+Both require `finance.pre-invoices.approve` and only work on a **pending** payment
+that belongs to the invoice.
+
+`POST /admin/finance/pre-invoices/{invoice}/payments/{payment}/approve` — no body.
+
+- Marks the payment `paid` (`paid_at = now()`).
+- If the invoice's `customer_approved` flag is **true** and the paid share reaches
+  `invoice_threshold_percent` (default 70%), the invoice advances to
+  `finance_approved` (which commits production). Otherwise the invoice status is
+  unchanged.
+
+`POST /admin/finance/pre-invoices/{invoice}/payments/{payment}/reject`
+
+```json
+{ "rejection_reason_id": 12, "rejection_notes": "توضیح اختیاری" }
+```
+
+- `rejection_reason_id` — **required**; must be a `rejection_reasons` row with
+  `context = "payment"` (fetch them from `GET /admin/rejection-reasons?context=payment`).
+- `rejection_notes` — optional.
+- Marks the payment `rejected` and stores the reason title + notes.
+
+Both return `{ "data": { "invoice": { ... } } }` (the §15.2 shape).
+
+### 15.4 Approve / reject the invoice as a whole
+
+Use these to approve/reject the **pre-invoice as a whole**, independent of the
+individual payment approvals in §15.3.
+
+`POST /admin/finance/pre-invoices/{invoice}/approve` — no body.
+
+- Requires `finance.pre-invoices.approve`.
+- Only a `pre_invoice` can be approved.
+- Requires `customer_approved = true` **and** the paid share ≥
+  `invoice_threshold_percent` (default 70%), else `422`.
+- Converts the invoice to `finance_approved` (which commits production).
+
+`POST /admin/finance/pre-invoices/{invoice}/reject`
+
+```json
+{ "rejection_reason_id": 12, "rejection_notes": "توضیح اختیاری" }
+```
+
+- `rejection_reason_id` — **required**; must be a `rejection_reasons` row with
+  `context = "pre_invoice"`.
+- Records `rejection_reason_id` / `rejection_reason_title` / `rejection_notes` on the
+  invoice; the status stays `pre_invoice` so sales can fix and resubmit.
+
+Both return `{ "data": { "invoice": { ... } } }` (the §15.2 shape).
+

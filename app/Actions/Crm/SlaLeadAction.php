@@ -12,7 +12,7 @@ class SlaLeadAction
      * Apply the stage SLA rules: move overdue leads to their next stage.
      *
      *   assigned_to_admin -> base_pool (unassign)
-     *   reached_to_sale   -> sale_manager
+     *   sale_assigned     -> sale_manager
      *   sale_manager      -> cold_pool
      */
     public function execute(): int
@@ -20,7 +20,7 @@ class SlaLeadAction
         $now = now();
 
         return $this->move(LeadStage::AssignedToAdmin, LeadStage::BasePool, $now, true)
-            + $this->move(LeadStage::ReachedToSale, LeadStage::SaleManager, $now)
+            + $this->move(LeadStage::SaleAssigned, LeadStage::SaleManager, $now)
             + $this->move(LeadStage::SaleManager, LeadStage::ColdPool, $now);
     }
 

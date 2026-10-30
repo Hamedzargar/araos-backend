@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -26,8 +27,8 @@ class CustomerResource extends JsonResource
             'rejection_notes' => $this->rejection_notes,
             'addresses' => CustomerAddressResource::collection($this->whenLoaded('addresses')),
             'relations' => CustomerUserResource::collection($this->whenLoaded('customerUsers')),
-            'created_at' => $this->created_at,
-            'updated_at' => $this->updated_at,
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
+            'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
     }
 }

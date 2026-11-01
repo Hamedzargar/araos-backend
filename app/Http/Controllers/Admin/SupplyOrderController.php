@@ -3,6 +3,12 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Production\DeliverSupplyOrderAction;
+use App\Actions\Supply\AcceptSupplyOrderAction;
+use App\Actions\Supply\ApproveSupplyOrderRequestAction;
+use App\Actions\Supply\RecordSupplyOrderPaymentAction;
+use App\Actions\Supply\RejectSupplyOrderRequestAction;
+use App\Actions\Supply\RejectSupplyOrderStageAction;
+use App\Actions\Supply\SubmitSupplyOrderRequestAction;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
@@ -10,12 +16,17 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Production\ApproveSupplyComponentDesignRequest;
 use App\Http\Requests\Production\ApproveSupplyComponentRequest;
 use App\Http\Requests\Production\DeliverSupplyOrderRequest;
+use App\Http\Requests\Production\RecordSupplyOrderPaymentRequest;
+use App\Http\Requests\Production\RejectSupplyOrderRequestRequest;
+use App\Http\Requests\Production\RejectSupplyOrderStageRequest;
 use App\Http\Requests\Production\StoreSupplyOrderRequest;
+use App\Http\Requests\Production\SubmitSupplyOrderRequestRequest;
 use App\Http\Requests\Production\UpdateSupplyOrderRequest;
 use App\Http\Requests\Production\UpdateSupplyOrderStageRequest;
 use App\Http\Resources\SupplyOrderResource;
 use App\Models\InvoiceItemComponent;
 use App\Models\SupplyOrder;
+use App\Models\SupplyOrderRequest;
 use App\Models\Warehouse;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -30,7 +41,6 @@ class SupplyOrderController extends Controller
     {
         $orders = SupplyOrder::query()
             ->with($this->relations())
-            ->withCount('components')
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', $request->integer('supplier_id')))
             ->when($request->filled('warehouse_id'), fn ($q) => $q->where('warehouse_id', $request->integer('warehouse_id')))
@@ -79,33 +89,42 @@ class SupplyOrderController extends Controller
             throw ValidationException::withMessages(['warehouse_id' => 'انبار اصلی تعریف نشده است.']);
         }
 
-        $order = DB::transaction(function () use ($data, $warehouseId) {
-            $order = SupplyOrder::create([
-                'supplier_id' => $data['supplier_id'],
-                'warehouse_id' => $warehouseId,
-                'status' => SupplyOrderStatus::Ordered->value,
-                'ordered_at' => now(),
-                'created_by' => auth('admin-api')->id(),
-            ]);
+        $orders = DB::transaction(function () use ($data, $warehouseId) {
+            $orders = [];
 
             foreach ($data['items'] as $item) {
-                $order->components()->create([
+                $component = InvoiceItemComponent::create([
                     'product_id' => $item['product_id'],
                     'quantity' => $item['quantity'],
                     'ordered_quantity' => $item['quantity'],
                 ]);
 
+                $order = SupplyOrder::create([
+                    'supplier_id' => $data['supplier_id'],
+                    'warehouse_id' => $warehouseId,
+                    'invoice_item_component_id' => $component->id,
+                    'status' => SupplyOrderStatus::Ordered->value,
+                    'ordered_at' => now(),
+                    'created_by' => auth('admin-api')->id(),
+                ]);
+
+                $component->update(['supply_order_id' => $order->id]);
+
                 DB::table('product_supplier')
                     ->where('product_id', $item['product_id'])
                     ->where('supplier_id', $data['supplier_id'])
                     ->increment('used_capacity', $item['quantity']);
+
+                $orders[] = $order;
             }
 
-            return $order;
+            return $orders;
         });
 
         return ApiResponse::success([
-            'supply_order' => new SupplyOrderResource($order->load($this->relations())),
+            'supply_orders' => SupplyOrderResource::collection(
+                collect($orders)->map(fn (SupplyOrder $order) => $order->load($this->relations())),
+            ),
         ]);
     }
 
@@ -116,14 +135,11 @@ class SupplyOrderController extends Controller
     {
         $supplyOrder->update($request->validated());
 
-        return ApiResponse::success([
-            'supply_order' => new SupplyOrderResource($supplyOrder->load($this->relations())),
-        ]);
+        return $this->respond($supplyOrder);
     }
 
     /**
-     * Update one workflow stage (buying / warehouse_delivery / warehouse_approval /
-     * invoice_upload / final_settlement).
+     * Update one workflow stage.
      */
     public function updateStage(UpdateSupplyOrderStageRequest $request, SupplyOrder $supplyOrder, string $stage): JsonResponse
     {
@@ -143,9 +159,89 @@ class SupplyOrderController extends Controller
             'rejected_at' => $status === SupplyOrderStageStatus::Rejected ? ($row->rejected_at ?? now()) : null,
         ]);
 
-        return ApiResponse::success([
-            'supply_order' => new SupplyOrderResource($supplyOrder->load($this->relations())),
-        ]);
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * The supplier accepts the order (moves `buying` to in progress).
+     */
+    public function accept(SupplyOrder $supplyOrder): JsonResponse
+    {
+        (new AcceptSupplyOrderAction)->execute($supplyOrder);
+
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * The supplier submits the invoice + amount (one action) → waits for finance.
+     */
+    public function submitRequest(SubmitSupplyOrderRequestRequest $request, SupplyOrder $supplyOrder): JsonResponse
+    {
+        (new SubmitSupplyOrderRequestAction)->execute($supplyOrder, $request->validated());
+
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * Finance approves a supplier request (completes `buying`).
+     */
+    public function approveRequest(SupplyOrder $supplyOrder, SupplyOrderRequest $supplyOrderRequest): JsonResponse
+    {
+        $this->assertRequestBelongs($supplyOrder, $supplyOrderRequest);
+
+        (new ApproveSupplyOrderRequestAction)->execute($supplyOrder, $supplyOrderRequest, auth('admin-api')->id());
+
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * Finance rejects a supplier request.
+     */
+    public function rejectRequest(RejectSupplyOrderRequestRequest $request, SupplyOrder $supplyOrder, SupplyOrderRequest $supplyOrderRequest): JsonResponse
+    {
+        $this->assertRequestBelongs($supplyOrder, $supplyOrderRequest);
+
+        $data = $request->validated();
+
+        (new RejectSupplyOrderRequestAction)->execute(
+            $supplyOrder,
+            $supplyOrderRequest,
+            (int) $data['rejection_reason_id'],
+            $data['rejection_notes'] ?? null,
+        );
+
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * Finance records a payment to the supplier.
+     */
+    public function recordPayment(RecordSupplyOrderPaymentRequest $request, SupplyOrder $supplyOrder): JsonResponse
+    {
+        (new RecordSupplyOrderPaymentAction)->execute($supplyOrder, $request->validated(), auth('admin-api')->id());
+
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * The supplier rejects the order at a given stage (logged with the state).
+     */
+    public function rejectStage(RejectSupplyOrderStageRequest $request, SupplyOrder $supplyOrder, string $stage): JsonResponse
+    {
+        $key = SupplyOrderStageKey::tryFrom($stage);
+        abort_unless($key !== null, 404);
+
+        $data = $request->validated();
+
+        (new RejectSupplyOrderStageAction)->execute(
+            $supplyOrder,
+            $key,
+            (int) $data['rejection_reason_id'],
+            $data['notes'] ?? null,
+            auth('admin-api')->id(),
+        );
+
+        return $this->respond($supplyOrder);
     }
 
     public function deliver(DeliverSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
@@ -160,18 +256,15 @@ class SupplyOrderController extends Controller
             ->where('key', SupplyOrderStageKey::WarehouseDelivery->value)
             ->update(['status' => SupplyOrderStageStatus::Done->value, 'completed_at' => now()]);
 
-        return ApiResponse::success([
-            'supply_order' => new SupplyOrderResource($order->load($this->relations())),
-        ]);
+        return $this->respond($order);
     }
 
     /**
-     * Step 1 of supplier approval: review the design files. A rejection sends
-     * the component back to design (`design_review_needed = true`).
+     * Step 1 of supplier approval: review the design files.
      */
     public function approveDesign(ApproveSupplyComponentDesignRequest $request, SupplyOrder $supplyOrder, InvoiceItemComponent $component): JsonResponse
     {
-        $this->assertBelongs($supplyOrder, $component);
+        $this->assertComponentBelongs($supplyOrder, $component);
 
         $data = $request->validated();
         $approved = (bool) $data['approved'];
@@ -184,9 +277,7 @@ class SupplyOrderController extends Controller
             'rejection_context' => $approved ? null : 'supply_order_design',
         ]);
 
-        return ApiResponse::success([
-            'supply_order' => new SupplyOrderResource($supplyOrder->load($this->relations())),
-        ]);
+        return $this->respond($supplyOrder);
     }
 
     /**
@@ -194,7 +285,7 @@ class SupplyOrderController extends Controller
      */
     public function approve(ApproveSupplyComponentRequest $request, SupplyOrder $supplyOrder, InvoiceItemComponent $component): JsonResponse
     {
-        $this->assertBelongs($supplyOrder, $component);
+        $this->assertComponentBelongs($supplyOrder, $component);
 
         $data = $request->validated();
         $approved = (bool) $data['approved'];
@@ -206,14 +297,24 @@ class SupplyOrderController extends Controller
             'rejection_context' => $approved ? null : 'supply_order',
         ]);
 
+        return $this->respond($supplyOrder);
+    }
+
+    protected function respond(SupplyOrder $order): JsonResponse
+    {
         return ApiResponse::success([
-            'supply_order' => new SupplyOrderResource($supplyOrder->load($this->relations())),
+            'supply_order' => new SupplyOrderResource($order->load($this->relations())),
         ]);
     }
 
-    protected function assertBelongs(SupplyOrder $order, InvoiceItemComponent $component): void
+    protected function assertComponentBelongs(SupplyOrder $order, InvoiceItemComponent $component): void
     {
         abort_unless($component->supply_order_id === $order->id, 404);
+    }
+
+    protected function assertRequestBelongs(SupplyOrder $order, SupplyOrderRequest $request): void
+    {
+        abort_unless($request->supply_order_id === $order->id, 404);
     }
 
     /**
@@ -223,8 +324,9 @@ class SupplyOrderController extends Controller
     {
         return [
             'supplier', 'warehouse', 'stages', 'invoiceMedia',
-            'components.product.parent', 'components.product.category', 'components.product.parent.category',
-            'components.product.unitOfMeasure', 'components.substitutedProduct', 'components.invoiceItem.invoice',
+            'component.product.parent', 'component.product.category', 'component.product.parent.category',
+            'component.product.unitOfMeasure', 'component.substitutedProduct', 'component.invoiceItem.invoice',
+            'latestRequest.invoiceMedia', 'requests.invoiceMedia', 'payments', 'rejections',
         ];
     }
 }

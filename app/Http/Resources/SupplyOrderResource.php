@@ -34,6 +34,7 @@ class SupplyOrderResource extends JsonResource
             'status_label' => $this->status?->label(),
             'ordered_at' => JalaliDate::toJalaliDateTime($this->ordered_at),
             'delivered_at' => JalaliDate::toJalaliDateTime($this->delivered_at),
+            'supplier_accepted_at' => JalaliDate::toJalaliDateTime($this->supplier_accepted_at),
 
             // Workflow stages (checklist)
             'stages' => $this->whenLoaded('stages', fn () => $this->stages->map(fn ($stage) => [
@@ -51,15 +52,24 @@ class SupplyOrderResource extends JsonResource
                 'total' => $this->stages->count(),
             ]),
 
-            'items_count' => $this->whenCounted('components'),
-            'items' => InvoiceItemComponentResource::collection($this->whenLoaded('components')),
-            'products' => $this->whenLoaded('components', fn () => $this->components
-                ->map(fn ($component) => $component->product?->displayName())
-                ->filter()
-                ->unique()
-                ->values()
-                ->all()),
-            'total_quantity' => $this->whenLoaded('components', fn () => (int) $this->components->sum('ordered_quantity')),
+            // The single product this order is for
+            'component' => $this->whenLoaded('component', fn () => $this->component
+                ? new InvoiceItemComponentResource($this->component)
+                : null),
+
+            // Amounts
+            'system_amount' => $this->systemAmount(),
+            'document_amount' => $this->documentAmount(),
+            'requested_amount' => $this->requestedAmount(),
+            'paid_amount' => $this->paidAmount(),
+
+            // Supplier request + finance
+            'request' => $this->whenLoaded('latestRequest', fn () => $this->latestRequest
+                ? new SupplyOrderRequestResource($this->latestRequest)
+                : null),
+            'requests' => SupplyOrderRequestResource::collection($this->whenLoaded('requests')),
+            'payments' => SupplyOrderPaymentResource::collection($this->whenLoaded('payments')),
+            'rejections' => SupplyOrderRejectionResource::collection($this->whenLoaded('rejections')),
 
             // Settlement & credit (تسویه و اعتبار)
             'settlement_method' => $this->settlement_method,
@@ -67,7 +77,6 @@ class SupplyOrderResource extends JsonResource
             'net_total' => $this->net_total !== null ? (float) $this->net_total : null,
             'tax_amount' => $this->tax_amount !== null ? (float) $this->tax_amount : null,
             'final_amount' => $this->final_amount !== null ? (float) $this->final_amount : null,
-            'requested_amount' => $this->requested_amount !== null ? (float) $this->requested_amount : null,
             'payment_execution' => $this->payment_execution,
             'bank_account' => $this->bank_account,
             'check_beneficiary' => $this->check_beneficiary,

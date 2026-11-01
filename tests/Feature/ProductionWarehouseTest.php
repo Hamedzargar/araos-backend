@@ -18,10 +18,12 @@ use App\Models\CustomerUser;
 use App\Models\DesignProject;
 use App\Models\Inquiry;
 use App\Models\Invoice;
+use App\Models\InvoiceItemComponent;
 use App\Models\Lead;
 use App\Models\Product;
 use App\Models\ProductionBatch;
 use App\Models\ProductionSlot;
+use App\Models\RejectionReason;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Models\SupplyOrder;
@@ -177,6 +179,20 @@ class ProductionWarehouseTest extends TestCase
         }
     }
 
+    protected function attachComponent(SupplyOrder $order, Product $product, int $quantity): InvoiceItemComponent
+    {
+        $component = InvoiceItemComponent::create([
+            'product_id' => $product->id,
+            'quantity' => $quantity,
+            'ordered_quantity' => $quantity,
+        ]);
+
+        $order->update(['invoice_item_component_id' => $component->id]);
+        $component->update(['supply_order_id' => $order->id]);
+
+        return $component;
+    }
+
     public function test_warehouse_crud_and_stock_adjust(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
@@ -216,7 +232,7 @@ class ProductionWarehouseTest extends TestCase
             'status' => SupplyOrderStatus::Ordered->value,
             'ordered_at' => now(),
         ]);
-        $order->components()->create(['product_id' => $product->id, 'quantity' => 60, 'ordered_quantity' => 60]);
+        $this->attachComponent($order, $product, 60);
 
         $product->suppliers()->updateExistingPivot($supplier->id, ['used_capacity' => 60]);
 
@@ -273,10 +289,9 @@ class ProductionWarehouseTest extends TestCase
 
         (new ScheduleProductionAction)->execute($invoice);
 
-        // No stock → the whole requirement becomes supply orders, one per supplier
-        // (the bundle's two products come from two different suppliers).
+        // No stock → one supply order per product (the bundle's two products).
         $this->assertSame(2, SupplyOrder::count());
-        $this->assertSame(1, SupplyOrder::first()->components()->count());
+        $this->assertNotNull(SupplyOrder::first()->component);
     }
 
     public function test_cannot_open_a_slot_in_the_past(): void
@@ -626,7 +641,7 @@ class ProductionWarehouseTest extends TestCase
             'status' => SupplyOrderStatus::Ordered->value,
             'ordered_at' => now(),
         ]);
-        $item = $order->components()->create(['product_id' => $product->id, 'quantity' => 100, 'ordered_quantity' => 100]);
+        $item = $this->attachComponent($order, $product, 100);
         $product->suppliers()->updateExistingPivot($supplier->id, ['used_capacity' => 100]);
 
         // Partial delivery keeps the order open.
@@ -660,7 +675,7 @@ class ProductionWarehouseTest extends TestCase
             'status' => SupplyOrderStatus::Ordered->value,
             'ordered_at' => now(),
         ]);
-        $order->components()->create(['product_id' => $product->id, 'quantity' => 10, 'ordered_quantity' => 10]);
+        $this->attachComponent($order, $product, 10);
 
         $this->assertSame(5, $order->stages()->count());
 
@@ -685,5 +700,75 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.supply_order.stages_progress.total', 5)
             ->assertJsonPath('data.supply_order.stages.0.key', 'buying')
             ->assertJsonPath('data.supply_order.stages.0.status', 'done');
+    }
+
+    public function test_supplier_accept_request_finance_approval_and_payment(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('Fin', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+        $this->attachComponent($order, $product, 10);
+
+        // Supplier accepts → buying in progress.
+        $this->postJson("/admin/supply-orders/{$order->id}/accept")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.stages.0.status', 'in_progress');
+
+        // Supplier submits the invoice + amount (one action).
+        $this->postJson("/admin/supply-orders/{$order->id}/requests", [
+            'document_amount' => 5000000,
+            'requested_amount' => 3000000,
+        ])->assertOk()
+            ->assertJsonPath('data.supply_order.document_amount', 5000000)
+            ->assertJsonPath('data.supply_order.requested_amount', 3000000)
+            ->assertJsonPath('data.supply_order.request.status', 'pending');
+
+        $requestId = $order->fresh()->latestRequest->id;
+
+        // Finance approves → buying done.
+        $this->postJson("/admin/supply-orders/{$order->id}/requests/{$requestId}/approve")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.request.status', 'approved')
+            ->assertJsonPath('data.supply_order.stages.0.status', 'done');
+
+        // Finance pays less than requested.
+        $this->postJson("/admin/supply-orders/{$order->id}/payments", ['amount' => 2000000, 'method' => 'bank_transfer'])
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.paid_amount', 2000000);
+    }
+
+    public function test_supplier_can_reject_a_stage_with_reason(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('Rej', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+        $this->attachComponent($order, $product, 10);
+
+        $reason = RejectionReason::create(['context' => 'supply_order', 'title' => 'دلیل رد', 'is_active' => true]);
+
+        $this->postJson("/admin/supply-orders/{$order->id}/stages/warehouse_delivery/reject", [
+            'rejection_reason_id' => $reason->id,
+            'notes' => 'توضیح',
+        ])->assertOk()
+            ->assertJsonPath('data.supply_order.rejections.0.stage_key', 'warehouse_delivery')
+            ->assertJsonPath('data.supply_order.rejections.0.rejection_reason_title', 'دلیل رد');
     }
 }

@@ -34,11 +34,13 @@ class ReleaseInvoiceCapacityAction
             $orders = SupplyOrder::query()
                 ->where('invoice_id', $invoice->id)
                 ->where('status', SupplyOrderStatus::Ordered->value)
-                ->with('components')
+                ->with('component')
                 ->get();
 
             foreach ($orders as $order) {
-                foreach ($order->components as $component) {
+                $component = $order->component;
+
+                if ($component) {
                     $remaining = $component->ordered_quantity - $component->delivered_quantity;
 
                     if ($remaining > 0) {

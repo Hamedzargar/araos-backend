@@ -1,0 +1,27 @@
+<?php
+
+namespace App\Http\Requests\Production;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class SubmitSupplyOrderRequestRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'invoice_media_id' => ['nullable', 'integer', 'exists:media,id'],
+            'document_amount' => ['nullable', 'numeric', 'min:0'],
+            'requested_amount' => ['nullable', 'numeric', 'min:0'],
+            'bank_account_holder' => ['nullable', 'string', 'max:255'],
+            'bank_account_number' => ['nullable', 'string', 'max:255'],
+            'bank_card_number' => ['nullable', 'string', 'max:255'],
+            'bank_sheba_number' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string'],
+        ];
+    }
+}

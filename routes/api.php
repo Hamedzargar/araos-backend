@@ -639,6 +639,19 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/stages/{stage}', [SupplyOrderController::class, 'updateStage'])
             ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/stages/{stage}/reject', [SupplyOrderController::class, 'rejectStage'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        // Supplier accept + request (invoice + amount), finance approve/reject + pay.
+        Route::post('{supplyOrder}/accept', [SupplyOrderController::class, 'accept'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/requests', [SupplyOrderController::class, 'submitRequest'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/requests/{supplyOrderRequest}/approve', [SupplyOrderController::class, 'approveRequest'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/requests/{supplyOrderRequest}/reject', [SupplyOrderController::class, 'rejectRequest'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/payments', [SupplyOrderController::class, 'recordPayment'])
+            ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/deliver', [SupplyOrderController::class, 'deliver'])
             ->middleware('dept.permission:production.supply-orders.manage');
         // Supplier two-step approval: design review, then the supply line.

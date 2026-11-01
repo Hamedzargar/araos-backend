@@ -477,14 +477,12 @@ Base: `/admin/supply-orders` · `auth:admin-api` · permission
 ### 16.1 Automatic vs manual
 
 - **Automatic:** when an invoice reaches `finance_approved`, `ScheduleProductionAction`
-  reserves main-warehouse stock and places **every component** of each invoice item on a
-  supply order (one order per supplier). The line quantity is the stock **shortfall**;
-  a component fully covered by stock still gets a line (quantity 0) so its design /
-  approval flags exist for the supplier. Components come from the invoice item
-  (materialized when the pre-invoice was created).
-- **Manual:** `POST /admin/supply-orders` creates a single order for **one supplier**.
-  The UI creates one request per supplier — the backend does **not** split a
-  multi-supplier payload. Manual lines are components with no `invoice_item_id`.
+  reserves main-warehouse stock and creates **one supply order per component (product)**.
+  The ordered quantity is the stock **shortfall**; a component fully covered by stock
+  still gets an order (quantity 0) so its design/approval flags exist for the supplier.
+  Components come from the invoice item (materialized when the pre-invoice was created).
+- **Manual:** `POST /admin/supply-orders` creates one order per item in the payload
+  (each order is one product).
 
 ### 16.2 Create
 
@@ -735,6 +733,66 @@ Supply orders are **purchase orders to suppliers**, so put them under **«تام
 (supply/procurement), next to suppliers and inquiries — not under «انبار». The
 warehouse section keeps stock/items; supply orders are the procurement side that
 feeds it.
+
+### 16.9 Supplier request & finance payments
+
+A supply order is **per product**. The supplier accepts it, then uploads the
+purchase invoice **and** states the amount in one action; finance approves and pays.
+
+**Amounts** (per supply order):
+
+| Field | Meaning |
+|---|---|
+| `system_amount` | system-calculated (`final_amount` = net + tax) |
+| `document_amount` | the uploaded invoice's total |
+| `requested_amount` | what the supplier asks for |
+| `paid_amount` | Σ finance payments |
+
+Goal: `paid_amount` = `document_amount` (finance-only).
+
+**Supplier**
+
+- `POST /admin/supply-orders/{order}/accept` — no body. Sets `supplier_accepted_at`
+  and moves `buying` to **in_progress**.
+- `POST /admin/supply-orders/{order}/requests` — the invoice + amount (one action):
+
+```json
+{
+  "invoice_media_id": 91,
+  "document_amount": 5000000,
+  "requested_amount": 3000000,
+  "bank_account_holder": null,
+  "bank_account_number": null,
+  "bank_card_number": null,
+  "bank_sheba_number": null,
+  "notes": null
+}
+```
+
+The bank fields are optional — omitted values fall back to the supplier profile and
+are **snapshotted** on the request. The request starts `pending`.
+
+**Finance**
+
+- `POST /admin/supply-orders/{order}/requests/{request}/approve` — no body. Approves
+  the request and completes `buying`.
+- `POST /admin/supply-orders/{order}/requests/{request}/reject` —
+  `{ "rejection_reason_id": 12, "rejection_notes": "..." }` (context `supply_order`).
+- `POST /admin/supply-orders/{order}/payments` — records a payment (finance decides
+  the amount, may be less than requested):
+
+```json
+{ "amount": 2000000, "method": "bank_transfer", "paid_at": null, "reference": null, "bank_snapshot": null, "notes": null }
+```
+
+**Rejection at any stage**
+
+- `POST /admin/supply-orders/{order}/stages/{stage}/reject` —
+  `{ "rejection_reason_id": 12, "notes": "..." }`. Logs the stage + the state it was
+  in (`supply_order_rejections`), returned as `rejections[]`.
+
+The show/list payload also carries `request` (latest), `requests[]`, `payments[]`,
+`rejections[]`, `supplier_accepted_at`, and the four amounts.
 
 
 

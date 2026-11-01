@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Receipts a supply order into its warehouse and releases the supplier's held
- * capacity. Supports partial delivery: pass per-item delivered quantities, or
- * omit them to deliver everything remaining.
+ * capacity. A supply order is per product, so it has a single component;
+ * partial delivery is supported via the delivered quantity.
  */
 class DeliverSupplyOrderAction
 {
@@ -28,44 +28,42 @@ class DeliverSupplyOrderAction
                 return $order;
             }
 
-            $order->loadMissing('components');
+            $order->loadMissing('component');
+            $component = $order->component;
 
-            foreach ($order->components as $component) {
+            if ($component) {
                 $target = $deliveries[$component->id] ?? $component->ordered_quantity;
                 $quantity = $target - $component->delivered_quantity;
 
-                if ($quantity <= 0) {
-                    continue;
+                if ($quantity > 0) {
+                    $stock = WarehouseStock::firstOrCreate(
+                        ['warehouse_id' => $order->warehouse_id, 'product_id' => $component->product_id],
+                        ['on_hand' => 0, 'reserved' => 0],
+                    );
+
+                    $stock->increment('on_hand', $quantity);
+
+                    StockMovement::create([
+                        'warehouse_id' => $order->warehouse_id,
+                        'product_id' => $component->product_id,
+                        'type' => WarehouseStockMovementType::Receipt->value,
+                        'quantity' => $quantity,
+                        'reference_type' => SupplyOrder::class,
+                        'reference_id' => $order->id,
+                        'created_by' => $createdBy,
+                    ]);
+
+                    $component->update(['delivered_quantity' => $target]);
+
+                    DB::table('product_supplier')
+                        ->where('product_id', $component->product_id)
+                        ->where('supplier_id', $order->supplier_id)
+                        ->decrement('used_capacity', $quantity);
                 }
-
-                $stock = WarehouseStock::firstOrCreate(
-                    ['warehouse_id' => $order->warehouse_id, 'product_id' => $component->product_id],
-                    ['on_hand' => 0, 'reserved' => 0],
-                );
-
-                $stock->increment('on_hand', $quantity);
-
-                StockMovement::create([
-                    'warehouse_id' => $order->warehouse_id,
-                    'product_id' => $component->product_id,
-                    'type' => WarehouseStockMovementType::Receipt->value,
-                    'quantity' => $quantity,
-                    'reference_type' => SupplyOrder::class,
-                    'reference_id' => $order->id,
-                    'created_by' => $createdBy,
-                ]);
-
-                $component->update(['delivered_quantity' => $target]);
-
-                DB::table('product_supplier')
-                    ->where('product_id', $component->product_id)
-                    ->where('supplier_id', $order->supplier_id)
-                    ->decrement('used_capacity', $quantity);
             }
 
-            $fullyDelivered = $order->components()
-                ->whereColumn('delivered_quantity', '<', 'ordered_quantity')
-                ->doesntExist();
+            $fullyDelivered = $component === null
+                || $component->delivered_quantity >= $component->ordered_quantity;
 
             $order->update([
                 'status' => $fullyDelivered ? SupplyOrderStatus::Delivered->value : $order->status->value,
@@ -76,7 +74,7 @@ class DeliverSupplyOrderAction
                 $this->syncInvoice($order->invoice_id);
             }
 
-            return $order->fresh('components');
+            return $order->fresh('component');
         });
     }
 

@@ -86,10 +86,10 @@ class ScheduleProductionAction
     }
 
     /**
-     * Reserve available stock and place every component on a supply order
-     * (grouped by supplier). The ordered quantity is the stock shortfall; a
-     * component fully covered by stock still gets a line (ordered quantity 0)
-     * so its design/approval flags exist for the supplier.
+     * Reserve available stock and create **one supply order per component**
+     * (per product). The ordered quantity is the stock shortfall; a component
+     * fully covered by stock still gets an order (ordered quantity 0) so its
+     * design/approval flags exist for the supplier.
      *
      * @param  Collection<int, InvoiceItemComponent>  $components
      */
@@ -98,8 +98,6 @@ class ScheduleProductionAction
         if (! $main) {
             return;
         }
-
-        $bySupplier = [];
 
         foreach ($components as $component) {
             $required = (int) round((float) $component->quantity);
@@ -115,34 +113,32 @@ class ScheduleProductionAction
                 $stock->increment('reserved', $reserve);
             }
 
-            $component->update(['ordered_quantity' => max(0, $required - $reserve)]);
+            $ordered = max(0, $required - $reserve);
+            $component->update(['ordered_quantity' => $ordered]);
 
             $supplier = Product::find($component->product_id)?->primarySupplier()->first();
 
-            if ($supplier) {
-                $bySupplier[$supplier->id][] = $component;
+            if (! $supplier) {
+                continue;
             }
-        }
 
-        foreach ($bySupplier as $supplierId => $supplierComponents) {
             $order = SupplyOrder::create([
-                'supplier_id' => $supplierId,
+                'supplier_id' => $supplier->id,
                 'warehouse_id' => $main->id,
                 'invoice_id' => $invoiceId,
+                'invoice_item_component_id' => $component->id,
                 'status' => SupplyOrderStatus::Ordered->value,
                 'ordered_at' => now(),
                 'created_by' => $createdBy,
             ]);
 
-            foreach ($supplierComponents as $component) {
-                $component->update(['supply_order_id' => $order->id]);
+            $component->update(['supply_order_id' => $order->id]);
 
-                if ($component->ordered_quantity > 0) {
-                    DB::table('product_supplier')
-                        ->where('product_id', $component->product_id)
-                        ->where('supplier_id', $supplierId)
-                        ->increment('used_capacity', $component->ordered_quantity);
-                }
+            if ($ordered > 0) {
+                DB::table('product_supplier')
+                    ->where('product_id', $component->product_id)
+                    ->where('supplier_id', $supplier->id)
+                    ->increment('used_capacity', $ordered);
             }
         }
     }

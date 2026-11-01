@@ -32,5 +32,17 @@ class AdminSeeder extends Seeder
 
         // 3. Assign the super-admin role
         $admin->assignRole($superAdminRole);
+
+        // 4. Tester admin
+        $tester = Admin::firstOrCreate(
+            ['email' => 'tester@ara.com'],
+            [
+                'first_name' => 'تستر',
+                'last_name' => 'سیستم',
+                'password' => Hash::make('123456@Ara'),
+            ]
+        );
+
+        $tester->assignRole($superAdminRole);
     }
 }

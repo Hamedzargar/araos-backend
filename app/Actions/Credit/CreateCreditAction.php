@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Actions\Credit;
+
+use App\Enums\CreditStatus;
+use App\Enums\InvoiceStatus;
+use App\Models\Credit;
+use App\Models\Invoice;
+use Illuminate\Validation\ValidationException;
+
+class CreateCreditAction
+{
+    public function execute(Invoice $invoice, array $data, ?int $adminId = null): Credit
+    {
+        if ($invoice->status !== InvoiceStatus::PreInvoice) {
+            throw ValidationException::withMessages([
+                'invoice' => 'درخواست اعتبار فقط برای پیش‌فاکتور مجاز است.',
+            ]);
+        }
+
+        $hasActive = Credit::query()
+            ->where('invoice_id', $invoice->id)
+            ->whereNotIn('status', [
+                CreditStatus::Rejected->value,
+                CreditStatus::Cancelled->value,
+            ])
+            ->exists();
+
+        if ($hasActive) {
+            throw ValidationException::withMessages([
+                'credit' => 'برای این پیش‌فاکتور قبلاً درخواست اعتبار ثبت شده است.',
+            ]);
+        }
+
+        return Credit::create([
+            'invoice_id' => $invoice->id,
+            'requested_amount' => $data['requested_amount'],
+            'due_date' => $data['due_date'],
+            'sale_note' => $data['sale_note'] ?? null,
+            'status' => CreditStatus::Requested->value,
+            'requested_by' => $adminId,
+        ]);
+    }
+}

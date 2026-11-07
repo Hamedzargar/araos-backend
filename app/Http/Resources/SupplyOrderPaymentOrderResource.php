@@ -1,0 +1,51 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Enums\PaymentMethod;
+use App\Support\JalaliDate;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class SupplyOrderPaymentOrderResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'supply_order_id' => $this->supply_order_id,
+            'supply_order_request_id' => $this->supply_order_request_id,
+            'amount' => (float) $this->amount,
+            'due_date' => JalaliDate::toJalaliDate($this->due_date),
+            'method' => $this->method,
+            'method_label' => $this->method ? (PaymentMethod::tryFrom($this->method)?->label()) : null,
+            'receipt_media_id' => $this->receipt_media_id,
+            'receipt_url' => $this->whenLoaded('receiptMedia', fn () => $this->receiptMedia?->getUrl()),
+            'cheque_media_id' => $this->cheque_media_id,
+            'cheque_url' => $this->whenLoaded('chequeMedia', fn () => $this->chequeMedia?->getUrl()),
+            'status' => $this->status?->value,
+            'status_label' => $this->status?->label(),
+            'paid_at' => JalaliDate::toJalaliDateTime($this->paid_at),
+            'payment_date' => JalaliDate::toJalaliDate($this->payment_date),
+            'reference' => $this->reference,
+            'bank_snapshot' => $this->bank_snapshot,
+            'notes' => $this->notes,
+            'mismatch_type' => $this->mismatch_type,
+            'mismatch_acknowledged' => (bool) $this->mismatch_acknowledged,
+            'supply_order' => $this->whenLoaded('supplyOrder', fn () => $this->supplyOrder ? [
+                'id' => $this->supplyOrder->id,
+                'product' => $this->supplyOrder->component?->product ? [
+                    'id' => $this->supplyOrder->component->product->id,
+                    'name' => $this->supplyOrder->component->product->displayName(),
+                    'sku' => $this->supplyOrder->component->product->sku,
+                ] : null,
+                'supplier' => $this->supplyOrder->supplier ? [
+                    'id' => $this->supplyOrder->supplier->id,
+                    'name' => $this->supplyOrder->supplier->name,
+                    'legal_name' => $this->supplyOrder->supplier->legal_name,
+                ] : null,
+            ] : null),
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
+        ];
+    }
+}

@@ -3,25 +3,40 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\PreInvoice\SyncInvoiceStageAction;
+use App\Actions\Production\ApproveProductionBatchItemsAction;
+use App\Actions\Production\CompleteProductionBatchAction;
+use App\Actions\Production\RecordQcScanAction;
+use App\Actions\Production\ReportProductionScrapsAction;
+use App\Actions\Production\SendProductionBatchToDeliveryAction;
+use App\Actions\Production\StopProductionBatchAction;
+use App\Actions\Production\SyncProductionBatchStatusAction;
 use App\Enums\ProductionBatchSource;
 use App\Enums\ProductionBatchStatus;
 use App\Enums\ProductionUnitStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Production\ApproveProductionBatchItemsRequest;
 use App\Http\Requests\Production\AssignProductionLineRequest;
+use App\Http\Requests\Production\CompleteProductionBatchRequest;
 use App\Http\Requests\Production\ReportProductionScrapRequest;
+use App\Http\Requests\Production\ReportProductionScrapsRequest;
+use App\Http\Requests\Production\ScanProductionUnitRequest;
 use App\Http\Requests\Production\SplitProductionBatchRequest;
 use App\Http\Requests\Production\StopProductionBatchRequest;
 use App\Http\Requests\Production\UpdateProductionUnitRequest;
 use App\Http\Resources\ProductionBatchResource;
+use App\Http\Resources\ProductionScrapRequestResource;
 use App\Http\Resources\ProductionUnitResource;
 use App\Models\Invoice;
 use App\Models\ProductionBatch;
 use App\Models\ProductionSlot;
 use App\Models\ProductionUnit;
 use App\Support\ApiResponse;
+use App\Support\JalaliDate;
+use App\Support\ProductionBarcodePdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -30,12 +45,18 @@ class ProductionBatchController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $batches = ProductionBatch::query()
-            ->with(['slot', 'items.product.parent'])
+            ->with([
+                'slot', 'items.product.parent',
+                'invoiceItem.bundle', 'invoiceItem.invoice.customer',
+                'invoiceItem.designProject.finalBrief',
+                'invoiceItem.components.supplyOrder.latestDelay',
+            ])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
             ->when($request->filled('source'), fn ($q) => $q->where('source', $request->input('source')))
             ->when($request->filled('production_slot_id'), fn ($q) => $q->where('production_slot_id', $request->integer('production_slot_id')))
+            ->when($request->filled('production_line'), fn ($q) => $q->where('production_line', $request->integer('production_line')))
             ->when($request->filled('invoice_item_id'), fn ($q) => $q->where('invoice_item_id', $request->integer('invoice_item_id')))
-            ->orderByDesc('id')
+            ->orderBy('id', $request->input('sort') === 'oldest' ? 'asc' : 'desc')
             ->paginate($request->integer('per_page', 15));
 
         return ProductionBatchResource::collection($batches);
@@ -45,14 +66,54 @@ class ProductionBatchController extends Controller
     {
         return ApiResponse::success([
             'batch' => new ProductionBatchResource(
-                $productionBatch->load(['slot', 'items.product.parent', 'units', 'scraps.product'])
+                $productionBatch->load(['slot', 'items.product.parent', 'items.product.unitOfMeasure', 'units.qcPassedBy', 'units.assembledBy', 'scraps.product', 'scraps.supplyOrder', 'invoiceItem.bundle', 'invoiceItem.invoice.customer', 'invoiceItem.designProject.finalBrief', 'stopper', 'referredTo', 'completedBy', 'deliveredToDeliveryBy'])
             ),
+        ]);
+    }
+
+    /**
+     * The warehouse approves the batch's BOM items (per product). Missing /
+     * damaged quantities become scraps and split off a new manual batch.
+     */
+    public function approveItems(ApproveProductionBatchItemsRequest $request, ProductionBatch $productionBatch): JsonResponse
+    {
+        $batch = (new ApproveProductionBatchItemsAction)->execute(
+            $productionBatch,
+            $request->validated()['items'],
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success([
+            'batch' => new ProductionBatchResource($batch->load(['slot', 'items.product.parent', 'units', 'scraps.product'])),
+        ]);
+    }
+
+    /**
+     * A4 portrait PDF with one linear-barcode card per package (unit). Available
+     * from `waiting_for_assemble` onward.
+     */
+    public function barcodes(ProductionBatch $productionBatch): Response
+    {
+        abort_unless(in_array($productionBatch->status, [
+            ProductionBatchStatus::WaitingForAssemble,
+            ProductionBatchStatus::Assembling,
+            ProductionBatchStatus::Completed,
+        ], true), 409, 'بارکدها فقط از مرحله «در انتظار اسمبل» قابل چاپ هستند.');
+
+        $pdf = (new ProductionBarcodePdf)->cards($productionBatch);
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="batch-'.$productionBatch->id.'-barcodes.pdf"',
         ]);
     }
 
     public function assignLine(AssignProductionLineRequest $request, ProductionBatch $productionBatch): JsonResponse
     {
-        $productionBatch->update(['production_line' => $request->validated()['production_line']]);
+        $productionBatch->update([
+            'production_line' => $request->validated()['production_line'],
+            'status' => ProductionBatchStatus::WaitingForAssemble->value,
+        ]);
 
         return ApiResponse::success(['batch' => new ProductionBatchResource($productionBatch)]);
     }
@@ -62,17 +123,15 @@ class ProductionBatchController extends Controller
      */
     public function stop(StopProductionBatchRequest $request, ProductionBatch $productionBatch): JsonResponse
     {
-        DB::transaction(function () use ($productionBatch) {
-            $productionBatch->slot()->decrement('consumed_capacity', $productionBatch->capacity_minutes);
+        $batch = (new StopProductionBatchAction)->execute(
+            $productionBatch,
+            $request->validated(),
+            auth('admin-api')->id(),
+        );
 
-            $productionBatch->units()
-                ->whereIn('status', [ProductionUnitStatus::Queued->value, ProductionUnitStatus::Assembled->value])
-                ->update(['status' => ProductionUnitStatus::Stopped->value]);
-
-            $productionBatch->update(['status' => ProductionBatchStatus::Stopped->value]);
-        });
-
-        return ApiResponse::success(['batch' => new ProductionBatchResource($productionBatch->fresh(['slot', 'units']))]);
+        return ApiResponse::success([
+            'batch' => new ProductionBatchResource($batch->load(['slot', 'units', 'stopper', 'referredTo'])),
+        ]);
     }
 
     /**
@@ -99,6 +158,7 @@ class ProductionBatchController extends Controller
                 'quantity' => $done,
                 'capacity_minutes' => $done * $assembleTime,
                 'status' => ProductionBatchStatus::Completed->value,
+                'completed_at' => $productionBatch->completed_at ?? now(),
             ]);
 
             if ($remainder <= 0) {
@@ -115,7 +175,7 @@ class ProductionBatchController extends Controller
                 'quantity' => $remainder,
                 'capacity_minutes' => $remainder * $assembleTime,
                 'source' => ProductionBatchSource::Manual->value,
-                'status' => ProductionBatchStatus::Queued->value,
+                'status' => ProductionBatchStatus::WaitingForProductionLine->value,
             ]);
 
             foreach ($productionBatch->items as $item) {
@@ -150,54 +210,148 @@ class ProductionBatchController extends Controller
     {
         $data = $request->validated();
 
-        $batchItem = $productionBatch->items()->where('product_id', $data['product_id'])->first();
-
-        if (! $batchItem) {
-            throw ValidationException::withMessages(['product_id' => 'این محصول در دسته وجود ندارد.']);
-        }
-
-        $perUnit = max(1, (int) round($batchItem->required_quantity / max(1, $productionBatch->quantity)));
-        $affectedUnits = (int) ceil($data['quantity'] / $perUnit);
-
-        DB::transaction(function () use ($productionBatch, $data, $affectedUnits) {
-            $productionBatch->scraps()->create([
+        $result = (new ReportProductionScrapsAction)->execute(
+            $productionBatch,
+            [[
                 'product_id' => $data['product_id'],
                 'quantity' => $data['quantity'],
                 'type' => $data['type'],
                 'reason' => $data['reason'] ?? null,
-                'created_by' => auth('admin-api')->id(),
-            ]);
+            ]],
+            auth('admin-api')->id(),
+        );
 
-            $productionBatch->units()
-                ->where('status', ProductionUnitStatus::Queued->value)
-                ->limit($affectedUnits)
-                ->update([
-                    'status' => ProductionUnitStatus::Scrap->value,
-                    'scrap_reason' => $data['reason'] ?? null,
-                ]);
-        });
+        return $this->scrapResponse($productionBatch, $result);
+    }
 
+    public function scraps(ReportProductionScrapsRequest $request, ProductionBatch $productionBatch): JsonResponse
+    {
+        $data = $request->validated();
+
+        $result = (new ReportProductionScrapsAction)->execute(
+            $productionBatch,
+            $data['items'],
+            auth('admin-api')->id(),
+            $data['notes'] ?? null,
+        );
+
+        return $this->scrapResponse($productionBatch, $result);
+    }
+
+    protected function scrapResponse(ProductionBatch $productionBatch, array $result): JsonResponse
+    {
         return ApiResponse::success([
-            'affected_units' => $affectedUnits,
-            'batch' => new ProductionBatchResource($productionBatch->fresh(['slot', 'items', 'units', 'scraps.product'])),
+            'affected_units' => $result['affected_units'],
+            'request' => new ProductionScrapRequestResource(
+                $result['request']->load(ProductionScrapRequestResource::relations()),
+            ),
+            'batch' => new ProductionBatchResource($productionBatch->fresh([
+                'slot',
+                'items.product.parent',
+                'items.product.unitOfMeasure',
+                'units',
+                'scraps.product',
+                'scraps.supplyOrder',
+            ])),
         ]);
     }
 
     public function updateUnit(UpdateProductionUnitRequest $request, ProductionUnit $productionUnit): JsonResponse
     {
         $data = $request->validated();
+        $status = ProductionUnitStatus::from($data['status']);
+        $batch = $productionUnit->batch;
+        $assembledAt = $productionUnit->assembled_at;
+        $assembledBy = $productionUnit->assembled_by;
+        $qcPassedAt = $productionUnit->qc_passed_at;
+        $qcPassedBy = $productionUnit->qc_passed_by;
+
+        if ($batch->status === ProductionBatchStatus::Paused) {
+            throw ValidationException::withMessages([
+                'status' => 'تولید متوقف است و تغییر وضعیت واحد امکان‌پذیر نیست.',
+            ]);
+        }
+
+        if (in_array($status, [ProductionUnitStatus::Assembled, ProductionUnitStatus::QcPassed], true) && $assembledAt === null) {
+            $assembledAt = now();
+            $assembledBy = auth('admin-api')->id();
+        }
+
+        if ($status === ProductionUnitStatus::QcPassed && $qcPassedAt === null) {
+            $qcPassedAt = now();
+            $qcPassedBy = auth('admin-api')->id();
+        }
 
         $productionUnit->update([
-            'status' => $data['status'],
+            'status' => $status->value,
             'scrap_reason' => $data['scrap_reason'] ?? $productionUnit->scrap_reason,
-            'assembled_at' => $data['status'] === ProductionUnitStatus::Assembled->value
-                ? now()
-                : $productionUnit->assembled_at,
+            'assembled_at' => $assembledAt,
+            'assembled_by' => $assembledBy,
+            'qc_passed_at' => $qcPassedAt,
+            'qc_passed_by' => $qcPassedBy,
         ]);
+
+        (new SyncProductionBatchStatusAction)->execute($productionUnit);
 
         $this->syncInvoiceStage($productionUnit->batch->load('invoiceItem'));
 
         return ApiResponse::success(['unit' => new ProductionUnitResource($productionUnit)]);
+    }
+
+    public function scanQc(ScanProductionUnitRequest $request, ProductionBatch $productionBatch): JsonResponse
+    {
+        $result = (new RecordQcScanAction)->execute(
+            $productionBatch,
+            $request->validated()['barcode'],
+            auth('admin-api')->id(),
+        );
+
+        $batch = $productionBatch->fresh(['invoiceItem']);
+
+        $this->syncInvoiceStage($batch);
+
+        return ApiResponse::success([
+            'unit' => new ProductionUnitResource($result['unit']),
+            'already_scanned' => $result['already_scanned'],
+            'qc' => $batch->qcSummary(),
+            'batch' => [
+                'id' => $batch->id,
+                'status' => $batch->status?->value,
+                'status_label' => $batch->status?->label(),
+                'completed_at' => JalaliDate::toJalaliDateTime($batch->completed_at),
+            ],
+        ]);
+    }
+
+    public function complete(CompleteProductionBatchRequest $request, ProductionBatch $productionBatch): JsonResponse
+    {
+        $batch = (new CompleteProductionBatchAction)->execute(
+            $productionBatch,
+            auth('admin-api')->id(),
+            $request->validated()['notes'] ?? null,
+        );
+
+        $this->syncInvoiceStage($batch->load('invoiceItem'));
+
+        return ApiResponse::success([
+            'batch' => new ProductionBatchResource(
+                $batch->fresh(['slot', 'units.qcPassedBy', 'completedBy']),
+            ),
+        ]);
+    }
+
+    public function sendToDelivery(ProductionBatch $productionBatch): JsonResponse
+    {
+        $batch = (new SendProductionBatchToDeliveryAction)->execute(
+            $productionBatch,
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success([
+            'batch' => new ProductionBatchResource(
+                $batch->load(['slot', 'units', 'completedBy', 'deliveredToDeliveryBy']),
+            ),
+        ]);
     }
 
     /**

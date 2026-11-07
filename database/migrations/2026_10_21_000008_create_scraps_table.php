@@ -8,13 +8,14 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('production_scraps', function (Blueprint $table) {
+        // Missing / scrap, polymorphic: production_batch | supply_order.
+        Schema::create('scraps', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('production_batch_id')->constrained('production_batches')->cascadeOnDelete();
+            $table->nullableMorphs('source');
             $table->foreignId('product_id')->constrained('products')->cascadeOnDelete();
             $table->foreignId('unit_id')->nullable()->constrained('production_units')->nullOnDelete();
             $table->unsignedInteger('quantity');
-            $table->string('type');
+            $table->string('type'); // missing | scrap
             $table->text('reason')->nullable();
             $table->foreignId('created_by')->nullable()->constrained('admins')->nullOnDelete();
             $table->timestamps();
@@ -23,6 +24,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('production_scraps');
+        Schema::dropIfExists('scraps');
     }
 };

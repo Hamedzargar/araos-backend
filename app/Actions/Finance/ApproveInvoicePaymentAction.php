@@ -2,8 +2,7 @@
 
 namespace App\Actions\Finance;
 
-use App\Actions\PreInvoice\TransitionInvoiceStatusAction;
-use App\Enums\InvoiceStatus;
+use App\Actions\PreInvoice\ConvertPreInvoiceIfEligibleAction;
 use App\Enums\PaymentStatus;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
@@ -29,11 +28,9 @@ class ApproveInvoicePaymentAction
 
             $invoice = $invoice->fresh(['payments']);
 
-            if ($this->shouldAdvanceToFinance($invoice)) {
-                (new TransitionInvoiceStatusAction)->execute($invoice, InvoiceStatus::FinanceApproved, $adminId);
+            (new ConvertPreInvoiceIfEligibleAction)->execute($invoice, $adminId);
 
-                $invoice = $invoice->fresh();
-            }
+            $invoice = $invoice->fresh();
 
             return $invoice;
         });
@@ -52,26 +49,5 @@ class ApproveInvoicePaymentAction
                 'payment' => 'فقط پرداخت‌های در انتظار قابل تایید هستند.',
             ]);
         }
-    }
-
-    protected function shouldAdvanceToFinance(Invoice $invoice): bool
-    {
-        if (! $invoice->customer_approved) {
-            return false;
-        }
-
-        if (! $invoice->status->canTransitionTo(InvoiceStatus::FinanceApproved)) {
-            return false;
-        }
-
-        $total = (float) $invoice->total;
-
-        if ($total <= 0) {
-            return false;
-        }
-
-        $threshold = (float) config('pricing.invoice_conversion_threshold', 0.70);
-
-        return ($invoice->totalPaid() / $total) >= $threshold;
     }
 }

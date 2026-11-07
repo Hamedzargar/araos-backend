@@ -14,11 +14,11 @@ class DeliverSupplyOrderRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // Optional: omit to mark everything delivered. Provide per-item
-            // quantities for a partial delivery.
-            'items' => ['nullable', 'array'],
-            'items.*.id' => ['required', 'integer', 'exists:invoice_item_components,id'],
-            'items.*.delivered_quantity' => ['required', 'integer', 'min:0'],
+            // Omit delivered_quantity to deliver the full ordered quantity.
+            'delivered_quantity' => ['nullable', 'integer', 'min:0'],
+            'delivered_date' => ['nullable', 'string'],
+            'deliverer_name' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
         ];
     }
 }

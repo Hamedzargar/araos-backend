@@ -7,6 +7,7 @@ use App\Enums\SupplyOrderRequestStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
@@ -19,10 +20,13 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'invoice_media_id',
     'document_amount',
     'requested_amount',
+    'system_amount',
+    'approval_mode',
     'status',
     'bank_snapshot',
     'approved_by',
     'approved_at',
+    'created_by',
     'rejection_reason_id',
     'rejection_reason_title',
     'rejection_notes',
@@ -33,6 +37,7 @@ class SupplyOrderRequest extends Model
     protected $casts = [
         'document_amount' => 'decimal:2',
         'requested_amount' => 'decimal:2',
+        'system_amount' => 'decimal:2',
         'status' => SupplyOrderRequestStatus::class,
         'bank_snapshot' => 'array',
         'approved_at' => JalaliDateTime::class,
@@ -51,5 +56,15 @@ class SupplyOrderRequest extends Model
     public function approver(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'approved_by');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'created_by');
+    }
+
+    public function paymentOrders(): HasMany
+    {
+        return $this->hasMany(SupplyOrderPaymentOrder::class);
     }
 }

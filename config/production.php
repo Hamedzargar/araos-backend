@@ -28,6 +28,13 @@ return [
     'buffer_days' => 1,
 
     /*
+    | How long (days) a supply order waits after a "missing/scrap" or fully
+    | "rejected" warehouse approval before the team must decide (re-source or
+    | split). Also the window during which a warehouse decision is pending.
+    */
+    'warehouse_buffer_days' => 1,
+
+    /*
     | Fixed shift windows. `minutes` is the shift duration used for capacity
     | (start/end are display only).
     */

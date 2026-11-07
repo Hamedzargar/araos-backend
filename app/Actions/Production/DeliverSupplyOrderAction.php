@@ -4,17 +4,14 @@ namespace App\Actions\Production;
 
 use App\Actions\PreInvoice\SyncInvoiceStageAction;
 use App\Enums\SupplyOrderStatus;
-use App\Enums\WarehouseStockMovementType;
 use App\Models\Invoice;
-use App\Models\StockMovement;
 use App\Models\SupplyOrder;
-use App\Models\WarehouseStock;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Receipts a supply order into its warehouse and releases the supplier's held
- * capacity. A supply order is per product, so it has a single component;
- * partial delivery is supported via the delivered quantity.
+ * Records a supplier delivery to the warehouse (Option B: no stock yet). The
+ * delivered quantity is stored on the component and the supplier's held capacity
+ * is released; stock is receipted later by the warehouse approval.
  */
 class DeliverSupplyOrderAction
 {
@@ -23,7 +20,7 @@ class DeliverSupplyOrderAction
      */
     public function execute(SupplyOrder $order, array $deliveries = [], ?int $createdBy = null): SupplyOrder
     {
-        return DB::transaction(function () use ($order, $deliveries, $createdBy) {
+        return DB::transaction(function () use ($order, $deliveries) {
             if ($order->status === SupplyOrderStatus::Delivered) {
                 return $order;
             }
@@ -33,28 +30,12 @@ class DeliverSupplyOrderAction
 
             if ($component) {
                 $target = $deliveries[$component->id] ?? $component->ordered_quantity;
-                $quantity = $target - $component->delivered_quantity;
+                $quantity = max(0, $target - $component->delivered_quantity);
 
                 if ($quantity > 0) {
-                    $stock = WarehouseStock::firstOrCreate(
-                        ['warehouse_id' => $order->warehouse_id, 'product_id' => $component->product_id],
-                        ['on_hand' => 0, 'reserved' => 0],
-                    );
-
-                    $stock->increment('on_hand', $quantity);
-
-                    StockMovement::create([
-                        'warehouse_id' => $order->warehouse_id,
-                        'product_id' => $component->product_id,
-                        'type' => WarehouseStockMovementType::Receipt->value,
-                        'quantity' => $quantity,
-                        'reference_type' => SupplyOrder::class,
-                        'reference_id' => $order->id,
-                        'created_by' => $createdBy,
-                    ]);
-
                     $component->update(['delivered_quantity' => $target]);
 
+                    // The supplier supplied it → release the held capacity.
                     DB::table('product_supplier')
                         ->where('product_id', $component->product_id)
                         ->where('supplier_id', $order->supplier_id)
@@ -79,8 +60,7 @@ class DeliverSupplyOrderAction
     }
 
     /**
-     * When every supply order of the invoice is delivered, flag `supply_done`
-     * and let the stage sync advance the invoice.
+     * When every supply order of the invoice is delivered, flag `supply_done`.
      */
     protected function syncInvoice(int $invoiceId): void
     {

@@ -1,0 +1,19 @@
+<?php
+
+namespace App\Enums;
+
+enum PaymentSource: string
+{
+    case Manual = 'manual';
+    case InvoiceRemaining = 'invoice_remaining';
+    case Credit = 'credit';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::Manual => 'دستی',
+            self::InvoiceRemaining => 'باقی‌مانده فاکتور',
+            self::Credit => 'اعتبار',
+        };
+    }
+}

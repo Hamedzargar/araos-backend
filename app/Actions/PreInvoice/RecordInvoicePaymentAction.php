@@ -4,6 +4,7 @@ namespace App\Actions\PreInvoice;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentRole;
+use App\Enums\PaymentSource;
 use App\Enums\PaymentStatus;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
@@ -32,6 +33,8 @@ class RecordInvoicePaymentAction
             'method' => $method->value,
             'amount' => $amount,
             'status' => PaymentStatus::Pending->value,
+            'source' => $data['source'] ?? PaymentSource::Manual->value,
+            'credit_id' => $data['credit_id'] ?? null,
             'paid_at' => null,
             'due_date' => $data['due_date'] ?? null,
             'payment_date' => $data['payment_date'] ?? null,

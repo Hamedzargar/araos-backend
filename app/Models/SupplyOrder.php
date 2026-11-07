@@ -4,14 +4,17 @@ namespace App\Models;
 
 use App\Casts\JalaliDate;
 use App\Casts\JalaliDateTime;
+use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
+use App\Enums\SupplyOrderWarehouseStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 #[Fillable([
@@ -23,6 +26,21 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'ordered_at',
     'delivered_at',
     'supplier_accepted_at',
+    'expected_date',
+    'is_overdue',
+    'warehouse_status',
+    'requires_finance_approval',
+    'finance_status',
+    'finance_requirement_set_by',
+    'finance_requirement_set_at',
+    'finance_approved_by',
+    'finance_approved_at',
+    'accepted_quantity',
+    'missing_quantity',
+    'damaged_quantity',
+    'warehouse_approved_by',
+    'warehouse_approved_at',
+    'decide_after',
     'created_by',
     'settlement_method',
     'invoice_type',
@@ -45,6 +63,18 @@ class SupplyOrder extends Model
         'ordered_at' => JalaliDateTime::class,
         'delivered_at' => JalaliDateTime::class,
         'supplier_accepted_at' => JalaliDateTime::class,
+        'expected_date' => JalaliDate::class,
+        'is_overdue' => 'boolean',
+        'warehouse_status' => SupplyOrderWarehouseStatus::class,
+        'requires_finance_approval' => 'boolean',
+        'finance_status' => SupplyOrderFinanceStatus::class,
+        'finance_requirement_set_at' => JalaliDateTime::class,
+        'finance_approved_at' => JalaliDateTime::class,
+        'accepted_quantity' => 'integer',
+        'missing_quantity' => 'integer',
+        'damaged_quantity' => 'integer',
+        'warehouse_approved_at' => JalaliDateTime::class,
+        'decide_after' => JalaliDateTime::class,
         'net_total' => 'decimal:2',
         'tax_amount' => 'decimal:2',
         'final_amount' => 'decimal:2',
@@ -115,9 +145,49 @@ class SupplyOrder extends Model
         return $this->hasMany(SupplyOrderPayment::class)->orderBy('id');
     }
 
+    public function paymentOrders(): HasMany
+    {
+        return $this->hasMany(SupplyOrderPaymentOrder::class)->orderBy('id');
+    }
+
+    public function financeRequirementSetter(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'finance_requirement_set_by');
+    }
+
+    public function financeApprover(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'finance_approved_by');
+    }
+
     public function rejections(): HasMany
     {
         return $this->hasMany(SupplyOrderRejection::class)->orderByDesc('id');
+    }
+
+    public function deliveries(): HasMany
+    {
+        return $this->hasMany(SupplyOrderDelivery::class)->orderByDesc('id');
+    }
+
+    public function delays(): HasMany
+    {
+        return $this->hasMany(SupplyOrderDelay::class)->orderByDesc('id');
+    }
+
+    public function latestDelay(): HasOne
+    {
+        return $this->hasOne(SupplyOrderDelay::class)->latestOfMany();
+    }
+
+    public function scraps(): MorphMany
+    {
+        return $this->morphMany(Scrap::class, 'source')->orderByDesc('id');
+    }
+
+    public function warehouseApprover(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'warehouse_approved_by');
     }
 
     public function invoiceMedia(): BelongsTo

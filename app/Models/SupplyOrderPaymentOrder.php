@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Models;
+
+use App\Casts\JalaliDate;
+use App\Casts\JalaliDateTime;
+use App\Enums\SupplyOrderPaymentOrderStatus;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
+
+#[Fillable([
+    'supply_order_id',
+    'supply_order_request_id',
+    'amount',
+    'due_date',
+    'method',
+    'receipt_media_id',
+    'cheque_media_id',
+    'status',
+    'paid_at',
+    'payment_date',
+    'reference',
+    'bank_snapshot',
+    'notes',
+    'mismatch_type',
+    'mismatch_acknowledged',
+    'created_by',
+])]
+class SupplyOrderPaymentOrder extends Model
+{
+    protected $casts = [
+        'amount' => 'decimal:2',
+        'due_date' => JalaliDate::class,
+        'status' => SupplyOrderPaymentOrderStatus::class,
+        'paid_at' => JalaliDateTime::class,
+        'payment_date' => JalaliDate::class,
+        'bank_snapshot' => 'array',
+        'mismatch_acknowledged' => 'boolean',
+    ];
+
+    public function supplyOrder(): BelongsTo
+    {
+        return $this->belongsTo(SupplyOrder::class);
+    }
+
+    public function request(): BelongsTo
+    {
+        return $this->belongsTo(SupplyOrderRequest::class, 'supply_order_request_id');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'created_by');
+    }
+
+    public function receiptMedia(): BelongsTo
+    {
+        return $this->belongsTo(Media::class, 'receipt_media_id');
+    }
+
+    public function chequeMedia(): BelongsTo
+    {
+        return $this->belongsTo(Media::class, 'cheque_media_id');
+    }
+}

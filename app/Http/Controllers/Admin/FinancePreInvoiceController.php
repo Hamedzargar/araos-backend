@@ -6,6 +6,7 @@ use App\Actions\Finance\ApproveInvoicePaymentAction;
 use App\Actions\Finance\ApprovePreInvoiceAction;
 use App\Actions\Finance\RejectInvoicePaymentAction;
 use App\Actions\Finance\RejectPreInvoiceAction;
+use App\Enums\PaymentSource;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Finance\RejectInvoicePaymentRequest;
 use App\Http\Requests\Finance\RejectPreInvoiceRequest;
@@ -27,6 +28,7 @@ class FinancePreInvoiceController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $payments = InvoicePayment::query()
+            ->where('source', PaymentSource::Manual->value)
             ->with(['invoice.customer', 'invoice.payments'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
             ->when($request->filled('invoice_status'), fn ($q) => $q->whereHas(

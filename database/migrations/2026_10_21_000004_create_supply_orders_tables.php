@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('supply_orders', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('supplier_id')->constrained('suppliers')->cascadeOnDelete();
+            $table->foreignId('supplier_id')->nullable()->constrained('suppliers')->nullOnDelete();
             $table->foreignId('warehouse_id')->constrained('warehouses')->cascadeOnDelete();
             $table->string('status')->default('draft');
             $table->timestamp('ordered_at')->nullable();

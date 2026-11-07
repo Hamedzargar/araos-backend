@@ -82,7 +82,7 @@ class PreInvoiceController extends Controller
             }));
 
         $invoices = $this->applyStage(clone $base, $request->input('stage', 'all'))
-            ->with(['customer', 'items.bundle.media', 'payments'])
+            ->with(['customer', 'items.bundle.media', 'payments', 'latestCredit'])
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
@@ -229,7 +229,7 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -244,7 +244,7 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -279,7 +279,7 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -289,7 +289,7 @@ class PreInvoiceController extends Controller
     {
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -309,7 +309,7 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);

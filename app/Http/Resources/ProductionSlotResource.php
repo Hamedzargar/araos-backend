@@ -24,6 +24,7 @@ class ProductionSlotResource extends JsonResource
             'total_capacity' => $this->total_capacity,
             'critical_capacity' => $this->critical_capacity,
             'auto_ceiling' => $this->autoCeiling(),
+            'manual_ceiling' => $this->manualCeiling(),
             'consumed_capacity' => $this->consumed_capacity,
             'remaining_capacity' => $this->remainingCapacity(),
             'batches_count' => $this->whenCounted('batches'),

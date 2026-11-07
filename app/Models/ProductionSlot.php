@@ -47,4 +47,12 @@ class ProductionSlot extends Model
     {
         return max(0, $this->total_capacity - $this->critical_capacity);
     }
+
+    /**
+     * Capacity manual (admin) batches may consume: the whole slot.
+     */
+    public function manualCeiling(): int
+    {
+        return $this->total_capacity;
+    }
 }

@@ -34,6 +34,10 @@ return [
     'invoice_conversion_threshold' => 0.70,
 
     /*
+    | Days after the latest invoice-item delivery date when the remaining invoice\n    | payment becomes due.\n    */
+    'invoice_remaining_due_days' => 7,
+
+    /*
     | How long a pre-invoice stays valid after creation (hours). `valid_until`
     | is set to `issued_at + this` and drives the "expired" stage.
     */

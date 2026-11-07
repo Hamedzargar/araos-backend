@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Production;
 
+use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StopProductionBatchRequest extends FormRequest
 {
@@ -14,7 +16,27 @@ class StopProductionBatchRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'reason' => ['nullable', 'string'],
+            'reason_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('rejection_reasons', 'id')
+                    ->where('context', 'production_stop')
+                    ->where('is_active', true),
+            ],
+            'reason' => ['nullable', 'string', 'max:2000'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'referred_to' => ['nullable', 'integer', 'exists:admins,id'],
+        ];
+    }
+
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                if (! $this->filled('reason_id') && ! $this->filled('reason')) {
+                    $validator->errors()->add('reason_id', 'علت توقف الزامی است.');
+                }
+            },
         ];
     }
 }

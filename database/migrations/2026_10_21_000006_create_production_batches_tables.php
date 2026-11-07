@@ -15,7 +15,7 @@ return new class extends Migration
             $table->unsignedInteger('quantity');
             $table->unsignedInteger('capacity_minutes');
             $table->string('source');
-            $table->string('status')->default('queued');
+            $table->string('status')->default('waiting_for_bom_check');
             $table->unsignedTinyInteger('production_line')->nullable();
             $table->timestamps();
 

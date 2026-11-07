@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Actions\Supply;
+
+use App\Actions\Production\ResolveProductionScrapRequestAction;
+use App\Enums\SupplyOrderStageKey;
+use App\Enums\SupplyOrderStageStatus;
+use App\Enums\SupplyOrderWarehouseStatus;
+use App\Enums\WarehouseStockMovementType;
+use App\Models\Scrap;
+use App\Models\StockMovement;
+use App\Models\SupplyOrder;
+use App\Models\WarehouseStock;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Records the warehouse's receipt of a delivered supply order (Option B: stock
+ * is receipted here, not at delivery).
+ *
+ * - accepted: full delivered quantity receipted; stage done.
+ * - accepted_with_issues: only the accepted quantity receipted; the missing /
+ *   damaged are recorded as scraps; the order waits for a decision (buffer).
+ * - rejected: nothing receipted; the order waits for a decision (buffer).
+ */
+class RecordWarehouseApprovalAction
+{
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function execute(SupplyOrder $order, array $data, ?int $adminId = null): SupplyOrder
+    {
+        $status = SupplyOrderWarehouseStatus::from($data['status']);
+
+        return DB::transaction(function () use ($order, $data, $adminId, $status) {
+            $order->loadMissing('component');
+            $component = $order->component;
+            $delivered = $component?->delivered_quantity ?? 0;
+
+            $accepted = $status === SupplyOrderWarehouseStatus::Rejected
+                ? 0
+                : (int) ($data['accepted_quantity'] ?? $delivered);
+
+            $missing = $status === SupplyOrderWarehouseStatus::Accepted ? 0 : (int) ($data['missing_quantity'] ?? 0);
+            $damaged = $status === SupplyOrderWarehouseStatus::Accepted ? 0 : (int) ($data['damaged_quantity'] ?? 0);
+
+            // Receipt the accepted quantity into stock.
+            if ($accepted > 0 && $component) {
+                $stock = WarehouseStock::firstOrCreate(
+                    ['warehouse_id' => $order->warehouse_id, 'product_id' => $component->product_id],
+                    ['on_hand' => 0, 'reserved' => 0],
+                );
+                $stock->increment('on_hand', $accepted);
+
+                StockMovement::create([
+                    'warehouse_id' => $order->warehouse_id,
+                    'product_id' => $component->product_id,
+                    'type' => WarehouseStockMovementType::Receipt->value,
+                    'quantity' => $accepted,
+                    'reference_type' => SupplyOrder::class,
+                    'reference_id' => $order->id,
+                    'created_by' => $adminId,
+                ]);
+            }
+
+            // Record missing / damaged as scraps (source = supply_order).
+            if ($component) {
+                foreach ([['missing', $missing], ['scrap', $damaged]] as [$type, $qty]) {
+                    if ($qty > 0) {
+                        $order->scraps()->create([
+                            'product_id' => $component->product_id,
+                            'quantity' => $qty,
+                            'type' => $type,
+                            'reason' => $data['notes'] ?? null,
+                            'created_by' => $adminId,
+                        ]);
+                    }
+                }
+            }
+
+            $hasIssue = $status !== SupplyOrderWarehouseStatus::Accepted;
+
+            $order->update([
+                'warehouse_status' => $status->value,
+                'accepted_quantity' => $accepted,
+                'missing_quantity' => $missing,
+                'damaged_quantity' => $damaged,
+                'warehouse_approved_by' => $adminId,
+                'warehouse_approved_at' => now(),
+                'decide_after' => $hasIssue
+                    ? now()->addDays((int) config('production.warehouse_buffer_days', 1))
+                    : null,
+            ]);
+
+            $order->stages()
+                ->where('key', SupplyOrderStageKey::WarehouseApproval->value)
+                ->update($hasIssue
+                    ? ['status' => SupplyOrderStageStatus::InProgress->value, 'started_at' => now()]
+                    : ['status' => SupplyOrderStageStatus::Done->value, 'completed_at' => now()]);
+
+            $scrap = Scrap::query()->where('supply_order_id', $order->id)->first();
+
+            if ($scrap?->production_scrap_request_id) {
+                (new ResolveProductionScrapRequestAction)->execute(
+                    $scrap->scrapRequest()->first(),
+                    $adminId,
+                );
+            }
+
+            return $order->fresh();
+        });
+    }
+}

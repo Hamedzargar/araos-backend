@@ -6,6 +6,7 @@ use App\Casts\JalaliDate;
 use App\Casts\JalaliDateTime;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentRole;
+use App\Enums\PaymentSource;
 use App\Enums\PaymentStatus;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -21,6 +22,8 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'method',
     'amount',
     'status',
+    'source',
+    'credit_id',
     'rejection_reason_id',
     'rejection_reason_title',
     'rejection_notes',
@@ -44,6 +47,7 @@ class InvoicePayment extends Model
         'role' => PaymentRole::class,
         'method' => PaymentMethod::class,
         'status' => PaymentStatus::class,
+        'source' => PaymentSource::class,
         'amount' => 'decimal:2',
         'due_date' => JalaliDate::class,
         'paid_at' => JalaliDateTime::class,
@@ -64,5 +68,10 @@ class InvoicePayment extends Model
     public function receipt(): BelongsTo
     {
         return $this->belongsTo(Media::class, 'receipt_media_id');
+    }
+
+    public function credit(): BelongsTo
+    {
+        return $this->belongsTo(Credit::class);
     }
 }

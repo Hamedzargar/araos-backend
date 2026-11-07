@@ -31,7 +31,7 @@ class ApprovePreInvoiceAction
         $total = (float) $invoice->total;
         $threshold = (float) config('pricing.invoice_conversion_threshold', 0.70);
 
-        if ($total <= 0 || ($invoice->totalPaid() / $total) < $threshold) {
+        if ($total <= 0 || ($invoice->conversionPaidAmount() / $total) < $threshold) {
             throw ValidationException::withMessages([
                 'invoice' => 'مبلغ پرداخت‌شده به حد نصاب نرسیده است.',
             ]);

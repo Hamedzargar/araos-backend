@@ -62,6 +62,14 @@ class LeadTimeCalculator
     }
 
     /**
+     * Lead time (days) for a product at a required quantity.
+     */
+    public function productLeadTimeDays(Product $product, float $requiredQuantity, DeliveryTiming $timing = DeliveryTiming::Normal): ?int
+    {
+        return $this->productLeadTime($product, $requiredQuantity, $timing);
+    }
+
+    /**
      * Lead time of the chosen (primary) supplier for a required quantity.
      */
     protected function productLeadTime(Product $product, float $requiredQuantity, DeliveryTiming $timing): ?int

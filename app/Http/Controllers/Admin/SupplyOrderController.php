@@ -2,19 +2,28 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Actions\Production\DeliverSupplyOrderAction;
 use App\Actions\Supply\AcceptSupplyOrderAction;
 use App\Actions\Supply\ApproveSupplyOrderRequestAction;
+use App\Actions\Supply\CreateSupplyOrderAction;
+use App\Actions\Supply\CreateSupplyOrderPaymentRequestAction;
+use App\Actions\Supply\DelaySupplyOrderAction;
+use App\Actions\Supply\RecordSupplyOrderDeliveryAction;
 use App\Actions\Supply\RecordSupplyOrderPaymentAction;
+use App\Actions\Supply\RecordWarehouseApprovalAction;
 use App\Actions\Supply\RejectSupplyOrderRequestAction;
 use App\Actions\Supply\RejectSupplyOrderStageAction;
+use App\Actions\Supply\ReSourceSupplyOrderAction;
+use App\Actions\Supply\SetSupplyOrderFinanceRequirementAction;
+use App\Actions\Supply\SplitSupplyOrderAction;
 use App\Actions\Supply\SubmitSupplyOrderRequestAction;
+use App\Actions\Supply\UpdateSupplyOrderPaymentRequestReceiptAction;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
-use App\Enums\SupplyOrderStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Production\ApproveSupplyComponentDesignRequest;
 use App\Http\Requests\Production\ApproveSupplyComponentRequest;
+use App\Http\Requests\Production\DecideSupplyOrderIssueRequest;
+use App\Http\Requests\Production\DelaySupplyOrderRequest;
 use App\Http\Requests\Production\DeliverSupplyOrderRequest;
 use App\Http\Requests\Production\RecordSupplyOrderPaymentRequest;
 use App\Http\Requests\Production\RejectSupplyOrderRequestRequest;
@@ -23,6 +32,11 @@ use App\Http\Requests\Production\StoreSupplyOrderRequest;
 use App\Http\Requests\Production\SubmitSupplyOrderRequestRequest;
 use App\Http\Requests\Production\UpdateSupplyOrderRequest;
 use App\Http\Requests\Production\UpdateSupplyOrderStageRequest;
+use App\Http\Requests\Production\WarehouseApproveSupplyOrderRequest;
+use App\Http\Requests\Supply\SetSupplyOrderFinanceRequirementRequest;
+use App\Http\Requests\Supply\StoreSupplyOrderPaymentRequestRequest;
+use App\Http\Requests\Supply\UpdateSupplyOrderPaymentRequestReceiptRequest;
+use App\Http\Resources\SupplyOrderRequestResource;
 use App\Http\Resources\SupplyOrderResource;
 use App\Models\InvoiceItemComponent;
 use App\Models\SupplyOrder;
@@ -93,29 +107,14 @@ class SupplyOrderController extends Controller
             $orders = [];
 
             foreach ($data['items'] as $item) {
-                $component = InvoiceItemComponent::create([
-                    'product_id' => $item['product_id'],
-                    'quantity' => $item['quantity'],
-                    'ordered_quantity' => $item['quantity'],
-                ]);
-
-                $order = SupplyOrder::create([
-                    'supplier_id' => $data['supplier_id'],
-                    'warehouse_id' => $warehouseId,
-                    'invoice_item_component_id' => $component->id,
-                    'status' => SupplyOrderStatus::Ordered->value,
-                    'ordered_at' => now(),
-                    'created_by' => auth('admin-api')->id(),
-                ]);
-
-                $component->update(['supply_order_id' => $order->id]);
-
-                DB::table('product_supplier')
-                    ->where('product_id', $item['product_id'])
-                    ->where('supplier_id', $data['supplier_id'])
-                    ->increment('used_capacity', $item['quantity']);
-
-                $orders[] = $order;
+                $orders[] = (new CreateSupplyOrderAction)->execute(
+                    (int) $item['product_id'],
+                    (int) $item['quantity'],
+                    (int) $data['supplier_id'],
+                    (int) $warehouseId,
+                    null,
+                    auth('admin-api')->id(),
+                );
             }
 
             return $orders;
@@ -170,6 +169,50 @@ class SupplyOrderController extends Controller
         (new AcceptSupplyOrderAction)->execute($supplyOrder);
 
         return $this->respond($supplyOrder);
+    }
+
+    public function setFinanceRequirement(SetSupplyOrderFinanceRequirementRequest $request, SupplyOrder $supplyOrder): JsonResponse
+    {
+        $order = (new SetSupplyOrderFinanceRequirementAction)->execute(
+            $supplyOrder,
+            (bool) $request->validated()['requires_finance_approval'],
+            auth('admin-api')->id(),
+        );
+
+        return $this->respond($order);
+    }
+
+    public function createPaymentRequest(StoreSupplyOrderPaymentRequestRequest $request, SupplyOrder $supplyOrder): JsonResponse
+    {
+        $paymentRequest = (new CreateSupplyOrderPaymentRequestAction)->execute(
+            $supplyOrder,
+            $request->validated(),
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success([
+            'payment_request' => new SupplyOrderRequestResource(
+                $paymentRequest->load($this->paymentRequestRelations()),
+            ),
+            'supply_order' => new SupplyOrderResource($supplyOrder->fresh($this->relations())),
+        ]);
+    }
+
+    public function updatePaymentRequestReceipt(UpdateSupplyOrderPaymentRequestReceiptRequest $request, SupplyOrder $supplyOrder, SupplyOrderRequest $supplyOrderRequest): JsonResponse
+    {
+        $this->assertRequestBelongs($supplyOrder, $supplyOrderRequest);
+
+        $paymentRequest = (new UpdateSupplyOrderPaymentRequestReceiptAction)->execute(
+            $supplyOrderRequest,
+            $request->validated(),
+        );
+
+        return ApiResponse::success([
+            'payment_request' => new SupplyOrderRequestResource(
+                $paymentRequest->load($this->paymentRequestRelations()),
+            ),
+            'supply_order' => new SupplyOrderResource($supplyOrder->fresh($this->relations())),
+        ]);
     }
 
     /**
@@ -246,17 +289,45 @@ class SupplyOrderController extends Controller
 
     public function deliver(DeliverSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
-        $deliveries = collect($request->validated()['items'] ?? [])
-            ->pluck('delivered_quantity', 'id')
-            ->all();
+        (new RecordSupplyOrderDeliveryAction)->execute($supplyOrder, $request->validated(), auth('admin-api')->id());
 
-        $order = (new DeliverSupplyOrderAction)->execute($supplyOrder, $deliveries, auth('admin-api')->id());
+        return $this->respond($supplyOrder);
+    }
 
-        $order->stages()
-            ->where('key', SupplyOrderStageKey::WarehouseDelivery->value)
-            ->update(['status' => SupplyOrderStageStatus::Done->value, 'completed_at' => now()]);
+    /**
+     * The supplier announces a delay (new supply date).
+     */
+    public function delay(DelaySupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
+    {
+        (new DelaySupplyOrderAction)->execute($supplyOrder, $request->validated(), auth('admin-api')->id());
 
-        return $this->respond($order);
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * Warehouse approval: accept / accept with issues / reject entirely.
+     */
+    public function warehouseApprove(WarehouseApproveSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
+    {
+        (new RecordWarehouseApprovalAction)->execute($supplyOrder, $request->validated(), auth('admin-api')->id());
+
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * Decide a missing/scrap order (split) or a fully-rejected order (re-source).
+     */
+    public function decideIssue(DecideSupplyOrderIssueRequest $request, SupplyOrder $supplyOrder): JsonResponse
+    {
+        $data = $request->validated();
+
+        if ($data['action'] === 'split') {
+            (new SplitSupplyOrderAction)->execute($supplyOrder, $data, auth('admin-api')->id());
+        } else {
+            (new ReSourceSupplyOrderAction)->execute($supplyOrder, $data, auth('admin-api')->id());
+        }
+
+        return $this->respond($supplyOrder);
     }
 
     /**
@@ -320,13 +391,29 @@ class SupplyOrderController extends Controller
     /**
      * @return array<int, string>
      */
+    protected function paymentRequestRelations(): array
+    {
+        return [
+            'supplyOrder.supplier',
+            'supplyOrder.invoice',
+            'supplyOrder.invoiceMedia',
+            'supplyOrder.component.product.parent',
+            'supplyOrder.component.invoiceItem',
+            'supplyOrder.payments',
+            'invoiceMedia',
+            'paymentOrders',
+            'creator',
+            'approver',
+        ];
+    }
+
     protected function relations(): array
     {
         return [
             'supplier', 'warehouse', 'stages', 'invoiceMedia',
             'component.product.parent', 'component.product.category', 'component.product.parent.category',
             'component.product.unitOfMeasure', 'component.substitutedProduct', 'component.invoiceItem.invoice',
-            'latestRequest.invoiceMedia', 'requests.invoiceMedia', 'payments', 'rejections',
+            'latestRequest.invoiceMedia', 'latestRequest.paymentOrders', 'requests.invoiceMedia', 'paymentOrders', 'payments', 'rejections', 'deliveries', 'delays', 'scraps.product', 'financeApprover', 'financeRequirementSetter',
         ];
     }
 }

@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\BundleTagController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\CityController;
 use App\Http\Controllers\Admin\ColorController;
+use App\Http\Controllers\Admin\CouponController;
 use App\Http\Controllers\Admin\CrmDataRuleController;
 use App\Http\Controllers\Admin\CrmQualificationQuestionController;
 use App\Http\Controllers\Admin\CrmSlaStageController;
@@ -19,7 +20,11 @@ use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\CustomerRejectionReasonController;
 use App\Http\Controllers\Admin\DepartmentController;
 use App\Http\Controllers\Admin\DesignProjectController;
+use App\Http\Controllers\Admin\FinanceCouponBudgetController;
+use App\Http\Controllers\Admin\FinanceCreditController;
+use App\Http\Controllers\Admin\FinancePaymentController;
 use App\Http\Controllers\Admin\FinancePreInvoiceController;
+use App\Http\Controllers\Admin\FinanceSupplyOrderPaymentRequestController;
 use App\Http\Controllers\Admin\InputRequestController;
 use App\Http\Controllers\Admin\InputSourceController;
 use App\Http\Controllers\Admin\InquiryController;
@@ -32,11 +37,17 @@ use App\Http\Controllers\Admin\OperationController;
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\PreInvoiceController;
 use App\Http\Controllers\Admin\ProductController;
+use App\Http\Controllers\Admin\ProductionBarcodeReportController;
 use App\Http\Controllers\Admin\ProductionBatchController;
 use App\Http\Controllers\Admin\ProductionConfigController;
+use App\Http\Controllers\Admin\ProductionFinalizedBatchController;
+use App\Http\Controllers\Admin\ProductionMonitoringController;
+use App\Http\Controllers\Admin\ProductionScrapRequestController;
 use App\Http\Controllers\Admin\ProductionSlotController;
+use App\Http\Controllers\Admin\ProductionStopController;
 use App\Http\Controllers\Admin\RejectionReasonController;
 use App\Http\Controllers\Admin\RoleController;
+use App\Http\Controllers\Admin\SaleCreditController;
 use App\Http\Controllers\Admin\SalePricingController;
 use App\Http\Controllers\Admin\SalesMeetingController;
 use App\Http\Controllers\Admin\ShowroomScheduleController;
@@ -550,6 +561,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:sales.pre-invoices.manage');
         Route::post('{invoice}/payments', [PreInvoiceController::class, 'addPayment'])
             ->middleware('dept.permission:sales.pre-invoices.manage');
+        Route::post('{invoice}/credits', [SaleCreditController::class, 'store'])
+            ->middleware('dept.permission:sales.credits.manage');
         Route::get('{invoice}/commitment-form', [PreInvoiceController::class, 'commitmentForm'])
             ->middleware('dept.permission:sales.pre-invoices.manage');
         Route::post('{invoice}/sla', [PreInvoiceController::class, 'uploadSla'])
@@ -558,6 +571,19 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:sales.pre-invoices.manage');
         Route::get('{invoice}', [PreInvoiceController::class, 'show'])
             ->middleware('dept.permission:sales.pre-invoices.manage');
+    });
+
+    Route::prefix('credits')->group(function () {
+        Route::get('{credit}', [SaleCreditController::class, 'show'])
+            ->middleware('dept.permission:sales.credits.view');
+        Route::post('{credit}/customer', [SaleCreditController::class, 'confirmCustomer'])
+            ->middleware('dept.permission:sales.credits.manage');
+        Route::post('{credit}/document', [SaleCreditController::class, 'uploadDocument'])
+            ->middleware('dept.permission:sales.credits.manage');
+        Route::post('{credit}/consume', [SaleCreditController::class, 'consume'])
+            ->middleware('dept.permission:sales.credits.manage');
+        Route::post('{credit}/cancel', [SaleCreditController::class, 'cancel'])
+            ->middleware('dept.permission:sales.credits.manage');
     });
 
     // Finance — payment approval queue for pre-invoices.
@@ -575,6 +601,82 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:finance.pre-invoices.approve');
         Route::post('{invoice}/reject', [FinancePreInvoiceController::class, 'rejectInvoice'])
             ->middleware('dept.permission:finance.pre-invoices.approve');
+    });
+
+    Route::prefix('finance/coupon-budgets')->group(function () {
+        Route::get('/', [FinanceCouponBudgetController::class, 'index'])
+            ->middleware('dept.permission:finance.coupons.view');
+        Route::post('/', [FinanceCouponBudgetController::class, 'store'])
+            ->middleware('dept.permission:finance.coupons.manage');
+        Route::get('summary', [FinanceCouponBudgetController::class, 'summary'])
+            ->middleware('dept.permission:finance.coupons.view');
+        Route::get('ledger', [FinanceCouponBudgetController::class, 'ledger'])
+            ->middleware('dept.permission:finance.coupons.view');
+        Route::get('yearly', [FinanceCouponBudgetController::class, 'yearly'])
+            ->middleware('dept.permission:finance.coupons.view');
+        Route::get('quarterly', [FinanceCouponBudgetController::class, 'quarterly'])
+            ->middleware('dept.permission:finance.coupons.view');
+        Route::get('customers', [FinanceCouponBudgetController::class, 'customers'])
+            ->middleware('dept.permission:finance.coupons.view');
+        Route::put('{couponBudget}/close', [FinanceCouponBudgetController::class, 'close'])
+            ->middleware('dept.permission:finance.coupons.manage');
+    });
+
+    Route::prefix('finance/credits')->group(function () {
+        Route::get('/', [FinanceCreditController::class, 'index'])
+            ->middleware('dept.permission:finance.credits.view');
+        Route::get('rejection-reasons', [FinanceCreditController::class, 'rejectionReasons'])
+            ->middleware('dept.permission:finance.credits.view');
+        Route::get('{credit}', [FinanceCreditController::class, 'show'])
+            ->middleware('dept.permission:finance.credits.view');
+        Route::post('{credit}/approve', [FinanceCreditController::class, 'approve'])
+            ->middleware('dept.permission:finance.credits.approve');
+        Route::post('{credit}/reject', [FinanceCreditController::class, 'reject'])
+            ->middleware('dept.permission:finance.credits.approve');
+    });
+
+    Route::prefix('finance/payments')->group(function () {
+        Route::get('/', [FinancePaymentController::class, 'index'])
+            ->middleware('dept.permission:finance.payments.view');
+        Route::post('{payment}/pay', [FinancePaymentController::class, 'pay'])
+            ->middleware('dept.permission:finance.payments.pay');
+    });
+
+    Route::prefix('finance/supply-order-payment-requests')->group(function () {
+        Route::get('/', [FinanceSupplyOrderPaymentRequestController::class, 'index'])
+            ->middleware('dept.permission:finance.supply-orders.view');
+        Route::get('rejection-reasons', [FinanceSupplyOrderPaymentRequestController::class, 'rejectionReasons'])
+            ->middleware('dept.permission:finance.supply-orders.view');
+        Route::get('{supplyOrderRequest}', [FinanceSupplyOrderPaymentRequestController::class, 'show'])
+            ->middleware('dept.permission:finance.supply-orders.view');
+        Route::post('{supplyOrderRequest}/approve', [FinanceSupplyOrderPaymentRequestController::class, 'approve'])
+            ->middleware('dept.permission:finance.supply-orders.approve');
+        Route::post('{supplyOrderRequest}/reject', [FinanceSupplyOrderPaymentRequestController::class, 'reject'])
+            ->middleware('dept.permission:finance.supply-orders.approve');
+        Route::post('{supplyOrderRequest}/payment-orders', [FinanceSupplyOrderPaymentRequestController::class, 'paymentOrders'])
+            ->middleware('dept.permission:finance.supply-orders.approve');
+    });
+
+    Route::get('finance/supply-order-payment-orders', [FinanceSupplyOrderPaymentRequestController::class, 'paymentOrderIndex'])
+        ->middleware('dept.permission:finance.supply-orders.view');
+    Route::get('finance/supply-order-payment-orders/{paymentOrder}', [FinanceSupplyOrderPaymentRequestController::class, 'paymentOrderShow'])
+        ->middleware('dept.permission:finance.supply-orders.view');
+    Route::post('finance/supply-order-payment-orders/{paymentOrder}/pay', [FinanceSupplyOrderPaymentRequestController::class, 'payOrder'])
+        ->middleware('dept.permission:finance.supply-orders.approve');
+
+    Route::prefix('coupons')->group(function () {
+        Route::get('/', [CouponController::class, 'index'])
+            ->middleware('dept.permission:sales.coupons.view');
+        Route::post('/', [CouponController::class, 'store'])
+            ->middleware('dept.permission:sales.coupons.manage');
+        Route::get('{coupon}', [CouponController::class, 'show'])
+            ->middleware('dept.permission:sales.coupons.view');
+        Route::put('{coupon}', [CouponController::class, 'update'])
+            ->middleware('dept.permission:sales.coupons.manage');
+        Route::delete('{coupon}', [CouponController::class, 'destroy'])
+            ->middleware('dept.permission:sales.coupons.manage');
+        Route::post('{coupon}/use', [CouponController::class, 'use'])
+            ->middleware('dept.permission:sales.coupons.manage');
     });
 
     // Design operations — one project per invoice item.
@@ -599,6 +701,30 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
 
     Route::get('production/config', [ProductionConfigController::class, 'show'])
         ->middleware('dept.permission:production.slots.view');
+
+    Route::get('production/monitoring', [ProductionMonitoringController::class, 'show'])
+        ->middleware('dept.permission:production.batches.view');
+
+    Route::get('production/finalized-batches', [ProductionFinalizedBatchController::class, 'index'])
+        ->middleware('dept.permission:production.batches.view');
+
+    Route::get('production/barcode-report', [ProductionBarcodeReportController::class, 'index'])
+        ->middleware('dept.permission:production.batches.view');
+
+    Route::get('production/barcode-report/pdf', [ProductionBarcodeReportController::class, 'pdf'])
+        ->middleware('dept.permission:production.batches.view');
+
+    Route::get('production/stop-reasons', [ProductionConfigController::class, 'stopReasons'])
+        ->middleware('dept.permission:production.batches.view');
+
+    Route::get('production/stops/active', [ProductionStopController::class, 'active'])
+        ->middleware('dept.permission:production.batches.view');
+
+    Route::post('production/stop', [ProductionStopController::class, 'stop'])
+        ->middleware('dept.permission:production.batches.manage');
+
+    Route::post('production-stops/{productionStop}/resume', [ProductionStopController::class, 'resume'])
+        ->middleware('dept.permission:production.batches.manage');
 
     Route::prefix('warehouses')->group(function () {
         Route::get('/', [WarehouseController::class, 'index'])
@@ -644,6 +770,12 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         // Supplier accept + request (invoice + amount), finance approve/reject + pay.
         Route::post('{supplyOrder}/accept', [SupplyOrderController::class, 'accept'])
             ->middleware('dept.permission:production.supply-orders.manage');
+        Route::patch('{supplyOrder}/payment-requirement', [SupplyOrderController::class, 'setFinanceRequirement'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/payment-requests', [SupplyOrderController::class, 'createPaymentRequest'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::put('{supplyOrder}/payment-requests/{supplyOrderRequest}/receipt', [SupplyOrderController::class, 'updatePaymentRequestReceipt'])
+            ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/requests', [SupplyOrderController::class, 'submitRequest'])
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/requests/{supplyOrderRequest}/approve', [SupplyOrderController::class, 'approveRequest'])
@@ -653,6 +785,12 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{supplyOrder}/payments', [SupplyOrderController::class, 'recordPayment'])
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/deliver', [SupplyOrderController::class, 'deliver'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/delay', [SupplyOrderController::class, 'delay'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/warehouse-approve', [SupplyOrderController::class, 'warehouseApprove'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/decide-issue', [SupplyOrderController::class, 'decideIssue'])
             ->middleware('dept.permission:production.supply-orders.manage');
         // Supplier two-step approval: design review, then the supply line.
         Route::post('{supplyOrder}/components/{component}/design-approve', [SupplyOrderController::class, 'approveDesign'])
@@ -675,14 +813,35 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:production.batches.view');
         Route::get('{productionBatch}', [ProductionBatchController::class, 'show'])
             ->middleware('dept.permission:production.batches.view');
+        Route::get('{productionBatch}/barcodes', [ProductionBatchController::class, 'barcodes'])
+            ->middleware('dept.permission:production.batches.view');
         Route::post('{productionBatch}/line', [ProductionBatchController::class, 'assignLine'])
             ->middleware('dept.permission:production.batches.manage');
         Route::post('{productionBatch}/stop', [ProductionBatchController::class, 'stop'])
             ->middleware('dept.permission:production.batches.manage');
         Route::post('{productionBatch}/split', [ProductionBatchController::class, 'split'])
             ->middleware('dept.permission:production.batches.manage');
+        Route::post('{productionBatch}/approve-items', [ProductionBatchController::class, 'approveItems'])
+            ->middleware('dept.permission:production.batches.manage');
         Route::post('{productionBatch}/scrap', [ProductionBatchController::class, 'scrap'])
             ->middleware('dept.permission:production.batches.manage');
+        Route::post('{productionBatch}/scraps', [ProductionBatchController::class, 'scraps'])
+            ->middleware('dept.permission:production.batches.manage');
+        Route::post('{productionBatch}/qc-scan', [ProductionBatchController::class, 'scanQc'])
+            ->middleware('dept.permission:production.batches.manage');
+        Route::post('{productionBatch}/complete', [ProductionBatchController::class, 'complete'])
+            ->middleware('dept.permission:production.batches.manage');
+        Route::post('{productionBatch}/send-to-delivery', [ProductionBatchController::class, 'sendToDelivery'])
+            ->middleware('dept.permission:production.batches.manage');
+    });
+
+    Route::prefix('production-scrap-requests')->group(function () {
+        Route::get('/', [ProductionScrapRequestController::class, 'index'])
+            ->middleware('dept.permission:production.warehouses.view');
+        Route::get('{scrapRequest}', [ProductionScrapRequestController::class, 'show'])
+            ->middleware('dept.permission:production.warehouses.view');
+        Route::post('{scrapRequest}/resolve', [ProductionScrapRequestController::class, 'resolve'])
+            ->middleware('dept.permission:production.warehouses.manage');
     });
 
     Route::post('production-units/{productionUnit}/status', [ProductionBatchController::class, 'updateUnit'])

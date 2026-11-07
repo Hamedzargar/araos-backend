@@ -29,6 +29,7 @@ class TransitionInvoiceStatusAction
             $invoice->update(['status' => $target->value]);
 
             if ($target === InvoiceStatus::FinanceApproved) {
+                (new CreateInvoiceRemainingPaymentAction)->execute($invoice, $adminId);
                 (new ScheduleProductionAction)->execute($invoice, $adminId);
                 (new CreateDesignProjectsAction)->execute($invoice);
 

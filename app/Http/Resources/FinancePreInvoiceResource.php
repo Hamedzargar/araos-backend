@@ -18,14 +18,18 @@ class FinancePreInvoiceResource extends JsonResource
 
         $paid = $this->totalPaid();
         $total = (float) $this->total;
+        $credited = $this->approvedCreditsAmount();
+        $conversionPaid = $this->conversionPaidAmount();
         $current = $this->currentPayment();
 
         return [
             ...$base,
             'order_name' => $this->orderName(),
             'paid_amount' => $paid,
-            'paid_percent' => $total > 0 ? round($paid / $total * 100, 2) : 0.0,
-            'remaining_amount' => round($total - $paid, 2),
+            'credited_amount' => $credited,
+            'conversion_paid_amount' => $conversionPaid,
+            'paid_percent' => $total > 0 ? round($conversionPaid / $total * 100, 2) : 0.0,
+            'remaining_amount' => round(max(0, $total - $conversionPaid), 2),
             'invoice_threshold_percent' => round((float) config('pricing.invoice_conversion_threshold', 0.70) * 100, 2),
             'current_payment' => $current ? (float) $current->amount : null,
         ];

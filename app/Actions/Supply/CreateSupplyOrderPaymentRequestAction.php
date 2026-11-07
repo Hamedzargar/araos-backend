@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Actions\Supply;
+
+use App\Enums\SupplyOrderFinanceStatus;
+use App\Enums\SupplyOrderRequestStatus;
+use App\Models\SupplyOrder;
+use App\Models\SupplyOrderRequest;
+use App\Support\SupplyOrderSystemAmount;
+use Illuminate\Validation\ValidationException;
+
+class CreateSupplyOrderPaymentRequestAction
+{
+    public function execute(SupplyOrder $order, array $data, ?int $adminId = null): SupplyOrderRequest
+    {
+        if ($order->requires_finance_approval !== true) {
+            throw ValidationException::withMessages([
+                'payment_request' => 'این سفارش نیاز به تایید مالی ندارد.',
+            ]);
+        }
+
+        $hasActive = $order->requests()
+            ->whereIn('status', [
+                SupplyOrderRequestStatus::Pending->value,
+                SupplyOrderRequestStatus::Approved->value,
+            ])
+            ->exists();
+
+        if ($hasActive) {
+            throw ValidationException::withMessages([
+                'payment_request' => 'برای این سفارش درخواست پرداخت فعال وجود دارد.',
+            ]);
+        }
+
+        $request = $order->requests()->create([
+            'invoice_media_id' => $data['receipt_media_id'] ?? null,
+            'document_amount' => $data['document_amount'],
+            'requested_amount' => $data['requested_amount'],
+            'system_amount' => (new SupplyOrderSystemAmount)->calculate($order),
+            'approval_mode' => 'manual',
+            'status' => SupplyOrderRequestStatus::Pending->value,
+            'created_by' => $adminId,
+        ]);
+
+        $order->update(['finance_status' => SupplyOrderFinanceStatus::PendingFinance->value]);
+
+        return $request;
+    }
+}

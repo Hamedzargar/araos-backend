@@ -2,7 +2,9 @@
 
 use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Actions\Crm\SlaLeadAction;
+use App\Enums\SupplyOrderStatus;
 use App\Models\Bundle;
+use App\Models\SupplyOrder;
 use App\Support\ShowroomScheduleGenerator;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -44,3 +46,16 @@ Artisan::command('bundles:recalculate {--id=}', function () {
 
     $this->info("Recalculated {$count} bundle(s).");
 })->purpose('Recalculate bundle pricing (supply, sale, final price, sellable).');
+
+Artisan::command('supply-orders:flag-overdue', function () {
+    $count = SupplyOrder::query()
+        ->where('is_overdue', false)
+        ->whereNotNull('expected_date')
+        ->where('expected_date', '<', now()->toDateString())
+        ->whereNotIn('status', [SupplyOrderStatus::Delivered->value, SupplyOrderStatus::Cancelled->value])
+        ->update(['is_overdue' => true]);
+
+    $this->info("Flagged {$count} overdue supply order(s).");
+})->purpose('Flag supply orders whose material ready date has passed.');
+
+Schedule::command('supply-orders:flag-overdue')->daily();

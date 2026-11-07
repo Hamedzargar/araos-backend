@@ -38,6 +38,17 @@ class RejectionReasonSeeder extends Seeder
             ['context' => 'pre_invoice', 'title' => 'عدم تایید مالی'],
             ['context' => 'pre_invoice', 'title' => 'عدم تایید مشتری'],
             ['context' => 'pre_invoice', 'title' => 'تغییر شرایط سفارش'],
+            // Production stop reasons
+            ['context' => 'production_stop', 'title' => 'خرابی ابزار/تجهیزات'],
+            ['context' => 'production_stop', 'title' => 'کمبود مواد اولیه'],
+            ['context' => 'production_stop', 'title' => 'مشکل کیفی'],
+            ['context' => 'production_stop', 'title' => 'کمبود نیروی انسانی'],
+            ['context' => 'production_stop', 'title' => 'دلیل دیگر'],
+            // Credit reasons
+            ['context' => 'credit', 'title' => 'اطلاعات اعتباری ناقص است'],
+            ['context' => 'credit', 'title' => 'سابقه اعتباری نامطلوب است'],
+            ['context' => 'credit', 'title' => 'مبلغ درخواستی قابل تایید نیست'],
+            ['context' => 'credit', 'title' => 'مدارک امضا شده معتبر نیست'],
             // Supply order — design files step
             ['context' => 'supply_order_design', 'title' => 'فایل چاپی نامعتبر است'],
             ['context' => 'supply_order_design', 'title' => 'کیفیت فایل مناسب نیست'],

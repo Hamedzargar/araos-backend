@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\CreditStatus;
 use App\Enums\InvoiceStatus;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
@@ -31,6 +32,20 @@ class PreInvoiceCardResource extends JsonResource
             'design_done' => (bool) $this->design_done,
             'paid_amount' => $this->totalPaid(),
             'total' => (float) $this->total,
+            'credit' => $isInvoice ? null : ($this->relationLoaded('latestCredit')
+                ? ($this->latestCredit ? [
+                    'id' => $this->latestCredit->id,
+                    'status' => $this->latestCredit->status?->value,
+                    'status_label' => $this->latestCredit->status?->label(),
+                    'requested_amount' => (float) $this->latestCredit->requested_amount,
+                    'approved_amount' => $this->latestCredit->approved_amount !== null ? (float) $this->latestCredit->approved_amount : null,
+                    'due_date' => JalaliDate::toJalaliDate($this->latestCredit->due_date),
+                    'credit_code' => $this->latestCredit->credit_code,
+                    'action' => 'view',
+                    'can_request' => in_array($this->latestCredit->status, [CreditStatus::Rejected, CreditStatus::Cancelled], true),
+                ] : ['id' => null, 'status' => null, 'action' => 'request', 'can_request' => true])
+                : null),
+
             'expired' => $this->valid_until !== null
                 && $this->valid_until->isPast()
                 && ! in_array($this->status, [InvoiceStatus::Completed, InvoiceStatus::Cancelled], true),

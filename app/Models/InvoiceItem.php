@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'invoice_id',
@@ -44,5 +45,10 @@ class InvoiceItem extends Model
     public function components(): HasMany
     {
         return $this->hasMany(InvoiceItemComponent::class);
+    }
+
+    public function designProject(): HasOne
+    {
+        return $this->hasOne(DesignProject::class);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Casts\JalaliDateTime;
+use App\Enums\CreditStatus;
 use App\Enums\DeliveryMethod;
 use App\Enums\DeliveryMode;
 use App\Enums\InvoiceStatus;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
@@ -110,6 +112,16 @@ class Invoice extends Model
         return $this->hasMany(InvoicePayment::class);
     }
 
+    public function credits(): HasMany
+    {
+        return $this->hasMany(Credit::class);
+    }
+
+    public function latestCredit(): HasOne
+    {
+        return $this->hasOne(Credit::class)->latestOfMany();
+    }
+
     public function supplyOrders(): HasMany
     {
         return $this->hasMany(SupplyOrder::class);
@@ -139,6 +151,32 @@ class Invoice extends Model
         return (float) $this->payments()
             ->where('status', PaymentStatus::Paid->value)
             ->sum('amount');
+    }
+
+    public function approvedCreditsAmount(): float
+    {
+        return (float) $this->credits()
+            ->whereIn('status', [
+                CreditStatus::Approved->value,
+                CreditStatus::Consumed->value,
+                CreditStatus::Paid->value,
+            ])
+            ->sum('approved_amount');
+    }
+
+    public function conversionPaidAmount(): float
+    {
+        $paidPayments = (float) $this->payments()
+            ->where('status', PaymentStatus::Paid->value)
+            ->whereNull('credit_id')
+            ->sum('amount');
+
+        return $paidPayments + $this->approvedCreditsAmount();
+    }
+
+    public function remainingPayableAmount(): float
+    {
+        return max(0, (float) $this->total - $this->conversionPaidAmount());
     }
 
     /**

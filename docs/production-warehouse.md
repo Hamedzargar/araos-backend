@@ -15,8 +15,8 @@ Reference spec for the production scheduling + warehouse/stock module.
 
 - `assemble_time` (bundle, minutes) = employee-minutes one employee spends per bundle.
 - Slot capacity = `shift_duration × headcount` (employee-minutes).
-- **Auto** batches consume ≤ **70%** of a slot; **manual** batches use the reserved
-  **30%** (critical), which is always free.
+- **Auto** (system) batches consume ≤ **70%** of a slot (`auto_ceiling`); **manual**
+  (admin) batches may use the **whole slot** (`manual_ceiling = total_capacity`).
 
 ## 3. Supplier capacity (`product_supplier`)
 
@@ -47,8 +47,11 @@ unique(`warehouse_id`, `product_id`) · `available = on_hand − reserved`.
 ## 5. Supply orders (minimal)
 
 ### `supply_orders`
-`id`, `supplier_id`, `warehouse_id` (main), `invoice_id` (nullable), `status`
+`id`, `supplier_id` (nullable — blank until re-sourced), `warehouse_id` (main),
+`invoice_id` (nullable), `invoice_item_component_id`, `status`
 (`draft`|`ordered`|`delivered`|`cancelled`), `ordered_at`, `delivered_at`,
+`supplier_accepted_at`, `expected_date`, `is_overdue`, `warehouse_status`,
+`accepted_quantity`, `missing_quantity`, `damaged_quantity`, `decide_after`,
 `created_by`, timestamps.
 
 ### `invoice_item_components` (the line table)
@@ -56,8 +59,8 @@ See `design-operation.md` §2. One row **per effective product**; it doubles as 
 supply order line (`supply_order_id`, `ordered_quantity`, `delivered_quantity`) and
 the design workspace row.
 
-One supply order **per supplier** per order. On `delivered` → `receipt` movement →
-main warehouse `on_hand +=`.
+One supply order **per product**. On warehouse approval → `receipt` movement →
+main warehouse `on_hand +=` (§16.11).
 
 ## 6. Production
 
@@ -83,23 +86,26 @@ Fixed shift hours come from **config**. Admin **manually opens** each shift and 
 `status` (`queued`|`assembled`|`qc_passed`|`scrap`|`stopped`), `assembled_at`,
 `scrap_reason`, timestamps.
 
-### `production_scraps`
-`id`, `production_batch_id`, `product_id`, `unit_id` (nullable), `quantity`,
-`type` (`missing`|`scrap`), `reason`, `created_by`, `created_at`.
+### `scraps` (polymorphic)
+`id`, `source_type`/`source_id` (`production_batch` | `supply_order`), `product_id`,
+`unit_id` (nullable), `quantity`, `type` (`missing`|`scrap`), `reason`, `created_by`,
+`created_at` — see §16.12.
 
 ## 7. Flow
 
 1. **Order placed (`finance_approved`):**
    - explode each `invoice_item`'s BOM **selection-aware** → products;
    - **supplier capacity check** per product (`required ≤ available`) else reject;
-   - **material:** reserve main-warehouse stock; shortfall → supply orders (per supplier);
+   - **material:** reserve main-warehouse stock; shortfall → **one supply order per
+     product (component)**;
    - **production:** sort items by **lead time ascending**; simulate capacity (auto ≤70%);
      create batches + units (barcodes).
-2. **Supply order delivered** → main warehouse stock → materials available to production.
+2. **Supply order delivered → warehouse approval** → main warehouse stock → materials
+   available to production (§16.11).
 3. **Production:** units `queued → assembled → qc_passed`. Missing/scrap reported →
-   `production_scraps` → re-request (warehouse → supplier) + manual re-assign.
-4. **Stop:** release the batch's capacity; the remainder becomes a **new manual batch**
-   (critical). Split: original = done portion, new batch = remainder.
+   `scraps` → re-request (warehouse → supplier) + manual re-assign.
+4. **Stop:** release the batch's capacity; the remainder becomes a **new manual batch**.
+   Split: original = done portion, new batch = remainder.
 5. **Cancel/reject:** release production capacity + stock reservations.
 
 ### Auto-computed affected units
@@ -206,6 +212,7 @@ All under `/admin`, `auth:admin-api`, gated by `production.*` permissions.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/admin/production/config` | shift windows + capacity rates (see §12) |
+| GET | `/admin/production/monitoring` | live shift monitoring dashboard (see §14c) |
 | GET/POST | `/admin/warehouses` | list / create |
 | GET | `/admin/warehouses/{warehouse}` | show |
 | PUT | `/admin/warehouses/{warehouse}` | update |
@@ -216,15 +223,29 @@ All under `/admin`, `auth:admin-api`, gated by `production.*` permissions.
 | POST | `/admin/warehouse-stock/adjust` | adjust on-hand |
 | GET/POST | `/admin/supply-orders` | list / create |
 | GET | `/admin/supply-orders/{supplyOrder}` | show |
-| POST | `/admin/supply-orders/{supplyOrder}/deliver` | mark delivered (receipts stock) |
+| POST | `/admin/supply-orders/{supplyOrder}/deliver` | record the delivery (no stock; see §16.11) |
 | GET/POST | `/admin/production-slots` | list / open a shift |
 | PUT | `/admin/production-slots/{productionSlot}` | update headcount/status |
 | GET | `/admin/production-batches` | list |
 | GET | `/admin/production-batches/{productionBatch}` | show |
 | POST | `/admin/production-batches/{productionBatch}/line` | assign production line |
-| POST | `/admin/production-batches/{productionBatch}/stop` | stop (releases capacity) |
+| POST | `/admin/production-batches/{productionBatch}/stop` | legacy batch stop |
 | POST | `/admin/production-batches/{productionBatch}/split` | split done vs remainder |
 | POST | `/admin/production-batches/{productionBatch}/scrap` | report missing/scrap |
+| POST | `/admin/production-batches/{productionBatch}/scraps` | bulk scrap → warehouse request |
+| POST | `/admin/production-batches/{productionBatch}/qc-scan` | scan a package barcode for QC |
+| POST | `/admin/production-batches/{productionBatch}/complete` | manual batch completion |
+| POST | `/admin/production-batches/{productionBatch}/send-to-delivery` | deliver completed batch to delivery unit |
+| GET | `/admin/production/stop-reasons` | active production-stop reasons |
+| GET | `/admin/production/stops/active` | current production stop |
+| POST | `/admin/production/stop` | total production stop |
+| POST | `/admin/production-stops/{stop}/resume` | resume total production stop |
+| GET | `/admin/production/finalized-batches` | finalized batches report |
+| GET | `/admin/production/barcode-report` | barcode archive report |
+| GET | `/admin/production/barcode-report/pdf` | barcode report PDF |
+| GET | `/admin/production-scrap-requests` | warehouse scrap queue |
+| GET | `/admin/production-scrap-requests/{request}` | scrap request detail |
+| POST | `/admin/production-scrap-requests/{request}/resolve` | issue stock / create supply orders / replacement batch |
 | POST | `/admin/production-units/{productionUnit}/status` | update a unit |
 
 ## 12. Frontend note — `finance_approved` commits production
@@ -275,9 +296,10 @@ Shift working hours and the nominal capacity (minutes per shift) live in
 
 - Use `shifts` to render the shift picker and to show the working window.
 - `minutes` is the shift duration used for capacity (`total_capacity = minutes × headcount`).
-- `auto_fill_rate` / `critical_rate` explain the 70/30 split; `horizon_days` is the
-  preview lookahead; `buffer_days` is the process/buffer gap added after
-  `material_ready_date` before production starts.
+- `auto_fill_rate` (auto ≤ 70%) / `critical_rate` (30% reserve) describe the
+  auto ceiling; **manual** batches may use the whole slot (`manual_ceiling`).
+  `horizon_days` is the preview lookahead; `buffer_days` is the process/buffer gap
+  added after `material_ready_date` before production starts.
 
 Each `production_slots` row also carries its window inline
 (`shift_start`, `shift_end`, `shift_minutes`) so a slot list is self-contained.
@@ -316,6 +338,7 @@ Response (paginated resource collection):
       "total_capacity": 4800,
       "critical_capacity": 1440,
       "auto_ceiling": 3360,
+      "manual_ceiling": 4800,
       "consumed_capacity": 1500,
       "remaining_capacity": 3300,
       "batches_count": 2,
@@ -373,8 +396,9 @@ Response `{ "data": { "slot": { ... } } }`.
 | Field | Meaning |
 |---|---|
 | `total_capacity` | employee-minutes available in the shift |
-| `critical_capacity` | reserved 30% (manual/admin batches only) |
-| `auto_ceiling` | 70% auto batches may consume |
+| `critical_capacity` | reserved 30% (display only) |
+| `auto_ceiling` | 70% auto (system) batches may consume |
+| `manual_ceiling` | capacity manual (admin) batches may consume (`= total_capacity`) |
 | `consumed_capacity` | Σ of the slot's batches' `capacity_minutes` |
 | `remaining_capacity` | `total_capacity − consumed_capacity` |
 | `batches_count` | number of batches in the slot |
@@ -386,6 +410,391 @@ Response `{ "data": { "slot": { ... } } }`.
 - `status` gates scheduling: only `open` slots are used by auto-fill and the preview.
 - Capacity is employee-minutes; a batch consumes `assemble_time × quantity`.
 - `consumed_capacity` is maintained by the production actions (schedule / stop / split / cancel).
+
+## 14b. Production batches — API contract
+
+Base `/admin/production-batches` · `auth:admin-api` · `production.batches.view` (read)
+/ `production.batches.manage` (write).
+
+`GET /admin/production-batches?status&source&production_slot_id&production_line&invoice_item_id&sort&per_page`
+
+- `sort` — `newest` (default) | `oldest`.
+- `per_page` — default 15.
+
+`GET /admin/production-batches/{productionBatch}` → `{ "data": { "batch": { ... } } }`
+(loads `items`, `units`, `scraps`).
+
+```json
+{
+  "id": 4, "production_number": 4,
+  "production_slot_id": 12,
+  "slot": { "id": 12, "date": "1405/08/01", "weekday_label": "شنبه",
+            "shift": 1, "shift_label": "شیفت ۱", "shift_start": "08:00", "shift_end": "16:00" },
+  "invoice_item_id": 51, "invoice_number": 88,
+  "bundle": { "id": 7, "name": "پک شب یلدا", "bundle_type": "odm", "featured_image": "https://..." },
+  "brief": { "description": "...", "image": "https://...", "gallery": [ ... ], "notes": "...",
+             "files": [ ... ], "approved": true, "approved_at": "1405/08/02 10:00" },
+  "customer": { "id": 4, "legal_name": "شرکت درجی کالا" },
+  "quantity": 50, "total_quantity": 50, "capacity_minutes": 1500,
+  "source": "auto", "source_label": "سیستمی",
+  "is_extra": false, "is_delayed": false,
+  "status": "waiting_for_bom_check", "status_label": "در انتظار تایید اقلام BOM",
+  "production_line": null, "production_line_label": null,
+  "items": [ { "id": 7, "product_id": 12, "product": { "id": 12, "name": "..." },
+              "required_quantity": 100, "per_product_quantity": 2, "issued_quantity": 0 } ],
+  "units": [
+    { "id": 21, "production_batch_id": 4, "assemble_barcode": "4-0001",
+      "status": "queued", "status_label": "?? ??", "assembled_at": null,
+      "assembled_by_id": null, "assembled_by": null,
+      "qc_passed_at": null, "qc_passed_by_id": null, "qc_passed_by": null, "scrap_reason": null }
+  ],
+  "scraps": [ ... ],
+  "delivery_date": "1405/08/28",
+  "qc": { "target": 50, "scanned": 0, "remaining": 50, "progress_percent": 0, "is_complete": false },
+  "started_at": null, "completed_at": null,
+  "completed_by": null, "completion_notes": null,
+  "delivered_to_delivery_at": null, "delivered_to_delivery_by": null,
+  "delivery_status": "pending", "needs_reschedule": false,
+  "stopped_at": null,
+  "stop_reason": null, "stop_reason_id": null, "stop_reason_title": null,
+  "stop_notes": null, "stopped_by": null, "referred_at": null, "referred_to": null,
+  "created_at": "1405/07/28 13:05"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `production_number` | the batch id (display) |
+| `invoice_number` | the invoice id of the batch's invoice item |
+| `bundle` / `customer` | from the invoice item / its invoice (`bundle.featured_image` = the bundle's featured image) |
+| `brief` | from the **design process** final brief — frozen `snapshots` (`description`, `gallery`/`image`) + design `notes`/`files` (§16.11) |
+| `total_quantity` | = `quantity` |
+| `items[].per_product_quantity` | per-single-bundle quantity = `required_quantity ÷ quantity` |
+| `is_extra` | `source = manual` (admin-created) |
+| `is_delayed` | a supply order feeding the batch's items has announced a delay |
+| `status` | `waiting_for_bom_check` → `waiting_for_production_line` → `waiting_for_assemble` → `assembling` → `completed` (+ `stopped`/`cancelled`) |
+| `units[]` | `id`, `production_batch_id`, `assemble_barcode`, `status`, `status_label`, `assembled_at`, `scrap_reason` |
+
+Actions (`production.batches.manage`): `POST .../{batch}/line`, `.../{batch}/stop`,
+`.../{batch}/split`, `.../{batch}/scrap`.
+
+**Package barcode cards** — `GET /admin/production-batches/{batch}/barcodes`
+(permission `production.batches.view`) returns an **A4 portrait PDF** with one
+**linear-barcode card per package (unit)** — bundle name, invoice id, customer
+name, a Code128 barcode of the unit's `assemble_barcode`, and its text. Available
+from `waiting_for_assemble` onward (`409` before that).
+
+### 14b.1 Batch items approval (تایید اقلام BOM)
+
+The warehouse approves the batch's BOM items, **per product** (array), mirroring
+the supply-order warehouse approval (§16.11):
+
+`POST /admin/production-batches/{batch}/approve-items`
+
+```json
+{ "items": [ { "product_id": 12, "accepted_quantity": 90, "missing_quantity": 10, "damaged_quantity": 0, "reason": "..." } ] }
+```
+
+- Missing / damaged quantities are recorded as `scraps` (source `production_batch`).
+- The **affected units** (`ceil(qty ÷ per_unit_bom_qty)`) are marked `scrap` and
+  **split into a new manual batch** (the original keeps the remaining units).
+- Moves the batch from `waiting_for_bom_check` to `waiting_for_production_line`.
+
+### 14c. Live monitoring — API contract
+
+`GET /admin/production/monitoring?date&shift&production_line`
+· `auth:admin-api` · permission `production.batches.view`.
+
+| Query | Notes |
+|---|---|
+| `date` | Jalali `Y/m/d` (optional). Defaults to today. |
+| `shift` | `1` \| `2` \| `3` (optional). Defaults to the current Tehran shift when `date` is today, otherwise shift 1. |
+| `production_line` | `1..6` (optional). When sent, only that line is returned. |
+
+When the requested slot does not exist the endpoint still returns `200` with
+`shift = null`, `summary = null`, `current_order = null`, and empty `lines`.
+
+```json
+{
+  "shift": {
+    "id": 12, "date": "1405/08/23", "weekday_label": "یکشنبه",
+    "shift": 1, "shift_label": "شیفت ۱", "shift_start": "08:00", "shift_end": "16:00",
+    "shift_minutes": 480, "headcount": 8, "status": "open", "status_label": "باز",
+    "is_active": true, "total_capacity": 3840, "consumed_capacity": 2400,
+    "remaining_capacity": 1440
+  },
+  "summary": {
+    "active_headcount": 8, "planned_products": 43,
+    "useful_work_minutes": 3840, "reserved_work_minutes": 2400,
+    "done_work_minutes": 500, "remaining_work_minutes": 1900,
+    "progress_percent": 21
+  },
+  "selected_line": null,
+  "lines": [
+    {
+      "production_line": 1, "production_line_label": "لاین ۱",
+      "batches_count": 3, "is_active": true,
+      "batches": [ { "id": 4, "production_number": 4, "display_status": "assembling", "display_status_label": "در حال اسمبل", "is_current": true, "target_quantity": 25, "assembled_quantity": 17, "healthy_quantity": 12, "remaining_quantity": 13, "progress_percent": 48, "estimated_work_minutes": 750, "estimated_duration_minutes": 94, "elapsed_seconds": 1632, "started_at": "1405/08/23 10:15", "completed_at": null, "stopped_at": null } ]
+    }
+  ],
+  "current_order": { "id": 4, "production_line": 1, "display_status": "assembling", "target_quantity": 25, "healthy_quantity": 12, "remaining_quantity": 13, "progress_percent": 48, "estimated_duration_minutes": 94, "elapsed_seconds": 1632 },
+  "events": [
+    { "id": "stop-4", "type": "stop", "type_label": "توقف ثبت شد", "reason": "خرابی ابزار/تجهیزات", "batch_id": 4, "production_line": 1, "occurred_at": "1405/08/23 11:20" },
+    { "id": "scrap-9", "type": "scrap_request", "type_label": "درخواست ضایعات", "quantity": 5, "product": { "id": 12, "name": "..." }, "batch_id": 4, "production_line": 1, "occurred_at": "1405/08/23 11:05" }
+  ]
+}
+```
+
+**Batch card fields:** `id`, `production_number`, `production_line(_label)`,
+`bundle { id, name, featured_image }`, `brief { image, description }`,
+`invoice { id, number, pre_invoice_code, status, status_label }`,
+`customer { id, legal_name }`, `delivery_date`, actual `status(_label)`, derived
+`display_status(_label)`, `is_current`, `target_quantity`, `assembled_quantity`,
+`healthy_quantity`, `remaining_quantity`, `scrapped_quantity`,
+`stopped_quantity`, `progress_percent`, `qc { target, scanned, remaining,
+progress_percent, is_complete }`, `estimated_work_minutes`,
+`estimated_duration_minutes`, `elapsed_seconds`, `started_at`, `completed_at`,
+`completed_by`, `completion_notes`, `delivered_to_delivery_at`,
+`delivered_to_delivery_by`, `delivery_status`, `needs_reschedule`,
+`stopped_at`, `stop_reason`, `created_at`.
+
+- `healthy_quantity` = units with `qc_passed`; `assembled_quantity` includes them.
+- `progress_percent` = `healthy_quantity ÷ target_quantity`.
+- `display_status` is `delivered` (“تحویل به واحد تحویل”) only when the batch is
+  `completed` **and** its invoice is `ready_for_delivery`/`completed`; otherwise a
+  completed batch is `completed` (“تکمیل شده”).
+- `estimated_work_minutes` = `capacity_minutes`;
+  `estimated_duration_minutes` = `ceil(capacity_minutes ÷ slot.headcount)`.
+- `elapsed_seconds` = `completed_at|stopped_at|now − started_at`.
+- `started_at` is set on the first unit that becomes `assembled`/`qc_passed`;
+  `completed_at` when all units are `qc_passed`; `stopped_at` + `stop_reason` on
+  `POST .../{batch}/stop`.
+
+**Summary formulas**
+
+```
+planned_products      = Σ batch.quantity (excluding cancelled)
+useful_work_minutes   = slot.total_capacity
+reserved_work_minutes = slot.consumed_capacity
+done_work_minutes     = Σ capacity_minutes × (qc_passed_units ÷ batch.quantity)
+progress_percent      = round(done_work_minutes ÷ reserved_work_minutes × 100)
+```
+
+**Events** are built from stopped batches (`type = stop`) and the existing
+`scraps` rows (`type = scrap_request`), newest first. No separate scrap-request
+state is stored.
+
+### 14d. QC scan — API contract
+
+`POST /admin/production-batches/{batch}/qc-scan`
+· `auth:admin-api` · permission `production.batches.manage`.
+
+```json
+{ "barcode": "4-0001" }
+```
+
+- The barcode is matched against the selected batch's `production_units.assemble_barcode`.
+- Only units in `assembled` status can be scanned.
+- Scanning an already `qc_passed` barcode is **idempotent**: `200` with
+  `already_scanned = true` and the current progress.
+- Unknown or non-assembled barcodes return `422` on `barcode`.
+
+Response:
+
+```json
+{
+  "unit": {
+    "id": 21, "production_batch_id": 4, "assemble_barcode": "4-0001",
+    "status": "qc_passed", "status_label": "کیفیت پاس شد",
+    "assembled_at": "1405/08/23 10:15", "qc_passed_at": "1405/08/23 10:32",
+    "qc_passed_by_id": 5, "qc_passed_by": { "id": 5, "name": "..." },
+    "scrap_reason": null
+  },
+  "already_scanned": false,
+  "qc": { "target": 20, "scanned": 5, "remaining": 15, "progress_percent": 25, "is_complete": false },
+  "batch": { "id": 4, "status": "assembling", "status_label": "در حال اسمبل", "completed_at": null }
+}
+```
+
+- `production_units` stores `qc_passed_at` and `qc_passed_by` at scan time.
+- The batch becomes `completed` automatically when every unit is `qc_passed`.
+- “Finish assembly” is frontend-only; there is no finish endpoint.
+- `GET /admin/production-batches/{batch}` returns the `qc` summary and the
+  `units[]` list (filter `status = qc_passed` for the scanned list).
+- Batch payload also carries `delivery_date` from the invoice item.
+
+### 14e. Production scrap requests — API contract
+
+Bulk scrap reporting creates a **warehouse scrap request** and records the scrap
+rows for monitoring.
+
+`POST /admin/production-batches/{batch}/scraps`
+· `auth:admin-api` · permission `production.batches.manage`.
+
+```json
+{
+  "notes": "درخواست ضایعات شیفت",
+  "items": [
+    { "product_id": 12, "quantity": 2, "type": "scrap", "reason": "شکستگی" },
+    { "product_id": 15, "quantity": 300, "type": "missing", "reason": "کمبود" }
+  ]
+}
+```
+
+- Each product must belong to the batch BOM; quantity must be between `1` and
+  the batch item's `required_quantity`.
+- `type` is `scrap` (default) or `missing`.
+- Affected units = `max(ceil(item_qty ÷ per_unit_bom_qty))` across items, capped
+  to the queued units and batch quantity. Those units become `scrap`.
+- Creates `production_scrap_requests` + linked `scraps` rows with status
+  `pending`.
+- The existing single-item `POST .../{batch}/scrap` remains available and uses
+  the same request flow.
+- Batch items expose `product.unit_of_measure` so the UI can render `عدد`/`گرم`.
+
+Response: `{ "affected_units", "request": { ... }, "batch": { ... } }`.
+
+#### Warehouse endpoints
+
+Base `/admin/production-scrap-requests` · permission
+`production.warehouses.view` (read) / `production.warehouses.manage` (resolve).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/admin/production-scrap-requests?status&production_batch_id&per_page` | warehouse queue |
+| GET | `/admin/production-scrap-requests/{request}` | request detail |
+| POST | `/admin/production-scrap-requests/{request}/resolve` | issue stock / create shortages / create replacement batch |
+
+`resolve`:
+
+1. For each item, issue available main-warehouse stock
+   (`stock_movements.type = issue`).
+2. If stock is insufficient, create a supply order for the shortage using the
+   product's **primary supplier** (invoice-less order, one per product).
+3. When every item is issued (stock was available, or the linked supply order
+   was warehouse-approved), create a **manual replacement production batch** for
+   the request's `affected_units`, reduce the original batch quantity, capacity,
+   and BOM item quantities proportionally, and mark the request `completed`.
+4. If any item is still waiting for supply, request status becomes
+   `awaiting_supply`; the replacement batch is not created yet.
+
+Warehouse approval of a linked supply order automatically re-runs `resolve`, so
+received materials are issued and the replacement batch is created without a
+second manual call.
+
+Request statuses: `pending`, `awaiting_supply`, `completed`, `cancelled`.
+Item statuses: `pending`, `issued`, `supply_pending`.
+
+`GET .../{request}` returns the batch/product summary, scrap items with
+`issued_quantity`/`supply_quantity`/linked supply order, totals, requester, and
+`replacement_batch` when created.
+
+### 14f. Production stop / resume — API contract
+
+`GET /admin/production/stop-reasons`
+· `auth:admin-api` · permission `production.batches.view`.
+
+Returns active `rejection_reasons` with context `production_stop`:
+
+```json
+{ "stop_reasons": [ { "id": 41, "title": "خرابی ابزار/تجهیزات" } ] }
+```
+
+Seed defaults live in `RejectionReasonSeeder` (equipment failure, material
+shortage, quality issue, manpower shortage, other).
+
+#### Total production stop
+
+`POST /admin/production/stop`
+· permission `production.batches.manage`.
+
+```json
+{ "reason_id": 41, "notes": "توقف کامل خط تولید", "referred_to": 5 }
+```
+
+- Creates a `production_stops` record (`scope = all`, status `active`).
+- Pauses every active batch (`waiting_for_production_line`, `waiting_for_assemble`,
+  `assembling`) by setting batch status `paused`; unit statuses and slot capacity
+  remain unchanged.
+- Creates `production_stop_batches` rows with each batch's `previous_status`.
+- Notifies production managers (`ProductionHaltedNotification`), excluding the
+  admin who stopped production.
+- `GET /admin/production/stops/active` returns the active stop or `null`.
+
+#### Resume
+
+`POST /admin/production-stops/{stop}/resume`
+· permission `production.batches.manage`.
+
+- Restores each paused batch to its `previous_status` when its slot is still active.
+- If the slot has ended, moves the batch to the next open slot with enough
+  remaining capacity (updates both slots' `consumed_capacity`).
+- If no slot has capacity, the batch becomes `waiting_for_production_line` with
+  `needs_reschedule = true`.
+- Marks the stop `resumed`, stores `resumed_at` / `resumed_by`, and marks pivot
+  rows resumed.
+
+The legacy `POST /admin/production-batches/{batch}/stop` remains available for
+backward compatibility, but the production UI uses the total-scope stop.
+
+### 14g. Manual batch completion & delivery handoff
+
+`POST /admin/production-batches/{batch}/complete`
+· permission `production.batches.manage`.
+
+- QC scan no longer auto-completes a batch.
+- Completion is allowed only when `qc_passed_units >= batch.quantity`; otherwise
+  returns `422` with the remaining unit count.
+- Stores `completed_at`, `completed_by`, and optional `completion_notes`.
+- Advances the invoice operations stage via `SyncInvoiceStageAction`.
+
+`POST /admin/production-batches/{batch}/send-to-delivery`
+· permission `production.batches.manage`.
+
+- Allowed only for completed batches; idempotent if already delivered.
+- Stores `delivered_to_delivery_at` and `delivered_to_delivery_by`.
+- This is the explicit production → delivery handoff; it is separate from the
+  invoice's `ready_for_delivery` status.
+
+### 14h. Finalized batches report
+
+`GET /admin/production/finalized-batches?date&shift&production_line&delivery_status&invoice_id&per_page`
+· permission `production.batches.view`.
+
+Returns completed batches with:
+
+- `target_quantity`, `healthy_quantity`, `assembled_quantity`
+- `scrap_records_count`, `scrapped_quantity`
+- `stop_count` (production stops affecting the batch)
+- `actual_seconds` (production window minus overlapping stop durations)
+- `completed_at`, `completed_by`, `completion_notes`
+- `delivery_status` (`pending` / `delivered`) and delivery actor/time
+- slot, bundle, invoice, customer, and production line
+
+### 14i. Barcode report
+
+`GET /admin/production/barcode-report?invoice_id|pre_invoice_code&search&scan_status&per_page`
+· permission `production.batches.view`.
+
+Returns paginated production units and `meta.metrics`:
+
+```json
+{
+  "total_barcodes": 12450,
+  "produced": 9200,
+  "not_produced": 3250,
+  "scanned": 7470,
+  "scrapped": 0,
+  "stopped": 0,
+  "progress_percent": 60
+}
+```
+
+Each row carries barcode, product/bundle, invoice, scan status, `qc_passed_at`,
+and operator (`qc_passed_by`, otherwise `assembled_by`).
+
+`GET /admin/production/barcode-report/pdf?invoice_id|pre_invoice_code`
+returns the same report as an A4 PDF (the only report export implemented).
 
 ## 15. Warehouses — API contract
 
@@ -505,21 +914,16 @@ Response `{ "data": { "supply_order": { ... } } }`.
 
 `POST /admin/supply-orders/{supplyOrder}/deliver`
 
-- **Full delivery:** send no body → every remaining item is delivered.
-- **Partial delivery:** send per-item quantities:
-
 ```json
-{ "items": [ { "id": 9, "delivered_quantity": 40 } ] }
+{ "delivered_quantity": 40, "delivered_date": "1405/08/10", "deliverer_name": "علی", "description": "..." }
 ```
 
-`delivered_quantity` is the **cumulative** total delivered so far for that item
-(**not** the delta of this call). Example: item quantity 100, first call
-`delivered_quantity: 40` → 40 received; second call `delivered_quantity: 100` →
-the remaining 60 received. `items[].id` is an **`invoice_item_components` id**.
-
-Each delivery receipts stock into the warehouse and releases the supplier's
-`used_capacity`. The order becomes `delivered` only when **all** items are fully
-delivered; otherwise it stays `ordered`.
+- A supply order is **per product**, so it has one component; `delivered_quantity` is
+  the **cumulative** delivered quantity (omit to deliver the full ordered quantity).
+- `delivered_date` must be within `[today, expected_date]` (§16.10).
+- **Option B:** the delivery only records the delivery and releases the supplier
+  `used_capacity` — **no stock**. Stock is receipted at warehouse approval (§16.11).
+- The order becomes `delivered` only when the full quantity is delivered.
 
 ### 16.4 List
 
@@ -549,26 +953,22 @@ delivered; otherwise it stays `ordered`.
   "status_label": "سفارش شده",
   "ordered_at": "1405/07/28 13:05",
   "delivered_at": null,
-  "items_count": 2,
-  "items": [
-    {
-      "id": 9, "supply_order_id": 4, "product_id": 12,
-      "product": { "id": 12, "name": "ماگ چاپی - مشکی" },
-      "quantity": 100, "ordered_quantity": 100, "delivered_quantity": 40,
-      "is_bom": true, "is_branding": false, "is_custom_print": true, "is_cloud": true,
-      "kinds": ["bom", "custom_print", "cloud"],
-      "design_sync_needed": true, "design_review_needed": false,
-      "supplier_design_approved": null, "supplier_approved": false,
-      "snapshots": { "files": [ ... ], "branding": { ... } }
-    }
-  ],
+  "component": {
+    "id": 9, "supply_order_id": 4, "product_id": 12,
+    "product": { "id": 12, "name": "ماگ چاپی - مشکی" },
+    "quantity": 100, "ordered_quantity": 100, "delivered_quantity": 40,
+    "is_bom": true, "is_branding": false, "is_custom_print": true, "is_cloud": true,
+    "kinds": ["bom", "custom_print", "cloud"],
+    "design_sync_needed": true, "design_review_needed": false,
+    "supplier_design_approved": null, "supplier_approved": false,
+    "snapshots": { "files": [ ... ], "branding": { ... } }
+  },
   "created_at": "1405/07/28 13:05"
 }
 ```
 
-- The **list** includes `supplier`, `warehouse`, `status_label`, `items_count`
-  (and `items` too, since it is eager-loaded).
-- The **show** includes the full `items` (components — see `InvoiceItemComponentResource`).
+- A supply order is **per product**, so it carries a single `component`
+  (see `InvoiceItemComponentResource`).
 
 ### 16.4b Cartable metrics & specs grid
 
@@ -583,7 +983,7 @@ delivered; otherwise it stays `ordered`.
 - `awaiting_supplier` — buying done, not yet settled
 - `completed` — final settlement done
 
-Each `items[]` row also carries the specs grid:
+Each order's `component` also carries the specs grid:
 
 ```json
 {
@@ -602,7 +1002,7 @@ Each `items[]` row also carries the specs grid:
 - `net_need` = the component quantity; `claimed_price` = the chosen supplier's quoted price.
 - `lead_time_normal` / `lead_time_vip` = the chosen supplier's lead-time days.
 - `delivery_date` = the invoice item's delivery date; `customer_payment_status` = `approved` | `pending`.
-- The detail is **per order** — iterate `items[]` (one card per component).
+- A supply order is **per product**; its `component` carries the specs grid.
 
 The **list row** also carries `products` (distinct product names) and `total_quantity`
 (Σ `ordered_quantity`). The `supplier` block carries the prefilled bank details:
@@ -667,8 +1067,9 @@ Rejection contexts: `supply_order_design` (file sub-step) and `supply_order`
 (feasibility). Fetch the reason list from `GET /admin/rejection-reasons?context=…`.
 The mockup header «۴ از ۷» is stale — use `stages_progress.total` (5).
 
-`warehouse_approval`, `invoice_upload` and `final_settlement` have no UI yet;
-they advance with the generic stages endpoint.
+`warehouse_delivery` is completed by `deliver` (§16.3); `warehouse_approval` by
+`warehouse-approve` (§16.11). `invoice_upload` and `final_settlement` have no UI
+yet; they advance with the generic stages endpoint.
 
 `POST /admin/supply-orders/{supplyOrder}/stages/{stage}` — body
 `{ "status": "done", "notes": null }`. `{stage}` is a stage key. Returns the
@@ -736,6 +1137,11 @@ feeds it.
 
 ### 16.9 Supplier request & finance payments
 
+> **Finance flow update:** finance approval now lives inside the `buying`
+> (خرید کالا) checklist and uses the Payment Request / Payment Order flow in
+> [`docs/supply-order-finance.md`](supply-order-finance.md). The endpoints below
+> are kept as legacy compatibility routes.
+
 A supply order is **per product**. The supplier accepts it, then uploads the
 purchase invoice **and** states the amount in one action; finance approves and pays.
 
@@ -793,6 +1199,103 @@ are **snapshotted** on the request. The request starts `pending`.
 
 The show/list payload also carries `request` (latest), `requests[]`, `payments[]`,
 `rejections[]`, `supplier_accepted_at`, and the four amounts.
+
+### 16.10 Warehouse delivery outcomes (تحویل به انبار)
+
+At the `warehouse_delivery` stage the admin records one of three outcomes.
+
+**System date** — `supply_orders.expected_date` = `ordered_at + the supplier's lead
+time` (the material ready date). A daily command (`supply-orders:flag-overdue`) sets
+`is_overdue = true` when `today > expected_date`.
+
+**1. Delivered** — `POST /admin/supply-orders/{order}/deliver`:
+
+```json
+{ "delivered_quantity": null, "delivered_date": "1405/08/10", "deliverer_name": "علی", "description": "..." }
+```
+
+- `delivered_date` must be within `[today, expected_date]`.
+- Blocked (`422`) when `is_overdue` — announce a delay or record "couldn't supply".
+- Records the delivery (no stock — see §16.11) and completes `warehouse_delivery`.
+
+**2. Couldn't supply** — `POST /admin/supply-orders/{order}/stages/warehouse_delivery/reject`
+(`rejection_reason_id` context `supply_order`, `notes?`). Releases the supplier
+capacity; stage → `rejected`.
+
+**3. Delay** — `POST /admin/supply-orders/{order}/delay`:
+
+```json
+{ "reason_id": 12, "description": "...", "announced_date": "1405/08/20" }
+```
+
+- Stores `announced_date` + `system_date` (the expected date at the time).
+- Releases the supplier capacity; stage stays `in_progress`.
+- `announced_date` becomes the new `expected_date`; `is_overdue` reset.
+
+The payload carries `expected_date`, `is_overdue`, `deliveries[]`, `delays[]`.
+
+### 16.11 Warehouse approval (تایید انبار)
+
+The warehouse receipts the delivered goods here (**Option B: stock enters at
+approval, not at delivery** — `deliver` only records the delivery).
+
+`POST /admin/supply-orders/{order}/warehouse-approve`:
+
+```json
+{ "status": "accepted_with_issues", "accepted_quantity": 90, "missing_quantity": 10, "damaged_quantity": 0, "rejection_reason_id": null, "notes": "..." }
+```
+
+- `status` — `accepted` | `accepted_with_issues` | `rejected`.
+- `accepted` → the full delivered quantity is receipted; stage done.
+- `accepted_with_issues` → only `accepted_quantity` is receipted; `missing_quantity`
+  / `damaged_quantity` are recorded as `scraps` (`missing`/`scrap`);
+  `decide_after = now + warehouse_buffer_days`.
+- `rejected` → nothing receipted; `decide_after` set.
+- `rejection_reason_id` — context `supply_order`
+  (`GET /admin/rejection-reasons?context=supply_order`).
+- Payload: `warehouse_status`, `accepted_quantity`, `missing_quantity`,
+  `damaged_quantity`, `decide_after`, `scraps[]`.
+
+**`decide_after`** = the buffer deadline (`now + warehouse_buffer_days`). The frontend
+may show the decide form as soon as `warehouse_status !== "accepted"` and
+`decide_after` is set — the deadline is informational (not hard-enforced), so it is
+**not** time-gated client-side.
+
+After the buffer, decide with `POST /admin/supply-orders/{order}/decide-issue`:
+
+```json
+{ "action": "split", "supplier_id": 3, "expected_date": "1405/09/01" }
+```
+
+- `action = split` (partial): the original keeps the accepted part; the
+  missing/scrap becomes a **new supply order** (supplier + material ready date).
+- `action = resource` (fully rejected): a different supplier + a new material ready
+  date; the order is reset to be re-ordered.
+
+A rejected/missing part **releases the supplier capacity**.
+
+### 16.12 Scraps
+
+`scraps` (polymorphic on `source`): `source_type`/`source_id`
+(`production_batch` | `supply_order`), `product_id`, `unit_id`, `quantity`,
+`type` (`missing`|`scrap`), `reason`, `created_by` — so every missing/scrap says
+whether it came from production or the warehouse.
+
+```json
+"scraps": [
+  {
+    "id": 1, "source_type": "App\\Models\\SupplyOrder", "source_id": 4,
+    "product_id": 12, "product": { "id": 12, "name": "ماگ حرارتی مشکی" },
+    "quantity": 10, "type": "missing", "type_label": "کمبود",
+    "reason": "...", "created_at": "1405/08/10 10:00"
+  }
+]
+```
+
+### 16.13 Manual capacity
+
+- Auto (system) batches: `auto_ceiling = total − critical` (≤ 70%).
+- Manual (admin) batches: `manual_ceiling = total_capacity` (the **whole slot**).
 
 
 

@@ -38,7 +38,7 @@ class StorePreInvoiceRequest extends FormRequest
             'items.*.delivery_date' => ['nullable', new JalaliDate],
 
             'payments' => ['required', 'array', 'size:1'],
-            'payments.*.method' => ['required', Rule::enum(PaymentMethod::class)],
+            'payments.*.method' => ['required', Rule::in([PaymentMethod::Cash->value, PaymentMethod::BankTransfer->value, PaymentMethod::Check->value])],
             'payments.*.amount' => ['nullable', 'numeric', 'min:1', 'required_if:payment_mode,advance'],
             'payments.*.due_date' => ['nullable', new JalaliDate],
             'payments.*.payment_date' => ['nullable', new JalaliDate],

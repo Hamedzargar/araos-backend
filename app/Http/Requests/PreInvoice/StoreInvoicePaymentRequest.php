@@ -20,7 +20,7 @@ class StoreInvoicePaymentRequest extends FormRequest
     {
         return [
             'amount' => ['required', 'numeric', 'min:1'],
-            'method' => ['required', Rule::enum(PaymentMethod::class)],
+            'method' => ['required', Rule::in([PaymentMethod::Cash->value, PaymentMethod::BankTransfer->value, PaymentMethod::Check->value])],
             'role' => ['nullable', Rule::enum(PaymentRole::class)],
             'due_date' => ['nullable', new JalaliDate],
             'payment_date' => ['nullable', new JalaliDate],

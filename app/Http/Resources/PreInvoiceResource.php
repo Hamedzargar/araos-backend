@@ -68,14 +68,26 @@ class PreInvoiceResource extends JsonResource
 
             'items' => InvoiceItemResource::collection($this->whenLoaded('items')),
             'payments' => InvoicePaymentResource::collection($this->whenLoaded('payments')),
+            'credit' => $this->whenLoaded('latestCredit', fn () => $this->latestCredit ? [
+                'id' => $this->latestCredit->id,
+                'status' => $this->latestCredit->status?->value,
+                'status_label' => $this->latestCredit->status?->label(),
+                'requested_amount' => (float) $this->latestCredit->requested_amount,
+                'approved_amount' => $this->latestCredit->approved_amount !== null ? (float) $this->latestCredit->approved_amount : null,
+                'due_date' => JalaliDate::toJalaliDate($this->latestCredit->due_date),
+                'credit_code' => $this->latestCredit->credit_code,
+            ] : null),
+            'credits' => CreditResource::collection($this->whenLoaded('credits')),
 
             // Sale-side tracking: SLA, customer approval, payment progress.
             'tracking' => [
                 'sla_uploaded' => $this->sla_media_id !== null,
                 'customer_approved' => (bool) $this->customer_approved,
                 'paid_amount' => $this->totalPaid(),
+                'credited_amount' => $this->approvedCreditsAmount(),
+                'conversion_paid_amount' => $this->conversionPaidAmount(),
                 'paid_percent' => (float) $this->total > 0
-                    ? round($this->totalPaid() / (float) $this->total * 100, 2)
+                    ? round($this->conversionPaidAmount() / (float) $this->total * 100, 2)
                     : 0.0,
                 'threshold_percent' => round((float) config('pricing.invoice_conversion_threshold', 0.70) * 100, 2),
                 'finance_approved' => $this->status?->isInvoice() ?? false,

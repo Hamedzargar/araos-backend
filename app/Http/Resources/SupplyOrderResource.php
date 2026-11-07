@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderStageStatus;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
@@ -35,6 +36,20 @@ class SupplyOrderResource extends JsonResource
             'ordered_at' => JalaliDate::toJalaliDateTime($this->ordered_at),
             'delivered_at' => JalaliDate::toJalaliDateTime($this->delivered_at),
             'supplier_accepted_at' => JalaliDate::toJalaliDateTime($this->supplier_accepted_at),
+            'expected_date' => JalaliDate::toJalaliDate($this->expected_date),
+            'is_overdue' => (bool) $this->is_overdue,
+            'warehouse_status' => $this->warehouse_status?->value,
+            'warehouse_status_label' => $this->warehouse_status?->label(),
+            'requires_finance_approval' => $this->requires_finance_approval,
+            'finance_status' => $this->finance_status?->value,
+            'finance_status_label' => $this->finance_status?->label(),
+            'finance_requirement_set_at' => JalaliDate::toJalaliDateTime($this->finance_requirement_set_at),
+            'finance_approved_at' => JalaliDate::toJalaliDateTime($this->finance_approved_at),
+            'accepted_quantity' => (int) $this->accepted_quantity,
+            'missing_quantity' => (int) $this->missing_quantity,
+            'damaged_quantity' => (int) $this->damaged_quantity,
+            'warehouse_approved_at' => JalaliDate::toJalaliDateTime($this->warehouse_approved_at),
+            'decide_after' => JalaliDate::toJalaliDateTime($this->decide_after),
 
             // Workflow stages (checklist)
             'stages' => $this->whenLoaded('stages', fn () => $this->stages->map(fn ($stage) => [
@@ -56,6 +71,10 @@ class SupplyOrderResource extends JsonResource
             'component' => $this->whenLoaded('component', fn () => $this->component
                 ? new InvoiceItemComponentResource($this->component)
                 : null),
+            'products' => $this->whenLoaded('component', fn () => $this->component?->product
+                ? [$this->component->product->displayName()]
+                : []),
+            'total_quantity' => $this->whenLoaded('component', fn () => (int) ($this->component?->ordered_quantity ?? 0)),
 
             // Amounts
             'system_amount' => $this->systemAmount(),
@@ -69,7 +88,14 @@ class SupplyOrderResource extends JsonResource
                 : null),
             'requests' => SupplyOrderRequestResource::collection($this->whenLoaded('requests')),
             'payments' => SupplyOrderPaymentResource::collection($this->whenLoaded('payments')),
+            'payment_orders' => SupplyOrderPaymentOrderResource::collection($this->whenLoaded('paymentOrders')),
+            'paid_order_amount' => $this->whenLoaded('paymentOrders', fn () => (float) $this->paymentOrders
+                ->filter(fn ($order) => $order->status === SupplyOrderPaymentOrderStatus::Paid)
+                ->sum('amount')),
             'rejections' => SupplyOrderRejectionResource::collection($this->whenLoaded('rejections')),
+            'deliveries' => SupplyOrderDeliveryResource::collection($this->whenLoaded('deliveries')),
+            'delays' => SupplyOrderDelayResource::collection($this->whenLoaded('delays')),
+            'scraps' => ScrapResource::collection($this->whenLoaded('scraps')),
 
             // Settlement & credit (تسویه و اعتبار)
             'settlement_method' => $this->settlement_method,

@@ -33,6 +33,8 @@ class RejectSupplyOrderStageAction
                 'rejected_at' => now(),
             ]);
 
+        (new ReleaseSupplyOrderCapacityAction)->execute($order);
+
         return $order->rejections()->create([
             'stage_key' => $stage->value,
             'stage_status' => $previousStatus,

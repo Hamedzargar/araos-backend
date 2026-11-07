@@ -2,6 +2,7 @@
 
 namespace App\Actions\Production;
 
+use App\Enums\DeliveryTiming;
 use App\Enums\ProductionBatchSource;
 use App\Enums\ProductionBatchStatus;
 use App\Enums\ProductionSlotStatus;
@@ -16,6 +17,7 @@ use App\Models\ProductionSlot;
 use App\Models\SupplyOrder;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
+use App\Support\LeadTimeCalculator;
 use App\Support\SupplierCapacityChecker;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -116,11 +118,16 @@ class ScheduleProductionAction
             $ordered = max(0, $required - $reserve);
             $component->update(['ordered_quantity' => $ordered]);
 
-            $supplier = Product::find($component->product_id)?->primarySupplier()->first();
+            $product = Product::find($component->product_id);
+            $supplier = $product?->primarySupplier()->first();
 
             if (! $supplier) {
                 continue;
             }
+
+            $leadDays = $product
+                ? (new LeadTimeCalculator)->productLeadTimeDays($product, max(1, $ordered), DeliveryTiming::Normal)
+                : null;
 
             $order = SupplyOrder::create([
                 'supplier_id' => $supplier->id,
@@ -129,6 +136,7 @@ class ScheduleProductionAction
                 'invoice_item_component_id' => $component->id,
                 'status' => SupplyOrderStatus::Ordered->value,
                 'ordered_at' => now(),
+                'expected_date' => $leadDays !== null ? now()->addDays($leadDays)->toDateString() : null,
                 'created_by' => $createdBy,
             ]);
 
@@ -184,7 +192,7 @@ class ScheduleProductionAction
                 'quantity' => $batchQuantity,
                 'capacity_minutes' => $capacity,
                 'source' => ProductionBatchSource::Auto->value,
-                'status' => ProductionBatchStatus::Queued->value,
+                'status' => ProductionBatchStatus::WaitingForBomCheck->value,
             ]);
 
             foreach ($materials as $material) {

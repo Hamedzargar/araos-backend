@@ -116,6 +116,32 @@ class FinancePreInvoiceTest extends TestCase
             ->assertJsonCount(2, 'data');
     }
 
+    public function test_listing_includes_manual_coupon_wallet_and_credit_payments(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makeInvoice();
+
+        $invoice->payments()->create(['role' => 'settlement', 'method' => 'cash', 'amount' => 100, 'status' => 'pending', 'source' => 'manual']);
+        $invoice->payments()->create(['role' => 'settlement', 'method' => 'coupon', 'amount' => 200, 'status' => 'paid', 'source' => 'coupon', 'paid_at' => now()]);
+        $invoice->payments()->create(['role' => 'settlement', 'method' => 'wallet', 'amount' => 300, 'status' => 'paid', 'source' => 'wallet', 'paid_at' => now()]);
+        $invoice->payments()->create(['role' => 'settlement', 'method' => 'credit', 'amount' => 400, 'status' => 'pending', 'source' => 'credit']);
+
+        $sources = collect($this->getJson('/admin/finance/pre-invoices')->assertOk()->json('data'))
+            ->pluck('source')
+            ->all();
+
+        $this->assertEqualsCanonicalizing(['manual', 'coupon', 'wallet', 'credit'], $sources);
+
+        $this->getJson('/admin/finance/pre-invoices?status=paid')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->getJson('/admin/finance/pre-invoices?status=pending')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+    }
+
     public function test_detail_returns_finance_extras(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

@@ -318,10 +318,10 @@ class BundlePricingRulesTest extends TestCase
 
         $this->getJson("/admin/sale-pricing/bundles/{$bundle->id}")
             ->assertOk()
-            ->assertJsonPath('bundle.featured_image', null)
-            ->assertJsonPath('bundle.extra_fees', null)
-            ->assertJsonPath('bundle.nodes.0.inquiry_id', $inquiry->id)
-            ->assertJsonPath('bundle.nodes.0.bundles_count', 1);
+            ->assertJsonPath('data.featured_image', null)
+            ->assertJsonPath('data.extra_fees', null)
+            ->assertJsonPath('data.nodes.0.inquiry_id', $inquiry->id)
+            ->assertJsonPath('data.nodes.0.bundles_count', 1);
     }
 
     public function test_branding_supply_change_recalculates_bundle(): void
@@ -373,7 +373,7 @@ class BundlePricingRulesTest extends TestCase
         $this->getJson("/admin/sale-pricing/bundles/{$bundle->id}")
             ->assertOk()
             // Node name = parent product name + child name.
-            ->assertJsonPath('bundle.nodes.0.name', $a->parent->name.' - '.$a->name)
+            ->assertJsonPath('data.nodes.0.name', $a->parent->name.' - '.$a->name)
             // Alternative is listed with the جایگزین badge.
             ->assertJsonFragment([
                 'type' => 'alternative',

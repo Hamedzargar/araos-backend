@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -11,10 +12,10 @@ return new class extends Migration
         Schema::create('products', function (Blueprint $table) {
             $table->id();
 
-            $table->enum('product_type', ['general', 'printed', 'branding'])->default('general');
+            $table->enum('product_type', ['general', 'printed'])->default('general');
 
             $table->string('name');
-            $table->string('slug')->unique();
+            $table->string('slug');
             $table->string('sku')->nullable()->unique();
             $table->text('short_description')->nullable();
             $table->longText('long_description')->nullable();
@@ -25,10 +26,11 @@ return new class extends Migration
             $table->decimal('height', 12, 4)->nullable();
 
             $table->foreignId('parent_id')->nullable()->constrained('products')->nullOnDelete();
+            $table->foreignId('color_id')->nullable()->constrained('colors')->nullOnDelete();
 
             $table->boolean('is_active')->default(true);
             $table->boolean('is_archived')->default(false);
-            $table->boolean('is_customizable')->default(false);
+            $table->boolean('is_brandable')->default(false);
 
             $table->jsonb('metadata')->nullable();
 
@@ -40,7 +42,6 @@ return new class extends Migration
             $table->foreignId('unit_of_measure_id')->nullable()->constrained('unit_of_measures')->nullOnDelete();
 
             $table->string('material')->nullable();
-            $table->foreignId('material_uom_id')->nullable()->constrained('unit_of_measures');
             $table->boolean('has_fixed_size')->default(false);
             $table->enum('size_type', ['boxed', 'unboxed'])->nullable();
             $table->decimal('box_length', 12, 4)->nullable();
@@ -56,6 +57,8 @@ return new class extends Migration
             $table->index(['is_active', 'is_archived']);
         });
 
+        DB::statement('CREATE UNIQUE INDEX products_slug_unique ON products (slug) WHERE deleted_at IS NULL');
+
         Schema::create('product_supplier', function (Blueprint $table) {
             $table->id();
             $table->foreignId('product_id')->constrained('products')->cascadeOnDelete();
@@ -64,7 +67,10 @@ return new class extends Migration
             $table->boolean('inquiries_enabled')->default(true);
             $table->string('supplier_sku')->nullable();
             $table->decimal('last_quoted_price', 14, 2)->nullable();
+            $table->decimal('last_quoted_price_dollar', 14, 2)->nullable();
             $table->timestamp('last_quoted_at')->nullable();
+            $table->unsignedInteger('max_capacity')->nullable();
+            $table->unsignedInteger('used_capacity')->default(0);
             $table->timestamps();
 
             $table->unique(['product_id', 'supplier_id']);

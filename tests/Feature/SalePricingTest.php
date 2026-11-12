@@ -193,13 +193,13 @@ class SalePricingTest extends TestCase
 
         $this->postJson("/admin/inquiries/{$inquiry->id}/sale-price/preview", ['price_toman' => 150000])
             ->assertOk()
-            ->assertJsonPath('price_dollar', 1.5)
-            ->assertJsonPath('bundles.0.bundle_id', $bundle->id)
+            ->assertJsonPath('data.price_dollar', 1.5)
+            ->assertJsonPath('data.bundles.0.bundle_id', $bundle->id)
             // Preview bypasses the completeness gate -> numbers are never null.
-            ->assertJsonPath('bundles.0.current.profit_margin', 0)
-            ->assertJsonPath('bundles.0.current.bundle_price_toman', 0)
-            ->assertJsonPath('bundles.0.after.profit_margin', 33.33)
-            ->assertJsonPath('bundles.0.after.bundle_price_toman', 300000);
+            ->assertJsonPath('data.bundles.0.current.profit_margin', 0)
+            ->assertJsonPath('data.bundles.0.current.bundle_price_toman', 0)
+            ->assertJsonPath('data.bundles.0.after.profit_margin', 33.33)
+            ->assertJsonPath('data.bundles.0.after.bundle_price_toman', 300000);
 
         // Preview must not persist anything.
         $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'sale_price_dollar' => null]);
@@ -222,15 +222,15 @@ class SalePricingTest extends TestCase
 
         $this->getJson("/admin/sale-pricing/bundles/{$bundle->id}")
             ->assertOk()
-            ->assertJsonPath('bundle.id', $bundle->id)
-            ->assertJsonPath('bundle.supply_price.dollar', 1)
-            ->assertJsonPath('bundle.sale_price.dollar', 1.5)
-            ->assertJsonPath('bundle.profit_margin', 33.33)
-            ->assertJsonPath('bundle.nodes.0.product_id', $product->id)
-            ->assertJsonPath('bundle.nodes.0.supply_price.dollar', 1)
-            ->assertJsonPath('bundle.nodes.0.sale_price.dollar', 1.5)
+            ->assertJsonPath('data.id', $bundle->id)
+            ->assertJsonPath('data.supply_price.dollar', 1)
+            ->assertJsonPath('data.sale_price.dollar', 1.5)
+            ->assertJsonPath('data.profit_margin', 33.33)
+            ->assertJsonPath('data.nodes.0.product_id', $product->id)
+            ->assertJsonPath('data.nodes.0.supply_price.dollar', 1)
+            ->assertJsonPath('data.nodes.0.sale_price.dollar', 1.5)
             ->assertJsonStructure([
-                'bundle' => [
+                'data' => [
                     'supply_price' => ['dollar', 'toman'],
                     'sale_price' => ['dollar', 'toman'],
                     'bundle_price' => ['dollar', 'toman'],
@@ -363,9 +363,9 @@ class SalePricingTest extends TestCase
         // ignored (no negative/distorted margin).
         $this->postJson("/admin/inquiries/{$inquiry->id}/sale-price/preview", ['price_toman' => 150000])
             ->assertOk()
-            ->assertJsonPath('bundles.0.bundle_id', $bundle->id)
+            ->assertJsonPath('data.bundles.0.bundle_id', $bundle->id)
             // sale = 1.50×2 = 3.00; cost = 1.00×2 = 2.00 (B ignored) -> 33.33%
-            ->assertJsonPath('bundles.0.after.profit_margin', 33.33)
-            ->assertJsonPath('bundles.0.after.bundle_price_toman', 300000);
+            ->assertJsonPath('data.bundles.0.after.profit_margin', 33.33)
+            ->assertJsonPath('data.bundles.0.after.bundle_price_toman', 300000);
     }
 }

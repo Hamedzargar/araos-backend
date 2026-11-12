@@ -11,19 +11,12 @@ return new class extends Migration
         Schema::table('supply_orders', function (Blueprint $table) {
             // Material ready date = ordered_at + the supplier's lead time.
             $table->date('expected_date')->nullable()->after('supplier_accepted_at');
+            // The date the supplier promises to deliver on (warehouse readiness).
+            $table->date('promised_delivery_date')->nullable()->after('expected_date');
+            $table->string('deliverer_name')->nullable()->after('promised_delivery_date');
+            $table->text('delivery_description')->nullable()->after('deliverer_name');
             // Set by the scheduled check when today > expected_date.
-            $table->boolean('is_overdue')->default(false)->after('expected_date');
-        });
-
-        // Delivered to warehouse.
-        Schema::create('supply_order_deliveries', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('supply_order_id')->constrained('supply_orders')->cascadeOnDelete();
-            $table->date('delivered_date')->nullable();
-            $table->string('deliverer_name')->nullable();
-            $table->text('description')->nullable();
-            $table->foreignId('created_by')->nullable()->constrained('admins')->nullOnDelete();
-            $table->timestamps();
+            $table->boolean('is_overdue')->default(false)->after('delivery_description');
         });
 
         // Delay: the supplier announces a new date.
@@ -43,10 +36,15 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('supply_order_delays');
-        Schema::dropIfExists('supply_order_deliveries');
 
         Schema::table('supply_orders', function (Blueprint $table) {
-            $table->dropColumn(['expected_date', 'is_overdue']);
+            $table->dropColumn([
+                'expected_date',
+                'promised_delivery_date',
+                'deliverer_name',
+                'delivery_description',
+                'is_overdue',
+            ]);
         });
     }
 };

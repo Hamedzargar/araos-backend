@@ -22,6 +22,11 @@ class SupplyOrderRequestResource extends JsonResource
             ->sum('amount');
         $documentAmount = (float) ($this->document_amount ?? $this->system_amount ?? $this->requested_amount ?? 0);
         $remainingAmount = max(0, $documentAmount - $paidAmount);
+        $systemAmount = $this->system_amount !== null ? (float) $this->system_amount : null;
+        $statedAmount = $this->document_amount !== null ? (float) $this->document_amount : null;
+        $mismatchAmount = $systemAmount !== null && $statedAmount !== null
+            ? round($statedAmount - $systemAmount, 2)
+            : null;
 
         return [
             'id' => $this->id,
@@ -30,6 +35,8 @@ class SupplyOrderRequestResource extends JsonResource
             'document_amount' => $this->document_amount !== null ? (float) $this->document_amount : null,
             'requested_amount' => $this->requested_amount !== null ? (float) $this->requested_amount : null,
             'system_amount' => $this->system_amount !== null ? (float) $this->system_amount : null,
+            'mismatch_amount' => $mismatchAmount,
+            'has_mismatch' => $mismatchAmount !== null && abs($mismatchAmount) > 0.0,
             'approval_mode' => $this->approval_mode,
             'created_by' => $this->created_by,
             'bank_snapshot' => $this->bank_snapshot,

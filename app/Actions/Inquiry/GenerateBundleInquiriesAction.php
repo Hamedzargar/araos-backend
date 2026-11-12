@@ -11,7 +11,7 @@ class GenerateBundleInquiriesAction
     /**
      * After a bundle is created/updated, ensure every referenced variation has
      * an inquiry: all BOM tree nodes (any depth), their alternatives, and the
-     * brandings (customizable products only).
+     * brandings (brandable products only).
      *
      * @return int Number of inquiries created.
      */

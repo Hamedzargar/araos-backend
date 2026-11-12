@@ -35,9 +35,14 @@ class CompleteLeadAction
     public function execute(Lead $lead, array $data): Lead
     {
         return DB::transaction(function () use ($lead, $data) {
-            $type = PreferredInteractionType::from($data['preferred_interaction_type']);
+            $type = PreferredInteractionType::from(
+                $data['preferred_interaction_type']
+                    ?? $lead->preferred_interaction_type?->value
+                    ?? PreferredInteractionType::CustomerSite->value
+            );
 
             $attributes = Arr::only($data, self::COLUMNS);
+            $attributes['preferred_interaction_type'] = $type->value;
             $attributes['stage'] = LeadStage::ReachedToSale->value;
             $attributes['entered_stage_at'] = now();
             $attributes['final_info_submitted_at'] = now();

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Actions\Supply\ApproveSupplyOrderPaymentRequestAction;
 use App\Actions\Supply\CreateSupplyOrderPaymentOrdersAction;
 use App\Actions\Supply\PaySupplyOrderPaymentOrderAction;
 use App\Actions\Supply\RejectSupplyOrderPaymentRequestAction;
@@ -69,9 +68,10 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
 
         $requestIds = (clone $base)->pluck('id');
         $orderBase = SupplyOrderPaymentOrder::query()->whereIn('supply_order_request_id', $requestIds);
-        $mismatchOrders = (clone $orderBase)->where(
-            fn ($q) => $q->where('mismatch_acknowledged', true)->orWhereNotNull('mismatch_type')
-        );
+        $mismatchRequests = (clone $base)
+            ->whereNotNull('system_amount')
+            ->whereNotNull('document_amount')
+            ->whereColumn('document_amount', '!=', 'system_amount');
 
         $metrics = [
             'pending' => (clone $base)->where('status', SupplyOrderRequestStatus::Pending->value)->count(),
@@ -84,8 +84,10 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
             'not_required_amount' => (float) (clone $base)->where('status', SupplyOrderRequestStatus::NotRequired->value)->sum('system_amount'),
             'payment_orders_count' => (clone $orderBase)->count(),
             'payment_orders_amount' => (float) (clone $orderBase)->sum('amount'),
-            'mismatch' => (clone $mismatchOrders)->count(),
-            'mismatch_amount' => (float) (clone $mismatchOrders)->sum('amount'),
+            'mismatch' => (clone $mismatchRequests)->count(),
+            'mismatch_amount' => (float) (clone $mismatchRequests)
+                ->selectRaw('COALESCE(SUM(document_amount - system_amount), 0) as total')
+                ->value('total'),
             'total' => (clone $base)->count(),
             'total_system_amount' => (float) (clone $base)->sum('system_amount'),
             'total_requested_amount' => (float) (clone $base)->sum('requested_amount'),
@@ -101,16 +103,6 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
         return ApiResponse::success([
             'payment_request' => new SupplyOrderRequestResource($supplyOrderRequest->load($this->relations())),
         ]);
-    }
-
-    public function approve(SupplyOrderRequest $supplyOrderRequest): JsonResponse
-    {
-        $request = (new ApproveSupplyOrderPaymentRequestAction)->execute(
-            $supplyOrderRequest,
-            auth('admin-api')->id(),
-        );
-
-        return $this->respond($request);
     }
 
     public function reject(RejectSupplyOrderPaymentRequestRequest $request, SupplyOrderRequest $supplyOrderRequest): JsonResponse

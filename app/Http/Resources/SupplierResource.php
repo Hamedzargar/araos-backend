@@ -52,7 +52,7 @@ class SupplierResource extends JsonResource
                 ] : null;
             }),
             'approval_request' => $this->whenLoaded('approvalRequests', function () {
-                $request = $this->approvalRequests->first();
+                $request = $this->approvalRequests->sortByDesc('id')->first();
 
                 return $request ? new ApprovalRequestResource($request) : null;
             }),
@@ -76,6 +76,7 @@ class SupplierResource extends JsonResource
                     'kind' => $document->kind,
                     'media_id' => $document->media_id,
                     'file_name' => $document->file_name,
+                    'url' => $document->media?->getUrl(),
                 ]);
             }),
 

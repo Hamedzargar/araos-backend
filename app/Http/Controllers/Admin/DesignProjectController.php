@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Design\CreateDesignSnapshotAction;
 use App\Actions\Design\SyncDesignProjectAction;
 use App\Actions\Media\AttachMediaAction;
 use App\Enums\DesignProjectStatus;
@@ -100,6 +101,7 @@ class DesignProjectController extends Controller
         }
 
         (new SyncDesignProjectAction)->execute($project);
+        (new CreateDesignSnapshotAction)->execute($project->invoiceItem, auth('admin-api')->id());
 
         return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
     }
@@ -108,9 +110,7 @@ class DesignProjectController extends Controller
     {
         abort_unless(in_array($part, DesignProject::PARTS, true), 404);
 
-        if ($part === 'bom_review') {
-            $project->update(['bom_approved_at' => $project->bom_approved_at ?? now()]);
-        } elseif ($part === 'final_brief') {
+        if ($part === 'final_brief') {
             $brief = $project->finalBrief()->firstOrCreate([]);
             $brief->update(['approved_at' => $brief->approved_at ?? now()]);
         } elseif ($project->isRowPart($part)) {
@@ -129,6 +129,7 @@ class DesignProjectController extends Controller
         }
 
         (new SyncDesignProjectAction)->execute($project);
+        (new CreateDesignSnapshotAction)->execute($project->invoiceItem, auth('admin-api')->id());
 
         return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
     }
@@ -149,6 +150,7 @@ class DesignProjectController extends Controller
         }
 
         (new SyncDesignProjectAction)->execute($project);
+        (new CreateDesignSnapshotAction)->execute($project->invoiceItem, auth('admin-api')->id());
 
         return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
     }

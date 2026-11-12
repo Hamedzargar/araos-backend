@@ -1,5 +1,7 @@
 # Coupons — API contract
 
+Flow: `docs/flows/17-coupons.md`.
+
 Base path: `/admin` · auth: Sanctum `admin-api` Bearer token.
 
 All monetary values use the same unit as `invoices.total` (Toman). The UI may
@@ -333,6 +335,12 @@ the seasonal available budget. Response: `{ "data": { "coupon": { ... } } }`.
 - The budget must still be active.
 - `customer_id` is optional; it defaults to the invoice customer.
 - The same invoice may receive multiple coupons.
+- This path creates a `paid` coupon payment; `invoices.total` is unchanged.
+
+> **Checkout:** coupons can also be applied at checkout by sending
+> `coupon_codes: ["CP-1"]` on `POST /admin/pre-invoices` (or the preview). That
+> path applies the discount after tax and reduces `invoices.total`; creation
+> marks the coupons `used` and links them to the invoice.
 
 Response: `{ "data": { "coupon": { ... } } }` with `status = "used"`.
 

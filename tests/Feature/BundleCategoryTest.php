@@ -40,8 +40,8 @@ class BundleCategoryTest extends TestCase
             'parent_id' => null,
         ])
             ->assertOk()
-            ->assertJsonPath('category.id', $category->id)
-            ->assertJsonPath('category.name', 'پکیج‌های بسته‌بندی');
+            ->assertJsonPath('data.id', $category->id)
+            ->assertJsonPath('data.name', 'پکیج‌های بسته‌بندی');
 
         $this->assertDatabaseHas('bundle_categories', [
             'id' => $category->id,
@@ -57,7 +57,7 @@ class BundleCategoryTest extends TestCase
 
         $category = BundleCategory::create(['name' => 'موقت', 'slug' => 'temp']);
 
-        $this->deleteJson("/admin/bundle-categories/{$category->id}")->assertOk();
+        $this->deleteJson("/admin/bundle-categories/{$category->id}")->assertNoContent();
 
         $this->assertDatabaseMissing('bundle_categories', ['id' => $category->id]);
     }

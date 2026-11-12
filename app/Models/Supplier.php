@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Spatie\MediaLibrary\HasMedia;
+use Spatie\MediaLibrary\InteractsWithMedia;
 
 #[Fillable([
     'name',
@@ -47,10 +49,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'vat_status',
     'department_id',
     'created_by',
+    'rating',
 ])]
-class Supplier extends Model implements Approvable
+class Supplier extends Model implements Approvable, HasMedia
 {
-    use HasApproval, HasAuditLog, HasFactory;
+    use HasApproval, HasAuditLog, HasFactory, InteractsWithMedia;
 
     protected function casts(): array
     {
@@ -58,7 +61,13 @@ class Supplier extends Model implements Approvable
             'is_active' => 'boolean',
             'address' => 'array',
             'status' => SupplierStatus::class,
+            'rating' => 'decimal:1',
         ];
+    }
+
+    public function registerMediaCollections(): void
+    {
+        $this->addMediaCollection('supplier-documents');
     }
 
     public function approvalContext(): string
@@ -109,11 +118,10 @@ class Supplier extends Model implements Approvable
     }
 
     /**
-     * Placeholder supplier rating (4.2 – 4.9). A real rating engine is planned;
-     * for now a stable-per-instance random value is returned.
+     * Stable supplier rating (4.2 – 4.9). Falls back to 4.5 when unset.
      */
     public function rating(): float
     {
-        return random_int(42, 49) / 10;
+        return (float) ($this->rating ?? 4.5);
     }
 }

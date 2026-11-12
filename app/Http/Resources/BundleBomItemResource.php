@@ -63,7 +63,7 @@ class BundleBomItemResource extends JsonResource
             'name' => $product->displayName(),
             'slug' => $product->slug,
             'product_type' => $product->product_type->value,
-            'is_customizable' => $product->is_customizable,
+            'is_brandable' => $product->is_brandable,
             'category' => $product->resolvedCategory()
                 ? new CategoryResource($product->resolvedCategory())
                 : null,

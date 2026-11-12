@@ -32,7 +32,6 @@ class UpdateBundleAction
         'unit_packing_time_min',
         'price',
         'price_computed_at',
-        'category_id',
         'bundle_category_id',
     ];
 
@@ -90,7 +89,7 @@ class UpdateBundleAction
                 );
             }
 
-            return $bundle->load(['category', 'tags', 'badges', 'bomItems', 'brandings']);
+            return $bundle->load(['bundleCategory', 'tags', 'badges', 'bomItems', 'brandings']);
         });
     }
 }

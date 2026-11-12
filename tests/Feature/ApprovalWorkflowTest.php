@@ -128,10 +128,39 @@ class ApprovalWorkflowTest extends TestCase
 
         $this->postJson('/admin/suppliers', $this->wizardPayload())
             ->assertCreated()
-            ->assertJsonPath('supplier.status', 'pending_approval')
-            ->assertJsonPath('supplier.approval_request.status', 'pending')
-            ->assertJsonCount(3, 'supplier.approval_request.steps')
-            ->assertJsonPath('supplier.approval_request.steps.0.step_order', 1);
+            ->assertJsonPath('data.status', 'pending_approval')
+            ->assertJsonPath('data.approval_request.status', 'pending')
+            ->assertJsonCount(3, 'data.approval_request.steps')
+            ->assertJsonPath('data.approval_request.steps.0.step_order', 1);
+    }
+
+    public function test_updating_supplier_resets_approval_request(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
+
+        $supplier = Supplier::firstOrFail();
+        $request = ApprovalRequest::firstOrFail();
+
+        $decisions = $request->steps()->get()->map(fn ($step) => [
+            'step_id' => $step->id,
+            'action' => 'approve',
+        ])->all();
+
+        $this->postJson("/admin/approval-requests/{$request->id}/decide", [
+            'decisions' => $decisions,
+        ])->assertOk();
+
+        $this->assertSame(SupplierStatus::Approved->value, $supplier->fresh()->status->value);
+
+        $this->putJson("/admin/suppliers/{$supplier->id}", $this->wizardPayload([
+            'name' => 'تأمین‌کننده ویرایش‌شده',
+        ]))->assertOk();
+
+        $this->assertSame(SupplierStatus::PendingApproval->value, $supplier->fresh()->status->value);
+        $this->assertSame(ApprovalRequestStatus::Pending->value, $request->fresh()->status->value);
+        $this->assertSame(0, $request->steps()->where('status', 'approved')->count());
     }
 
     public function test_approval_requests_index_returns_list_with_department(): void

@@ -23,6 +23,7 @@ class ReSourceSupplyOrderAction
         $order->update([
             'supplier_id' => $data['supplier_id'],
             'expected_date' => $data['expected_date'] ?? null,
+            'promised_delivery_date' => null,
             'status' => SupplyOrderStatus::Ordered->value,
             'supplier_accepted_at' => null,
             'warehouse_status' => null,

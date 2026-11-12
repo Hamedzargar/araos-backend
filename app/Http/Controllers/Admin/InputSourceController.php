@@ -10,7 +10,6 @@ use App\Models\InputSource;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 
 class InputSourceController extends Controller
 {
@@ -22,15 +21,20 @@ class InputSourceController extends Controller
 
         return ApiResponse::success(
             InputSourceResource::collection($sources),
-            ApiResponse::paginationMeta($sources)
+            ApiResponse::paginationMeta($sources),
         );
+    }
+
+    public function show(InputSource $inputSource): JsonResponse
+    {
+        return ApiResponse::success(new InputSourceResource($inputSource));
     }
 
     public function store(StoreInputSourceRequest $request): JsonResponse
     {
         $source = InputSource::create($request->validated());
 
-        return ApiResponse::success(new InputSourceResource($source));
+        return ApiResponse::success(new InputSourceResource($source), [], 201);
     }
 
     public function update(UpdateInputSourceRequest $request, InputSource $inputSource): JsonResponse
@@ -40,10 +44,18 @@ class InputSourceController extends Controller
         return ApiResponse::success(new InputSourceResource($inputSource->fresh()));
     }
 
-    public function destroy(InputSource $inputSource): Response
+    public function destroy(InputSource $inputSource): JsonResponse
     {
+        $leads = $inputSource->leads()->count();
+
+        if ($leads > 0) {
+            return ApiResponse::error('resource_in_use', 'Input source is in use.', [
+                'usage' => ['leads' => $leads],
+            ], 409);
+        }
+
         $inputSource->delete();
 
-        return response()->noContent();
+        return response()->json(null, 204);
     }
 }

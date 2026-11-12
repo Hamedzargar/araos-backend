@@ -7,13 +7,13 @@ use App\Actions\Supply\ApproveSupplyOrderRequestAction;
 use App\Actions\Supply\CreateSupplyOrderAction;
 use App\Actions\Supply\CreateSupplyOrderPaymentRequestAction;
 use App\Actions\Supply\DelaySupplyOrderAction;
-use App\Actions\Supply\RecordSupplyOrderDeliveryAction;
 use App\Actions\Supply\RecordSupplyOrderPaymentAction;
 use App\Actions\Supply\RecordWarehouseApprovalAction;
 use App\Actions\Supply\RejectSupplyOrderRequestAction;
 use App\Actions\Supply\RejectSupplyOrderStageAction;
 use App\Actions\Supply\ReSourceSupplyOrderAction;
 use App\Actions\Supply\SetSupplyOrderFinanceRequirementAction;
+use App\Actions\Supply\SetSupplyOrderPromisedDeliveryDateAction;
 use App\Actions\Supply\SplitSupplyOrderAction;
 use App\Actions\Supply\SubmitSupplyOrderRequestAction;
 use App\Actions\Supply\UpdateSupplyOrderPaymentRequestReceiptAction;
@@ -24,10 +24,10 @@ use App\Http\Requests\Production\ApproveSupplyComponentDesignRequest;
 use App\Http\Requests\Production\ApproveSupplyComponentRequest;
 use App\Http\Requests\Production\DecideSupplyOrderIssueRequest;
 use App\Http\Requests\Production\DelaySupplyOrderRequest;
-use App\Http\Requests\Production\DeliverSupplyOrderRequest;
 use App\Http\Requests\Production\RecordSupplyOrderPaymentRequest;
 use App\Http\Requests\Production\RejectSupplyOrderRequestRequest;
 use App\Http\Requests\Production\RejectSupplyOrderStageRequest;
+use App\Http\Requests\Production\SetSupplyOrderDeliveryDateRequest;
 use App\Http\Requests\Production\StoreSupplyOrderRequest;
 use App\Http\Requests\Production\SubmitSupplyOrderRequestRequest;
 use App\Http\Requests\Production\UpdateSupplyOrderRequest;
@@ -43,6 +43,7 @@ use App\Models\SupplyOrder;
 use App\Models\SupplyOrderRequest;
 use App\Models\Warehouse;
 use App\Support\ApiResponse;
+use App\Support\SupplyOrderWorkflow;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -59,6 +60,23 @@ class SupplyOrderController extends Controller
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', $request->integer('supplier_id')))
             ->when($request->filled('warehouse_id'), fn ($q) => $q->where('warehouse_id', $request->integer('warehouse_id')))
             ->when($request->filled('invoice_id'), fn ($q) => $q->where('invoice_id', $request->integer('invoice_id')))
+            ->when($request->filled('stage'), function ($q) use ($request) {
+                $stage = $request->input('stage');
+                $stageStatus = $request->input('stage_status');
+
+                $q->whereHas('stages', function ($s) use ($stage, $stageStatus) {
+                    $s->where('key', $stage);
+
+                    if ($stageStatus !== null) {
+                        $s->where('status', $stageStatus);
+                    } else {
+                        $s->where('status', '!=', SupplyOrderStageStatus::Done->value);
+                    }
+                });
+            })
+            ->when($request->boolean('awaiting_warehouse_approval'), fn ($q) => $q
+                ->whereNotNull('promised_delivery_date')
+                ->whereNull('warehouse_status'))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
@@ -82,6 +100,10 @@ class SupplyOrderController extends Controller
             'in_progress' => SupplyOrder::whereHas('stages', $buying(SupplyOrderStageStatus::InProgress->value))->count(),
             'awaiting_supplier' => SupplyOrder::whereHas('stages', $buying(SupplyOrderStageStatus::Done->value))
                 ->whereDoesntHave('stages', $settled)
+                ->count(),
+            'awaiting_warehouse_approval' => SupplyOrder::query()
+                ->whereNotNull('promised_delivery_date')
+                ->whereNull('warehouse_status')
                 ->count(),
             'completed' => SupplyOrder::whereHas('stages', $settled)->count(),
         ];
@@ -148,6 +170,14 @@ class SupplyOrderController extends Controller
         $data = $request->validated();
         $status = SupplyOrderStageStatus::from($data['status']);
 
+        $workflow = new SupplyOrderWorkflow;
+        $workflow->assertCurrent($supplyOrder, $key);
+        $workflow->assertPreviousDone($supplyOrder, $key);
+
+        if ($status === SupplyOrderStageStatus::Done) {
+            $this->assertStageCompletion($supplyOrder, $key);
+        }
+
         $row = $supplyOrder->stages()->firstOrCreate(['key' => $key->value]);
 
         $row->update([
@@ -159,6 +189,59 @@ class SupplyOrderController extends Controller
         ]);
 
         return $this->respond($supplyOrder);
+    }
+
+    protected function assertStageCompletion(SupplyOrder $order, SupplyOrderStageKey $key): void
+    {
+        $workflow = new SupplyOrderWorkflow;
+
+        match ($key) {
+            SupplyOrderStageKey::Buying => $this->assertBuyingComplete($order, $workflow),
+            SupplyOrderStageKey::WarehouseDelivery => $this->assertDeliveryRecorded($order),
+            SupplyOrderStageKey::WarehouseApproval => $this->assertWarehouseApproved($order),
+            SupplyOrderStageKey::InvoiceUpload => $this->assertInvoiceUploaded($order),
+            SupplyOrderStageKey::FinalSettlement => null,
+        };
+    }
+
+    protected function assertBuyingComplete(SupplyOrder $order, SupplyOrderWorkflow $workflow): void
+    {
+        $order->loadMissing('component');
+        $component = $order->component;
+
+        if ($component) {
+            $workflow->assertDesignApproved($order, $component);
+            $workflow->assertFeasibilityApproved($order);
+        }
+
+        $workflow->assertFinanceApproved($order);
+    }
+
+    protected function assertDeliveryRecorded(SupplyOrder $order): void
+    {
+        if ($order->promised_delivery_date === null) {
+            throw ValidationException::withMessages([
+                'stage' => 'ابتدا باید تاریخ تحویل توسط تامین‌کننده اعلام شود.',
+            ]);
+        }
+    }
+
+    protected function assertWarehouseApproved(SupplyOrder $order): void
+    {
+        if ($order->warehouse_status === null) {
+            throw ValidationException::withMessages([
+                'stage' => 'ابتدا تایید انبار باید ثبت شود.',
+            ]);
+        }
+    }
+
+    protected function assertInvoiceUploaded(SupplyOrder $order): void
+    {
+        if ($order->invoice_media_id === null) {
+            throw ValidationException::withMessages([
+                'stage' => 'ابتدا فاکتور خرید باید بارگذاری شود.',
+            ]);
+        }
     }
 
     /**
@@ -173,6 +256,8 @@ class SupplyOrderController extends Controller
 
     public function setFinanceRequirement(SetSupplyOrderFinanceRequirementRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        (new SupplyOrderWorkflow)->assertFeasibilityApproved($supplyOrder);
+
         $order = (new SetSupplyOrderFinanceRequirementAction)->execute(
             $supplyOrder,
             (bool) $request->validated()['requires_finance_approval'],
@@ -184,6 +269,8 @@ class SupplyOrderController extends Controller
 
     public function createPaymentRequest(StoreSupplyOrderPaymentRequestRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        (new SupplyOrderWorkflow)->assertFeasibilityApproved($supplyOrder);
+
         $paymentRequest = (new CreateSupplyOrderPaymentRequestAction)->execute(
             $supplyOrder,
             $request->validated(),
@@ -261,6 +348,8 @@ class SupplyOrderController extends Controller
      */
     public function recordPayment(RecordSupplyOrderPaymentRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        (new SupplyOrderWorkflow)->assertFinanceApproved($supplyOrder);
+
         (new RecordSupplyOrderPaymentAction)->execute($supplyOrder, $request->validated(), auth('admin-api')->id());
 
         return $this->respond($supplyOrder);
@@ -287,9 +376,14 @@ class SupplyOrderController extends Controller
         return $this->respond($supplyOrder);
     }
 
-    public function deliver(DeliverSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
+    /**
+     * The supplier announces the date it will deliver on (warehouse readiness).
+     */
+    public function setDeliveryDate(SetSupplyOrderDeliveryDateRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
-        (new RecordSupplyOrderDeliveryAction)->execute($supplyOrder, $request->validated(), auth('admin-api')->id());
+        (new SupplyOrderWorkflow)->assertBuyingComplete($supplyOrder);
+
+        (new SetSupplyOrderPromisedDeliveryDateAction)->execute($supplyOrder, $request->validated(), auth('admin-api')->id());
 
         return $this->respond($supplyOrder);
     }
@@ -309,6 +403,14 @@ class SupplyOrderController extends Controller
      */
     public function warehouseApprove(WarehouseApproveSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        (new SupplyOrderWorkflow)->assertBuyingComplete($supplyOrder);
+
+        if ($supplyOrder->promised_delivery_date === null) {
+            throw ValidationException::withMessages([
+                'promised_delivery_date' => 'ابتدا تاریخ تحویل توسط تامین‌کننده اعلام شود.',
+            ]);
+        }
+
         (new RecordWarehouseApprovalAction)->execute($supplyOrder, $request->validated(), auth('admin-api')->id());
 
         return $this->respond($supplyOrder);
@@ -336,6 +438,7 @@ class SupplyOrderController extends Controller
     public function approveDesign(ApproveSupplyComponentDesignRequest $request, SupplyOrder $supplyOrder, InvoiceItemComponent $component): JsonResponse
     {
         $this->assertComponentBelongs($supplyOrder, $component);
+        (new SupplyOrderWorkflow)->assertDesignApproved($supplyOrder, $component);
 
         $data = $request->validated();
         $approved = (bool) $data['approved'];
@@ -348,6 +451,15 @@ class SupplyOrderController extends Controller
             'rejection_context' => $approved ? null : 'supply_order_design',
         ]);
 
+        $part = $supplyOrder->designSnapshot?->parts()
+            ->where('component_id', $component->id)
+            ->first();
+
+        $part?->update([
+            'supplier_approved_at' => $approved ? now() : null,
+            'supplier_rejected_at' => $approved ? null : now(),
+        ]);
+
         return $this->respond($supplyOrder);
     }
 
@@ -357,6 +469,7 @@ class SupplyOrderController extends Controller
     public function approve(ApproveSupplyComponentRequest $request, SupplyOrder $supplyOrder, InvoiceItemComponent $component): JsonResponse
     {
         $this->assertComponentBelongs($supplyOrder, $component);
+        (new SupplyOrderWorkflow)->assertSupplierDesignApproved($supplyOrder, $component);
 
         $data = $request->validated();
         $approved = (bool) $data['approved'];
@@ -410,10 +523,10 @@ class SupplyOrderController extends Controller
     protected function relations(): array
     {
         return [
-            'supplier', 'warehouse', 'stages', 'invoiceMedia',
+            'supplier', 'warehouse', 'stages', 'invoiceMedia', 'designSnapshot.parts',
             'component.product.parent', 'component.product.category', 'component.product.parent.category',
             'component.product.unitOfMeasure', 'component.substitutedProduct', 'component.invoiceItem.invoice',
-            'latestRequest.invoiceMedia', 'latestRequest.paymentOrders', 'requests.invoiceMedia', 'paymentOrders', 'payments', 'rejections', 'deliveries', 'delays', 'scraps.product', 'financeApprover', 'financeRequirementSetter',
+            'latestRequest.invoiceMedia', 'latestRequest.paymentOrders', 'requests.invoiceMedia', 'paymentOrders', 'payments', 'rejections', 'delays', 'scraps.product', 'financeApprover', 'financeRequirementSetter',
         ];
     }
 }

@@ -3,13 +3,12 @@
 namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderRequestStatus;
-use App\Enums\SupplyOrderStageKey;
-use App\Enums\SupplyOrderStageStatus;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderRequest;
 
 /**
- * Finance approves a supplier request. The `buying` stage is completed.
+ * Finance approves a supplier request. The `buying` stage is completed and the
+ * order is marked finance-approved.
  */
 class ApproveSupplyOrderRequestAction
 {
@@ -21,12 +20,7 @@ class ApproveSupplyOrderRequestAction
             'approved_at' => now(),
         ]);
 
-        $order->stages()
-            ->where('key', SupplyOrderStageKey::Buying->value)
-            ->update([
-                'status' => SupplyOrderStageStatus::Done->value,
-                'completed_at' => now(),
-            ]);
+        (new MarkSupplyOrderFinanceApprovedAction)->execute($order, $adminId);
 
         return $order->fresh();
     }

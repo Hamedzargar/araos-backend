@@ -205,8 +205,18 @@ return new class extends Migration
             $table->string('first_name');
             $table->string('last_name');
             $table->string('email')->unique();
+            $table->string('phone')->nullable();
             $table->boolean('is_active')->default(true);
             $table->string('password');
+            $table->timestamps();
+        });
+
+        Schema::create('departments', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('slug')->unique();
+            $table->text('description')->nullable();
+            $table->boolean('is_active')->default(true);
             $table->timestamps();
         });
 
@@ -236,6 +246,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('media');
+        Schema::dropIfExists('departments');
         Schema::dropIfExists('admins');
 
         $tableNames = config('permission.table_names');

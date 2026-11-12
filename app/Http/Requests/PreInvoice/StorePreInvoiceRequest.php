@@ -4,12 +4,9 @@ namespace App\Http\Requests\PreInvoice;
 
 use App\Enums\DeliveryMethod;
 use App\Enums\DeliveryMode;
-use App\Enums\PaymentMethod;
-use App\Enums\PaymentMode;
 use App\Enums\SaleMethod;
 use App\Http\Requests\PreInvoice\Concerns\ValidatesPreInvoiceSelections;
 use App\Rules\JalaliDate;
-use App\Support\BankAccount;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -32,23 +29,12 @@ class StorePreInvoiceRequest extends FormRequest
             'delivery_mode' => ['required', Rule::enum(DeliveryMode::class)],
 
             'sale_method' => ['required', Rule::enum(SaleMethod::class)],
-            'payment_mode' => ['required', Rule::enum(PaymentMode::class)],
+            'coupon_codes' => ['nullable', 'array'],
+            'coupon_codes.*' => ['string', 'max:100'],
+            'wallet_amount' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string'],
 
             'items.*.delivery_date' => ['nullable', new JalaliDate],
-
-            'payments' => ['required', 'array', 'size:1'],
-            'payments.*.method' => ['required', Rule::in([PaymentMethod::Cash->value, PaymentMethod::BankTransfer->value, PaymentMethod::Check->value])],
-            'payments.*.amount' => ['nullable', 'numeric', 'min:1', 'required_if:payment_mode,advance'],
-            'payments.*.due_date' => ['nullable', new JalaliDate],
-            'payments.*.payment_date' => ['nullable', new JalaliDate],
-            'payments.*.check_number' => ['nullable', 'string', 'max:50'],
-            'payments.*.check_due_date' => ['nullable', new JalaliDate],
-            'payments.*.bank_name' => ['nullable', 'string', 'max:255'],
-            'payments.*.bank_account_id' => ['nullable', 'string', Rule::in(BankAccount::ids())],
-            'payments.*.transfer_reference' => ['nullable', 'string', 'max:255'],
-            'payments.*.receipt_media_id' => ['required', 'integer', 'exists:media,id'],
-            'payments.*.notes' => ['nullable', 'string'],
         ]);
     }
 }

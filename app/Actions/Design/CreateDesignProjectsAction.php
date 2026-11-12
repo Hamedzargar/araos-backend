@@ -2,6 +2,7 @@
 
 namespace App\Actions\Design;
 
+use App\Enums\DesignControlStatus;
 use App\Models\Bundle;
 use App\Models\DesignProject;
 use App\Models\Invoice;
@@ -28,6 +29,19 @@ class CreateDesignProjectsAction
             if ($brief->snapshots === null && $item->bundle) {
                 $brief->update(['snapshots' => $this->briefSnapshot($item->bundle)]);
             }
+
+            $needsDesign = $item->components()
+                ->where(function ($query) {
+                    $query->where('design_control_status', DesignControlStatus::Substituted->value)
+                        ->orWhere('is_custom_print', true);
+                })
+                ->exists();
+
+            if (! $needsDesign && $brief->approved_at === null) {
+                $brief->update(['approved_at' => now()]);
+            }
+
+            (new CreateDesignSnapshotAction)->execute($item);
         }
     }
 

@@ -20,6 +20,7 @@ class ColorSeeder extends Seeder
             ['name' => 'نارنجی', 'hex' => '#FF7A00'],
             ['name' => 'بنفش', 'hex' => '#7A00FF'],
             ['name' => 'صورتی', 'hex' => '#FF69B4'],
+            ['name' => 'چند رنگ', 'hex' => '#FFFFFF'],
         ];
 
         foreach ($colors as $color) {

@@ -22,11 +22,15 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'warehouse_id',
     'invoice_id',
     'invoice_item_component_id',
+    'design_snapshot_id',
     'status',
     'ordered_at',
     'delivered_at',
     'supplier_accepted_at',
     'expected_date',
+    'promised_delivery_date',
+    'deliverer_name',
+    'delivery_description',
     'is_overdue',
     'warehouse_status',
     'requires_finance_approval',
@@ -64,6 +68,7 @@ class SupplyOrder extends Model
         'delivered_at' => JalaliDateTime::class,
         'supplier_accepted_at' => JalaliDateTime::class,
         'expected_date' => JalaliDate::class,
+        'promised_delivery_date' => JalaliDate::class,
         'is_overdue' => 'boolean',
         'warehouse_status' => SupplyOrderWarehouseStatus::class,
         'requires_finance_approval' => 'boolean',
@@ -125,6 +130,11 @@ class SupplyOrder extends Model
         return $this->belongsTo(InvoiceItemComponent::class, 'invoice_item_component_id');
     }
 
+    public function designSnapshot(): BelongsTo
+    {
+        return $this->belongsTo(DesignSnapshot::class);
+    }
+
     public function stages(): HasMany
     {
         return $this->hasMany(SupplyOrderStage::class)->orderBy('id');
@@ -163,11 +173,6 @@ class SupplyOrder extends Model
     public function rejections(): HasMany
     {
         return $this->hasMany(SupplyOrderRejection::class)->orderByDesc('id');
-    }
-
-    public function deliveries(): HasMany
-    {
-        return $this->hasMany(SupplyOrderDelivery::class)->orderByDesc('id');
     }
 
     public function delays(): HasMany

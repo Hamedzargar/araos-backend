@@ -101,7 +101,7 @@ class CrmSettingsTest extends TestCase
             'name' => 'اینستاگرام',
             'description' => 'شبکه اجتماعی',
             'is_active' => true,
-        ])->assertOk()->assertJsonPath('data.name', 'اینستاگرام');
+        ])->assertCreated()->assertJsonPath('data.name', 'اینستاگرام');
 
         $source = InputSource::firstOrFail();
 

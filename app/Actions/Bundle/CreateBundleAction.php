@@ -30,7 +30,6 @@ class CreateBundleAction
         'unit_packing_time_min',
         'price',
         'price_computed_at',
-        'category_id',
         'bundle_category_id',
     ];
 
@@ -84,7 +83,7 @@ class CreateBundleAction
             // Every product in the bundle gets a supply inquiry (supplier_assignment).
             (new GenerateBundleInquiriesAction)->execute($bundle);
 
-            return $bundle->load(['category', 'tags', 'badges', 'bomItems', 'brandings']);
+            return $bundle->load(['bundleCategory', 'tags', 'badges', 'bomItems', 'brandings']);
         });
     }
 }

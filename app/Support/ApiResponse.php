@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -12,7 +13,7 @@ use Illuminate\Http\JsonResponse;
  */
 class ApiResponse
 {
-    public static function success(mixed $data = null, array $meta = []): JsonResponse
+    public static function success(mixed $data = null, array $meta = [], int $status = 200): JsonResponse
     {
         $payload = ['data' => $data];
 
@@ -20,7 +21,7 @@ class ApiResponse
             $payload['meta'] = $meta;
         }
 
-        return response()->json($payload);
+        return response()->json($payload, $status);
     }
 
     public static function error(string $code, string $message, array $details = [], int $status = 400): JsonResponse
@@ -37,7 +38,7 @@ class ApiResponse
     /**
      * Build pagination meta from a LengthAwarePaginator.
      */
-    public static function paginationMeta(\Illuminate\Contracts\Pagination\LengthAwarePaginator $paginator): array
+    public static function paginationMeta(LengthAwarePaginator $paginator): array
     {
         return [
             'current_page' => $paginator->currentPage(),

@@ -48,6 +48,42 @@ class LeadTimeCalculator
     }
 
     /**
+     * Products in the bundle that cannot be scheduled, with the reason.
+     *
+     * Reasons:
+     * - `no_supplier`  no primary supplier (or inquiries disabled)
+     * - `no_quote`     the primary supplier has no quote
+     * - `no_lead_time` the quote has no tier for the requested timing
+     * - `capacity`     no tier covers the required quantity
+     *
+     * @return array<int, array{product: Product, reason: string, required: float, max: float|null}>
+     */
+    public function unavailableProducts(
+        Bundle $bundle,
+        float $orderQuantity,
+        DeliveryTiming $timing,
+        BundleSelectionResolver $resolver,
+    ): array {
+        $unavailable = [];
+
+        foreach ($resolver->lines($bundle) as $line) {
+            $requiredQuantity = $orderQuantity * $line['quantity'];
+            $result = $this->productLeadTimeResult($line['product'], $requiredQuantity, $timing);
+
+            if ($result['days'] === null) {
+                $unavailable[] = [
+                    'product' => $line['product'],
+                    'reason' => $result['reason'],
+                    'required' => $requiredQuantity,
+                    'max' => $result['max'],
+                ];
+            }
+        }
+
+        return $unavailable;
+    }
+
+    /**
      * Earliest allowed delivery date (today + max lead time).
      */
     public function earliestDate(
@@ -74,16 +110,26 @@ class LeadTimeCalculator
      */
     protected function productLeadTime(Product $product, float $requiredQuantity, DeliveryTiming $timing): ?int
     {
+        return $this->productLeadTimeResult($product, $requiredQuantity, $timing)['days'];
+    }
+
+    /**
+     * Lead time plus the reason when the product cannot be scheduled.
+     *
+     * @return array{days: int|null, reason: string|null, max: float|null}
+     */
+    protected function productLeadTimeResult(Product $product, float $requiredQuantity, DeliveryTiming $timing): array
+    {
         $primary = $product->primarySupplier()->first();
 
         if (! $primary || ! $primary->pivot->inquiries_enabled) {
-            return null;
+            return ['days' => null, 'reason' => 'no_supplier', 'max' => null];
         }
 
         $quote = $product->latestQuotes()->firstWhere('supplier_id', $primary->getKey());
 
         if (! $quote) {
-            return null;
+            return ['days' => null, 'reason' => 'no_quote', 'max' => null];
         }
 
         $column = $timing === DeliveryTiming::Vip ? 'vip_days' : 'normal_days';
@@ -92,7 +138,7 @@ class LeadTimeCalculator
             ->filter(fn (SupplierQuoteLeadTime $leadTime) => $leadTime->{$column} !== null);
 
         if ($tiers->isEmpty()) {
-            return null;
+            return ['days' => null, 'reason' => 'no_lead_time', 'max' => null];
         }
 
         $unlimited = $tiers->first(fn (SupplierQuoteLeadTime $leadTime) => $leadTime->max_quantity === null);
@@ -106,14 +152,15 @@ class LeadTimeCalculator
         );
 
         if ($matching) {
-            return (int) $matching->{$column};
+            return ['days' => (int) $matching->{$column}, 'reason' => null, 'max' => null];
         }
 
         if ($unlimited) {
-            return (int) $unlimited->{$column};
+            return ['days' => (int) $unlimited->{$column}, 'reason' => null, 'max' => null];
         }
 
-        // No tier covers the requested quantity: the supplier cannot support it.
-        return null;
+        $max = $numeric->isNotEmpty() ? (float) $numeric->last()->max_quantity : null;
+
+        return ['days' => null, 'reason' => 'capacity', 'max' => $max];
     }
 }

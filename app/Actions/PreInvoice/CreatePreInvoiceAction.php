@@ -2,13 +2,16 @@
 
 namespace App\Actions\PreInvoice;
 
+use App\Actions\Coupon\ResolveCouponCodesAction;
+use App\Enums\CouponStatus;
 use App\Enums\DeliveryTiming;
 use App\Enums\DesignControlStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadStage;
 use App\Enums\PaymentMethod;
-use App\Enums\PaymentMode;
 use App\Enums\PaymentRole;
+use App\Enums\PaymentSource;
+use App\Enums\PaymentStatus;
 use App\Enums\SaleMethod;
 use App\Models\Bundle;
 use App\Models\BundleBranding;
@@ -37,18 +40,18 @@ class CreatePreInvoiceAction
         $lead = $this->resolveLead($data['pre_invoice_code']);
 
         $saleMethod = SaleMethod::from($data['sale_method']);
-        $paymentMode = PaymentMode::from($data['payment_mode']);
+        $resolvedCoupons = (new ResolveCouponCodesAction)->execute($data['coupon_codes'] ?? []);
 
-        return DB::transaction(function () use ($data, $lead, $createdBy, $saleMethod, $paymentMode) {
+        return DB::transaction(function () use ($data, $lead, $createdBy, $saleMethod, $resolvedCoupons) {
             $items = $this->buildItems($data['items']);
 
-            $totals = (new PreInvoiceTotalsCalculator)->calculate($items, $saleMethod, $paymentMode);
+            $totals = (new PreInvoiceTotalsCalculator)->calculate($items, $saleMethod, $resolvedCoupons['discount_amount']);
             $itemsSubtotal = $totals['items_subtotal'];
             $vipAmount = $totals['vip_amount'];
             $saleMethodAmount = $totals['sale_method_amount'];
             $taxAmount = $totals['tax_amount'];
+            $discountAmount = $totals['discount_amount'];
             $total = $totals['total'];
-            [$advanceAmount, $remainingAmount] = $this->resolveAdvance($paymentMode, $data['payments'], $total);
 
             $invoice = Invoice::create([
                 'lead_id' => $lead->id,
@@ -60,14 +63,15 @@ class CreatePreInvoiceAction
                 'delivery_address_id' => $data['delivery_address_id'] ?? null,
                 'delivery_mode' => $data['delivery_mode'],
                 'sale_method' => $saleMethod->value,
-                'payment_mode' => $paymentMode->value,
+                'payment_mode' => 'full',
                 'items_subtotal' => $itemsSubtotal,
                 'vip_amount' => $vipAmount,
                 'sale_method_amount' => $saleMethodAmount,
                 'tax_amount' => $taxAmount,
+                'discount_amount' => $discountAmount,
                 'total' => $total,
-                'advance_amount' => $advanceAmount,
-                'remaining_amount' => $remainingAmount,
+                'advance_amount' => 0,
+                'remaining_amount' => 0,
                 'notes' => $data['notes'] ?? null,
                 'created_by' => $createdBy,
                 'issued_at' => now(),
@@ -89,13 +93,44 @@ class CreatePreInvoiceAction
                 }
             }
 
-            $this->createPayments($invoice, $data['payments'], $paymentMode, $total, $advanceAmount, $createdBy);
+            foreach ($resolvedCoupons['coupons'] as $coupon) {
+                $coupon->update([
+                    'status' => CouponStatus::Used->value,
+                    'invoice_id' => $invoice->id,
+                    'customer_id' => $invoice->customer_id,
+                    'used_at' => now(),
+                ]);
+
+                (new RecordInvoicePaymentAction)->execute(
+                    $invoice,
+                    PaymentRole::Settlement,
+                    PaymentMethod::Coupon,
+                    (float) $coupon->amount,
+                    [
+                        'source' => PaymentSource::Coupon->value,
+                        'notes' => "کد تخفیف: {$coupon->code}",
+                    ],
+                    $createdBy,
+                    PaymentStatus::Paid,
+                    now(),
+                );
+            }
+
+            $walletAmount = round((float) ($data['wallet_amount'] ?? 0), 2);
+
+            if ($walletAmount > 0) {
+                (new AddInvoicePaymentAction)->execute(
+                    $invoice,
+                    ['amount' => $walletAmount, 'method' => 'wallet'],
+                    $createdBy,
+                );
+            }
 
             $lead->update(['pre_invoice_created_at' => now()]);
 
             return $invoice->load([
                 'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-                'creator', 'items.bundle', 'items.components.product', 'payments.receipt', 'sla',
+                'creator', 'items.bundle', 'items.components.product', 'payments.receipt', 'sla', 'coupons',
             ]);
         });
     }
@@ -264,7 +299,7 @@ class CreatePreInvoiceAction
                 'is_bom' => true,
                 'check_mode' => $item->check_mode,
                 'is_custom_print' => $isCustomPrint || ($existing['is_custom_print'] ?? false),
-                'is_cloud' => $effective->hasProductFiles() || ($existing['is_cloud'] ?? false),
+                'is_cloud' => $effective->hasFiles() || ($existing['is_cloud'] ?? false),
                 'design_control_status' => $controlStatus,
                 'substituted_product_id' => $substitutedProductId,
                 'box_dimensions' => $isCustomPrint ? $this->boxDimensions($effective) : ($existing['box_dimensions'] ?? null),
@@ -323,7 +358,7 @@ class CreatePreInvoiceAction
      */
     protected function productFileSnapshot(Product $product): array
     {
-        return $product->productFiles()->map(fn ($media) => [
+        return $product->resolvedProductFiles()->map(fn ($media) => [
             'id' => $media->getKey(),
             'file_name' => $media->file_name,
             'url' => $media->getUrl(),
@@ -365,58 +400,5 @@ class CreatePreInvoiceAction
             ->filter(fn ($value) => $value !== null);
 
         return $dimensions->isEmpty() ? null : $dimensions->implode('x');
-    }
-
-    /**
-     * Resolve the pre-payment amount (advance mode) and the remaining balance.
-     * Full mode takes the whole total; advance mode takes the amount the admin
-     * chose (sent by the frontend).
-     *
-     * @param  array<int, array<string, mixed>>  $rows
-     * @return array{0: float, 1: float}
-     */
-    protected function resolveAdvance(PaymentMode $mode, array $rows, float $total): array
-    {
-        if ($mode === PaymentMode::Full) {
-            return [0.0, 0.0];
-        }
-
-        $amount = round((float) ($rows[0]['amount'] ?? 0), 2);
-
-        if ($amount <= 0) {
-            throw ValidationException::withMessages([
-                'payments.0.amount' => 'مبلغ پیش‌پرداخت باید بزرگ‌تر از صفر باشد.',
-            ]);
-        }
-
-        if ($amount > $total) {
-            throw ValidationException::withMessages([
-                'payments.0.amount' => 'مبلغ پیش‌پرداخت نمی‌تواند از جمع کل بیشتر باشد.',
-            ]);
-        }
-
-        return [$amount, round($total - $amount, 2)];
-    }
-
-    /**
-     * Create the order's single payment row. Full mode records the whole total
-     * as a settlement; advance mode records the chosen pre-payment amount.
-     *
-     * @param  array<int, array<string, mixed>>  $rows
-     */
-    protected function createPayments(
-        Invoice $invoice,
-        array $rows,
-        PaymentMode $mode,
-        float $total,
-        float $advanceAmount,
-        ?int $createdBy,
-    ): void {
-        $row = $rows[0];
-        $method = PaymentMethod::from($row['method']);
-        $role = $mode === PaymentMode::Full ? PaymentRole::Settlement : PaymentRole::Advance;
-        $amount = $mode === PaymentMode::Full ? $total : $advanceAmount;
-
-        (new RecordInvoicePaymentAction)->execute($invoice, $role, $method, $amount, $row, $createdBy);
     }
 }

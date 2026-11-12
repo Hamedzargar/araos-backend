@@ -2,6 +2,7 @@
 
 namespace App\Actions\Supply;
 
+use App\Actions\Production\DeliverSupplyOrderAction;
 use App\Actions\Production\ResolveProductionScrapRequestAction;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
@@ -14,8 +15,8 @@ use App\Models\WarehouseStock;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Records the warehouse's receipt of a delivered supply order (Option B: stock
- * is receipted here, not at delivery).
+ * Records the warehouse's actual receipt of a supply order. The supplier only
+ * announced a promised date; stock is receipted here.
  *
  * - accepted: full delivered quantity receipted; stage done.
  * - accepted_with_issues: only the accepted quantity receipted; the missing /
@@ -34,7 +35,13 @@ class RecordWarehouseApprovalAction
         return DB::transaction(function () use ($order, $data, $adminId, $status) {
             $order->loadMissing('component');
             $component = $order->component;
-            $delivered = $component?->delivered_quantity ?? 0;
+            $delivered = (int) ($data['delivered_quantity'] ?? $component?->ordered_quantity ?? 0);
+
+            if ($component) {
+                (new DeliverSupplyOrderAction)->execute($order, [$component->id => $delivered], $adminId);
+                $order->load('component');
+                $component = $order->component;
+            }
 
             $accepted = $status === SupplyOrderWarehouseStatus::Rejected
                 ? 0
@@ -90,6 +97,10 @@ class RecordWarehouseApprovalAction
                     ? now()->addDays((int) config('production.warehouse_buffer_days', 1))
                     : null,
             ]);
+
+            $order->stages()
+                ->where('key', SupplyOrderStageKey::WarehouseDelivery->value)
+                ->update(['status' => SupplyOrderStageStatus::Done->value, 'completed_at' => now()]);
 
             $order->stages()
                 ->where('key', SupplyOrderStageKey::WarehouseApproval->value)

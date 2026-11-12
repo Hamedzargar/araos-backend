@@ -12,9 +12,8 @@ use App\Http\Requests\Bundle\UpdateBundleRequest;
 use App\Http\Resources\BundleResource;
 use App\Http\Resources\ProductOptionResource;
 use App\Models\Bundle;
-use App\Models\BundleBadge;
-use App\Models\BundleTag;
 use App\Models\Product;
+use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -26,9 +25,23 @@ class BundleController extends Controller
         $this->authorize('viewAny', Bundle::class);
 
         $bundles = $this->scopeFor(Bundle::query(), Bundle::class)
-            ->with(['category', 'tags', 'badges'])
+            ->with([
+                'bundleCategory',
+                'tags',
+                'badges',
+                'bomItems.product.parent',
+                'bomItems.product.category',
+                'bomItems.product.unitOfMeasure',
+                'bomItems.product.suppliers',
+                'bomItems.product.latestInquiry',
+                'brandings.product.parent',
+                'brandings.product.category',
+                'brandings.product.unitOfMeasure',
+                'brandings.product.suppliers',
+                'brandings.product.latestInquiry',
+            ])
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
-            ->when($request->filled('category_id'), fn ($q) => $q->where('category_id', $request->category_id))
+            ->when($request->filled('bundle_category_id'), fn ($q) => $q->where('bundle_category_id', $request->bundle_category_id))
             ->when($request->boolean('in_stock_only'), fn ($q) => $q->where('is_sellable', true))
             ->when($request->filled('archived'), fn ($q) => $q->where('is_archived', $request->boolean('archived')))
             ->orderByDesc('id')
@@ -55,10 +68,10 @@ class BundleController extends Controller
             }))
             ->when($request->filled('parent_id'), fn ($q) => $q->where('parent_id', $request->parent_id))
             ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
-            ->when($request->filled('is_customizable'), fn ($q) => $request->boolean('is_customizable')
-                ? $q->customizable()
-                : $q->where('is_customizable', false)
-                    ->whereDoesntHave('parent', fn ($p) => $p->where('is_customizable', true)))
+            ->when($request->filled('is_brandable'), fn ($q) => $request->boolean('is_brandable')
+                ? $q->brandable()
+                : $q->where('is_brandable', false)
+                    ->whereDoesntHave('parent', fn ($p) => $p->where('is_brandable', true)))
             ->orderBy('parent_id')
             ->orderBy('name')
             ->paginate($request->integer('per_page', 25));
@@ -71,24 +84,34 @@ class BundleController extends Controller
         $this->authorize('view', $bundle);
 
         $bundle->load([
-            'category',
+            'bundleCategory',
             'tags',
             'badges',
             'priceHistory',
             'bomItems.product.parent',
+            'bomItems.product.category',
             'bomItems.product.unitOfMeasure',
+            'bomItems.product.suppliers',
+            'bomItems.product.latestInquiry',
             'bomItems.children.product.parent',
+            'bomItems.children.product.category',
             'bomItems.children.product.unitOfMeasure',
+            'bomItems.children.product.suppliers',
+            'bomItems.children.product.latestInquiry',
             'bomItems.children.children.product.parent',
+            'bomItems.children.children.product.category',
             'bomItems.children.children.product.unitOfMeasure',
+            'bomItems.children.children.product.suppliers',
+            'bomItems.children.children.product.latestInquiry',
             'brandings.product.parent',
+            'brandings.product.category',
             'brandings.product.unitOfMeasure',
+            'brandings.product.suppliers',
+            'brandings.product.latestInquiry',
             'brandings.mockup',
         ]);
 
-        return response()->json([
-            'bundle' => new BundleResource($bundle),
-        ]);
+        return ApiResponse::success(new BundleResource($bundle));
     }
 
     public function store(StoreBundleRequest $request): JsonResponse
@@ -97,10 +120,7 @@ class BundleController extends Controller
 
         $bundle = (new CreateBundleAction)->execute($request->validated());
 
-        return response()->json([
-            'message' => 'باندل با موفقیت ایجاد شد',
-            'bundle' => new BundleResource($bundle),
-        ], 201);
+        return ApiResponse::success(new BundleResource($bundle), [], 201);
     }
 
     public function update(UpdateBundleRequest $request, Bundle $bundle): JsonResponse
@@ -109,10 +129,7 @@ class BundleController extends Controller
 
         $bundle = (new UpdateBundleAction)->execute($bundle, $request->validated());
 
-        return response()->json([
-            'message' => 'باندل با موفقیت به‌روزرسانی شد',
-            'bundle' => new BundleResource($bundle),
-        ]);
+        return ApiResponse::success(new BundleResource($bundle));
     }
 
     public function destroy(Bundle $bundle): JsonResponse
@@ -121,7 +138,7 @@ class BundleController extends Controller
 
         (new DeleteBundleAction)->execute($bundle);
 
-        return response()->json(['message' => 'باندل حذف شد']);
+        return response()->json(null, 204);
     }
 
     public function archive(Bundle $bundle, Request $request): JsonResponse
@@ -132,57 +149,6 @@ class BundleController extends Controller
 
         $bundle = (new ArchiveBundleAction)->execute($bundle, $archive);
 
-        return response()->json([
-            'message' => $archive ? 'باندل بایگانی شد' : 'باندل از بایگانی خارج شد',
-            'bundle' => new BundleResource($bundle),
-        ]);
-    }
-
-    // ------------------------------------------------------------------
-    // Bundle Tags & Badges
-    // ------------------------------------------------------------------
-
-    public function attachBundleTag(Bundle $bundle, Request $request): JsonResponse
-    {
-        $this->authorize('manageTags', $bundle);
-
-        $data = $request->validate([
-            'bundle_tag_id' => ['required', 'integer', 'exists:bundle_tags,id'],
-        ]);
-
-        $bundle->tags()->attach($data['bundle_tag_id']);
-
-        return response()->json(['message' => 'برچسب بسته به بسته متصل شد']);
-    }
-
-    public function detachBundleTag(Bundle $bundle, BundleTag $tag): JsonResponse
-    {
-        $this->authorize('manageTags', $bundle);
-
-        $bundle->tags()->detach($tag->id);
-
-        return response()->json(['message' => 'برچسب بسته از بسته جدا شد']);
-    }
-
-    public function attachBundleBadge(Bundle $bundle, Request $request): JsonResponse
-    {
-        $this->authorize('manageBadges', $bundle);
-
-        $data = $request->validate([
-            'bundle_badge_id' => ['required', 'integer', 'exists:bundle_badges,id'],
-        ]);
-
-        $bundle->badges()->attach($data['bundle_badge_id']);
-
-        return response()->json(['message' => 'نشان بسته به بسته متصل شد']);
-    }
-
-    public function detachBundleBadge(Bundle $bundle, BundleBadge $badge): JsonResponse
-    {
-        $this->authorize('manageBadges', $bundle);
-
-        $bundle->badges()->detach($badge->id);
-
-        return response()->json(['message' => 'نشان بسته از بسته جدا شد']);
+        return ApiResponse::success(new BundleResource($bundle));
     }
 }

@@ -17,7 +17,7 @@ use App\Models\Bundle;
 class PreInvoicePricingCalculator
 {
     /**
-     * @return array{unit_price: float, required_moq: int|null, missing_product_ids: array<int, int>}
+     * @return array{unit_price: float, extra_fees_percent: float, extra_fees_amount: float, required_moq: int|null, missing_product_ids: array<int, int>}
      */
     public function calculate(Bundle $bundle, BundleSelectionResolver $resolver): array
     {
@@ -37,11 +37,14 @@ class PreInvoicePricingCalculator
         }
 
         $extraFees = (float) ($bundle->extra_fees ?? 0);
+        $baseUnitPrice = ExchangeRate::dollarToTomanValue($saleTotalDollar) ?? 0.0;
         $withFeesDollar = round($saleTotalDollar * (1 + $extraFees / 100), 2);
         $unitPrice = ExchangeRate::dollarToTomanValue($withFeesDollar) ?? 0.0;
 
         return [
             'unit_price' => round($unitPrice, 2),
+            'extra_fees_percent' => $extraFees,
+            'extra_fees_amount' => round($unitPrice - $baseUnitPrice, 2),
             'required_moq' => $this->requiredMoq($bundle, $resolver),
             'missing_product_ids' => array_values(array_unique($missing)),
         ];

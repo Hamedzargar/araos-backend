@@ -33,13 +33,14 @@ class DesignProjectResource extends JsonResource
             'parts' => $this->parts(),
             'items' => InvoiceItemComponentResource::collection($this->whenLoaded('items')),
             'final_brief' => new DesignFinalBriefResource($this->whenLoaded('finalBrief')),
-            'bom_approved_at' => JalaliDate::toJalaliDateTime($this->bom_approved_at),
             'approved_at' => JalaliDate::toJalaliDateTime($this->approved_at),
         ];
     }
 
     /**
-     * The 5 design parts with progress + status + action (checklist rows).
+     * The 4 design parts with progress + status + action (checklist rows). The
+     * ordered BOM rows are returned separately in `items[]` and shown above the
+     * checklist; design does not approve the overall BOM.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -48,8 +49,7 @@ class DesignProjectResource extends JsonResource
         $project = $this->resource;
 
         return [
-            $this->designOnlyPart('bom_review', 'بررسی BOM', 'کنترل لیست اقلام سفارش‌شده', $project->bom_approved_at !== null),
-            $this->rowPart('mandatory', 'اقلام اجباری', 'بررسی اقلام اجباری و فایل جدید', $project->componentsForPart('mandatory')),
+            $this->rowPart('needs_file', 'اقلام نیازمند فایل', 'به‌روزرسانی اسنپ‌شات فایل اقلام', $project->componentsForPart('needs_file')),
             $this->rowPart('custom_print', 'دیزاین اختصاصی', 'بررسی دیزاین اختصاصی و ابعاد جعبه', $project->componentsForPart('custom_print')),
             $this->rowPart('branding', 'برندینگ', 'بررسی برندینگ و ماکاپ', $project->componentsForPart('branding')),
             $this->designOnlyPart('final_brief', 'بریف اجرایی', 'بررسی و تغییر بریف اجرایی', $this->finalBrief?->approved_at !== null),
@@ -70,6 +70,8 @@ class DesignProjectResource extends JsonResource
             'key' => $key,
             'label' => $label,
             'description' => $description,
+            'applicable' => $status !== DesignPartStatus::NotApplicable,
+            'first_touch' => $rows->contains(fn ($row) => $row->firstTouch() === 'design') ? 'design' : 'supply',
             'progress' => [
                 'approved' => $rows->whereNotNull('approved_at')->count(),
                 'total' => $rows->count(),
@@ -77,12 +79,12 @@ class DesignProjectResource extends JsonResource
             'status' => $status->value,
             'status_label' => $status->label(),
             'action' => $this->partAction($status),
-            'done' => $status === DesignPartStatus::SupplierApproved,
+            'done' => in_array($status, [DesignPartStatus::SupplierApproved, DesignPartStatus::NotApplicable], true),
         ];
     }
 
     /**
-     * A design-only part (no supplier step): BOM check + final brief.
+     * A design-only part (no supplier step): the final brief.
      *
      * @return array<string, mixed>
      */
@@ -94,6 +96,8 @@ class DesignProjectResource extends JsonResource
             'key' => $key,
             'label' => $label,
             'description' => $description,
+            'applicable' => true,
+            'first_touch' => 'design',
             'progress' => ['approved' => $approved ? 1 : 0, 'total' => 1],
             'status' => $status->value,
             'status_label' => $status->label(),
@@ -113,7 +117,7 @@ class DesignProjectResource extends JsonResource
     protected function partStatus(Collection $rows): DesignPartStatus
     {
         if ($rows->isEmpty()) {
-            return DesignPartStatus::NotStarted;
+            return DesignPartStatus::NotApplicable;
         }
 
         $rejected = $rows->contains(fn ($row) => $row->supplier_design_approved === false
@@ -148,9 +152,10 @@ class DesignProjectResource extends JsonResource
     protected function partAction(DesignPartStatus $status): array
     {
         return match ($status) {
-            DesignPartStatus::NotStarted => ['key' => 'review', 'label' => 'بررسی'],
-            DesignPartStatus::DesignApproved, DesignPartStatus::AwaitingSupplier => ['key' => 'details', 'label' => 'جزییات'],
-            DesignPartStatus::SupplierApproved, DesignPartStatus::SupplierRejected => ['key' => 'view', 'label' => 'مشاهده'],
+            DesignPartStatus::NotApplicable => ['key' => 'none', 'label' => '—'],
+            DesignPartStatus::NotStarted => ['key' => 'review', 'label' => '?????'],
+            DesignPartStatus::DesignApproved, DesignPartStatus::AwaitingSupplier => ['key' => 'details', 'label' => '??????'],
+            DesignPartStatus::SupplierApproved, DesignPartStatus::SupplierRejected => ['key' => 'view', 'label' => '??????'],
         };
     }
 }

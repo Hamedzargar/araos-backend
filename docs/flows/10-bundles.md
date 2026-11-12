@@ -1,0 +1,442 @@
+# 10 — Bundles
+
+- Flow ID: `catalog.bundles`
+- Status: draft
+- Audience: Admin frontend
+- Base path: `/admin/bundles`
+- Auth: `auth:admin-api`
+- Permissions: `bundles.view`, `bundles.create`, `bundles.edit`, `bundles.delete`, `bundles.archive`, `bundles.tags.manage`, `bundles.badges.manage`
+
+## Purpose
+
+Bundles are the **sellable packages**. Products are components; a bundle combines product variations into a package that can be sold.
+
+## Rules
+
+- `bundle_type`: `odm | oem`.
+- **ODM** is simple: no `alternative`, no `custom_design`.
+- **OEM** can have `alternative` and/or `custom_design`.
+- BOM products must be variations and **non-brandable**.
+- Brandings must be variations and **brandable**.
+- BOM and branding sets are **disjoint**.
+- `custom_design` is only allowed on products that have files.
+- `check_mode = mandatory` marks the BOM item whose **design file must be re-uploaded by the design team in the supply order** when an alternative is chosen for another item.
+  - Example: A = mandatory, B has alternative C. Customer chooses C → A's design file must be re-uploaded.
+  - Every bundle must have at least one `mandatory` BOM item.
+- The same product can appear in multiple BOM nodes, but avoid it in seed data.
+- Media: `featured_image` + `brief_gallery`; `gallery` is supported but optional.
+- `bundle_badge_ids` is optional (FE does not send it).
+- `short_description`, `long_description`, `unit_packing_time_min` are optional.
+- The FE requires `moq` and `brandings`; the API allows them to be null.
+- `assemble_time` / `extra_fees` belong to the **operation flow** (`PUT /admin/operation/bundles/{bundle}`), not bundle creation.
+- Delete/archive is allowed until the bundle is used in an **invoice** (pre-invoice is okay).
+- Bundles use `bundle_category_id` only; product categories are not used.
+- Inquiries are auto-created on create/edit for every BOM node (any depth), alternative, and branding.
+- `is_sellable` is derived from pricing + operation.
+
+## 1. List bundles
+
+`GET /admin/bundles`
+
+Query:
+
+| Param | Type | Description |
+|---|---|---|
+| `search` | string | Matches bundle name. |
+| `bundle_category_id` | int | Filter by bundle category. |
+| `in_stock_only` | bool | `1` returns sellable bundles. |
+| `archived` | bool | `1` returns archived bundles. |
+| `page` | int | Page number. |
+| `per_page` | int | Page size, default `15`, max `100`. |
+
+Response `200`:
+
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "name": "مهنا",
+      "slug": "mohana",
+      "bundle_type": "odm",
+      "bundle_type_label": "ODM",
+      "is_active": true,
+      "is_archived": false,
+      "is_sellable": true,
+      "minimum_order_quantity": 100,
+      "moq": { "level_one": 100, "level_two": 200, "level_three": 300 },
+      "bundle_category": { "id": 1, "name": "پکیج‌های هدیه", "slug": "gift-packages" },
+      "products_count": 4
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "last_page": 1,
+    "per_page": 15,
+    "total": 1,
+    "from": 1,
+    "to": 1
+  }
+}
+```
+
+## 2. Show a bundle
+
+`GET /admin/bundles/{bundle}`
+
+Response `200`:
+
+```json
+{
+  "data": {
+    "id": 1,
+    "name": "مهنا",
+    "slug": "mohana",
+    "bundle_type": "odm",
+    "short_description": "پکیج هدیه مهنا",
+    "long_description": "پکیج هدیه مهنا با اقلام منتخب",
+    "site_description": "پکیج هدیه مهنا",
+    "sale_description": "پکیج هدیه مهنا",
+    "brief_description": "پکیج مهنا",
+    "moq": { "level_one": 100, "level_two": 200, "level_three": 300 },
+    "minimum_order_quantity": 100,
+    "unit_packing_time_min": 30,
+    "is_active": true,
+    "is_archived": false,
+    "is_sellable": true,
+    "bundle_category": { "id": 1, "name": "پکیج‌های هدیه", "slug": "gift-packages" },
+    "tags": [{ "id": 1, "name": "پرفروش", "slug": "best-seller" }],
+    "badges": [{ "id": 1, "name": "پرفروش", "slug": "best-seller", "color": "#FF7A00", "icon": "fire" }],
+    "bom": [
+      {
+        "id": 1,
+        "product_id": 10,
+        "quantity": 1,
+        "check_mode": "mandatory",
+        "is_changeable": false,
+        "change_type": null,
+        "alternatives": [],
+        "children": []
+      },
+      {
+        "id": 2,
+        "product_id": 11,
+        "quantity": 1,
+        "check_mode": "normal",
+        "is_changeable": true,
+        "change_type": "alternative",
+        "alternatives": [{ "product_id": 12, "quantity": 1 }],
+        "children": []
+      }
+    ],
+    "brandings": [
+      {
+        "id": 1,
+        "product_id": 1,
+        "width": 10,
+        "height": 5,
+        "mockup_media_id": null,
+        "description": "چاپ لوگو"
+      }
+    ],
+    "featured_image": "https://example.test/storage/1/sample.svg",
+    "featured_image_id": 1,
+    "brief_gallery": [{ "id": 2, "url": "https://example.test/storage/2/sample.svg" }],
+    "price": 120000,
+    "supply_price_dollar": 0.43,
+    "sale_price": 180000,
+    "sale_price_dollar": 0.65,
+    "bundle_price": 194400,
+    "bundle_price_dollar": 0.7,
+    "profit_margin": 33.33,
+    "need_sale_review": false,
+    "price_computed_at": "1405/08/17 12:30"
+  }
+}
+```
+
+## 3. Product options for BOM / branding
+
+`GET /admin/bundles/product-options`
+
+Query:
+
+| Param | Type | Description |
+|---|---|---|
+| `search` | string | Matches variation name, SKU, or parent name. |
+| `parent_id` | int | Filter by root product. |
+| `is_active` | bool | Filter by active flag. |
+| `is_brandable` | bool | `0` for BOM, `1` for branding. |
+| `page` | int | Page number. |
+| `per_page` | int | Page size, default `25`, max `100`. |
+
+- BOM selector: `?is_brandable=0`
+- Branding selector: `?is_brandable=1`
+
+Response `200`:
+
+```json
+{
+  "data": [
+    {
+      "id": 10,
+      "name": "جعبه مقوایی - خاکستری",
+      "parent_id": 9,
+      "parent_name": "جعبه مقوایی",
+      "variation_name": "خاکستری",
+      "sku": "ap-9-10",
+      "product_type": "printed",
+      "is_active": true,
+      "is_brandable": false,
+      "can_be_branded": false,
+      "has_files": true,
+      "unit_of_measure": { "id": 1, "name": "تعداد", "symbol": "عدد" },
+      "color": { "id": 3, "name": "خاکستری", "hex": "#808080" }
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "last_page": 1,
+    "per_page": 25,
+    "total": 1,
+    "from": 1,
+    "to": 1
+  }
+}
+```
+
+## 4. Create a bundle
+
+`POST /admin/bundles`
+
+Payload:
+
+```json
+{
+  "name": "مهنا",
+  "slug": "mohana",
+  "bundle_type": "odm",
+  "short_description": "پکیج هدیه مهنا",
+  "long_description": "پکیج هدیه مهنا با اقلام منتخب",
+  "site_description": "پکیج هدیه مهنا",
+  "sale_description": "پکیج هدیه مهنا",
+  "brief_description": "پکیج مهنا",
+  "moq": { "level_one": 100, "level_two": 200, "level_three": 300 },
+  "minimum_order_quantity": 100,
+  "unit_packing_time_min": 30,
+  "bundle_category_id": 1,
+  "bundle_tag_ids": [1, 2],
+  "bundle_badge_ids": [1],
+  "featured_media_id": 1,
+  "gallery_media_ids": [4, 5],
+  "brief_gallery_media_ids": [2, 3],
+  "bom": [
+    {
+      "product_id": 10,
+      "quantity": 1,
+      "check_mode": "mandatory",
+      "is_changeable": false,
+      "change_type": null,
+      "alternatives": null,
+      "children": []
+    },
+    {
+      "product_id": 11,
+      "quantity": 1,
+      "check_mode": "normal",
+      "is_changeable": true,
+      "change_type": "alternative",
+      "alternatives": [{ "product_id": 12, "quantity": 1 }],
+      "children": []
+    }
+  ],
+  "brandings": [
+    {
+      "product_id": 1,
+      "width": 10,
+      "height": 5,
+      "mockup_media_id": null,
+      "description": "چاپ لوگو"
+    }
+  ]
+}
+```
+
+Validation:
+
+| Field | Rules |
+|---|---|
+| `name` | required, string, max 255 |
+| `bundle_type` | required, `odm` or `oem` |
+| `bundle_category_id` | required, exists `bundle_categories.id` |
+| `moq.level_one/two/three` | nullable, integer, min 0 |
+| `minimum_order_quantity` | nullable, integer, min 1 |
+| `bom` | required, array, min 1 |
+| `bom.*.product_id` | required, variation, **non-brandable** |
+| `bom.*.check_mode` | `normal` or `mandatory` |
+| `bom.*.change_type` | `alternative`, `custom_design`, or null |
+| `bom.*.alternatives.*.product_id` | required, variation, **non-brandable** |
+| `bom.*.children.*` | same rules as BOM nodes |
+| `brandings.*.product_id` | required, variation, **brandable** |
+| `brandings.*.width/height` | nullable, numeric, min 0 |
+| `brandings.*.mockup_media_id` | nullable, exists `media.id` |
+
+Business validation:
+- At least one `check_mode = mandatory` in the BOM tree.
+- `custom_design` only when the product has files.
+- ODM cannot use `alternative` or `custom_design`.
+- BOM and branding product sets are disjoint.
+
+Response `201`:
+
+```json
+{ "data": { "id": 1, "name": "مهنا", "slug": "mohana" } }
+```
+
+## 5. Update a bundle
+
+`PUT /admin/bundles/{bundle}`
+
+Payload: same as create, all optional. When `bom` or `brandings` is present, it replaces the set.
+
+Response `200`:
+
+```json
+{ "data": { "id": 1, "name": "مهنا", "slug": "mohana" } }
+```
+
+## 6. Archive a bundle
+
+`POST /admin/bundles/{bundle}/archive`
+
+Payload:
+
+```json
+{ "archive": true }
+```
+
+Response `200`:
+
+```json
+{ "data": { "id": 1, "is_archived": true } }
+```
+
+## 7. Delete a bundle
+
+`DELETE /admin/bundles/{bundle}`
+
+Success: `204 No Content`.
+
+Blocked `409` when the bundle is used in an invoice:
+
+```json
+{
+  "error": {
+    "code": "bundle_in_use",
+    "message": "Bundle is used in an invoice.",
+    "details": { "invoices": 2 }
+  }
+}
+```
+
+## 8. Tags and badges
+
+Tags and badges are set through `bundle_tag_ids` / `bundle_badge_ids` on create/update. The old attach/detach endpoints were removed (unused by FE).
+
+## 9. Operation (separate flow)
+
+`GET /admin/operation/bundles/{bundle}`
+
+`PUT /admin/operation/bundles/{bundle}`
+
+Payload:
+
+```json
+{
+  "assemble_time": 60,
+  "extra_fees": 8,
+  "operation_description": "زمان مونتاژ و درصد هزینه اضافی"
+}
+```
+
+`assemble_time` and `extra_fees` are required for `is_sellable`.
+
+## BOM tree structure
+
+```json
+{
+  "product_id": 10,
+  "quantity": 1,
+  "check_mode": "mandatory",
+  "is_changeable": false,
+  "change_type": null,
+  "alternatives": null,
+  "children": [
+    {
+      "product_id": 11,
+      "quantity": 1,
+      "check_mode": "normal",
+      "is_changeable": true,
+      "change_type": "alternative",
+      "alternatives": [{ "product_id": 12, "quantity": 1 }],
+      "children": []
+    }
+  ]
+}
+```
+
+- `check_mode = mandatory`: design file must be re-uploaded in the supply order when an alternative is chosen for another item.
+- `change_type = alternative`: `alternatives[]` must be present.
+- `change_type = custom_design`: product must have files.
+- `children[]`: recursive BOM nodes.
+
+## Seed data
+
+Five bundles:
+
+| # | Name | Type | MOQ | BOM pattern | Brandings | Category |
+|---|---|---|---|---|---|---|
+| 1 | مهنا | ODM | 100/200/300 | simple | 2 brandable | gift-packages |
+| 2 | چله نشین | ODM | 200/400/600 | simple | 2 brandable | welcome-packages |
+| 3 | آراما | OEM | 50/100/150 | alternative | 2 brandable | custom-packages |
+| 4 | شب آواز | OEM | 150/300/450 | alternative + custom design | 2 brandable | gift-packages |
+| 5 | پکیج ساده | ODM | 25/50/75 | simple | none | custom-packages |
+
+Rules for the seed:
+- Each bundle has at least one `mandatory` BOM item.
+- `custom_design` products have files.
+- BOM/alternatives use non-brandable variations.
+- Brandings use brandable variations.
+- No product repeated in BOM.
+- Media: `featured_image` + `brief_gallery`, no `gallery`.
+
+## Current code gaps
+
+Fixed:
+- `bundles.category_id` removed; bundles use `bundle_category_id` only.
+- `BundleController::index` filters by `bundle_category_id`.
+- `BundleController::index`/`show` load `bundleCategory`.
+- `BundleResource` no longer exposes `category`.
+- `BundleCategory::bundles()` uses `bundle_category_id`.
+- `BundleTag::bundles()` / `BundleBadge::bundles()` use the correct pivots.
+- `ValidatesBundleProducts` enforces:
+  - BOM non-brandable.
+  - `custom_design` requires files.
+  - At least one `mandatory` BOM item.
+  - ODM cannot use `alternative` / `custom_design`.
+  - BOM and branding sets disjoint.
+- `BundleSeeder` rewritten with the 5-bundle matrix.
+- `BundleController` uses the standard `{ data }` envelope.
+
+- `BundleController::index` eager-loads BOM/brandings; `BundlePricingCalculator` uses loaded relations.
+- `DemoCatalogSeeder` follows the BOM/branding rules.
+
+## Confirmed decisions
+
+1. Five bundles total.
+2. ODM is simple; OEM can have alternative/custom design.
+3. MOQ values above.
+4. Fifth bundle name: `پکیج ساده`.
+5. Media: featured + brief, no gallery.
+6. `assemble_time` / `extra_fees` stay in the operation flow.
+7. UoM merged to a single `unit_of_measure_id`.

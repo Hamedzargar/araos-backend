@@ -29,7 +29,7 @@ Reference spec for the production scheduling + warehouse/stock module.
 - **Tier save guard:** `new max_capacity ≥ used_capacity`, else reject.
 - **Order guard:** `required (order_qty × BOM_qty) ≤ available_capacity`, else reject.
   The old "double the largest tier" behaviour is **removed**.
-- **Supply order:** `used_capacity += qty` on create; `used_capacity −= qty` on delivered.
+- **Supply order:** `used_capacity += qty` on create; `used_capacity −= qty` on warehouse receipt.
 
 ## 4. Warehouses & stock
 
@@ -136,7 +136,6 @@ Request `POST /admin/pre-invoices/preview`:
 ```json
 {
   "sale_method": "online",
-  "payment_mode": "advance",
   "items": [ { "bundle_id": 7, "quantity": 100, "delivery_timing": "vip", "selections": { } } ]
 }
 ```
@@ -154,19 +153,22 @@ Per item response:
   "below_moq": false,
   "missing_pricing": false,
   "exceeds_capacity": false,
-  "capacity_shortfalls": [ { "product_id": 55, "required": 300, "available": 200 } ],
+  "capacity_shortfalls": [ { "product_id": 55, "product_name": "لیوان کاغذی", "required": 300, "available": 200 } ],
+  "missing_lead_time": false,
   "normal_days": 7,
   "vip_days": 3,
+  "missing_process_time": false,
   "material_ready_date": "1405/08/01",
   "production_ready_date": "1405/08/05",
   "earliest_date": "1405/08/05",
   "over_horizon": false,
-  "unavailable_reason": null
+  "unavailable_reason": []
 }
 ```
 
 Totals block: `items_subtotal`, `vip_amount`, `sale_method_amount`, `tax_amount`,
-`total`, `advance_amount`, `remaining_amount`, `complete`.
+`total`, `advance_amount`, `remaining_amount`, `complete`. `advance_amount` and
+`remaining_amount` are always `0`; payments are added after creation.
 
 ### Frontend rules
 
@@ -179,11 +181,13 @@ Block checkout (and show a message) when any of these is set:
 | `exceeds_capacity` | supplier capacity exceeded (see `capacity_shortfalls`) |
 | `missing_lead_time` | no supplier tier supports the quantity |
 | `missing_process_time` | the bundle has no `assemble_time` |
-| `over_horizon` + `unavailable_reason = "no_slots"` | **no production slots** (admin must open shifts) |
-| `over_horizon` + `unavailable_reason = "capacity_exhausted"` | production capacity is full within the horizon |
+| `over_horizon` + `unavailable_reason` contains "شیفت تولید" | **no production slots** (admin must open shifts) |
+| `over_horizon` + `unavailable_reason` contains "ظرفیت تولید" | production capacity is full within the horizon |
 
-`unavailable_reason` is `null` when a date was produced. When `over_horizon` is
-true, `production_ready_date` / `earliest_date` are `null`.
+`unavailable_reason` is an array of specific reasons (capacity shortfalls,
+missing pricing/lead time/process time, MOQ, production slots/capacity). It is
+empty when a date was produced. When `over_horizon` is true,
+`production_ready_date` / `earliest_date` are `null`.
 
 Rules:
 - Block checkout when `below_moq`, `missing_pricing`, `exceeds_capacity`, or `over_horizon`.
@@ -223,7 +227,7 @@ All under `/admin`, `auth:admin-api`, gated by `production.*` permissions.
 | POST | `/admin/warehouse-stock/adjust` | adjust on-hand |
 | GET/POST | `/admin/supply-orders` | list / create |
 | GET | `/admin/supply-orders/{supplyOrder}` | show |
-| POST | `/admin/supply-orders/{supplyOrder}/deliver` | record the delivery (no stock; see §16.11) |
+| POST | `/admin/supply-orders/{supplyOrder}/delivery-date` | announce the promised delivery date (no stock; see §16.10) |
 | GET/POST | `/admin/production-slots` | list / open a shift |
 | PUT | `/admin/production-slots/{productionSlot}` | update headcount/status |
 | GET | `/admin/production-batches` | list |
@@ -910,24 +914,30 @@ On create, each item's supplier `used_capacity += quantity`.
 
 Response `{ "data": { "supply_order": { ... } } }`.
 
-### 16.3 Deliver
+### 16.3 Announce the delivery date
 
-`POST /admin/supply-orders/{supplyOrder}/deliver`
+`POST /admin/supply-orders/{supplyOrder}/delivery-date`
 
 ```json
-{ "delivered_quantity": 40, "delivered_date": "1405/08/10", "deliverer_name": "علی", "description": "..." }
+{
+  "promised_delivery_date": "1405/08/10",
+  "deliverer_name": "علی",
+  "delivery_description": "..."
+}
 ```
 
-- A supply order is **per product**, so it has one component; `delivered_quantity` is
-  the **cumulative** delivered quantity (omit to deliver the full ordered quantity).
-- `delivered_date` must be within `[today, expected_date]` (§16.10).
-- **Option B:** the delivery only records the delivery and releases the supplier
-  `used_capacity` — **no stock**. Stock is receipted at warehouse approval (§16.11).
-- The order becomes `delivered` only when the full quantity is delivered.
+- The supplier announces the date it will deliver on; this is a promise so the
+  warehouse can be ready, not the actual delivery.
+- `promised_delivery_date` must be within `[today, expected_date]` (§16.10).
+- `deliverer_name` is required; `delivery_description` is optional.
+- Stores the promise date, deliverer name, and description on the order
+  (updatable; no delivery rows).
+- Moves `warehouse_delivery` to `in_progress`; does **not** release capacity or stock.
+- The actual receipt is recorded by warehouse approval (§16.11).
 
 ### 16.4 List
 
-`GET /admin/supply-orders?status&supplier_id&warehouse_id&invoice_id&per_page`
+`GET /admin/supply-orders?status&supplier_id&warehouse_id&invoice_id&stage&stage_status&awaiting_warehouse_approval&per_page`
 
 | Query | Notes |
 |---|---|
@@ -935,7 +945,14 @@ Response `{ "data": { "supply_order": { ... } } }`.
 | `supplier_id` | filter by supplier |
 | `warehouse_id` | filter by warehouse |
 | `invoice_id` | filter by the invoice that generated it |
+| `stage` | stage key (`buying`, `warehouse_delivery`, `warehouse_approval`, `invoice_upload`, `final_settlement`); returns orders where that stage is not `done` unless `stage_status` is sent |
+| `stage_status` | `pending` \| `in_progress` \| `done` \| `rejected` (used with `stage`) |
+| `awaiting_warehouse_approval` | `1` — warehouse queue: `promised_delivery_date` set and `warehouse_status` null |
 | `per_page` | default 15 |
+
+**Warehouse approval queue:** `GET /admin/supply-orders?awaiting_warehouse_approval=1`
+(or `?stage=warehouse_approval&stage_status=pending`). This is the warehouse-side
+list of orders whose supplier announced a delivery date and that are not yet approved.
 
 `GET /admin/supply-orders/{supplyOrder}` → `{ "data": { "supply_order": { ... } } }`.
 
@@ -975,7 +992,7 @@ Response `{ "data": { "supply_order": { ... } } }`.
 `GET /admin/supply-orders` → `meta.metrics` (supply orders only):
 
 ```json
-{ "new": 30, "in_progress": 5, "awaiting_supplier": 7, "completed": 25 }
+{ "new": 30, "in_progress": 5, "awaiting_supplier": 7, "awaiting_warehouse_approval": 4, "completed": 25 }
 ```
 
 - `new` — buying stage pending
@@ -1067,13 +1084,15 @@ Rejection contexts: `supply_order_design` (file sub-step) and `supply_order`
 (feasibility). Fetch the reason list from `GET /admin/rejection-reasons?context=…`.
 The mockup header «۴ از ۷» is stale — use `stages_progress.total` (5).
 
-`warehouse_delivery` is completed by `deliver` (§16.3); `warehouse_approval` by
-`warehouse-approve` (§16.11). `invoice_upload` and `final_settlement` have no UI
-yet; they advance with the generic stages endpoint.
+`warehouse_delivery` is started by `delivery-date` (§16.3) and completed by
+`warehouse-approve` (§16.11); `warehouse_approval` is advanced by
+`warehouse-approve`. `invoice_upload` and `final_settlement` have no UI yet; they
+advance with the generic stages endpoint.
 
-`POST /admin/supply-orders/{supplyOrder}/stages/{stage}` — body
+`POST /admin/supply-orders/{supplyOrder}/stages/{stage}` - body
 `{ "status": "done", "notes": null }`. `{stage}` is a stage key. Returns the
-refreshed `supply_order`. `deliver` marks `warehouse_delivery` done automatically.
+refreshed `supply_order`. `warehouse-approve` marks `warehouse_delivery` done
+automatically.
 
 The show/list payload includes:
 
@@ -1202,21 +1221,31 @@ The show/list payload also carries `request` (latest), `requests[]`, `payments[]
 
 ### 16.10 Warehouse delivery outcomes (تحویل به انبار)
 
-At the `warehouse_delivery` stage the admin records one of three outcomes.
+At the `warehouse_delivery` stage the supplier announces the date it will deliver
+on; the warehouse records the actual receipt at approval. The promise only records
+the date and does not release capacity — stock is receipted at approval (§16.11).
+See the end-to-end flow in
+[`flows/21-supply-orders.md`](flows/21-supply-orders.md) §4–5.
 
 **System date** — `supply_orders.expected_date` = `ordered_at + the supplier's lead
 time` (the material ready date). A daily command (`supply-orders:flag-overdue`) sets
 `is_overdue = true` when `today > expected_date`.
 
-**1. Delivered** — `POST /admin/supply-orders/{order}/deliver`:
+**1. Announce the promised date** — `POST /admin/supply-orders/{order}/delivery-date`:
 
 ```json
-{ "delivered_quantity": null, "delivered_date": "1405/08/10", "deliverer_name": "علی", "description": "..." }
+{
+  "promised_delivery_date": "1405/08/10",
+  "deliverer_name": "علی",
+  "delivery_description": "..."
+}
 ```
 
-- `delivered_date` must be within `[today, expected_date]`.
-- Blocked (`422`) when `is_overdue` — announce a delay or record "couldn't supply".
-- Records the delivery (no stock — see §16.11) and completes `warehouse_delivery`.
+- `promised_delivery_date` must be within `[today, expected_date]`.
+- `deliverer_name` is required; `delivery_description` is optional.
+- Blocked (`422`) when `is_overdue` - announce a delay or record "couldn't supply".
+- Stores the promise date, deliverer name, and description; moves the stage to `in_progress`.
+- No stock and no capacity release.
 
 **2. Couldn't supply** — `POST /admin/supply-orders/{order}/stages/warehouse_delivery/reject`
 (`rejection_reason_id` context `supply_order`, `notes?`). Releases the supplier
@@ -1230,31 +1259,42 @@ capacity; stage → `rejected`.
 
 - Stores `announced_date` + `system_date` (the expected date at the time).
 - Releases the supplier capacity; stage stays `in_progress`.
-- `announced_date` becomes the new `expected_date`; `is_overdue` reset.
+- `announced_date` becomes the new `expected_date`; `promised_delivery_date` is
+  cleared; `is_overdue` reset.
 
-The payload carries `expected_date`, `is_overdue`, `deliveries[]`, `delays[]`.
+The payload carries `expected_date`, `promised_delivery_date`, `deliverer_name`,
+`delivery_description`, `is_overdue`, `delays[]`.
 
 ### 16.11 Warehouse approval (تایید انبار)
 
-The warehouse receipts the delivered goods here (**Option B: stock enters at
-approval, not at delivery** — `deliver` only records the delivery).
+Requires `buying = done` and a `promised_delivery_date`. The warehouse records the
+actual receipt here - **stock enters at approval, not at the promise date**.
 
 `POST /admin/supply-orders/{order}/warehouse-approve`:
 
 ```json
-{ "status": "accepted_with_issues", "accepted_quantity": 90, "missing_quantity": 10, "damaged_quantity": 0, "rejection_reason_id": null, "notes": "..." }
+{ "status": "accepted_with_issues", "delivered_quantity": 100, "accepted_quantity": 90, "missing_quantity": 10, "damaged_quantity": 0, "rejection_reason_id": null, "notes": "..." }
 ```
 
-- `status` — `accepted` | `accepted_with_issues` | `rejected`.
+- `delivered_quantity` - the quantity actually received (defaults to the ordered quantity).
+- `status` - `accepted` | `accepted_with_issues` | `rejected`.
 - `accepted` → the full delivered quantity is receipted; stage done.
 - `accepted_with_issues` → only `accepted_quantity` is receipted; `missing_quantity`
   / `damaged_quantity` are recorded as `scraps` (`missing`/`scrap`);
   `decide_after = now + warehouse_buffer_days`.
 - `rejected` → nothing receipted; `decide_after` set.
+- Completes `warehouse_delivery` and advances `warehouse_approval`.
+- Releases the supplier capacity for the received quantity.
 - `rejection_reason_id` — context `supply_order`
   (`GET /admin/rejection-reasons?context=supply_order`).
 - Payload: `warehouse_status`, `accepted_quantity`, `missing_quantity`,
   `damaged_quantity`, `decide_after`, `scraps[]`.
+
+**Stock effect** (`accepted` / `accepted_with_issues`):
+
+- `warehouse_stock.on_hand += accepted_quantity`
+- `stock_movements` row: `type = receipt`, `reference_type = SupplyOrder`,
+  `reference_id = order.id`, `quantity = accepted_quantity`.
 
 **`decide_after`** = the buffer deadline (`now + warehouse_buffer_days`). The frontend
 may show the decide form as soon as `warehouse_status !== "accepted"` and

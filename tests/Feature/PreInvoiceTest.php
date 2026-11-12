@@ -5,11 +5,14 @@ namespace Tests\Feature;
 use App\Actions\Bundle\CreateBundleAction;
 use App\Models\Admin;
 use App\Models\Bundle;
+use App\Models\Coupon;
+use App\Models\CouponBudget;
 use App\Models\Customer;
 use App\Models\CustomerUser;
 use App\Models\CustomerWallet;
 use App\Models\Inquiry;
 use App\Models\Invoice;
+use App\Models\InvoiceItemComponent;
 use App\Models\Lead;
 use App\Models\Product;
 use App\Models\ProductionSlot;
@@ -36,7 +39,6 @@ class PreInvoiceTest extends TestCase
             'pricing.dollar_to_toman' => 100000,
             'pricing.pre_invoice_tax_rate' => 0.10,
             'pricing.vip_delivery_rate' => 0.05,
-            'pricing.advance_payment_rate' => 0.40,
             'pricing.sale_method_rates' => ['online' => 0.04, 'broker' => 0.08, 'internal' => 0.10],
         ]);
     }
@@ -208,10 +210,6 @@ class PreInvoiceTest extends TestCase
             'delivery_method' => 'customer_pickup',
             'delivery_mode' => 'consolidated',
             'sale_method' => 'online',
-            'payment_mode' => 'full',
-            'payments' => [
-                ['role' => 'settlement', 'method' => 'cash', 'receipt_media_id' => $this->makeMedia()],
-            ],
             'items' => [$item],
         ], $overrides);
     }
@@ -233,8 +231,7 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.invoice.remaining_amount', 0)
             ->assertJsonPath('data.invoice.items.0.unit_price', 700000)
             ->assertJsonPath('data.invoice.items.0.line_total', 70000000)
-            ->assertJsonPath('data.invoice.payments.0.status', 'pending')
-            ->assertJsonPath('data.invoice.payments.0.amount', 80080000);
+            ->assertJsonCount(0, 'data.invoice.payments');
 
         $invoiceId = $response->json('data.invoice.id');
 
@@ -380,7 +377,65 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.items.0.exceeds_capacity', true)
             ->assertJsonPath('data.items.0.missing_lead_time', true)
             ->assertJsonPath('data.items.0.material_ready_date', null)
-            ->assertJsonPath('data.items.0.earliest_date', null);
+            ->assertJsonPath('data.items.0.earliest_date', null)
+            ->assertJsonPath('data.items.0.unavailable_reason', fn ($reasons) => collect($reasons)->contains(
+                fn ($reason) => str_contains($reason, $b->displayName())
+                    && str_contains($reason, 'حداکثر تامین')
+                    && str_contains($reason, '200')
+            ));
+    }
+
+    public function test_preview_keeps_production_reason_when_supply_capacity_fails(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle, , $b] = $this->makeBundle();
+        // No production slots are opened.
+
+        $b->latestQuotes()->first()->leadTimes()->update(['max_quantity' => 200]);
+
+        $altItem = $bundle->bomItems()->where('change_type', 'alternative')->firstOrFail();
+
+        $this->postJson('/admin/pre-invoices/preview', ['items' => [[
+            'bundle_id' => $bundle->id,
+            'quantity' => 100,
+            'delivery_timing' => 'normal',
+            'selections' => [
+                'alternatives' => [['bundle_bom_item_id' => $altItem->id, 'product_id' => $b->id]],
+            ],
+        ]]])
+            ->assertOk()
+            ->assertJsonPath('data.items.0.exceeds_capacity', true)
+            ->assertJsonPath('data.items.0.over_horizon', true)
+            ->assertJsonPath('data.items.0.unavailable_reason', fn ($reasons) => collect($reasons)->contains(
+                fn ($reason) => str_contains($reason, 'حداکثر تامین')
+            ) && collect($reasons)->contains(
+                fn ($reason) => str_contains($reason, 'شیفت تولید')
+            ));
+    }
+
+    public function test_preview_names_the_product_when_supply_quote_is_missing(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle, , $b] = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        SupplierQuote::where('product_id', $b->id)->delete();
+        $altItem = $bundle->bomItems()->where('change_type', 'alternative')->firstOrFail();
+
+        $this->postJson('/admin/pre-invoices/preview', ['items' => [[
+            'bundle_id' => $bundle->id,
+            'quantity' => 100,
+            'delivery_timing' => 'normal',
+            'selections' => [
+                'alternatives' => [['bundle_bom_item_id' => $altItem->id, 'product_id' => $b->id]],
+            ],
+        ]]])
+            ->assertOk()
+            ->assertJsonPath('data.items.0.unavailable_reason', fn ($reasons) => collect($reasons)->contains(
+                fn ($reason) => str_contains($reason, $b->displayName()) && str_contains($reason, 'قیمت تامین')
+            ));
     }
 
     public function test_preview_flags_supplier_capacity_shortfall_without_material_date(): void
@@ -407,7 +462,10 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.items.0.exceeds_capacity', true)
             ->assertJsonPath('data.items.0.missing_lead_time', false)
             ->assertJsonPath('data.items.0.material_ready_date', null)
-            ->assertJsonPath('data.items.0.earliest_date', null);
+            ->assertJsonPath('data.items.0.earliest_date', null)
+            ->assertJsonPath('data.items.0.unavailable_reason', fn ($reasons) => collect($reasons)->contains(
+                fn ($reason) => str_contains($reason, $b->displayName()) && str_contains($reason, '100')
+            ));
     }
 
     public function test_preview_returns_cart_totals_when_sale_method_provided(): void
@@ -429,10 +487,9 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.totals.total', null)
             ->assertJsonPath('data.totals.complete', false);
 
-        // With sale_method + payment_mode: full breakdown.
+        // With sale_method: full breakdown. Payments are added after creation.
         $this->postJson('/admin/pre-invoices/preview', [
             'sale_method' => 'online',
-            'payment_mode' => 'advance',
             'items' => [[
                 'bundle_id' => $bundle->id,
                 'quantity' => 100,
@@ -444,8 +501,8 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.totals.sale_method_amount', 2800000)
             ->assertJsonPath('data.totals.tax_amount', 7280000)
             ->assertJsonPath('data.totals.total', 80080000)
-            ->assertJsonPath('data.totals.advance_amount', 32032000)
-            ->assertJsonPath('data.totals.remaining_amount', 48048000)
+            ->assertJsonPath('data.totals.advance_amount', 0)
+            ->assertJsonPath('data.totals.remaining_amount', 0)
             ->assertJsonPath('data.totals.complete', true);
     }
 
@@ -463,8 +520,36 @@ class PreInvoiceTest extends TestCase
         ]]])
             ->assertOk()
             ->assertJsonPath('data.items.0.over_horizon', true)
-            ->assertJsonPath('data.items.0.unavailable_reason', 'no_slots')
+            ->assertJsonPath('data.items.0.unavailable_reason.0', fn ($reason) => is_string($reason) && str_contains($reason, 'شیفت تولید'))
             ->assertJsonPath('data.items.0.earliest_date', null);
+    }
+
+    public function test_preview_reports_insufficient_production_capacity(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+
+        ProductionSlot::create([
+            'date' => now()->toDateString(),
+            'shift' => 1,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 100,
+            'critical_capacity' => 30,
+            'consumed_capacity' => 0,
+        ]);
+
+        $this->postJson('/admin/pre-invoices/preview', ['items' => [[
+            'bundle_id' => $bundle->id,
+            'quantity' => 100,
+            'delivery_timing' => 'normal',
+        ]]])
+            ->assertOk()
+            ->assertJsonPath('data.items.0.over_horizon', true)
+            ->assertJsonPath('data.items.0.unavailable_reason', fn ($reasons) => collect($reasons)->contains(
+                fn ($reason) => str_contains($reason, 'برای این سفارش کافی نیست')
+            ));
     }
 
     public function test_preview_flags_below_moq(): void
@@ -488,7 +573,7 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.items.0.below_moq', true);
     }
 
-    public function test_advance_payment_creates_one_payment_with_the_given_amount(): void
+    public function test_create_does_not_create_a_payment(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -497,27 +582,35 @@ class PreInvoiceTest extends TestCase
 
         $payload = $this->payload($bundle, ['delivery_timing' => 'vip'], [
             'sale_method' => 'broker',
-            'payment_mode' => 'advance',
-            'payments' => [
-                ['method' => 'check', 'amount' => 50000000, 'receipt_media_id' => $this->makeMedia(), 'check_number' => 'CH-1', 'check_due_date' => now()->addDays(30)->toDateString()],
-            ],
         ]);
 
         // items 70,000,000; vip 5% = 3,500,000; broker 8% = 5,600,000;
         // pre-tax 79,100,000; tax 10% = 7,910,000; total 87,010,000.
-        // Pre-payment 50,000,000 => remaining 37,010,000.
         $response = $this->postJson('/admin/pre-invoices', $payload)
             ->assertOk()
             ->assertJsonPath('data.invoice.vip_amount', 3500000)
             ->assertJsonPath('data.invoice.sale_method_amount', 5600000)
             ->assertJsonPath('data.invoice.total', 87010000)
-            ->assertJsonPath('data.invoice.advance_amount', 50000000)
-            ->assertJsonPath('data.invoice.remaining_amount', 37010000)
-            ->assertJsonCount(1, 'data.invoice.payments');
+            ->assertJsonPath('data.invoice.advance_amount', 0)
+            ->assertJsonPath('data.invoice.remaining_amount', 0)
+            ->assertJsonCount(0, 'data.invoice.payments');
 
         $invoiceId = $response->json('data.invoice.id');
 
-        $this->assertDatabaseHas('invoice_payments', ['invoice_id' => $invoiceId, 'role' => 'advance', 'method' => 'check', 'status' => 'pending', 'amount' => 50000000]);
+        $this->assertDatabaseCount('invoice_payments', 0);
+
+        // Payments are added after creation.
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 50000000,
+            'method' => 'check',
+            'receipt_media_id' => $this->makeMedia(),
+            'check_number' => 'CH-1',
+            'check_due_date' => now()->addDays(30)->toDateString(),
+        ])
+            ->assertOk()
+            ->assertJsonCount(1, 'data.invoice.payments');
+
+        $this->assertDatabaseHas('invoice_payments', ['invoice_id' => $invoiceId, 'role' => 'settlement', 'method' => 'check', 'status' => 'pending', 'amount' => 50000000]);
     }
 
     public function test_list_returns_cards_with_stages_and_valid_until(): void
@@ -536,16 +629,15 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.0.customer.legal_name', 'Darji Kala')
             ->assertJsonPath('data.0.items.0.type', 'pre_invoice')
             ->assertJsonPath('data.0.items.0.bundle.name', 'Yalda Pack')
-            // Default payload has a cash payment => receipt registered.
-            ->assertJsonPath('data.0.stage', 'receipt_registered')
-            ->assertJsonPath('data.0.stage_label', 'ثبت فیش')
+            // No payment is created at checkout.
+            ->assertJsonPath('data.0.stage', 'pre_invoice')
+            ->assertJsonPath('data.0.stage_label', 'پیش‌فاکتور')
             ->assertJsonPath('data.0.customer_approved', false)
             ->assertJsonPath('data.0.paid_amount', 0)
             ->assertJsonPath('data.0.total', 80080000)
             ->assertJsonPath('data.0.expired', false)
             ->assertJsonPath('meta.stages.all', 1)
-            // Full payment (pending) covers the total, so not in receipt_registered.
-            ->assertJsonPath('meta.stages.receipt_registered', 0)
+            ->assertJsonPath('meta.stages.receipt_registered', 1)
             ->assertJsonPath('meta.stages.expired', 0);
 
         $this->assertNotNull($this->getJson('/admin/pre-invoices')->json('data.0.valid_until'));
@@ -559,9 +651,6 @@ class PreInvoiceTest extends TestCase
         $this->makeLead();
 
         $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
-
-        // Drop the payment so only the SLA flag remains.
-        Invoice::findOrFail($invoiceId)->payments()->delete();
 
         $this->postJson("/admin/pre-invoices/{$invoiceId}/sla", ['media_id' => $this->makeMedia()])->assertOk();
 
@@ -579,11 +668,14 @@ class PreInvoiceTest extends TestCase
         [$bundle] = $this->makeBundle();
         $this->makeLead();
 
-        // Advance payment below the 70% threshold.
-        $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
-            'payment_mode' => 'advance',
-            'payments' => [['method' => 'cash', 'amount' => 1000000, 'receipt_media_id' => $this->makeMedia()]],
-        ]))->assertOk();
+        // A payment below the 70% threshold, added after creation.
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 1000000,
+            'method' => 'cash',
+            'receipt_media_id' => $this->makeMedia(),
+        ])->assertOk();
 
         $this->getJson('/admin/pre-invoices?stage=receipt_registered')
             ->assertOk()
@@ -674,8 +766,15 @@ class PreInvoiceTest extends TestCase
         [$bundle] = $this->makeBundle();
         $this->makeLead();
 
-        // Default payload = full payment; approve it so there is a paid amount.
+        // Add a payment after creation, then approve it so there is a paid amount.
         $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 80080000,
+            'method' => 'cash',
+            'receipt_media_id' => $this->makeMedia(),
+        ])->assertOk();
+
         $invoice = Invoice::findOrFail($invoiceId);
         $invoice->payments()->update(['status' => 'paid', 'paid_at' => now()]);
         $invoice = $invoice->fresh();
@@ -731,9 +830,9 @@ class PreInvoiceTest extends TestCase
             'bank_account_id' => 'mellat-ara',
         ])
             ->assertOk()
-            ->assertJsonPath('data.invoice.payments.1.payment_date', '1405/08/01')
-            ->assertJsonPath('data.invoice.payments.1.bank_account_id', 'mellat-ara')
-            ->assertJsonPath('data.invoice.payments.1.bank_name', 'بانک ملت - حساب شرکت آراهنر');
+            ->assertJsonPath('data.invoice.payments.0.payment_date', '1405/08/01')
+            ->assertJsonPath('data.invoice.payments.0.bank_account_id', 'mellat-ara')
+            ->assertJsonPath('data.invoice.payments.0.bank_name', 'بانک ملت - حساب شرکت آراهنر');
 
         $this->assertDatabaseHas('invoice_payments', [
             'invoice_id' => $invoiceId,
@@ -749,11 +848,14 @@ class PreInvoiceTest extends TestCase
         [$bundle] = $this->makeBundle();
         $this->makeLead();
 
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
         $mediaId = $this->makeMedia();
 
-        $response = $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
-            'payments' => [['method' => 'cash', 'receipt_media_id' => $mediaId]],
-        ]))->assertOk();
+        $response = $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 1000000,
+            'method' => 'cash',
+            'receipt_media_id' => $mediaId,
+        ])->assertOk();
 
         $this->assertSame($mediaId, $response->json('data.invoice.payments.0.receipt_media_id'));
         $this->assertNotNull($response->json('data.invoice.payments.0.receipt_url'));
@@ -775,7 +877,7 @@ class PreInvoiceTest extends TestCase
             'transfer_reference' => 'TR-1',
         ])
             ->assertOk()
-            ->assertJsonCount(2, 'data.invoice.payments');
+            ->assertJsonCount(1, 'data.invoice.payments');
 
         $this->assertDatabaseHas('invoice_payments', [
             'invoice_id' => $invoiceId,
@@ -867,16 +969,22 @@ class PreInvoiceTest extends TestCase
         $gregorian = now()->addDays(60)->toDateString();
         $jalali = JalaliDate::toJalaliDate(now()->addDays(60));
 
-        $payload = $this->payload($bundle, ['delivery_date' => $jalali], [
-            'payment_mode' => 'advance',
-            'payments' => [
-                ['method' => 'check', 'amount' => 10000000, 'receipt_media_id' => $this->makeMedia(), 'check_number' => 'CH-1', 'check_due_date' => $jalali],
-            ],
-        ]);
+        $payload = $this->payload($bundle, ['delivery_date' => $jalali]);
 
         $response = $this->postJson('/admin/pre-invoices', $payload)
             ->assertOk()
-            ->assertJsonPath('data.invoice.items.0.delivery_date', $jalali)
+            ->assertJsonPath('data.invoice.items.0.delivery_date', $jalali);
+
+        $invoiceId = $response->json('data.invoice.id');
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 10000000,
+            'method' => 'check',
+            'receipt_media_id' => $this->makeMedia(),
+            'check_number' => 'CH-1',
+            'check_due_date' => $jalali,
+        ])
+            ->assertOk()
             ->assertJsonPath('data.invoice.payments.0.check_due_date', $jalali);
 
         // The DB stores Gregorian dates, not Jalali.
@@ -908,5 +1016,397 @@ class PreInvoiceTest extends TestCase
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $this->getJson('/admin/pre-invoices/lead?pre_invoice_code=00000')->assertStatus(404);
+    }
+
+    public function test_coupon_codes_create_a_payment_and_keep_the_total(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        $budget = CouponBudget::create([
+            'year' => 1405,
+            'quarter' => 1,
+            'amount' => 10000000,
+            'status' => 'active',
+        ]);
+        $coupon = Coupon::create([
+            'code' => 'CP-1',
+            'amount' => 5000000,
+            'status' => 'unused',
+            'coupon_budget_id' => $budget->id,
+        ]);
+
+        $response = $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
+            'coupon_codes' => ['CP-1'],
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.invoice.discount_amount', 5000000)
+            ->assertJsonPath('data.invoice.total', 80080000)
+            ->assertJsonPath('data.invoice.coupons.0.code', 'CP-1')
+            ->assertJsonPath('data.invoice.payments.0.method', 'coupon')
+            ->assertJsonPath('data.invoice.payments.0.amount', 5000000)
+            ->assertJsonPath('data.invoice.payments.0.status', 'paid')
+            ->assertJsonPath('data.invoice.payments.0.source', 'coupon')
+            ->assertJsonPath('data.invoice.tracking.paid_amount', 5000000);
+
+        $invoiceId = $response->json('data.invoice.id');
+
+        $this->getJson("/admin/pre-invoices/{$invoiceId}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.payments.0.method', 'coupon')
+            ->assertJsonPath('data.invoice.payments.0.source', 'coupon')
+            ->assertJsonPath('data.invoice.payments.0.amount', 5000000);
+
+        $this->assertDatabaseHas('coupons', [
+            'id' => $coupon->id,
+            'status' => 'used',
+            'invoice_id' => $invoiceId,
+            'customer_id' => $lead->customer_id,
+        ]);
+    }
+
+    public function test_using_a_coupon_after_creation_adds_a_payment(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $budget = CouponBudget::create([
+            'year' => 1405,
+            'quarter' => 1,
+            'amount' => 10000000,
+            'status' => 'active',
+        ]);
+        $coupon = Coupon::create([
+            'code' => 'CP-1',
+            'amount' => 5000000,
+            'status' => 'unused',
+            'coupon_budget_id' => $budget->id,
+        ]);
+
+        $this->postJson("/admin/coupons/{$coupon->id}/use", [
+            'invoice_id' => $invoiceId,
+        ])->assertOk();
+
+        $this->getJson("/admin/pre-invoices/{$invoiceId}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.payments.0.method', 'coupon')
+            ->assertJsonPath('data.invoice.payments.0.source', 'coupon')
+            ->assertJsonPath('data.invoice.payments.0.amount', 5000000)
+            ->assertJsonPath('data.invoice.payments.0.status', 'paid');
+    }
+
+    public function test_preview_applies_coupon_codes(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+
+        $budget = CouponBudget::create([
+            'year' => 1405,
+            'quarter' => 1,
+            'amount' => 10000000,
+            'status' => 'active',
+        ]);
+        Coupon::create([
+            'code' => 'CP-1',
+            'amount' => 5000000,
+            'status' => 'unused',
+            'coupon_budget_id' => $budget->id,
+        ]);
+
+        $this->postJson('/admin/pre-invoices/preview', [
+            'sale_method' => 'online',
+            'coupon_codes' => ['CP-1'],
+            'items' => [[
+                'bundle_id' => $bundle->id,
+                'quantity' => 100,
+                'delivery_timing' => 'normal',
+            ]],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.coupons.0.code', 'CP-1')
+            ->assertJsonPath('data.totals.discount_amount', 5000000)
+            ->assertJsonPath('data.totals.total', 80080000)
+            ->assertJsonPath('data.totals.remaining_after_coupons', 75080000);
+    }
+
+    public function test_coupon_and_wallet_are_applied_after_the_total(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        $budget = CouponBudget::create([
+            'year' => 1405,
+            'quarter' => 1,
+            'amount' => 10000000,
+            'status' => 'active',
+        ]);
+        Coupon::create([
+            'code' => 'CP-1',
+            'amount' => 5000000,
+            'status' => 'unused',
+            'coupon_budget_id' => $budget->id,
+        ]);
+
+        CustomerWallet::create([
+            'customer_id' => $lead->customer_id,
+            'balance' => 100000000,
+        ]);
+
+        $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
+            'coupon_codes' => ['CP-1'],
+            'wallet_amount' => 30000000,
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.invoice.total', 80080000)
+            ->assertJsonPath('data.invoice.discount_amount', 5000000)
+            ->assertJsonCount(2, 'data.invoice.payments')
+            ->assertJsonPath('data.invoice.tracking.paid_amount', 35000000);
+
+        $this->assertDatabaseHas('customer_wallets', [
+            'customer_id' => $lead->customer_id,
+            'balance' => 70000000,
+        ]);
+    }
+
+    public function test_invalid_coupon_code_is_rejected(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
+            'coupon_codes' => ['NOPE'],
+        ]))->assertStatus(422);
+    }
+
+    public function test_wallet_payment_debits_the_customer_wallet(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        CustomerWallet::create([
+            'customer_id' => $lead->customer_id,
+            'balance' => 100000000,
+        ]);
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 30000000,
+            'method' => 'wallet',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.invoice.payments.0.method', 'wallet')
+            ->assertJsonPath('data.invoice.payments.0.status', 'paid')
+            ->assertJsonPath('data.invoice.payments.0.source', 'wallet');
+
+        $this->assertDatabaseHas('customer_wallets', [
+            'customer_id' => $lead->customer_id,
+            'balance' => 70000000,
+        ]);
+        $this->assertDatabaseHas('wallet_transactions', [
+            'type' => 'debit',
+            'amount' => 30000000,
+            'reference_type' => Invoice::class,
+            'reference_id' => $invoiceId,
+        ]);
+    }
+
+    public function test_wallet_payment_rejects_insufficient_balance(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        CustomerWallet::create([
+            'customer_id' => $lead->customer_id,
+            'balance' => 1000,
+        ]);
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 30000000,
+            'method' => 'wallet',
+        ])->assertStatus(422);
+    }
+
+    public function test_wallet_payment_rejects_more_than_remaining(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        CustomerWallet::create([
+            'customer_id' => $lead->customer_id,
+            'balance' => 100000000,
+        ]);
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 90000000,
+            'method' => 'wallet',
+        ])->assertStatus(422);
+    }
+
+    public function test_resolve_lead_returns_wallet_balance(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        CustomerWallet::create([
+            'customer_id' => $lead->customer_id,
+            'balance' => 123456,
+        ]);
+
+        $this->getJson('/admin/pre-invoices/lead?pre_invoice_code=12345')
+            ->assertOk()
+            ->assertJsonPath('data.wallet.balance', 123456);
+    }
+
+    public function test_wallet_amount_on_create_debits_wallet_and_creates_paid_payment(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        CustomerWallet::create([
+            'customer_id' => $lead->customer_id,
+            'balance' => 100000000,
+        ]);
+
+        $response = $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
+            'wallet_amount' => 30000000,
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.invoice.payments.0.method', 'wallet')
+            ->assertJsonPath('data.invoice.payments.0.status', 'paid')
+            ->assertJsonPath('data.invoice.payments.0.source', 'wallet')
+            ->assertJsonPath('data.invoice.tracking.paid_amount', 30000000);
+
+        $invoiceId = $response->json('data.invoice.id');
+
+        $this->assertDatabaseHas('customer_wallets', [
+            'customer_id' => $lead->customer_id,
+            'balance' => 70000000,
+        ]);
+        $this->assertDatabaseHas('wallet_transactions', [
+            'type' => 'debit',
+            'amount' => 30000000,
+            'reference_type' => Invoice::class,
+            'reference_id' => $invoiceId,
+        ]);
+    }
+
+    public function test_wallet_amount_on_create_rejects_insufficient_balance(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        CustomerWallet::create([
+            'customer_id' => $lead->customer_id,
+            'balance' => 1000,
+        ]);
+
+        $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
+            'wallet_amount' => 30000000,
+        ]))->assertStatus(422);
+    }
+
+    public function test_preview_returns_remaining_after_wallet(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+
+        $this->postJson('/admin/pre-invoices/preview', [
+            'sale_method' => 'online',
+            'wallet_amount' => 30000000,
+            'items' => [[
+                'bundle_id' => $bundle->id,
+                'quantity' => 100,
+                'delivery_timing' => 'normal',
+            ]],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.totals.wallet_amount', 30000000)
+            ->assertJsonPath('data.totals.remaining_after_wallet', 50080000);
+    }
+
+    public function test_preview_exposes_extra_fees_breakdown(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $bundle->update(['extra_fees' => 10]);
+
+        $this->postJson('/admin/pre-invoices/preview', [
+            'sale_method' => 'online',
+            'items' => [[
+                'bundle_id' => $bundle->id,
+                'quantity' => 100,
+                'delivery_timing' => 'normal',
+            ]],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.items.0.extra_fees_percent', 10)
+            ->assertJsonPath('data.items.0.extra_fees_amount', 70000)
+            ->assertJsonPath('data.totals.extra_fees_amount', 7000000);
+    }
+
+    public function test_product_files_on_parent_mark_the_component_as_cloud(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle, $a] = $this->makeBundle();
+        $this->makeLead();
+
+        DB::table('media')->insert([
+            'model_type' => Product::class,
+            'model_id' => $a->parent_id,
+            'collection_name' => 'product-files',
+            'name' => 'die-cut',
+            'file_name' => 'die-cut.pdf',
+            'mime_type' => 'application/pdf',
+            'disk' => 'local',
+            'size' => 1024,
+            'manipulations' => json_encode([]),
+            'custom_properties' => json_encode([]),
+            'generated_conversions' => json_encode([]),
+            'responsive_images' => json_encode([]),
+        ]);
+
+        $response = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->assertOk();
+
+        $itemId = $response->json('data.invoice.items.0.id');
+
+        $component = InvoiceItemComponent::query()
+            ->where('invoice_item_id', $itemId)
+            ->where('product_id', $a->id)
+            ->firstOrFail();
+
+        $this->assertTrue((bool) $component->is_cloud);
+        $this->assertTrue((bool) $component->design_sync_needed);
+        $this->assertNotEmpty($component->snapshots['files'] ?? []);
     }
 }

@@ -14,11 +14,6 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('suppliers', function (Blueprint $table) {
-            $table->enum('status', ['pending_approval', 'approved', 'rejected'])->default('pending_approval');
-            $table->index('status', 'suppliers_status_idx');
-        });
-
         Schema::create('rejection_reasons', function (Blueprint $table) {
             $table->id();
             $table->string('context');
@@ -78,9 +73,5 @@ return new class extends Migration
         Schema::dropIfExists('approval_request_steps');
         Schema::dropIfExists('approval_requests');
         Schema::dropIfExists('rejection_reasons');
-
-        Schema::table('suppliers', function (Blueprint $table) {
-            $table->dropColumn('status');
-        });
     }
 };

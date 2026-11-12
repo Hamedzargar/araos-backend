@@ -66,10 +66,12 @@ class BundlePricingCalculator
             ? round(($saleTotal - $costTotal) / $saleTotal * 100, 2)
             : null;
 
+        $minMargin = (float) config('pricing.bundle_min_profit_margin', 30);
+
         $isSellable = $allCostKnown
             && $allSalePriced
             && $margin !== null
-            && $margin >= 30
+            && $margin >= $minMargin
             && $bundle->assemble_time !== null
             && $extraFees !== null;
 
@@ -142,9 +144,28 @@ class BundlePricingCalculator
         );
 
         // Alternatives are shown for completeness but never affect the bundle price.
-        foreach ($bundle->bomItems()->get() as $item) {
+        $bomItems = $bundle->relationLoaded('bomItems')
+            ? $bundle->bomItems
+            : $bundle->bomItems()->get();
+
+        $alternativeIds = [];
+
+        foreach ($bomItems as $item) {
             foreach ($item->alternatives ?? [] as $alternative) {
-                $product = Product::with('parent')->find($alternative['product_id'] ?? null);
+                if (! empty($alternative['product_id'])) {
+                    $alternativeIds[] = (int) $alternative['product_id'];
+                }
+            }
+        }
+
+        $alternativeProducts = Product::with('parent')
+            ->whereIn('id', array_values(array_unique($alternativeIds)))
+            ->get()
+            ->keyBy('id');
+
+        foreach ($bomItems as $item) {
+            foreach ($item->alternatives ?? [] as $alternative) {
+                $product = $alternativeProducts->get((int) ($alternative['product_id'] ?? 0));
 
                 if ($product) {
                     $rows[] = $this->nodeRow([
@@ -196,7 +217,11 @@ class BundlePricingCalculator
     {
         $nodes = [];
 
-        foreach ($bundle->bomItems()->with('product.parent')->get() as $item) {
+        $bomItems = $bundle->relationLoaded('bomItems')
+            ? $bundle->bomItems
+            : $bundle->bomItems()->with('product.parent')->get();
+
+        foreach ($bomItems as $item) {
             if ($item->product) {
                 $nodes[] = [
                     'type' => 'bom',
@@ -208,7 +233,11 @@ class BundlePricingCalculator
             }
         }
 
-        foreach ($bundle->brandings()->with('product.parent')->get() as $branding) {
+        $brandings = $bundle->relationLoaded('brandings')
+            ? $bundle->brandings
+            : $bundle->brandings()->with('product.parent')->get();
+
+        foreach ($brandings as $branding) {
             if ($branding->product) {
                 $nodes[] = [
                     'type' => 'branding',

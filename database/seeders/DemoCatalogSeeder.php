@@ -8,6 +8,7 @@ use App\Actions\Product\AssignProductSuppliersAction;
 use App\Actions\Product\CreateProductAction;
 use App\Enums\InquiryStatus;
 use App\Models\Brand;
+use App\Models\BundleCategory;
 use App\Models\Category;
 use App\Models\Inquiry;
 use App\Models\Product;
@@ -26,10 +27,11 @@ class DemoCatalogSeeder extends Seeder
         }
 
         $suppliers = Supplier::orderBy('id')->get();
-        $printing = Category::where('slug', 'printing')->first();
-        $branding = Category::where('slug', 'branding')->first();
+        $bottles = Category::where('slug', 'bottles')->first();
+        $handicrafts = Category::where('slug', 'handicrafts')->first();
         $brand = Brand::first();
         $uom = UnitOfMeasure::whereKey(UnitOfMeasure::COUNT_ID)->first();
+        $sampleFile = database_path('seeders/samples/sample.svg');
 
         $primarySupplier = $suppliers[0] ?? null;
 
@@ -43,8 +45,8 @@ class DemoCatalogSeeder extends Seeder
                 'slug' => 't-shirt',
                 'product_type' => 'printed',
                 'short_description' => 'تی‌شرت تبلیغاتی با قابلیت چاپ',
-                'is_customizable' => true,
-                'category_id' => $printing?->getKey(),
+                'is_brandable' => true,
+                'category_id' => $bottles?->getKey(),
                 'brand_id' => $brand?->getKey(),
                 'unit_of_measure_id' => $uom?->getKey(),
                 'suppliers' => [[
@@ -59,8 +61,8 @@ class DemoCatalogSeeder extends Seeder
                 'slug' => 'ceramic-mug',
                 'product_type' => 'printed',
                 'short_description' => 'ماگ سرامیکی برای چاپ لوگو',
-                'is_customizable' => true,
-                'category_id' => $printing?->getKey(),
+                'is_brandable' => false,
+                'category_id' => $bottles?->getKey(),
                 'unit_of_measure_id' => $uom?->getKey(),
                 'suppliers' => [[
                     'id' => $primarySupplier->getKey(),
@@ -74,7 +76,8 @@ class DemoCatalogSeeder extends Seeder
                 'slug' => 'business-card',
                 'product_type' => 'printed',
                 'short_description' => 'کارت ویزیت لمینت‌شده',
-                'category_id' => $printing?->getKey(),
+                'is_brandable' => false,
+                'category_id' => $bottles?->getKey(),
                 'unit_of_measure_id' => $uom?->getKey(),
                 'suppliers' => [[
                     'id' => $primarySupplier->getKey(),
@@ -86,10 +89,10 @@ class DemoCatalogSeeder extends Seeder
             [
                 'name' => 'استیکر برند',
                 'slug' => 'brand-sticker',
-                'product_type' => 'branding',
+                'product_type' => 'general',
                 'short_description' => 'استیکر برندینگ ضدآب',
-                'is_customizable' => true,
-                'category_id' => $branding?->getKey(),
+                'is_brandable' => true,
+                'category_id' => $handicrafts?->getKey(),
                 'unit_of_measure_id' => $uom?->getKey(),
                 'suppliers' => [[
                     'id' => $primarySupplier->getKey(),
@@ -98,19 +101,34 @@ class DemoCatalogSeeder extends Seeder
                     'supplier_sku' => 'ST-400',
                 ]],
             ],
+            [
+                'name' => 'ساک کاغذی',
+                'slug' => 'paper-bag',
+                'product_type' => 'printed',
+                'short_description' => 'ساک کاغذی تبلیغاتی',
+                'is_brandable' => false,
+                'category_id' => $bottles?->getKey(),
+                'unit_of_measure_id' => $uom?->getKey(),
+                'suppliers' => [[
+                    'id' => $primarySupplier->getKey(),
+                    'is_primary' => true,
+                    'inquiries_enabled' => true,
+                    'supplier_sku' => 'PB-500',
+                ]],
+            ],
         ];
 
         $createdProducts = [];
         $createdVariations = [];
 
         foreach ($products as $productData) {
-            $suppliers = $productData['suppliers'] ?? [];
+            $productSuppliers = $productData['suppliers'] ?? [];
             unset($productData['suppliers']);
 
             $product = (new CreateProductAction)->execute($productData);
 
-            if (! empty($suppliers)) {
-                (new AssignProductSuppliersAction)->execute($product, $suppliers);
+            if (! empty($productSuppliers)) {
+                (new AssignProductSuppliersAction)->execute($product, $productSuppliers);
             }
 
             $createdProducts[] = $product;
@@ -127,18 +145,23 @@ class DemoCatalogSeeder extends Seeder
             ]);
 
             // Sourcing is per variation, so mirror the suppliers onto it.
-            if (! empty($suppliers)) {
-                (new AssignProductSuppliersAction)->execute($variation, $suppliers);
+            if (! empty($productSuppliers)) {
+                (new AssignProductSuppliersAction)->execute($variation, $productSuppliers);
             }
 
             $createdVariations[] = $variation;
         }
 
-        // Build a demo bundle containing the first two products.
+        // Custom design requires files; attach the sample to the ceramic mug root.
+        if (file_exists($sampleFile)) {
+            $createdProducts[1]->addMedia($sampleFile)->preservingOriginal()->toMediaCollection('product-files');
+        }
+
+        // Build a demo OEM bundle: non-brandable BOM, brandable brandings.
         $bundle = (new CreateBundleAction)->execute([
             'name' => 'پکیج شروع تبلیغات',
             'slug' => 'starter-promo-pack',
-            'bundle_type' => 'odm',
+            'bundle_type' => 'oem',
             'site_description' => 'پکیج کامل برای شروع تبلیغات برند',
             'sale_description' => 'پکیج کامل برای شروع تبلیغات برند',
             'brief_description' => 'پکیج شروع تبلیغات',
@@ -147,24 +170,24 @@ class DemoCatalogSeeder extends Seeder
             'is_archived' => false,
             'minimum_order_quantity' => 1,
             'unit_packing_time_min' => 30,
-            'category_id' => $printing?->getKey(),
+            'bundle_category_id' => BundleCategory::where('slug', 'gift-packages')->value('id'),
             'bom' => [
                 [
-                    'product_id' => $createdVariations[0]->getKey(),
+                    'product_id' => $createdVariations[1]->getKey(),
                     'quantity' => 1,
                     'check_mode' => 'mandatory',
                     'is_changeable' => false,
-                    'change_type' => null,
+                    'change_type' => 'custom_design',
                     'alternatives' => null,
                     'children' => [
                         [
-                            'product_id' => $createdVariations[1]->getKey(),
+                            'product_id' => $createdVariations[2]->getKey(),
                             'quantity' => 1,
                             'check_mode' => 'normal',
                             'is_changeable' => true,
                             'change_type' => 'alternative',
                             'alternatives' => [[
-                                'product_id' => $createdVariations[2]->getKey(),
+                                'product_id' => $createdVariations[4]->getKey(),
                                 'quantity' => 1,
                             ]],
                             'children' => [],
@@ -172,11 +195,11 @@ class DemoCatalogSeeder extends Seeder
                     ],
                 ],
                 [
-                    'product_id' => $createdVariations[3]->getKey(),
+                    'product_id' => $createdVariations[4]->getKey(),
                     'quantity' => 1,
                     'check_mode' => 'normal',
                     'is_changeable' => true,
-                    'change_type' => 'custom_design',
+                    'change_type' => null,
                     'alternatives' => null,
                     'children' => [],
                 ],
@@ -210,6 +233,7 @@ class DemoCatalogSeeder extends Seeder
                 'last_quoted_price' => $supplyToman,
                 'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($supplyToman),
                 'last_quoted_at' => now(),
+                'max_capacity' => 10000,
             ]);
 
             $inquiry = Inquiry::where('product_id', $variation->getKey())->latest('id')->first();
@@ -226,7 +250,7 @@ class DemoCatalogSeeder extends Seeder
         }
 
         $bundle->update([
-            'assemble_time' => 60,
+            'assemble_time' => 8,
             'extra_fees' => 8,
         ]);
 

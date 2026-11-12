@@ -15,7 +15,7 @@ class ProductResource extends JsonResource
             'id' => $this->id,
             'product_type' => $this->product_type?->value,
             'product_type_label' => $this->product_type?->label(),
-            'name' => $this->displayName(),
+            'name' => $this->name,
             'display_name' => $this->displayName(),
             'parent_name' => $this->whenLoaded('parent', fn () => $this->parent?->name),
             'slug' => $this->slug,
@@ -35,16 +35,13 @@ class ProductResource extends JsonResource
             'color_id' => $this->color_id,
             'color' => new ColorResource($this->whenLoaded('color')),
             'is_variation' => $this->parent_id !== null,
-            'has_variations' => $this->whenLoaded('variationsCount', function () {
-                return $this->variationsCount > 0;
-            }),
-            'variations_count' => $this->whenLoaded('variationsCount'),
+            'has_variations' => $this->variations_count !== null ? $this->variations_count > 0 : null,
+            'variations_count' => $this->variations_count,
             'is_active' => $this->is_active,
             'is_archived' => $this->is_archived,
-            'is_customizable' => $this->is_customizable,
+            'is_brandable' => $this->is_brandable,
+            'has_files' => $this->hasFiles(),
             'material' => $this->resolveMaterial(),
-            'material_uom_id' => $this->resolveMaterialUomId(),
-            'material_uom' => new UnitOfMeasureResource($this->whenLoaded('materialUom')),
             'storage_info' => $this->resolveStorageInfo(),
             'has_expiration' => $this->resolveHasExpiration(),
             'needs_serial' => $this->resolveNeedsSerial(),
@@ -56,6 +53,7 @@ class ProductResource extends JsonResource
                 : null,
             'category_path' => $this->categoryPath(),
             'brand' => new BrandResource($this->whenLoaded('brand')),
+            'unit_of_measure_id' => $this->unit_of_measure_id,
             'unit_of_measure' => new UnitOfMeasureResource($this->whenLoaded('unitOfMeasure')),
             'variations' => $this->whenLoaded('variations', function () {
                 $parent = $this->resource;
@@ -65,7 +63,8 @@ class ProductResource extends JsonResource
 
                     return [
                         'id' => $variation->id,
-                        'name' => $variation->displayName(),
+                        'name' => $variation->name,
+                        'display_name' => $variation->displayName(),
                         'sku' => $variation->sku,
                         'color_id' => $variation->color_id,
                         'color' => $variation->relationLoaded('color') ? new ColorResource($variation->color) : null,
@@ -82,7 +81,7 @@ class ProductResource extends JsonResource
                 'last_quoted_price' => Price::format($s->pivot->last_quoted_price),
                 'last_quoted_at' => JalaliDate::toJalaliDateTime($s->pivot->last_quoted_at),
             ])),
-            'files' => $this->productFiles()->map(fn ($m) => [
+            'files' => $this->resolvedProductFiles()->map(fn ($m) => [
                 'id' => $m->getKey(),
                 'url' => $m->getUrl(),
                 'file_name' => $m->file_name,

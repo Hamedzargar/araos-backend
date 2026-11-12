@@ -1,0 +1,440 @@
+# 12 — Inquiries
+
+- Flow ID: `supply.inquiries`
+- Status: draft
+- Audience: Admin frontend
+- Base path: `/admin/inquiries`
+- Auth: `auth:admin-api`
+- Permissions: `inquiries.view`, `inquiries.create`, `inquiries.edit`, `inquiries.delete`, `inquiries.submit`, `inquiries.cancel`, `inquiries.manual.create`, `sale-pricing.view`, `sale-pricing.edit`
+
+## Purpose
+
+An inquiry is a **variation-scoped** sourcing request. It collects supplier quotes, chooses a primary supplier, and sets the sale price. Bundles auto-create inquiries for every BOM/branding variation; manual inquiries can be created for non-bundled products.
+
+## Rules
+
+- One inquiry is scoped to one **product variation** (`product_id` = variation).
+- Bundles auto-create inquiries on create/edit for:
+  - every BOM node (any depth)
+  - every BOM alternative
+  - every branding
+- Manual inquiries: `POST /admin/inquiries/manual`.
+- Status: `supplier_assignment | pricing | pending | review | approved | rejected | cancelled | expired`.
+- Status derivation:
+  - no suppliers attached → `supplier_assignment`
+  - every supplier declined → `rejected`
+  - any supplier without a quote → `pricing`
+  - all resolved + valid primary → `approved`
+  - all resolved, no primary → `review`
+  - a completed step reopened → `pending`
+- Only `approved` + `is_active` suppliers can be assigned.
+- Pricing fields: `can_supply`, `offered_price`, `unit_of_measure_id`, `lead_time_ranges[]`, `price_ttl`, `notes`, `not_suppliable_reason`.
+- Finalize requires every assigned supplier to have answered (price or `can_supply = false`).
+- Approve requires a supplier with `can_supply = true` and a non-null `offered_price`; that supplier becomes primary.
+- Reject is allowed in `pending` / `review`.
+- Sale price is set in toman; dollar is derived and is the calculation source.
+- `need_sale_review` is server-owned (the FE does not send it):
+  - set when the chosen supplier's price or lead time changes
+  - set when the primary supplier changes
+  - cleared by saving the sale price
+- `inquiry_suppliers[].id` equals `supplier_id` (supplier id, not a pivot id).
+
+## Bundle sellability
+
+A bundle is sellable only when **all** of these are true:
+
+1. every BOM/branding node has a chosen supply price
+2. every BOM/branding node has a sale price
+3. `assemble_time` is set
+4. `extra_fees` is set
+5. the **overall bundle** profit margin ≥ `config('pricing.bundle_min_profit_margin')` (default `30`)
+
+The margin is calculated on the whole bundle, not per BOM node:
+
+```
+margin = (sale_total - supply_total) / sale_total * 100
+```
+
+## 1. List inquiries
+
+`GET /admin/inquiries`
+
+Query:
+
+| Param | Type | Description |
+|---|---|---|
+| `status` | string | Filter by inquiry status. |
+| `is_manual` | bool | Filter manual inquiries. |
+| `product_id` | int | Filter by variation. |
+| `bundle_id` | int | Filter by bundle BOM products. |
+| `supplier_id` | int | Filter by assigned supplier. |
+| `page` | int | Page number. |
+| `per_page` | int | Page size, default `15`, max `100`. |
+
+Response `200`:
+
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "product_id": 10,
+      "product": { "id": 10, "name": "جعبه مقوایی - خاکستری" },
+      "is_manual": false,
+      "request_code": "INQ-20260926103045-Ab3xYz",
+      "status": "review",
+      "currency": "IRT",
+      "sale_price_toman": null,
+      "sale_price_dollar": null,
+      "need_sale_review": false,
+      "inquiry_suppliers": [],
+      "checklist": {
+        "total": 3,
+        "done": 2,
+        "steps": [
+          { "key": "assign_suppliers", "done": true, "status": "done" },
+          { "key": "pricing", "done": true, "status": "done" },
+          { "key": "approval", "done": false, "status": "current" }
+        ]
+      }
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "last_page": 1,
+    "per_page": 15,
+    "total": 1,
+    "from": 1,
+    "to": 1
+  }
+}
+```
+
+## 2. Show an inquiry
+
+`GET /admin/inquiries/{inquiry}`
+
+Response `200`:
+
+```json
+{
+  "data": {
+    "id": 1,
+    "product_id": 10,
+    "product": {
+      "id": 10,
+      "name": "جعبه مقوایی - خاکستری",
+      "category_path": "بسته‌بندی / جعبه و کارتن",
+      "brand": { "id": 1, "name": "آرا" },
+      "unit_of_measure": { "id": 1, "name": "تعداد", "symbol": "عدد" },
+      "suppliers": []
+    },
+    "status": "review",
+    "inquiry_suppliers": [
+      {
+        "id": 1,
+        "inquiry_id": 1,
+        "supplier_id": 1,
+        "supplier": { "id": 1, "name": "شرکت چاپ و بسته‌بندی آرین" },
+        "status": "pricing_submitted",
+        "is_primary": false,
+        "inquiries_enabled": true,
+        "rating": 4.2,
+        "specialist": { "id": 2, "full_name": "تستر ادمین" },
+        "pricing": {
+          "can_supply": true,
+          "offered_price": 120000,
+          "offered_price_dollar": 0.43,
+          "unit_of_measure_id": 1,
+          "lead_time_ranges": [
+            { "max_quantity": 100, "normal_days": 7, "vip_days": 3 }
+          ],
+          "price_ttl": "1405/09/15",
+          "notes": null,
+          "not_suppliable_reason": null
+        }
+      }
+    ],
+    "checklist": {
+      "total": 3,
+      "done": 2,
+      "steps": [
+        { "key": "assign_suppliers", "done": true, "status": "done" },
+        { "key": "pricing", "done": true, "status": "done" },
+        { "key": "approval", "done": false, "status": "current" }
+      ]
+    }
+  }
+}
+```
+
+## 3. Create a manual inquiry
+
+`POST /admin/inquiries/manual`
+
+Payload:
+
+```json
+{
+  "product_id": 10,
+  "notes": "استعلام دستی برای محصول بدون باندل"
+}
+```
+
+Validation:
+
+| Field | Rules |
+|---|---|
+| `product_id` | required, exists `products.id` |
+| `notes` | nullable, string |
+
+Response `201`:
+
+```json
+{ "data": { "id": 2, "status": "supplier_assignment" } }
+```
+
+## 4. Assign suppliers
+
+`POST /admin/inquiries/{inquiry}/suppliers`
+
+Payload:
+
+```json
+{
+  "supplier_ids": [1, 2]
+}
+```
+
+Validation:
+
+| Field | Rules |
+|---|---|
+| `supplier_ids` | required, array, min 1 |
+| `supplier_ids.*` | integer, exists `suppliers.id` |
+
+Rules:
+- only `approved` + `is_active` suppliers
+- adding suppliers never reopens a completed step
+- removing the chosen (primary) supplier regresses the inquiry to `pending`
+
+Response `200`:
+
+```json
+{ "data": { "id": 1, "status": "pricing", "inquiry_suppliers": [] } }
+```
+
+## 5. Save supplier pricing
+
+`PUT /admin/inquiries/{inquiry}/suppliers/{supplier}/pricing`
+
+Payload (can supply):
+
+```json
+{
+  "can_supply": true,
+  "offered_price": 120000,
+  "unit_of_measure_id": 1,
+  "lead_time_ranges": [
+    { "max_quantity": 100, "normal_days": 7, "vip_days": 3 }
+  ],
+  "price_ttl": "1405/09/15",
+  "notes": null
+}
+```
+
+Payload (cannot supply):
+
+```json
+{
+  "can_supply": false,
+  "not_suppliable_reason": "ظرفیت تولید کافی نیست"
+}
+```
+
+Validation:
+
+| Field | Rules |
+|---|---|
+| `can_supply` | required, boolean |
+| `offered_price` | required when `can_supply = true`, numeric, min 0 |
+| `unit_of_measure_id` | required when `can_supply = true`, exists `unit_of_measures.id` |
+| `lead_time_ranges` | required when `can_supply = true`, array, min 1 |
+| `lead_time_ranges.*.max_quantity` | nullable, integer, min 0 |
+| `lead_time_ranges.*.normal_days` | required, integer, min 0 |
+| `lead_time_ranges.*.vip_days` | required, integer, min 0 |
+| `price_ttl` | required when `can_supply = true`, Jalali datetime |
+| `notes` | nullable, string |
+| `not_suppliable_reason` | required when `can_supply = false` |
+
+Response `200`:
+
+```json
+{
+  "data": {
+    "inquiry_supplier": {
+      "supplier_id": 1,
+      "status": "pricing_submitted",
+      "pricing": { "offered_price": 120000 }
+    },
+    "supplier_id": 1,
+    "quote": { "offered_price": 120000, "price_ttl": "1405/09/15" },
+    "inquiry": { "id": 1, "status": "review" }
+  }
+}
+```
+
+## 6. Finalize pricing
+
+`POST /admin/inquiries/{inquiry}/finalize-pricing`
+
+Optional: the status is already derived automatically after each supplier answer. The endpoint is kept for API compatibility.
+
+Rules:
+- every assigned supplier must have answered (price or `can_supply = false`)
+- otherwise `500` with a validation message
+
+Response `200`:
+
+```json
+{ "data": { "id": 1, "status": "review" } }
+```
+
+## 7. Approve
+
+`POST /admin/inquiries/{inquiry}/approve`
+
+Payload:
+
+```json
+{ "supplier_id": 1 }
+```
+
+Rules:
+- supplier must be linked + `inquiries_enabled`
+- supplier must have `can_supply = true` and a non-null `offered_price`
+- chosen supplier becomes primary
+- changing the primary supplier sets `need_sale_review = true`
+
+Response `200`:
+
+```json
+{ "data": { "id": 1, "status": "approved" } }
+```
+
+## 8. Reject all
+
+`POST /admin/inquiries/{inquiry}/reject-all`
+
+Payload:
+
+```json
+{
+  "rejection_reason_id": 1,
+  "rejection_notes": "قیمت بالاست"
+}
+```
+
+Rules:
+- allowed in `pending` / `review`
+- rejection is inquiry-level and mirrored onto each supplier entry
+
+Response `200`:
+
+```json
+{ "data": { "id": 1, "status": "rejected" } }
+```
+
+## 9. Cancel
+
+`POST /admin/inquiries/{inquiry}/cancel`
+
+Response `200`:
+
+```json
+{ "data": { "id": 1, "status": "cancelled" } }
+```
+
+## 10. Sale price preview
+
+`POST /admin/inquiries/{inquiry}/sale-price/preview`
+
+Payload:
+
+```json
+{ "price_toman": 150000 }
+```
+
+Response `200`:
+
+```json
+{
+  "data": {
+    "inquiry_id": 1,
+    "product_id": 10,
+    "price_toman": 150000,
+    "price_dollar": 0.54,
+    "bundles": [
+      {
+        "bundle_id": 1,
+        "bundle_name": "مهنا",
+        "current": { "profit_margin": 0, "bundle_price_toman": 0 },
+        "after": { "profit_margin": 33.33, "bundle_price_toman": 300000 }
+      }
+    ]
+  }
+}
+```
+
+## 11. Save sale price
+
+`PUT /admin/inquiries/{inquiry}/sale-price`
+
+Payload:
+
+```json
+{ "price_toman": 150000 }
+```
+
+Side effects:
+- stores `sale_price_toman` + derived `sale_price_dollar`
+- clears `need_sale_review`
+- recalculates every affected bundle
+
+Response `200`:
+
+```json
+{
+  "data": {
+    "inquiry": { "id": 1, "sale_price_toman": 150000, "sale_price_dollar": 0.54 },
+    "bundles": []
+  }
+}
+```
+
+## Seed data
+
+- Bundle variations: approved inquiries with supply + sale prices (from `ProductPricingSeeder`).
+- Manual inquiries on non-bundle variations:
+  - `car-hanger-meshki` → `supplier_assignment`
+  - `fabric-bracelet-abi` → `pricing` (2 suppliers, no quotes)
+  - `bag-hanger-ghermez` → `review` (2 suppliers, quotes submitted, no primary)
+
+## Current code gaps
+
+Fixed:
+- `InquiryController` uses the standard `{ data }` envelope.
+- `SalePricingController` uses the standard `{ data }` envelope.
+- `InquirySeeder` creates manual inquiries in `supplier_assignment`, `pricing`, and `review` states.
+- `bundle_min_profit_margin` is configurable via `config('pricing.bundle_min_profit_margin')` (default 30).
+
+Remaining:
+- None.
+
+## Confirmed decisions
+
+1. Bundle sellability requires chosen supply, sale price, `assemble_time`, `extra_fees`, and overall margin ≥ config.
+2. Margin is overall bundle, not per BOM.
+3. Minimum margin is `config('pricing.bundle_min_profit_margin')` (default 30).
+4. Inquiries are variation-scoped and auto-created by bundles.
+5. Manual inquiries exist for non-bundled products.

@@ -42,6 +42,20 @@ class InvoiceItem extends Model
         return $this->belongsTo(Bundle::class);
     }
 
+    /**
+     * The extra-fees (service cost) portion of this item's unit price, in toman.
+     */
+    public function extraFeesAmount(): float
+    {
+        $percent = (float) ($this->bundle?->extra_fees ?? 0);
+
+        if ($percent <= 0) {
+            return 0.0;
+        }
+
+        return round((float) $this->unit_price - ((float) $this->unit_price / (1 + $percent / 100)), 2);
+    }
+
     public function components(): HasMany
     {
         return $this->hasMany(InvoiceItemComponent::class);
@@ -50,5 +64,15 @@ class InvoiceItem extends Model
     public function designProject(): HasOne
     {
         return $this->hasOne(DesignProject::class);
+    }
+
+    public function designSnapshots(): HasMany
+    {
+        return $this->hasMany(DesignSnapshot::class)->orderByDesc('version');
+    }
+
+    public function latestDesignSnapshot(): HasOne
+    {
+        return $this->hasOne(DesignSnapshot::class)->latestOfMany('version');
     }
 }

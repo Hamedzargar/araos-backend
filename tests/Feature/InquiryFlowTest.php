@@ -128,13 +128,13 @@ class InquiryFlowTest extends TestCase
         $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
             'supplier_ids' => [$supplierA->id, $supplierB->id],
         ])->assertOk()
-            ->assertJsonPath('inquiry.status', 'pricing')
-            ->assertJsonCount(2, 'inquiry.inquiry_suppliers');
+            ->assertJsonPath('data.status', 'pricing')
+            ->assertJsonCount(2, 'data.inquiry_suppliers');
 
         $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
             'supplier_ids' => [$supplierA->id, $supplierB->id],
         ])->assertOk()
-            ->assertJsonCount(2, 'inquiry.inquiry_suppliers');
+            ->assertJsonCount(2, 'data.inquiry_suppliers');
 
         $this->assertDatabaseHas('product_supplier', ['product_id' => $product->id, 'supplier_id' => $supplierA->id]);
         $this->assertDatabaseHas('product_supplier', ['product_id' => $product->id, 'supplier_id' => $supplierB->id]);
@@ -164,11 +164,11 @@ class InquiryFlowTest extends TestCase
 
         $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 150000))
             ->assertOk()
-            ->assertJsonPath('inquiry_supplier.supplier_id', $supplier->id)
-            ->assertJsonPath('inquiry_supplier.status', 'pricing_submitted')
-            ->assertJsonPath('inquiry_supplier.pricing.offered_price', 150000)
-            ->assertJsonPath('quote.offered_price', 150000)
-            ->assertJsonPath('inquiry.status', 'review');
+            ->assertJsonPath('data.inquiry_supplier.supplier_id', $supplier->id)
+            ->assertJsonPath('data.inquiry_supplier.status', 'pricing_submitted')
+            ->assertJsonPath('data.inquiry_supplier.pricing.offered_price', 150000)
+            ->assertJsonPath('data.quote.offered_price', 150000)
+            ->assertJsonPath('data.inquiry.status', 'review');
 
         $this->assertDatabaseHas('supplier_quotes', [
             'product_id' => $product->id,
@@ -259,7 +259,7 @@ class InquiryFlowTest extends TestCase
 
         $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")
             ->assertOk()
-            ->assertJsonPath('inquiry.status', 'review');
+            ->assertJsonPath('data.status', 'review');
     }
 
     public function test_approve_requires_a_submitted_quote(): void
@@ -282,8 +282,8 @@ class InquiryFlowTest extends TestCase
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", [
             'supplier_id' => $supplier->id,
         ])->assertOk()
-            ->assertJsonPath('inquiry.status', 'approved')
-            ->assertJsonPath('inquiry.inquiry_suppliers.0.status', 'approved');
+            ->assertJsonPath('data.status', 'approved')
+            ->assertJsonPath('data.inquiry_suppliers.0.status', 'approved');
     }
 
     public function test_can_switch_chosen_supplier_while_approved(): void
@@ -309,7 +309,7 @@ class InquiryFlowTest extends TestCase
         // The final supplier can be switched at any time, even while approved.
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierB->id])
             ->assertOk()
-            ->assertJsonPath('inquiry.status', 'approved');
+            ->assertJsonPath('data.status', 'approved');
 
         $this->assertDatabaseHas('product_supplier', [
             'product_id' => $product->id,
@@ -340,7 +340,7 @@ class InquiryFlowTest extends TestCase
             'rejection_reason_id' => $reason->id,
             'rejection_notes' => 'بازنگری شود',
         ])->assertOk()
-            ->assertJsonPath('inquiry.status', 'rejected');
+            ->assertJsonPath('data.status', 'rejected');
 
         $this->assertDatabaseHas('inquiries', [
             'id' => $inquiry->id,
@@ -363,7 +363,7 @@ class InquiryFlowTest extends TestCase
 
         $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")
             ->assertOk()
-            ->assertJsonPath('inquiry.status', 'review');
+            ->assertJsonPath('data.status', 'review');
     }
 
     public function test_inquiry_show_includes_product_identity_card(): void
@@ -420,7 +420,7 @@ class InquiryFlowTest extends TestCase
 
         $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom))
             ->assertOk()
-            ->assertJsonPath('quote.price_ttl', '1405/06/15');
+            ->assertJsonPath('data.quote.price_ttl', '1405/06/15');
 
         $stored = SupplierQuote::where('product_id', $product->id)->firstOrFail();
         $this->assertNotNull($stored->price_ttl);
@@ -504,7 +504,7 @@ class InquiryFlowTest extends TestCase
         $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
             'supplier_ids' => [$supplierB->id],
         ])->assertOk()
-            ->assertJsonPath('inquiry.status', 'pending');
+            ->assertJsonPath('data.status', 'pending');
 
         $this->assertDatabaseMissing('product_supplier', ['product_id' => $product->id, 'supplier_id' => $supplierA->id]);
     }
@@ -528,8 +528,8 @@ class InquiryFlowTest extends TestCase
         $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
             'supplier_ids' => [$supplierA->id, $supplierB->id],
         ])->assertOk()
-            ->assertJsonPath('inquiry.status', 'approved')
-            ->assertJsonCount(2, 'inquiry.inquiry_suppliers');
+            ->assertJsonPath('data.status', 'approved')
+            ->assertJsonCount(2, 'data.inquiry_suppliers');
 
         $this->assertDatabaseHas('product_supplier', [
             'product_id' => $product->id,
@@ -560,7 +560,7 @@ class InquiryFlowTest extends TestCase
         $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
             'supplier_ids' => [$supplierA->id, $supplierB->id],
         ])->assertOk()
-            ->assertJsonPath('inquiry.status', 'pricing')
-            ->assertJsonCount(2, 'inquiry.inquiry_suppliers');
+            ->assertJsonPath('data.status', 'pricing')
+            ->assertJsonCount(2, 'data.inquiry_suppliers');
     }
 }

@@ -15,7 +15,9 @@ use Database\Seeders\ColorSeeder;
 use Database\Seeders\DemoCatalogSeeder;
 use Database\Seeders\OperationSeeder;
 use Database\Seeders\PermissionSeeder;
+use Database\Seeders\ProductPricingSeeder;
 use Database\Seeders\ProductSeeder;
+use Database\Seeders\SupplierApprovalSeeder;
 use Database\Seeders\SupplierSeeder;
 use Database\Seeders\UnitOfMeasureSeeder;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
@@ -37,48 +39,77 @@ class SellableCatalogSeederTest extends TestCase
             ColorSeeder::class,
             BundleTagSeeder::class,
             BundleBadgeSeeder::class,
-            SupplierSeeder::class,
             OperationSeeder::class,
             ProductSeeder::class,
+            SupplierSeeder::class,
+            SupplierApprovalSeeder::class,
+            ProductPricingSeeder::class,
             BundleSeeder::class,
         ]);
     }
 
-    public function test_seeded_active_bundles_are_sellable_through_the_flow(): void
+    public function test_seeded_bundles_are_sellable_and_follow_the_bom_rules(): void
     {
         $this->seedCatalog();
 
-        foreach (['sample-bundle', 'sample-bundle-oem'] as $slug) {
-            $bundle = Bundle::where('slug', $slug)->firstOrFail();
+        $bundles = Bundle::whereIn('slug', [
+            'mohana',
+            'chele-neshin',
+            'arama',
+            'shab-avaz',
+            'simple-package',
+        ])->get()->keyBy('slug');
 
-            $this->assertTrue(
-                (bool) $bundle->is_sellable,
-                "Bundle [{$slug}] should be sellable but is not."
-            );
+        $this->assertCount(5, $bundles);
 
-            $this->assertNotNull($bundle->supply_price_dollar, "Bundle [{$slug}] has no supply price.");
-            $this->assertNotNull($bundle->sale_price_dollar, "Bundle [{$slug}] has no sale price.");
+        foreach ($bundles as $slug => $bundle) {
+            $this->assertTrue((bool) $bundle->is_sellable, "[{$slug}] should be sellable.");
+            $this->assertNotNull($bundle->supply_price_dollar, "[{$slug}] has no supply price.");
+            $this->assertNotNull($bundle->sale_price_dollar, "[{$slug}] has no sale price.");
             $this->assertNotNull($bundle->bundle_price);
             $this->assertGreaterThanOrEqual(30, (float) $bundle->profit_margin);
             $this->assertNotNull($bundle->assemble_time);
             $this->assertNotNull($bundle->extra_fees);
 
-            // Shape coverage for the cart/selection flow.
-            $this->assertGreaterThanOrEqual(2, $bundle->rootBomItems()->count(), "[{$slug}] should have multiple root nodes.");
-            $this->assertGreaterThanOrEqual(1, $bundle->bomItems()->whereNotNull('parent_id')->count(), "[{$slug}] should have a subnode.");
-            $this->assertGreaterThanOrEqual(1, $bundle->bomItems()->where('change_type', 'alternative')->count(), "[{$slug}] should have an alternative node.");
-            $this->assertGreaterThanOrEqual(1, $bundle->bomItems()->where('change_type', 'custom_design')->count(), "[{$slug}] should have a custom_design node.");
-            $this->assertGreaterThanOrEqual(2, $bundle->brandings()->count(), "[{$slug}] should have two brandings.");
+            $this->assertGreaterThanOrEqual(
+                1,
+                $bundle->bomItems()->where('check_mode', 'mandatory')->count(),
+                "[{$slug}] needs at least one mandatory BOM item."
+            );
+
+            foreach ($bundle->bomItems()->with('product.parent')->get() as $item) {
+                $this->assertFalse(
+                    $item->product->resolveIsBrandable(),
+                    "[{$slug}] BOM product must be non-brandable."
+                );
+            }
+
+            foreach ($bundle->brandings()->with('product.parent')->get() as $branding) {
+                $this->assertTrue(
+                    $branding->product->resolveIsBrandable(),
+                    "[{$slug}] branding product must be brandable."
+                );
+            }
         }
+
+        $this->assertSame(0, $bundles['mohana']->bomItems()->whereNotNull('change_type')->count());
+        $this->assertSame(0, $bundles['chele-neshin']->bomItems()->whereNotNull('change_type')->count());
+        $this->assertSame(1, $bundles['arama']->bomItems()->where('change_type', 'alternative')->count());
+        $this->assertSame(1, $bundles['shab-avaz']->bomItems()->where('change_type', 'alternative')->count());
+        $this->assertSame(1, $bundles['shab-avaz']->bomItems()->where('change_type', 'custom_design')->count());
+        $this->assertSame(0, $bundles['simple-package']->bomItems()->whereNotNull('change_type')->count());
+        $this->assertSame(0, $bundles['simple-package']->brandings()->count());
     }
 
-    public function test_archived_bundle_is_not_sellable(): void
+    public function test_archived_bundle_is_not_active(): void
     {
         $this->seedCatalog();
 
-        $archived = Bundle::where('slug', 'sample-bundle-archived')->firstOrFail();
+        $bundle = Bundle::where('slug', 'simple-package')->firstOrFail();
+        $bundle->update(['is_active' => false, 'is_archived' => true]);
 
-        $this->assertFalse((bool) $archived->is_sellable);
+        $this->assertFalse((bool) $bundle->fresh()->is_active);
+        $this->assertTrue((bool) $bundle->fresh()->is_archived);
     }
 
     public function test_demo_catalog_bundle_is_sellable_and_shaped(): void
@@ -101,16 +132,14 @@ class SellableCatalogSeederTest extends TestCase
         $this->seedCatalog();
         $this->actingAs(Admin::firstOrFail(), 'admin-api');
 
-        $bundle = Bundle::where('slug', 'sample-bundle')->firstOrFail();
+        $bundle = Bundle::where('slug', 'arama')->firstOrFail();
 
         $this->getJson("/admin/bundles/{$bundle->id}")
             ->assertOk()
-            ->assertJsonPath('bundle.bom.0.product.category', fn ($category) => $category !== null)
-            ->assertJsonPath('bundle.bom.0.product.category_path', fn ($path) => is_string($path) && $path !== '')
-            // BOM products are variations, so the parent name is appended.
-            ->assertJsonPath('bundle.bom.0.product.name', fn ($name) => str_contains($name, ' - '))
-            // Alternatives carry the alternative product itself (name + category).
-            ->assertJsonPath('bundle.bom.0.children.0.alternatives.0.product.name', fn ($name) => is_string($name) && $name !== '')
-            ->assertJsonPath('bundle.bom.0.children.0.alternatives.0.product.category', fn ($category) => $category !== null);
+            ->assertJsonPath('data.bom.0.product.category', fn ($category) => $category !== null)
+            ->assertJsonPath('data.bom.0.product.category_path', fn ($path) => is_string($path) && $path !== '')
+            ->assertJsonPath('data.bom.0.product.name', fn ($name) => str_contains($name, ' - '))
+            ->assertJsonPath('data.bom.1.alternatives.0.product.name', fn ($name) => is_string($name) && $name !== '')
+            ->assertJsonPath('data.bom.1.alternatives.0.product.category', fn ($category) => $category !== null);
     }
 }

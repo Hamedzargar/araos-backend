@@ -25,8 +25,8 @@ class StoreLeadRequest extends FormRequest
             'industry' => ['nullable', Rule::enum(Industry::class)],
 
             // Contact person (added to the customer).
-            'full_name' => ['required', 'string', 'max:255'],
-            'phone' => ['required', 'string', 'max:30'],
+            'full_name' => ['nullable', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:255'],
             'organizational_unit' => ['nullable', Rule::enum(OrganizationalUnit::class)],
             'organizational_position' => ['nullable', Rule::enum(OrganizationalPosition::class)],

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Coupon\ResolveCouponCodesAction;
 use App\Actions\PreInvoice\AddInvoicePaymentAction;
 use App\Actions\PreInvoice\CancelPreInvoiceAction;
 use App\Actions\PreInvoice\CreatePreInvoiceAction;
@@ -9,7 +10,6 @@ use App\Actions\PreInvoice\TransitionInvoiceStatusAction;
 use App\Actions\PreInvoice\UploadInvoiceSlaAction;
 use App\Enums\DeliveryTiming;
 use App\Enums\InvoiceStatus;
-use App\Enums\PaymentMode;
 use App\Enums\SaleMethod;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\PreInvoice\CancelPreInvoiceRequest;
@@ -26,6 +26,7 @@ use App\Http\Resources\PreInvoiceResource;
 use App\Models\Bundle;
 use App\Models\Invoice;
 use App\Models\Lead;
+use App\Models\Product;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Support\ApiResponse;
@@ -176,7 +177,7 @@ class PreInvoiceController extends Controller
     public function resolveLead(PreInvoiceResolveRequest $request): JsonResponse
     {
         $lead = Lead::where('pre_invoice_code', $request->validated()['pre_invoice_code'])
-            ->with(['customer', 'customerUser.user', 'bundles.bundle'])
+            ->with(['customer.wallet', 'customerUser.user', 'bundles.bundle'])
             ->first();
 
         if (! $lead) {
@@ -192,6 +193,9 @@ class PreInvoiceController extends Controller
             ],
             'customer' => $lead->customer ? new CustomerResource($lead->customer) : null,
             'customer_user' => $lead->customerUser ? new CustomerUserResource($lead->customerUser) : null,
+            'wallet' => [
+                'balance' => (float) ($lead->customer?->wallet?->balance ?? 0),
+            ],
             'bundles' => $lead->bundles->map(fn ($item) => [
                 'bundle_id' => $item->bundle_id,
                 'name' => $item->bundle?->name,
@@ -229,7 +233,7 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -244,7 +248,7 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -279,7 +283,7 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -289,7 +293,7 @@ class PreInvoiceController extends Controller
     {
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -309,7 +313,7 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -326,8 +330,10 @@ class PreInvoiceController extends Controller
         $leadTime = new LeadTimeCalculator;
         $explosion = new BundleMaterialExplosion;
         $capacityChecker = new SupplierCapacityChecker;
+        $resolvedCoupons = (new ResolveCouponCodesAction)->execute($request->validated('coupon_codes') ?? []);
 
         $items = [];
+        $extraFeesTotal = 0.0;
 
         foreach ($request->validated()['items'] as $index => $row) {
             $bundle = Bundle::findOrFail($row['bundle_id']);
@@ -343,6 +349,10 @@ class PreInvoiceController extends Controller
             $shortfalls = $capacityChecker->shortfalls($materials);
             $supplyDays = $leadTime->calculate($bundle, $quantity, $timing, $resolver);
             $missingLeadTime = $supplyDays === null;
+            $unavailableProducts = $missingLeadTime
+                ? $leadTime->unavailableProducts($bundle, $quantity, $timing, $resolver)
+                : [];
+            $missingProcessTime = $bundle->assemble_time === null;
 
             $items[] = [
                 'index' => $index,
@@ -351,6 +361,8 @@ class PreInvoiceController extends Controller
                 'delivery_timing' => $timing->value,
                 'unit_price' => $unitPrice,
                 'line_total' => round($unitPrice * $quantity, 2),
+                'extra_fees_percent' => $calculated['extra_fees_percent'],
+                'extra_fees_amount' => $calculated['extra_fees_amount'],
                 'required_moq' => $requiredMoq,
                 'below_moq' => $requiredMoq !== null && $quantity < $requiredMoq,
                 'missing_pricing' => $calculated['missing_product_ids'] !== [],
@@ -359,17 +371,26 @@ class PreInvoiceController extends Controller
                 'missing_lead_time' => $missingLeadTime,
                 'normal_days' => $leadTime->calculate($bundle, $quantity, DeliveryTiming::Normal, $resolver),
                 'vip_days' => $leadTime->calculate($bundle, $quantity, DeliveryTiming::Vip, $resolver),
-                'missing_process_time' => $bundle->assemble_time === null,
+                'missing_process_time' => $missingProcessTime,
                 'material_ready_date' => null,
                 'production_ready_date' => null,
                 'earliest_date' => null,
                 'over_horizon' => false,
-                'unavailable_reason' => null,
+                'unavailable_reason' => $this->unavailableReasons(
+                    $calculated,
+                    $shortfalls,
+                    $requiredMoq,
+                    $quantity,
+                    $unavailableProducts,
+                    $missingProcessTime,
+                ),
                 // internal
                 '_materials' => $materials,
                 '_supply_days' => (int) ($supplyDays ?? 0),
                 '_assemble_time' => $bundle->assemble_time,
             ];
+
+            $extraFeesTotal += $calculated['extra_fees_amount'] * $quantity;
         }
 
         $this->simulateProduction($items);
@@ -382,7 +403,12 @@ class PreInvoiceController extends Controller
 
         return ApiResponse::success([
             'items' => $items,
-            'totals' => $this->totals($items, $request),
+            'coupons' => $resolvedCoupons['coupons']->map(fn ($coupon) => [
+                'id' => $coupon->id,
+                'code' => $coupon->code,
+                'amount' => (float) $coupon->amount,
+            ])->values(),
+            'totals' => $this->totals($items, $request, $resolvedCoupons['discount_amount'], $extraFeesTotal),
         ]);
     }
 
@@ -405,8 +431,22 @@ class PreInvoiceController extends Controller
 
         foreach ($order as $i) {
             // The supplier can't cover the item (capacity shortfall or no lead
-            // time), so there is no meaningful material-ready date.
+            // time), so there is no meaningful material-ready date. Still
+            // surface production availability so the reason list is complete.
             if ($items[$i]['exceeds_capacity']) {
+                $productionStart = Carbon::today()->addDays($bufferDays);
+                $requiredCapacity = (int) round(($items[$i]['_assemble_time'] ?? 0) * $items[$i]['quantity']);
+
+                if (! $simulator->canConsume($requiredCapacity, $productionStart)) {
+                    $items[$i]['over_horizon'] = true;
+
+                    $from = JalaliDate::toJalaliDate($productionStart);
+
+                    $items[$i]['unavailable_reason'][] = $simulator->hasSlots()
+                        ? "ظرفیت تولید در بازه {$from} برای این سفارش کافی نیست."
+                        : "شیفت تولید در تاریخ {$from} باز نیست.";
+                }
+
                 continue;
             }
 
@@ -427,7 +467,12 @@ class PreInvoiceController extends Controller
 
             if ($completion === null) {
                 $items[$i]['over_horizon'] = true;
-                $items[$i]['unavailable_reason'] = $simulator->hasSlots() ? 'capacity_exhausted' : 'no_slots';
+
+                $from = JalaliDate::toJalaliDate($productionStart);
+
+                $items[$i]['unavailable_reason'][] = $simulator->hasSlots()
+                    ? "ظرفیت تولید در بازه {$from} برای این سفارش کافی نیست."
+                    : "شیفت تولید در تاریخ {$from} باز نیست.";
 
                 continue;
             }
@@ -435,6 +480,57 @@ class PreInvoiceController extends Controller
             $items[$i]['production_ready_date'] = JalaliDate::toJalaliDate($completion);
             $items[$i]['earliest_date'] = JalaliDate::toJalaliDate($completion);
         }
+    }
+
+    /**
+     * Human-readable reasons why a preview line cannot be fulfilled.
+     *
+     * @param  array{missing_product_ids: array<int, int>}  $calculated
+     * @param  array<int, array{product_id: int, product_name: string, required: int, available: int}>  $shortfalls
+     * @param  array<int, array{product: Product, reason: string, required: float, max: float|null}>  $unavailableProducts
+     * @return array<int, string>
+     */
+    protected function unavailableReasons(
+        array $calculated,
+        array $shortfalls,
+        ?int $requiredMoq,
+        float $quantity,
+        array $unavailableProducts,
+        bool $missingProcessTime,
+    ): array {
+        $reasons = [];
+
+        if ($calculated['missing_product_ids'] !== []) {
+            $reasons[] = 'قیمت برخی از کالاهای این باندل مشخص نیست.';
+        }
+
+        if ($missingProcessTime) {
+            $reasons[] = 'زمان مونتاژ این باندل مشخص نیست.';
+        }
+
+        if ($requiredMoq !== null && $quantity < $requiredMoq) {
+            $reasons[] = "حداقل سفارش این باندل {$requiredMoq} عدد است.";
+        }
+
+        foreach ($shortfalls as $shortfall) {
+            $reasons[] = "ظرفیت تامین کالای {$shortfall['product_name']} {$shortfall['available']} عدد باقی مانده است.";
+        }
+
+        foreach ($unavailableProducts as $row) {
+            $name = $row['product']->displayName();
+
+            $reasons[] = match ($row['reason']) {
+                'no_supplier' => "تامین‌کننده‌ای برای کالای {$name} انتخاب نشده است.",
+                'no_quote' => "قیمت تامین کالای {$name} مشخص نیست.",
+                'no_lead_time' => "زمان تامین کالای {$name} مشخص نیست.",
+                'capacity' => $row['max'] !== null
+                    ? "حداکثر تامین کالای {$name} ".(int) $row['max'].' عدد است.'
+                    : "ظرفیت تامین کالای {$name} برای ".(int) $row['required'].' عدد کافی نیست.',
+                default => "زمان تامین کالای {$name} مشخص نیست.",
+            };
+        }
+
+        return array_values(array_unique($reasons));
     }
 
     /**
@@ -467,7 +563,7 @@ class PreInvoiceController extends Controller
      * @param  array<int, array<string, mixed>>  $items
      * @return array<string, mixed>
      */
-    protected function totals(array $items, PreInvoicePreviewRequest $request): array
+    protected function totals(array $items, PreInvoicePreviewRequest $request, float $discountAmount = 0.0, float $extraFeesAmount = 0.0): array
     {
         $calculator = new PreInvoiceTotalsCalculator;
 
@@ -477,6 +573,7 @@ class PreInvoiceController extends Controller
         ], $items);
 
         $saleMethodValue = $request->validated('sale_method');
+        $walletAmount = round((float) ($request->validated('wallet_amount') ?? 0), 2);
 
         if ($saleMethodValue === null) {
             return [
@@ -484,21 +581,27 @@ class PreInvoiceController extends Controller
                 'vip_amount' => round($calculator->vipAmount($lines), 2),
                 'sale_method_amount' => null,
                 'tax_amount' => null,
+                'discount_amount' => round($discountAmount, 2),
+                'extra_fees_amount' => round($extraFeesAmount, 2),
                 'total' => null,
+                'remaining_after_coupons' => null,
+                'wallet_amount' => $walletAmount,
+                'remaining_after_wallet' => null,
                 'advance_amount' => null,
                 'remaining_amount' => null,
                 'complete' => false,
             ];
         }
 
-        $paymentModeValue = $request->validated('payment_mode');
+        $totals = $calculator->calculate($lines, SaleMethod::from($saleMethodValue), $discountAmount);
+        $remainingAfterCoupons = round(max(0, $totals['total'] - $totals['discount_amount']), 2);
 
         return [
-            ...$calculator->calculate(
-                $lines,
-                SaleMethod::from($saleMethodValue),
-                $paymentModeValue !== null ? PaymentMode::from($paymentModeValue) : PaymentMode::Full,
-            ),
+            ...$totals,
+            'extra_fees_amount' => round($extraFeesAmount, 2),
+            'remaining_after_coupons' => $remainingAfterCoupons,
+            'wallet_amount' => $walletAmount,
+            'remaining_after_wallet' => round(max(0, $remainingAfterCoupons - $walletAmount), 2),
             'complete' => true,
         ];
     }

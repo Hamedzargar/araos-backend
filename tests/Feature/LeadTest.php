@@ -145,11 +145,11 @@ class LeadTest extends TestCase
 
         $assigned2 = $this->makeLead('assigned_to_admin');
 
-        // Incomplete data must not advance.
+        // Partial payloads are accepted; the interaction type falls back to customer_site.
         $this->postJson("/admin/leads/{$assigned2->id}/complete", [
             'order_size' => 'large',
             'purchase_intent' => 'approved_budget_defined_time',
-        ])->assertStatus(422)->assertJsonValidationErrors('preferred_interaction_type');
+        ])->assertOk()->assertJsonPath('data.stage', 'reached_to_sale');
 
         // Showroom requires a slot.
         $this->postJson("/admin/leads/{$assigned2->id}/complete", [

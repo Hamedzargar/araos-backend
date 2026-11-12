@@ -8,6 +8,7 @@ use App\Models\UnitOfMeasure;
 use App\Support\Slug;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class UpdateProductAction
 {
@@ -17,19 +18,13 @@ class UpdateProductAction
     public function execute(Product $product, array $data): Product
     {
         return DB::transaction(function () use ($product, $data) {
+            $variations = $data['variations'] ?? null;
+            unset($data['variations']);
+
             if (isset($data['slug'])) {
                 $data['slug'] = Slug::unique($data['slug'] ?: Str::slug($data['name'] ?? $product->name), 'products', 'slug', $product->id);
             }
 
-            // If product_type not provided but this is a variation with parent, derive from parent
-            if (empty($data['product_type']) && $product->parent_id && ! $product->is_variation) {
-                $parent = Product::find($product->parent_id);
-                if ($parent && $parent->product_type) {
-                    $data['product_type'] = $parent->product_type;
-                }
-            }
-
-            // Variations inherit their unit of measure from the parent product.
             $parentId = $data['parent_id'] ?? $product->parent_id;
 
             if ($parentId !== null) {
@@ -37,6 +32,8 @@ class UpdateProductAction
 
                 if ($parent) {
                     $data['unit_of_measure_id'] = $parent->resolvedValue('unit_of_measure_id') ?? UnitOfMeasure::COUNT_ID;
+                    $data['brand_id'] = $data['brand_id'] ?? $parent->brand_id;
+                    $data['is_brandable'] = $data['is_brandable'] ?? $parent->is_brandable;
                 }
 
                 // Category is product-scoped: variations never store their own.
@@ -50,7 +47,67 @@ class UpdateProductAction
 
             (new SyncProductMediaAction)->execute($product, $data);
 
-            return $product->load(['category', 'brand', 'color', 'unitOfMeasure', 'suppliers']);
+            if ($variations !== null) {
+                $this->syncVariations($product, $variations);
+            }
+
+            return $product->load([
+                'category',
+                'brand',
+                'color',
+                'unitOfMeasure',
+                'suppliers',
+                'variations.color',
+            ]);
         });
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $variations
+     */
+    protected function syncVariations(Product $product, array $variations): void
+    {
+        $keepIds = [];
+
+        foreach ($variations as $variation) {
+            $id = $variation['id'] ?? null;
+
+            $attributes = [
+                'name' => $variation['name'],
+                'color_id' => $variation['color_id'] ?? null,
+                'is_active' => $variation['is_active'] ?? true,
+            ];
+
+            if ($id) {
+                $existing = $product->variations()->whereNull('deleted_at')->whereKey($id)->first();
+
+                if ($existing) {
+                    $existing->update($attributes);
+                    $keepIds[] = $existing->getKey();
+
+                    continue;
+                }
+            }
+
+            $created = (new CreateProductAction)->execute($attributes + [
+                'parent_id' => $product->getKey(),
+                'product_type' => $product->product_type?->value,
+                'is_brandable' => $product->is_brandable,
+            ]);
+
+            $keepIds[] = $created->getKey();
+        }
+
+        $removed = $product->variations()->whereNull('deleted_at')->whereNotIn('id', $keepIds ?: [0])->get();
+
+        foreach ($removed as $variation) {
+            if ($variation->bomItems()->exists() || $variation->brandings()->exists()) {
+                throw ValidationException::withMessages([
+                    'variations' => "Variation [{$variation->name}] is used in a bundle and cannot be removed.",
+                ]);
+            }
+
+            $variation->delete();
+        }
     }
 }

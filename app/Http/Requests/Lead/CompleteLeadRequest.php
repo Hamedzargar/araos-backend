@@ -20,9 +20,9 @@ class CompleteLeadRequest extends FormRequest
     {
         return [
             // Required to consider the lead data complete.
-            'order_size' => ['required', Rule::enum(OrderSize::class)],
-            'purchase_intent' => ['required', Rule::enum(PurchaseIntent::class)],
-            'preferred_interaction_type' => ['required', Rule::enum(PreferredInteractionType::class)],
+            'order_size' => ['nullable', Rule::enum(OrderSize::class)],
+            'purchase_intent' => ['nullable', Rule::enum(PurchaseIntent::class)],
+            'preferred_interaction_type' => ['nullable', Rule::enum(PreferredInteractionType::class)],
             // Showroom requires a slot.
             'showroom_slot_id' => ['nullable', 'required_if:preferred_interaction_type,showroom', 'integer', 'exists:showroom_slots,id'],
 

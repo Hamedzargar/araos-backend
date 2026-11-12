@@ -28,7 +28,12 @@ class FinancePreInvoiceController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $payments = InvoicePayment::query()
-            ->where('source', PaymentSource::Manual->value)
+            ->whereIn('source', [
+                PaymentSource::Manual->value,
+                PaymentSource::Coupon->value,
+                PaymentSource::Wallet->value,
+                PaymentSource::Credit->value,
+            ])
             ->with(['invoice.customer', 'invoice.payments'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
             ->when($request->filled('invoice_status'), fn ($q) => $q->whereHas(

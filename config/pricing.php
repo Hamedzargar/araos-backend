@@ -16,6 +16,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Bundle sellability
+    |--------------------------------------------------------------------------
+    |
+    | A bundle is sellable only when it has a chosen supply price, a sale price,
+    | assemble_time + extra_fees, and the overall bundle profit margin is at
+    | least this percentage.
+    |
+    */
+    'bundle_min_profit_margin' => env('BUNDLE_MIN_PROFIT_MARGIN', 30),
+
+    /*
+    |--------------------------------------------------------------------------
     | Pre-invoice
     |--------------------------------------------------------------------------
     |
@@ -25,7 +37,6 @@ return [
     */
     'pre_invoice_tax_rate' => 0.10,   // applied last, on the whole pre-tax total
     'vip_delivery_rate' => 0.05,      // added per VIP bundle line
-    'advance_payment_rate' => 0.40,   // advance share of the total
 
     /*
     | Share of the total that must be paid (and the customer_approved flag set)

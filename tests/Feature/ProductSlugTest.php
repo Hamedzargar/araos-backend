@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Admin;
+use App\Models\Color;
 use App\Models\Product;
 use App\Models\UnitOfMeasure;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -13,11 +15,27 @@ class ProductSlugTest extends TestCase
 {
     use DatabaseMigrations;
 
+    protected int $mediaId;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         UnitOfMeasure::create(['name' => 'Count', 'symbol' => 'تعداد']);
+        Color::create(['name' => 'Red', 'hex' => '#FF0000', 'is_active' => true]);
+
+        $this->mediaId = DB::table('media')->insertGetId([
+            'collection_name' => 'uploads',
+            'name' => 'featured.png',
+            'file_name' => 'featured.png',
+            'mime_type' => 'image/png',
+            'disk' => 'public',
+            'size' => 1024,
+            'manipulations' => json_encode([]),
+            'custom_properties' => json_encode([]),
+            'generated_conversions' => json_encode([]),
+            'responsive_images' => json_encode([]),
+        ]);
     }
 
     protected function makeAdmin(): Admin
@@ -48,14 +66,14 @@ class ProductSlugTest extends TestCase
             'slug' => 'red',
             'parent_id' => $parentA->id,
             'product_type' => 'general',
-        ])->assertCreated()->assertJsonPath('product.slug', 'red');
+        ])->assertCreated()->assertJsonPath('data.slug', 'red');
 
         $this->postJson('/admin/products', [
             'name' => 'Red',
             'slug' => 'red',
             'parent_id' => $parentB->id,
             'product_type' => 'general',
-        ])->assertCreated()->assertJsonPath('product.slug', 'red-2');
+        ])->assertCreated()->assertJsonPath('data.slug', 'red-2');
 
         $this->assertDatabaseHas('products', ['slug' => 'red']);
         $this->assertDatabaseHas('products', ['slug' => 'red-2']);
@@ -72,7 +90,9 @@ class ProductSlugTest extends TestCase
             'name' => 'New',
             'slug' => 'reusable',
             'product_type' => 'general',
-        ])->assertCreated()->assertJsonPath('product.slug', 'reusable');
+            'featured_media_id' => $this->mediaId,
+            'variations' => [['name' => 'Default', 'color_id' => Color::first()->id, 'is_active' => true]],
+        ])->assertCreated()->assertJsonPath('data.slug', 'reusable');
     }
 
     public function test_slug_is_generated_from_name_when_omitted(): void
@@ -84,6 +104,8 @@ class ProductSlugTest extends TestCase
         $this->postJson('/admin/products', [
             'name' => 'Shared Name',
             'product_type' => 'general',
-        ])->assertCreated()->assertJsonPath('product.slug', 'shared-name-2');
+            'featured_media_id' => $this->mediaId,
+            'variations' => [['name' => 'Default', 'color_id' => Color::first()->id, 'is_active' => true]],
+        ])->assertCreated()->assertJsonPath('data.slug', 'shared-name-2');
     }
 }

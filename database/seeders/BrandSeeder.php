@@ -4,28 +4,25 @@ namespace Database\Seeders;
 
 use App\Models\Brand;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Str;
 
 class BrandSeeder extends Seeder
 {
     public function run(): void
     {
         $brands = [
-            ['name' => 'آرا', 'parent' => null],
-            ['name' => 'آراکو', 'parent' => 'آرا'],
-            ['name' => 'پارسیان', 'parent' => null],
-            ['name' => 'نوین', 'parent' => null],
+            ['slug' => 'ara', 'name' => 'آرا', 'parent' => null],
+            ['slug' => 'arako', 'name' => 'آراکو', 'parent' => 'ara'],
+            ['slug' => 'parsian', 'name' => 'پارسیان', 'parent' => null],
+            ['slug' => 'novin', 'name' => 'نوین', 'parent' => null],
         ];
 
         foreach ($brands as $brand) {
-            $parentId = null;
-            if ($brand['parent']) {
-                $parent = Brand::where('slug', Str::slug($brand['parent']))->first();
-                $parentId = $parent?->id;
-            }
+            $parentId = $brand['parent']
+                ? Brand::where('slug', $brand['parent'])->value('id')
+                : null;
 
             Brand::firstOrCreate(
-                ['slug' => Str::slug($brand['name'])],
+                ['slug' => $brand['slug']],
                 ['name' => $brand['name'], 'parent_id' => $parentId]
             );
         }

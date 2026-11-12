@@ -80,28 +80,34 @@ Route::prefix('admin/auth')->group(function () {
 Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
 
     // Reference data - Global permissions (no department context needed)
-    Route::apiResource('product-categories', CategoryController::class)->except(['show'])
-        ->middleware('can:categories.view'); // index
+    Route::get('product-categories', [CategoryController::class, 'index'])
+        ->middleware('can:categories.view');
     Route::post('product-categories', [CategoryController::class, 'store'])
         ->middleware('can:categories.create');
+    Route::get('product-categories/{category}', [CategoryController::class, 'show'])
+        ->middleware('can:categories.view');
     Route::put('product-categories/{category}', [CategoryController::class, 'update'])
         ->middleware('can:categories.edit');
     Route::delete('product-categories/{category}', [CategoryController::class, 'destroy'])
         ->middleware('can:categories.delete');
 
-    Route::apiResource('bundle-categories', BundleCategoryController::class)->only(['index'])
+    Route::get('bundle-categories', [BundleCategoryController::class, 'index'])
         ->middleware('can:categories.view');
     Route::post('bundle-categories', [BundleCategoryController::class, 'store'])
         ->middleware('can:categories.create');
+    Route::get('bundle-categories/{category}', [BundleCategoryController::class, 'show'])
+        ->middleware('can:categories.view');
     Route::put('bundle-categories/{category}', [BundleCategoryController::class, 'update'])
         ->middleware('can:categories.edit');
     Route::delete('bundle-categories/{category}', [BundleCategoryController::class, 'destroy'])
         ->middleware('can:categories.delete');
 
-    Route::apiResource('product-brands', BrandController::class)->except(['show'])->parameters(['product-brands' => 'brand'])
+    Route::get('product-brands', [BrandController::class, 'index'])
         ->middleware('can:brands.view');
     Route::post('product-brands', [BrandController::class, 'store'])
         ->middleware('can:brands.create');
+    Route::get('product-brands/{brand}', [BrandController::class, 'show'])
+        ->middleware('can:brands.view');
     Route::put('product-brands/{brand}', [BrandController::class, 'update'])
         ->middleware('can:brands.edit');
     Route::delete('product-brands/{brand}', [BrandController::class, 'destroy'])
@@ -112,6 +118,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:tags.view');
     Route::post('bundle-tags', [BundleTagController::class, 'store'])
         ->middleware('can:tags.create');
+    Route::get('bundle-tags/{tag}', [BundleTagController::class, 'show'])
+        ->middleware('can:tags.view');
     Route::put('bundle-tags/{tag}', [BundleTagController::class, 'update'])
         ->middleware('can:tags.edit');
     Route::delete('bundle-tags/{tag}', [BundleTagController::class, 'destroy'])
@@ -122,6 +130,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:badges.view');
     Route::post('bundle-badges', [BundleBadgeController::class, 'store'])
         ->middleware('can:badges.create');
+    Route::get('bundle-badges/{badge}', [BundleBadgeController::class, 'show'])
+        ->middleware('can:badges.view');
     Route::put('bundle-badges/{badge}', [BundleBadgeController::class, 'update'])
         ->middleware('can:badges.edit');
     Route::delete('bundle-badges/{badge}', [BundleBadgeController::class, 'destroy'])
@@ -131,6 +141,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:unit-of-measures.view');
     Route::post('unit-of-measures', [UnitOfMeasureController::class, 'store'])
         ->middleware('can:unit-of-measures.create');
+    Route::get('unit-of-measures/{uom}', [UnitOfMeasureController::class, 'show'])
+        ->middleware('can:unit-of-measures.view');
     Route::put('unit-of-measures/{uom}', [UnitOfMeasureController::class, 'update'])
         ->middleware('can:unit-of-measures.edit');
     Route::delete('unit-of-measures/{uom}', [UnitOfMeasureController::class, 'destroy'])
@@ -175,6 +187,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:colors.view');
     Route::post('colors', [ColorController::class, 'store'])
         ->middleware('can:colors.create');
+    Route::get('colors/{color}', [ColorController::class, 'show'])
+        ->middleware('can:colors.view');
     Route::put('colors/{color}', [ColorController::class, 'update'])
         ->middleware('can:colors.edit');
     Route::delete('colors/{color}', [ColorController::class, 'destroy'])
@@ -252,17 +266,6 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{bundle}/archive', [BundleController::class, 'archive'])
             ->middleware('dept.permission:bundles.archive');
 
-        // Bundle Tags
-        Route::post('{bundle}/bundle-tags', [BundleController::class, 'attachBundleTag'])
-            ->middleware('dept.permission:bundles.tags.manage');
-        Route::delete('{bundle}/bundle-tags/{tag}', [BundleController::class, 'detachBundleTag'])
-            ->middleware('dept.permission:bundles.tags.manage');
-
-        // Bundle Badges
-        Route::post('{bundle}/bundle-badges', [BundleController::class, 'attachBundleBadge'])
-            ->middleware('dept.permission:bundles.badges.manage');
-        Route::delete('{bundle}/bundle-badges/{badge}', [BundleController::class, 'detachBundleBadge'])
-            ->middleware('dept.permission:bundles.badges.manage');
     });
 
     // Operations - Department-scoped
@@ -432,6 +435,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:marketing.input-sources.view');
         Route::post('/', [InputSourceController::class, 'store'])
             ->middleware('dept.permission:marketing.input-sources.manage');
+        Route::get('{inputSource}', [InputSourceController::class, 'show'])
+            ->middleware('dept.permission:marketing.input-sources.view');
         Route::put('{inputSource}', [InputSourceController::class, 'update'])
             ->middleware('dept.permission:marketing.input-sources.manage');
         Route::delete('{inputSource}', [InputSourceController::class, 'destroy'])
@@ -649,8 +654,6 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:finance.supply-orders.view');
         Route::get('{supplyOrderRequest}', [FinanceSupplyOrderPaymentRequestController::class, 'show'])
             ->middleware('dept.permission:finance.supply-orders.view');
-        Route::post('{supplyOrderRequest}/approve', [FinanceSupplyOrderPaymentRequestController::class, 'approve'])
-            ->middleware('dept.permission:finance.supply-orders.approve');
         Route::post('{supplyOrderRequest}/reject', [FinanceSupplyOrderPaymentRequestController::class, 'reject'])
             ->middleware('dept.permission:finance.supply-orders.approve');
         Route::post('{supplyOrderRequest}/payment-orders', [FinanceSupplyOrderPaymentRequestController::class, 'paymentOrders'])
@@ -784,7 +787,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/payments', [SupplyOrderController::class, 'recordPayment'])
             ->middleware('dept.permission:production.supply-orders.manage');
-        Route::post('{supplyOrder}/deliver', [SupplyOrderController::class, 'deliver'])
+        Route::post('{supplyOrder}/delivery-date', [SupplyOrderController::class, 'setDeliveryDate'])
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/delay', [SupplyOrderController::class, 'delay'])
             ->middleware('dept.permission:production.supply-orders.manage');

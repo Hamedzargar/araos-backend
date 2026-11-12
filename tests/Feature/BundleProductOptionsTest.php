@@ -61,7 +61,7 @@ class BundleProductOptionsTest extends TestCase
                     'id',
                     'name',
                     'product_type',
-                    'is_customizable',
+                    'is_brandable',
                     'can_be_branded',
                     'unit_of_measure' => ['id', 'name'],
                 ]],
@@ -83,46 +83,46 @@ class BundleProductOptionsTest extends TestCase
             ->assertJsonPath('data.0.variation_name', 'Red');
     }
 
-    public function test_product_options_filters_by_customizable(): void
+    public function test_product_options_filters_by_brandable(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $parent = $this->makeProduct('Parent Product', 'parent-product');
-        $customizable = $this->makeProduct('Red', 'parent-product-red', $parent->id);
-        $customizable->update(['is_customizable' => true]);
+        $brandable = $this->makeProduct('Red', 'parent-product-red', $parent->id);
+        $brandable->update(['is_brandable' => true]);
         $this->makeProduct('Blue', 'parent-product-blue', $parent->id);
 
-        $this->getJson('/admin/bundles/product-options?is_customizable=1')
+        $this->getJson('/admin/bundles/product-options?is_brandable=1')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $customizable->id)
+            ->assertJsonPath('data.0.id', $brandable->id)
             ->assertJsonPath('data.0.can_be_branded', true);
 
-        $this->getJson('/admin/bundles/product-options?is_customizable=0')
+        $this->getJson('/admin/bundles/product-options?is_brandable=0')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.variation_name', 'Blue');
     }
 
-    public function test_product_options_filters_by_customizable_resolved_from_parent(): void
+    public function test_product_options_filters_by_brandable_resolved_from_parent(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $customizableParent = $this->makeProduct('Customizable Parent', 'customizable-parent');
-        $customizableParent->update(['is_customizable' => true]);
-        $red = $this->makeProduct('Red', 'customizable-parent-red', $customizableParent->id);
+        $brandableParent = $this->makeProduct('Customizable Parent', 'brandable-parent');
+        $brandableParent->update(['is_brandable' => true]);
+        $red = $this->makeProduct('Red', 'brandable-parent-red', $brandableParent->id);
 
         $plainParent = $this->makeProduct('Plain Parent', 'plain-parent');
         $blue = $this->makeProduct('Blue', 'plain-parent-blue', $plainParent->id);
 
-        $this->getJson('/admin/bundles/product-options?is_customizable=1')
+        $this->getJson('/admin/bundles/product-options?is_brandable=1')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $red->id)
-            ->assertJsonPath('data.0.is_customizable', true)
+            ->assertJsonPath('data.0.is_brandable', true)
             ->assertJsonPath('data.0.can_be_branded', true);
 
-        $this->getJson('/admin/bundles/product-options?is_customizable=0')
+        $this->getJson('/admin/bundles/product-options?is_brandable=0')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $blue->id)
@@ -135,20 +135,19 @@ class BundleProductOptionsTest extends TestCase
 
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $parent = $this->makeProduct('Parent Product', 'parent-product');
-        $withFile = $this->makeProduct('Red', 'parent-product-red', $parent->id);
-        $withoutFile = $this->makeProduct('Blue', 'parent-product-blue', $parent->id);
-
-        $withFile->addMedia(UploadedFile::fake()->create('die-cut.pdf', 10))
+        $parentWithFile = $this->makeProduct('Parent With File', 'parent-with-file');
+        $parentWithFile->addMedia(UploadedFile::fake()->create('die-cut.pdf', 10))
             ->toMediaCollection('product-files');
+        $withFile = $this->makeProduct('Red', 'parent-with-file-red', $parentWithFile->id);
+
+        $parentWithoutFile = $this->makeProduct('Parent Without File', 'parent-without-file');
+        $withoutFile = $this->makeProduct('Blue', 'parent-without-file-blue', $parentWithoutFile->id);
 
         $this->getJson('/admin/bundles/product-options')
             ->assertOk()
             ->assertJsonCount(2, 'data')
-            ->assertJsonPath('data.0.id', $withoutFile->id)
-            ->assertJsonPath('data.0.has_files', false)
-            ->assertJsonPath('data.1.id', $withFile->id)
-            ->assertJsonPath('data.1.has_files', true);
+            ->assertJsonFragment(['id' => $withFile->id, 'has_files' => true])
+            ->assertJsonFragment(['id' => $withoutFile->id, 'has_files' => false]);
     }
 
     public function test_bundle_rejects_root_product_in_bom(): void
@@ -191,7 +190,7 @@ class BundleProductOptionsTest extends TestCase
         $this->postJson('/admin/bundles', [
             'name' => 'Bundle',
             'bundle_type' => 'odm',
-            'bom' => [['product_id' => $variation->id, 'quantity' => 1]],
+            'bom' => [['product_id' => $variation->id, 'quantity' => 1, 'check_mode' => 'mandatory']],
         ])->assertCreated();
     }
 }

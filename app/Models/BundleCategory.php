@@ -25,6 +25,6 @@ class BundleCategory extends Model
 
     public function bundles(): HasMany
     {
-        return $this->hasMany(Bundle::class, 'category_id');
+        return $this->hasMany(Bundle::class, 'bundle_category_id');
     }
 }

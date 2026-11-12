@@ -15,7 +15,7 @@ Reference spec for the design-operations module.
 
 ### `design_projects` (one per invoice item)
 `id`, `invoice_item_id` (unique), `status` (`pending`|`in_progress`|`completed`),
-`bom_approved_at` (design logged the ordered list), `approved_at`, timestamps.
+`approved_at`, timestamps.
 
 ### `invoice_item_components` (one per effective product — shared with supply)
 `id`, `invoice_item_id` (nullable), `supply_order_id` (nullable), `bundle_bom_item_id`,
@@ -70,8 +70,7 @@ read-only — uploaded files and design notes never mutate them.
 
 | Part | Snapshot |
 |---|---|
-| `bom_review` | none (the ordered list is the live `items[]`) |
-| `mandatory` | `snapshots.files[]` |
+| `needs_file` | `snapshots.files[]` |
 | `custom_print` | `snapshots.custom_print{}` |
 | `branding` | `snapshots.branding{}` |
 | `final_brief` | the brief's `snapshots{}` |
@@ -89,7 +88,7 @@ Component `snapshots`:
 }
 ```
 
-- `files[]` — product files (mandatory part). `title` is **read-only**.
+- `files[]` — product files (needs_file part). `title` is **read-only**.
 - `custom_print{}` — frozen box specs (custom_print part).
 - `branding{}` — frozen branding specs (branding part).
 - A key is omitted (or null) when not applicable.
@@ -119,9 +118,8 @@ Base `/admin/design-projects` · `auth:admin-api` · `design.projects.view` (rea
 | PUT | `/admin/design-projects/{project}/final-brief` | Update / approve the final brief |
 
 `{item}` is an **`invoice_item_components` id**, scoped to the project's invoice item.
-`{part}` ∈ `bom_review` \| `mandatory` \| `custom_print` \| `branding` \| `final_brief`.
-Part-approve sets `bom_approved_at` (BOM check), approves every row of a row-part, or
-approves the final brief.
+`{part}` ∈ `needs_file` \| `custom_print` \| `branding` \| `final_brief`.
+Part-approve approves every row of a row-part or the final brief.
 
 ### Dashboard list row (`GET /admin/design-projects`)
 
@@ -158,11 +156,7 @@ Paginated `data[]` + `links` + `meta` (with `metrics`). Each row is **light**:
       "bom_item_count": 5, "delivery_date": "1405/05/17",
       "progress": { "approved": 1, "total": 5 },
       "parts": [
-        { "key": "bom_review", "label": "بررسی BOM", "description": "کنترل لیست اقلام سفارش‌شده",
-          "progress": { "approved": 0, "total": 1 },
-          "status": "not_started", "status_label": "انجام نشده",
-          "action": { "key": "review", "label": "بررسی" }, "done": false },
-        { "key": "mandatory", "label": "اقلام اجباری", "description": "بررسی اقلام اجباری و فایل جدید",
+        { "key": "needs_file", "label": "اقلام نیازمند فایل", "description": "به‌روزرسانی اسنپ‌شات فایل اقلام",
           "progress": { "approved": 0, "total": 0 },
           "status": "not_started", "status_label": "انجام نشده",
           "action": { "key": "review", "label": "بررسی" }, "done": false },
@@ -181,7 +175,6 @@ Paginated `data[]` + `links` + `meta` (with `metrics`). Each row is **light**:
       ],
       "items": [ ... ],
       "final_brief": { ... },
-      "bom_approved_at": null,
       "approved_at": null
     }
   }
@@ -193,20 +186,22 @@ Paginated `data[]` + `links` + `meta` (with `metrics`). Each row is **light**:
 
 #### Parts — mapping, status, done & action
 
-The checklist has **5 parts** in this order:
+The checklist has **4 parts** in this order:
 
 | # | Part key | Label | Source |
 |---|---|---|---|
-| 1 | `bom_review` | بررسی BOM | project-level flag `bom_approved_at` (design logs the ordered list) |
-| 2 | `mandatory` | اقلام اجباری | components with `check_mode = mandatory` **or** `is_cloud` **or** substituted |
-| 3 | `custom_print` | دیزاین اختصاصی | components with `is_custom_print` |
-| 4 | `branding` | برندینگ | components with `is_branding` |
-| 5 | `final_brief` | بریف اجرایی | the project's `design_final_briefs` row |
+| 1 | `needs_file` | اقلام نیازمند فایل | components with `is_cloud` **or** substituted |
+| 2 | `custom_print` | دیزاین اختصاصی | components with `is_custom_print` |
+| 3 | `branding` | برندینگ | components with `is_branding` |
+| 4 | `final_brief` | بریف اجرایی | the project's `design_final_briefs` row |
 
-Parts 1 and 5 are **design-only** (no supplier step); their status is
-`design_approved` when approved, else `not_started`.
+The ordered BOM rows are returned in `items[]` and should be rendered **above** the
+checklist; design does not approve the overall BOM.
 
-Parts 2–4 (`row` parts) derive status **server-side** (do not re-derive on the client):
+Part 4 is **design-only** (no supplier step); its status is `design_approved` when
+approved, else `not_started`.
+
+Parts 1-3 (`row` parts) derive status **server-side** (do not re-derive on the client):
 
 | `status` | `status_label` | When |
 |---|---|---|
@@ -221,7 +216,6 @@ Precedence is top-to-bottom.
 `done` is a boolean per part (terminal only) — the checklist header sums
 `parts.filter(p => p.done).length`:
 - row parts → `done = status === "supplier_approved"`
-- `bom_review` → `done = bom_approved_at != null`
 - `final_brief` → `done = approved_at != null`
 
 `action` is a **closed set** derived from `status`:
@@ -238,14 +232,14 @@ Precedence is top-to-bottom.
 `project.items[]` for rows with `design_control_status !== "unchanged"` and show
 `substitution_reason`.
 
-**Counts:** checklist header = `parts.length` (5). Top bar = `project.progress`
+**Counts:** checklist header = `parts.length` (4). Top bar = `project.progress`
 (component rows). They measure different things and may differ.
 
 **IDs:** the detail route `{project}` is `design_projects.id`; `PUT .../items/{item}`
 takes an `invoice_item_components.id`.
 
 `bom_item_count` is the bundle's BOM **node** count (informational) — it can differ
-from the `mandatory`/`custom_print`/`branding` part totals, which are deduped
+from the `needs_file`/`custom_print`/`branding` part totals, which are deduped
 component counts. Use the part `progress.total` for the checklist.
 
 ### Part approve (`POST .../parts/{part}/approve`)
@@ -254,8 +248,7 @@ No request body. Returns `{ "data": { "project": { ... } } }` (the refreshed pro
 
 | `{part}` | Effect |
 |---|---|
-| `bom_review` | sets the project-level `bom_approved_at` (logs the ordered list) |
-| `mandatory` / `custom_print` / `branding` | design-approves every component row of the part |
+| `needs_file` / `custom_print` / `branding` | design-approves every component row of the part |
 | `final_brief` | approves the final brief |
 
 ### Part files & notes

@@ -144,7 +144,7 @@ class CreditTest extends TestCase
             ->assertJsonPath('data.credit.status', 'signed_document_uploaded');
     }
 
-    public function test_credit_approval_counts_for_conversion_and_creates_remaining_payment(): void
+    public function test_credit_approval_does_not_convert_until_consumed(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -163,17 +163,42 @@ class CreditTest extends TestCase
 
         $this->assertSame(CreditStatus::Approved, $credit->status);
         $this->assertNotNull($credit->credit_code);
-        $this->assertSame('finance_approved', $invoice->status->value);
-
-        $this->assertDatabaseHas('invoice_payments', [
+        $this->assertSame('pre_invoice', $invoice->status->value);
+        $this->assertDatabaseMissing('invoice_payments', [
             'invoice_id' => $invoice->id,
             'source' => PaymentSource::InvoiceRemaining->value,
-            'amount' => 200000,
-            'status' => 'pending',
+        ]);
+
+        $this->postJson("/admin/credits/{$credit->id}/consume")->assertOk();
+
+        $invoice->refresh();
+
+        $this->assertSame('finance_approved', $invoice->status->value);
+        $this->assertDatabaseMissing('invoice_payments', [
+            'invoice_id' => $invoice->id,
+            'source' => PaymentSource::InvoiceRemaining->value,
         ]);
     }
 
-    public function test_credit_consume_and_finance_payment_queue(): void
+    public function test_credit_can_be_consumed_before_its_due_date(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makePreInvoice();
+        $credit = $this->createCredit($invoice);
+        $credit->update(['due_date' => JalaliDate::toJalaliDate(now()->addDays(30))]);
+        $this->confirmAndUpload($credit);
+
+        $this->postJson("/admin/finance/credits/{$credit->id}/approve", [
+            'approved_amount' => 800000,
+        ])->assertOk();
+
+        $this->postJson("/admin/credits/{$credit->id}/consume")
+            ->assertOk()
+            ->assertJsonPath('data.credit.status', 'paid');
+    }
+
+    public function test_credit_consume_auto_pays_the_credit_payment(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -187,7 +212,15 @@ class CreditTest extends TestCase
 
         $this->postJson("/admin/credits/{$credit->id}/consume")
             ->assertOk()
-            ->assertJsonPath('data.credit.status', 'consumed');
+            ->assertJsonPath('data.credit.status', 'paid');
+
+        $this->assertSame(CreditStatus::Paid, $credit->fresh()->status);
+
+        $creditPayment = InvoicePayment::query()
+            ->where('credit_id', $credit->id)
+            ->firstOrFail();
+
+        $this->assertSame('paid', $creditPayment->status->value);
 
         $this->getJson('/admin/finance/credits')
             ->assertOk()
@@ -202,26 +235,17 @@ class CreditTest extends TestCase
 
         $this->getJson('/admin/finance/payments')
             ->assertOk()
-            ->assertJsonPath('meta.metrics.pending', 2)
-            ->assertJsonPath('meta.metrics.pending_amount', 1000000)
-            ->assertJsonPath('meta.metrics.invoice_remaining_amount', 200000)
+            ->assertJsonPath('meta.metrics.pending', 0)
+            ->assertJsonPath('meta.metrics.pending_amount', 0)
+            ->assertJsonPath('meta.metrics.paid', 1)
+            ->assertJsonPath('meta.metrics.paid_amount', 800000)
+            ->assertJsonPath('meta.metrics.invoice_remaining_amount', 0)
             ->assertJsonPath('meta.metrics.credit_amount', 800000)
-            ->assertJsonPath('meta.metrics.total_amount', 1000000)
-            ->assertJsonFragment(['source' => PaymentSource::InvoiceRemaining->value])
-            ->assertJsonFragment(['source' => PaymentSource::Credit->value])
+            ->assertJsonPath('meta.metrics.total_amount', 800000)
+            ->assertJsonFragment(['source' => PaymentSource::Credit->value, 'status' => 'paid'])
             ->assertJsonPath('data.0.credit_code', $credit->fresh()->credit_code)
-            ->assertJsonPath('data.0.paid_amount', 0)
-            ->assertJsonPath('data.0.remaining_amount', 800000);
-
-        $creditPayment = InvoicePayment::query()
-            ->where('credit_id', $credit->id)
-            ->firstOrFail();
-
-        $this->postJson("/admin/finance/payments/{$creditPayment->id}/pay")
-            ->assertOk()
-            ->assertJsonPath('data.payment.status', 'paid');
-
-        $this->assertSame(CreditStatus::Paid, $credit->fresh()->status);
+            ->assertJsonPath('data.0.paid_amount', 800000)
+            ->assertJsonPath('data.0.remaining_amount', 0);
     }
 
     public function test_credit_can_be_rejected_with_credit_reason(): void

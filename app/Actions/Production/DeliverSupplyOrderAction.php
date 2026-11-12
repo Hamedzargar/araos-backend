@@ -9,9 +9,9 @@ use App\Models\SupplyOrder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Records a supplier delivery to the warehouse (Option B: no stock yet). The
- * delivered quantity is stored on the component and the supplier's held capacity
- * is released; stock is receipted later by the warehouse approval.
+ * Records the quantity the warehouse actually received. The delivered quantity is
+ * stored on the component and the supplier's held capacity is released; stock is
+ * receipted by the warehouse approval action.
  */
 class DeliverSupplyOrderAction
 {

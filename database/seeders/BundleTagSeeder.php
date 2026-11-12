@@ -4,17 +4,26 @@ namespace Database\Seeders;
 
 use App\Models\BundleTag;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Str;
 
 class BundleTagSeeder extends Seeder
 {
     public function run(): void
     {
-        $tags = ['پرفروش', 'ویژه', 'جدید', 'فصلی'];
+        $tags = [
+            'welcome' => 'خوش آمدگویی',
+            'yalda-gift' => 'هدیه یلدا',
+            'nowruz-gift' => 'هدیه نوروز',
+            'birthday-gift' => 'هدیه تولد',
+            'wedding-gift' => 'هدیه عروسی',
+            'corporate-gift' => 'هدیه سازمانی',
+            'best-seller' => 'پرفروش',
+            'special' => 'ویژه',
+            'new' => 'جدید',
+        ];
 
-        foreach ($tags as $name) {
+        foreach ($tags as $slug => $name) {
             BundleTag::firstOrCreate(
-                ['slug' => Str::slug($name)],
+                ['slug' => $slug],
                 ['name' => $name]
             );
         }

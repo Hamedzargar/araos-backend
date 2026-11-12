@@ -37,11 +37,11 @@ class TagBadgeCrudTest extends TestCase
 
         $this->putJson("/admin/bundle-tags/{$tag->id}", ['name' => 'New Tag'])
             ->assertOk()
-            ->assertJsonPath('tag.name', 'New Tag');
+            ->assertJsonPath('data.name', 'New Tag');
 
         $this->assertDatabaseHas('bundle_tags', ['id' => $tag->id, 'name' => 'New Tag', 'slug' => 'new-tag']);
 
-        $this->deleteJson("/admin/bundle-tags/{$tag->id}")->assertOk();
+        $this->deleteJson("/admin/bundle-tags/{$tag->id}")->assertNoContent();
 
         $this->assertDatabaseMissing('bundle_tags', ['id' => $tag->id]);
     }
@@ -66,7 +66,7 @@ class TagBadgeCrudTest extends TestCase
             'icon' => 'star',
         ]);
 
-        $this->deleteJson("/admin/bundle-badges/{$badge->id}")->assertOk();
+        $this->deleteJson("/admin/bundle-badges/{$badge->id}")->assertNoContent();
 
         $this->assertDatabaseMissing('bundle_badges', ['id' => $badge->id]);
     }

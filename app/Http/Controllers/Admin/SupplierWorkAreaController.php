@@ -8,6 +8,7 @@ use App\Http\Requests\Supplier\UpdateSupplierWorkAreaRequest;
 use App\Http\Resources\SupplierWorkAreaResource;
 use App\Models\Supplier;
 use App\Models\SupplierWorkArea;
+use App\Support\ApiResponse;
 use App\Support\Slug;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -35,10 +36,7 @@ class SupplierWorkAreaController extends Controller
 
         $area = SupplierWorkArea::create($data);
 
-        return response()->json([
-            'message' => 'حوزه کاری ایجاد شد',
-            'work_area' => new SupplierWorkAreaResource($area),
-        ], 201);
+        return ApiResponse::success(new SupplierWorkAreaResource($area), [], 201);
     }
 
     public function update(UpdateSupplierWorkAreaRequest $request, SupplierWorkArea $workArea): JsonResponse
@@ -58,10 +56,7 @@ class SupplierWorkAreaController extends Controller
 
         $workArea->update($data);
 
-        return response()->json([
-            'message' => 'حوزه کاری به‌روزرسانی شد',
-            'work_area' => new SupplierWorkAreaResource($workArea),
-        ]);
+        return ApiResponse::success(new SupplierWorkAreaResource($workArea));
     }
 
     public function destroy(SupplierWorkArea $workArea): JsonResponse
@@ -70,7 +65,7 @@ class SupplierWorkAreaController extends Controller
 
         $workArea->delete();
 
-        return response()->json(['message' => 'حوزه کاری حذف شد']);
+        return response()->json(null, 204);
     }
 
     private function resolveSlug(array $data, ?SupplierWorkArea $workArea = null): string

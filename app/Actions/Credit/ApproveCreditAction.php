@@ -2,7 +2,6 @@
 
 namespace App\Actions\Credit;
 
-use App\Actions\PreInvoice\ConvertPreInvoiceIfEligibleAction;
 use App\Enums\CouponSeason;
 use App\Enums\CreditStatus;
 use App\Enums\InvoiceStatus;
@@ -37,8 +36,6 @@ class ApproveCreditAction
             $credit->update([
                 'credit_code' => 'CR-'.CouponSeason::currentYear().'-'.str_pad((string) $credit->id, 5, '0', STR_PAD_LEFT),
             ]);
-
-            (new ConvertPreInvoiceIfEligibleAction)->execute($credit->invoice->fresh(), $adminId);
 
             return $credit->fresh(['invoice.customer', 'signedMedia', 'approver', 'rejectionReason']);
         });

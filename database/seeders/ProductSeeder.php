@@ -2,358 +2,166 @@
 
 namespace Database\Seeders;
 
-use App\Actions\Product\AssignProductSuppliersAction;
 use App\Actions\Product\CreateProductAction;
-use App\Enums\InquiryStatus;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Color;
-use App\Models\Inquiry;
 use App\Models\Product;
-use App\Models\Supplier;
-use App\Models\SupplierQuote;
 use App\Models\UnitOfMeasure;
-use App\Support\ExchangeRate;
 use Illuminate\Database\Seeder;
 
 class ProductSeeder extends Seeder
 {
-    /**
-     * Sale = supply × this markup, which keeps the bundle margin above the
-     * 30% sellability threshold (1.6 → ~37%).
-     */
-    protected const SALE_MARKUP = 1.6;
-
     public function run(): void
     {
-        // Idempotent: skip when products already exist.
-
-        if (Product::where('slug', 'sample-product')->exists()) {
-            return;
-        }
-
-        $supplier = Supplier::first();
-        $printing = Category::where('slug', 'printing')->first();
-        $branding = Category::where('slug', 'branding')->first();
         $brand = Brand::first();
         $countUom = UnitOfMeasure::whereKey(UnitOfMeasure::COUNT_ID)->first();
-        $kgUom = UnitOfMeasure::where('name', 'Kilogram')->first();
 
-        if (! $supplier || ! $printing || ! $brand || ! $countUom) {
+        if (! $brand || ! $countUom) {
             return;
         }
 
-        $products = [
-            [
-                'name' => 'نمونه محصول چاپ',
-                'slug' => 'sample-product',
-                'product_type' => 'printed',
-                'short_description' => 'محصول نمونه چاپی با قابلیت شخصی‌سازی',
-                'long_description' => 'توضیحات کامل محصول نمونه چاپی برای تست سناریوهای مختلف',
-                'is_customizable' => true,
-                'is_active' => true,
-                'weight' => 0.5,
-                'length' => 30,
-                'width' => 20,
-                'height' => 5,
-                'has_fixed_size' => false,
-                'size_type' => 'boxed',
-                'box_length' => 35,
-                'box_width' => 25,
-                'box_height' => 10,
-                'material' => 'کاغذ گلاسه',
-                'material_uom_id' => $kgUom?->getKey(),
-                'storage_info' => 'در دمای اتاق و دور از رطوبت نگهداری شود',
-                'has_expiration' => false,
-                'needs_serial' => false,
-                'category_id' => $printing->getKey(),
-                'brand_id' => $brand->getKey(),
-                'unit_of_measure_id' => $countUom->getKey(),
-                'suppliers' => [[
-                    'id' => $supplier->getKey(),
-                    'is_primary' => true,
-                    'inquiries_enabled' => true,
-                    'supplier_sku' => 'SP-001',
-                ]],
-                'quoted_price' => 120000,
-            ],
-            [
-                'name' => 'نمونه محصول برندینگ',
-                'slug' => 'sample-branding-product',
-                'product_type' => 'branding',
-                'short_description' => 'محصول نمونه برندینگ با ابعاد ثابت',
-                'is_customizable' => true,
-                'is_active' => true,
-                'weight' => 0.25,
-                'length' => 15,
-                'width' => 10,
-                'height' => 2,
-                'has_fixed_size' => true,
-                'size_type' => 'unboxed',
-                'material' => 'پلاستیک',
-                'material_uom_id' => $kgUom?->getKey(),
-                'storage_info' => 'دور از نور مستقیم آفتاب',
-                'has_expiration' => false,
-                'needs_serial' => true,
-                'category_id' => $branding->getKey(),
-                'brand_id' => $brand->getKey(),
-                'unit_of_measure_id' => $countUom->getKey(),
-                'suppliers' => [[
-                    'id' => $supplier->getKey(),
-                    'is_primary' => true,
-                    'inquiries_enabled' => true,
-                    'supplier_sku' => 'SP-002',
-                ]],
-                'quoted_price' => 85000,
-            ],
-            [
-                'name' => 'نمونه محصول عمومی',
-                'slug' => 'sample-general-product',
-                'product_type' => 'general',
-                'short_description' => 'محصول عمومی با تاریخ انقضا',
-                'is_active' => true,
-                'weight' => 1.2,
-                'length' => 40,
-                'width' => 30,
-                'height' => 15,
-                'has_fixed_size' => true,
-                'size_type' => 'boxed',
-                'box_length' => 45,
-                'box_width' => 35,
-                'box_height' => 20,
-                'storage_info' => 'نگهداری در جای خشک و خنک',
-                'has_expiration' => true,
-                'expiration_date' => now()->addMonths(6),
-                'needs_serial' => false,
-                'category_id' => $printing->getKey(),
-                'brand_id' => $brand->getKey(),
-                'unit_of_measure_id' => $countUom->getKey(),
-                'suppliers' => [[
-                    'id' => $supplier->getKey(),
-                    'is_primary' => true,
-                    'inquiries_enabled' => true,
-                    'supplier_sku' => 'SP-003',
-                ]],
-                'quoted_price' => 45000,
-            ],
-            [
-                'name' => 'ماگ چاپی',
-                'slug' => 'sample-printed-mug',
-                'product_type' => 'printed',
-                'short_description' => 'ماگ سرامیکی با ابعاد ثابت',
-                'is_customizable' => true,
-                'is_active' => true,
-                'weight' => 0.4,
-                'has_fixed_size' => true,
-                'size_type' => 'boxed',
-                'box_length' => 10,
-                'box_width' => 10,
-                'box_height' => 12,
-                'material' => 'سرامیک',
-                'material_uom_id' => $kgUom?->getKey(),
-                'storage_info' => 'شکننده - با دقت حمل شود',
-                'has_expiration' => false,
-                'needs_serial' => false,
-                'category_id' => $printing->getKey(),
-                'brand_id' => $brand->getKey(),
-                'unit_of_measure_id' => $countUom->getKey(),
-                'suppliers' => [[
-                    'id' => $supplier->getKey(),
-                    'is_primary' => true,
-                    'inquiries_enabled' => true,
-                    'supplier_sku' => 'SP-004',
-                ]],
-                'quoted_price' => 65000,
-            ],
-            [
-                'name' => 'ساک دستی تبلیغاتی',
-                'slug' => 'sample-tote-bag',
-                'product_type' => 'printed',
-                'short_description' => 'ساک دستی پارچه‌ای با قابلیت چاپ',
-                'is_customizable' => true,
-                'is_active' => true,
-                'weight' => 0.3,
-                'has_fixed_size' => true,
-                'size_type' => 'unboxed',
-                'material' => 'پارچه',
-                'material_uom_id' => $kgUom?->getKey(),
-                'storage_info' => 'دور از رطوبت نگهداری شود',
-                'has_expiration' => false,
-                'needs_serial' => false,
-                'category_id' => $printing->getKey(),
-                'brand_id' => $brand->getKey(),
-                'unit_of_measure_id' => $countUom->getKey(),
-                'suppliers' => [[
-                    'id' => $supplier->getKey(),
-                    'is_primary' => true,
-                    'inquiries_enabled' => true,
-                    'supplier_sku' => 'SP-005',
-                ]],
-                'quoted_price' => 95000,
-            ],
-            [
-                'name' => 'دفتر یادداشت',
-                'slug' => 'sample-notebook',
-                'product_type' => 'general',
-                'short_description' => 'دفتر یادداشت جلددار',
-                'is_active' => true,
-                'has_fixed_size' => true,
-                'size_type' => 'boxed',
-                'box_length' => 15,
-                'box_width' => 21,
-                'box_height' => 2,
-                'storage_info' => 'در جای خشک نگهداری شود',
-                'has_expiration' => false,
-                'needs_serial' => false,
-                'category_id' => $printing->getKey(),
-                'brand_id' => $brand->getKey(),
-                'unit_of_measure_id' => $countUom->getKey(),
-                'suppliers' => [[
-                    'id' => $supplier->getKey(),
-                    'is_primary' => true,
-                    'inquiries_enabled' => true,
-                    'supplier_sku' => 'SP-006',
-                ]],
-                'quoted_price' => 35000,
-            ],
-            [
-                'name' => 'محصول بایگانی‌شده',
-                'slug' => 'sample-archived-product',
-                'product_type' => 'general',
-                'short_description' => 'محصول نمونه بایگانی‌شده برای تست فیلتر آرشیو',
-                'is_active' => false,
-                'is_archived' => true,
-                'category_id' => $printing->getKey(),
-                'brand_id' => $brand->getKey(),
-                'unit_of_measure_id' => $countUom->getKey(),
-            ],
-        ];
+        $sampleFile = database_path('seeders/samples/sample.svg');
 
-        $created = [];
-        $catalog = [];
+        foreach ($this->products() as $definition) {
+            $category = Category::where('slug', $definition['category'])->first();
+            $color = Color::where('name', $definition['color'])->first();
 
-        foreach ($products as $productData) {
-            $quotedPrice = $productData['quoted_price'] ?? null;
-            $suppliers = $productData['suppliers'] ?? [];
-            unset($productData['quoted_price'], $productData['suppliers']);
-
-            $product = (new CreateProductAction)->execute($productData);
-            $created[$product->slug] = $product;
-            $catalog[$product->slug] = ['suppliers' => $suppliers, 'quoted_price' => $quotedPrice];
-
-            if (! empty($suppliers)) {
-                (new AssignProductSuppliersAction)->execute($product, $suppliers);
-            }
-        }
-
-        // Ensure each product has at least one variation
-        $variationData = [
-            'sample-product' => [
-                'name' => 'قرمز',
-                'slug' => 'sample-product-red',
-                'color' => 'قرمز',
-            ],
-            'sample-branding-product' => [
-                'name' => 'آبی',
-                'slug' => 'sample-branding-product-blue',
-                'color' => 'آبی',
-            ],
-            'sample-general-product' => [
-                'name' => 'سبز',
-                'slug' => 'sample-general-product-green',
-                'color' => 'سبز',
-            ],
-            'sample-printed-mug' => [
-                'name' => 'مشکی',
-                'slug' => 'sample-printed-mug-black',
-                'color' => 'مشکی',
-            ],
-            'sample-tote-bag' => [
-                'name' => 'زرد',
-                'slug' => 'sample-tote-bag-yellow',
-                'color' => 'زرد',
-            ],
-            'sample-notebook' => [
-                'name' => 'بنفش',
-                'slug' => 'sample-notebook-purple',
-                'color' => 'بنفش',
-            ],
-            'sample-archived-product' => [
-                'name' => 'خاکستری',
-                'slug' => 'sample-archived-product-gray',
-                'color' => 'خاکستری',
-            ],
-        ];
-
-        foreach ($variationData as $parentSlug => $variation) {
-            if (! isset($created[$parentSlug])) {
+            if (! $category || ! $color) {
                 continue;
             }
 
-            $parent = $created[$parentSlug];
+            $product = Product::where('slug', $definition['slug'])->first();
 
-            $variationProduct = (new CreateProductAction)->execute([
-                'name' => $variation['name'],
-                'slug' => $variation['slug'],
-                'product_type' => $parent->product_type,
-                'is_active' => $parent->is_active,
-                'parent_id' => $parent->getKey(),
-                'color_id' => Color::where('name', $variation['color'])->value('id'),
-                'brand_id' => $parent->brand_id,
-                'unit_of_measure_id' => $parent->unit_of_measure_id,
-            ]);
-
-            $info = $catalog[$parentSlug] ?? null;
-
-            if (! $info) {
-                continue;
+            if (! $product) {
+                $product = (new CreateProductAction)->execute([
+                    'product_type' => $definition['product_type'],
+                    'name' => $definition['name'],
+                    'slug' => $definition['slug'],
+                    'is_brandable' => $definition['is_brandable'],
+                    'category_id' => $category->getKey(),
+                    'brand_id' => $brand->getKey(),
+                    'unit_of_measure_id' => $countUom->getKey(),
+                    'short_description' => $definition['short_description'],
+                    'long_description' => $definition['long_description'],
+                    'weight' => $definition['weight'],
+                    'length' => $definition['length'],
+                    'width' => $definition['width'],
+                    'height' => $definition['height'],
+                    'has_fixed_size' => $definition['has_fixed_size'],
+                    'size_type' => $definition['size_type'],
+                    'box_length' => $definition['box_length'],
+                    'box_width' => $definition['box_width'],
+                    'box_height' => $definition['box_height'],
+                    'material' => $definition['material'],
+                    'storage_info' => $definition['storage_info'],
+                    'has_expiration' => $definition['has_expiration'],
+                    'needs_serial' => $definition['needs_serial'],
+                    'is_active' => true,
+                    'variations' => [[
+                        'name' => $definition['variation_name'],
+                        'slug' => $definition['variation_slug'],
+                        'color_id' => $color->getKey(),
+                        'is_active' => true,
+                    ]],
+                ]);
             }
 
-            // Sourcing happens per variation: connect the suppliers and open the
-            // product-scoped inquiry on the variation (never the root product).
-            if (! empty($info['suppliers'])) {
-                (new AssignProductSuppliersAction)->execute($variationProduct, $info['suppliers']);
+            if ($product->getMedia('featured_image')->isEmpty() && file_exists($sampleFile)) {
+                $product->addMedia($sampleFile)
+                    ->preservingOriginal()
+                    ->toMediaCollection('featured_image');
             }
 
-            if ($info['quoted_price'] !== null) {
-                $variationProduct->suppliers()->updateExistingPivot($supplier->getKey(), [
-                    'last_quoted_price' => $info['quoted_price'],
-                    'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($info['quoted_price']),
-                    'last_quoted_at' => now(),
-                ]);
-
-                $quote = SupplierQuote::create([
-                    'product_id' => $variationProduct->getKey(),
-                    'supplier_id' => $supplier->getKey(),
-                    'can_supply' => true,
-                    'offered_price' => $info['quoted_price'],
-                    'offered_price_dollar' => ExchangeRate::tomanToDollar($info['quoted_price']),
-                    'price_ttl' => now()->addDays(30),
-                    'submitted_at' => now(),
-                ]);
-
-                $quote->leadTimes()->create([
-                    'max_quantity' => 100,
-                    'normal_days' => 7,
-                    'vip_days' => 3,
-                ]);
-
-                $saleToman = (int) round($info['quoted_price'] * self::SALE_MARKUP);
-
-                Inquiry::create([
-                    'product_id' => $variationProduct->getKey(),
-                    'is_manual' => false,
-                    'request_code' => Inquiry::generateRequestCode(),
-                    'status' => InquiryStatus::Approved->value,
-                    'currency' => 'IRT',
-                    // Supply + sale both priced so every bundle using this
-                    // variation can become sellable.
-                    'sale_price_toman' => $saleToman,
-                    'sale_price_dollar' => ExchangeRate::tomanToDollar($saleToman),
-                    'sale_price_set_at' => now(),
-                    'need_sale_review' => false,
-                ]);
+            if ($definition['has_files'] && $product->getMedia('product-files')->isEmpty() && file_exists($sampleFile)) {
+                $product->addMedia($sampleFile)
+                    ->preservingOriginal()
+                    ->withCustomProperties([
+                        'title' => 'فایل نمونه',
+                        'reupload_on_replacement' => false,
+                    ])
+                    ->toMediaCollection('product-files');
             }
         }
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function products(): array
+    {
+        return [
+            $this->product('پلاک', 'plaque', 'plaque-zard', 'general', true, true, 'accessories', 'زرد', 'پلاک فلزی تبلیغاتی', 'فلز', 0.05, 5, 3, 0.2, 'unboxed'),
+            $this->product('جاسوییچی', 'keychain', 'keychain-khakestari', 'general', true, true, 'accessories', 'خاکستری', 'جاسوییچی فلزی تبلیغاتی', 'فلز', 0.03, 4, 2, 0.2, 'unboxed'),
+            $this->product('مدال یادبود', 'medal', 'medal-zard', 'general', true, true, 'accessories', 'زرد', 'مدال یادبود تبلیغاتی', 'فلز', 0.04, 6, 6, 0.3, 'unboxed'),
+            $this->product('آویز خودرو', 'car-hanger', 'car-hanger-meshki', 'general', true, false, 'accessories', 'مشکی', 'آویز خودرو تبلیغاتی', 'پارچه', 0.02, 8, 4, 0.2, 'unboxed'),
+            $this->product('دستبند پارچه‌ای', 'fabric-bracelet', 'fabric-bracelet-abi', 'general', true, false, 'handwoven-textiles', 'آبی', 'دستبند پارچه‌ای تبلیغاتی', 'پارچه', 0.02, 20, 2, 0.2, 'unboxed'),
+            $this->product('آویز کیف', 'bag-hanger', 'bag-hanger-ghermez', 'general', true, false, 'accessories', 'قرمز', 'آویز کیف تبلیغاتی', 'فلز', 0.02, 5, 3, 0.2, 'unboxed'),
+            $this->product('قاب عکس', 'photo-frame', 'photo-frame-sefid', 'general', false, true, 'pottery-and-ceramics', 'سفید', 'قاب عکس سرامیکی', 'سرامیک', 0.3, 15, 20, 2, 'boxed', 16, 21, 3),
+            $this->product('گلدان سرامیکی', 'ceramic-pot', 'ceramic-pot-sefid', 'general', false, true, 'pottery-and-ceramics', 'سفید', 'گلدان سرامیکی تزئینی', 'سرامیک', 0.5, 12, 12, 20, 'boxed', 13, 13, 21),
+            $this->product('مجسمه تزئینی', 'decorative-statue', 'decorative-statue-khakestari', 'general', false, true, 'pottery-and-ceramics', 'خاکستری', 'مجسمه تزئینی سرامیکی', 'سرامیک', 0.4, 10, 8, 18, 'boxed', 11, 9, 19),
+            $this->product('لیوان کاغذی', 'paper-cup', 'paper-cup-sefid', 'general', false, false, 'boxes-and-cartons', 'سفید', 'لیوان کاغذی تبلیغاتی', 'کاغذ', 0.01, 8, 8, 10, 'unboxed'),
+            $this->product('بشقاب کاغذی', 'paper-plate', 'paper-plate-sefid', 'general', false, false, 'boxes-and-cartons', 'سفید', 'بشقاب کاغذی تبلیغاتی', 'کاغذ', 0.01, 20, 20, 1, 'unboxed'),
+            $this->product('دستمال کاغذی', 'paper-napkin', 'paper-napkin-sefid', 'general', false, false, 'boxes-and-cartons', 'سفید', 'دستمال کاغذی تبلیغاتی', 'کاغذ', 0.005, 15, 15, 0.5, 'unboxed'),
+            $this->product('باندرول', 'banderole', 'banderole-ghermez', 'printed', true, true, 'bags-and-sacks', 'قرمز', 'باندرول چاپی', 'کاغذ', 0.01, 20, 5, 0.1, 'unboxed'),
+            $this->product('برچسب', 'label', 'label-abi', 'printed', true, true, 'bags-and-sacks', 'آبی', 'برچسب چاپی', 'کاغذ', 0.005, 10, 10, 0.1, 'unboxed'),
+            $this->product('کارت ویزیت', 'business-card', 'business-card-sefid', 'printed', true, false, 'stationery', 'سفید', 'کارت ویزیت چاپی', 'کاغذ', 0.005, 9, 5, 0.1, 'unboxed'),
+            $this->product('کارت پستال', 'postcard', 'postcard-zard', 'printed', true, false, 'stationery', 'زرد', 'کارت پستال چاپی', 'کاغذ', 0.01, 15, 10, 0.1, 'unboxed'),
+            $this->product('جعبه مقوایی', 'cardboard-box', 'cardboard-box-khakestari', 'printed', false, true, 'boxes-and-cartons', 'خاکستری', 'جعبه مقوایی چاپی', 'مقوا', 0.2, 20, 15, 10, 'boxed', 21, 16, 11),
+            $this->product('فلوک', 'fluke', 'fluke-narenji', 'printed', false, true, 'boxes-and-cartons', 'نارنجی', 'فلوک چاپی', 'مقوا', 0.15, 18, 12, 8, 'boxed', 19, 13, 9),
+            $this->product('هاردباکس', 'hardbox', 'hardbox-meshki', 'printed', false, false, 'boxes-and-cartons', 'مشکی', 'هاردباکس چاپی', 'مقوا', 0.25, 25, 20, 12, 'boxed', 26, 21, 13),
+            $this->product('پاکت نامه', 'envelope', 'envelope-sefid', 'printed', false, false, 'boxes-and-cartons', 'سفید', 'پاکت نامه چاپی', 'کاغذ', 0.01, 22, 11, 0.2, 'unboxed'),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function product(
+        string $name,
+        string $slug,
+        string $variationSlug,
+        string $productType,
+        bool $isBrandable,
+        bool $hasFiles,
+        string $category,
+        string $color,
+        string $shortDescription,
+        string $material,
+        float $weight,
+        float $length,
+        float $width,
+        float $height,
+        string $sizeType,
+        ?float $boxLength = null,
+        ?float $boxWidth = null,
+        ?float $boxHeight = null,
+    ): array {
+        return [
+            'name' => $name,
+            'slug' => $slug,
+            'variation_slug' => $variationSlug,
+            'product_type' => $productType,
+            'is_brandable' => $isBrandable,
+            'has_files' => $hasFiles,
+            'category' => $category,
+            'variation_name' => $color,
+            'color' => $color,
+            'short_description' => $shortDescription,
+            'long_description' => $shortDescription,
+            'weight' => $weight,
+            'length' => $length,
+            'width' => $width,
+            'height' => $height,
+            'has_fixed_size' => true,
+            'size_type' => $sizeType,
+            'box_length' => $boxLength,
+            'box_width' => $boxWidth,
+            'box_height' => $boxHeight,
+            'material' => $material,
+            'storage_info' => 'دور از رطوبت و نور مستقیم نگهداری شود',
+            'has_expiration' => false,
+            'needs_serial' => false,
+        ];
     }
 }

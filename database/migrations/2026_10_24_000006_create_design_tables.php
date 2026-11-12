@@ -12,7 +12,6 @@ return new class extends Migration
             $table->id();
             $table->foreignId('invoice_item_id')->unique()->constrained('invoice_items')->cascadeOnDelete();
             $table->string('status')->default('pending'); // pending | in_progress | completed
-            $table->timestamp('bom_approved_at')->nullable(); // design logged the ordered list
             $table->timestamp('approved_at')->nullable();
             $table->timestamps();
         });

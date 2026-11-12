@@ -40,7 +40,6 @@ class BundleResource extends JsonResource
             'products_count' => $this->productsCount(),
             'need_sale_review' => $this->needsSaleReview(),
             'price_computed_at' => JalaliDate::toJalaliDateTime($this->price_computed_at),
-            'category' => new CategoryResource($this->whenLoaded('category')),
             'bundle_category' => new BundleCategoryResource($this->whenLoaded('bundleCategory')),
             'tags' => BundleTagResource::collection($this->whenLoaded('tags')),
             'badges' => BundleBadgeResource::collection($this->whenLoaded('badges')),

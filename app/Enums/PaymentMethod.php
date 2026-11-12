@@ -8,6 +8,8 @@ enum PaymentMethod: string
     case BankTransfer = 'bank_transfer';
     case Check = 'check';
     case Credit = 'credit';
+    case Wallet = 'wallet';
+    case Coupon = 'coupon';
     case Undetermined = 'undetermined';
 
     public function label(): string
@@ -17,6 +19,8 @@ enum PaymentMethod: string
             self::BankTransfer => 'انتقال بانکی',
             self::Check => 'چک',
             self::Credit => 'اعتباری',
+            self::Wallet => 'کیف پول',
+            self::Coupon => 'کد تخفیف',
             self::Undetermined => 'نامشخص',
         };
     }

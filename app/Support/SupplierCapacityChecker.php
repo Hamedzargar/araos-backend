@@ -12,7 +12,7 @@ class SupplierCapacityChecker
 {
     /**
      * @param  array<int, array{product_id: int, quantity: int}>  $materials
-     * @return array<int, array{product_id: int, required: int, available: int}>
+     * @return array<int, array{product_id: int, product_name: string, required: int, available: int}>
      */
     public function shortfalls(array $materials): array
     {
@@ -34,6 +34,7 @@ class SupplierCapacityChecker
             if ($material['quantity'] > $capacity['available']) {
                 $shortfalls[] = [
                     'product_id' => (int) $material['product_id'],
+                    'product_name' => $product->displayName(),
                     'required' => (int) $material['quantity'],
                     'available' => (int) $capacity['available'],
                 ];

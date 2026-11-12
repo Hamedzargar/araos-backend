@@ -13,6 +13,7 @@ use App\Http\Requests\Product\UpdateSupplierInquiryPreferenceRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -49,7 +50,7 @@ class ProductController extends Controller
     {
         $this->authorize('view', $product);
 
-        $product->load(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers']);
+        $product->load(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers', 'variations.color']);
         $product->loadCount(['variations' => fn ($q) => $q->whereNull('deleted_at')]);
 
         return new ProductResource($product);
@@ -61,10 +62,7 @@ class ProductController extends Controller
 
         $product = (new CreateProductAction)->execute($request->validated());
 
-        return response()->json([
-            'message' => 'محصول با موفقیت ایجاد شد',
-            'product' => new ProductResource($product),
-        ], 201);
+        return ApiResponse::success(new ProductResource($product), [], 201);
     }
 
     public function update(UpdateProductRequest $request, Product $product): JsonResponse
@@ -73,10 +71,7 @@ class ProductController extends Controller
 
         $product = (new UpdateProductAction)->execute($product, $request->validated());
 
-        return response()->json([
-            'message' => 'محصول با موفقیت به‌روزرسانی شد',
-            'product' => new ProductResource($product),
-        ]);
+        return ApiResponse::success(new ProductResource($product));
     }
 
     public function destroy(Product $product): JsonResponse
@@ -87,17 +82,18 @@ class ProductController extends Controller
             $remainingChildren = $product->children()->whereNull('deleted_at')->count();
 
             if ($remainingChildren > 0) {
-                return response()->json([
-                    'message' => 'امکان حذف محصول اصلی با تنوعات فعال وجود ندارد',
-                    'has_variations' => true,
-                    'remaining_children' => $remainingChildren,
-                ], 409);
+                return ApiResponse::error(
+                    'product_has_variations',
+                    'Delete the variations first.',
+                    ['remaining_children' => $remainingChildren],
+                    409,
+                );
             }
         }
 
         $product->delete();
 
-        return response()->json(['message' => 'محصول حذف شد']);
+        return response()->json(null, 204);
     }
 
     public function archive(Product $product): JsonResponse
@@ -106,10 +102,7 @@ class ProductController extends Controller
 
         $product = (new ArchiveProductAction)->execute($product);
 
-        return response()->json([
-            'message' => 'محصول بایگانی شد',
-            'product' => new ProductResource($product),
-        ]);
+        return ApiResponse::success(new ProductResource($product));
     }
 
     public function updateSupplierInquiryPreference(UpdateSupplierInquiryPreferenceRequest $request, Product $product): JsonResponse
@@ -120,8 +113,6 @@ class ProductController extends Controller
 
         (new UpdateSupplierInquiryPreferenceAction)->execute($product, $supplier, $request->boolean('inquiries_enabled'));
 
-        return response()->json([
-            'message' => 'تنظیم استعلام تأمین‌کننده به‌روزرسانی شد',
-        ]);
+        return ApiResponse::success();
     }
 }

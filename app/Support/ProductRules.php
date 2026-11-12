@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Product;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
 
@@ -14,5 +15,31 @@ class ProductRules
     public static function variation(): Exists
     {
         return Rule::exists('products', 'id')->whereNotNull('parent_id');
+    }
+
+    /**
+     * A variation that is not brandable (BOM / alternatives).
+     */
+    public static function nonBrandableVariation(): Exists
+    {
+        return Rule::exists('products', 'id')
+            ->whereNotNull('parent_id')
+            ->where(fn ($query) => $query->whereIn(
+                'id',
+                Product::query()->notBrandable()->pluck('id')->all(),
+            ));
+    }
+
+    /**
+     * A variation that is brandable (brandings).
+     */
+    public static function brandableVariation(): Exists
+    {
+        return Rule::exists('products', 'id')
+            ->whereNotNull('parent_id')
+            ->where(fn ($query) => $query->whereIn(
+                'id',
+                Product::query()->brandable()->pluck('id')->all(),
+            ));
     }
 }

@@ -17,9 +17,9 @@ class CreateSupplyOrderPaymentOrdersAction
      */
     public function execute(SupplyOrderRequest $request, array $orders, ?int $adminId = null): array
     {
-        if ($request->status !== SupplyOrderRequestStatus::Approved) {
+        if (! in_array($request->status, [SupplyOrderRequestStatus::Pending, SupplyOrderRequestStatus::Approved], true)) {
             throw ValidationException::withMessages([
-                'payment_request' => 'ابتدا باید درخواست پرداخت توسط مالی تایید شود.',
+                'payment_request' => 'برای این درخواست پرداخت نمی‌توان دستور پرداخت ایجاد کرد.',
             ]);
         }
 
@@ -38,9 +38,15 @@ class CreateSupplyOrderPaymentOrdersAction
                     'reference' => $row['reference'] ?? null,
                     'bank_snapshot' => $row['bank_snapshot'] ?? null,
                     'notes' => $row['notes'] ?? null,
-                    'mismatch_type' => $row['mismatch_type'] ?? null,
-                    'mismatch_acknowledged' => (bool) ($row['mismatch_acknowledged'] ?? false),
                     'created_by' => $adminId,
+                ]);
+            }
+
+            if ($request->status === SupplyOrderRequestStatus::Pending) {
+                $request->update([
+                    'status' => SupplyOrderRequestStatus::Approved->value,
+                    'approved_by' => $adminId,
+                    'approved_at' => now(),
                 ]);
             }
 

@@ -30,11 +30,6 @@ class Category extends Model
         return $this->hasMany(Product::class);
     }
 
-    public function bundles(): HasMany
-    {
-        return $this->hasMany(Bundle::class);
-    }
-
     public function getTreeAttribute(): Collection
     {
         return self::whereNull('parent_id')

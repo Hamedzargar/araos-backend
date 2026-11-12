@@ -2,11 +2,13 @@
 
 namespace App\Actions\Credit;
 
+use App\Actions\PreInvoice\ConvertPreInvoiceIfEligibleAction;
 use App\Actions\PreInvoice\RecordInvoicePaymentAction;
 use App\Enums\CreditStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentRole;
 use App\Enums\PaymentSource;
+use App\Enums\PaymentStatus;
 use App\Models\Credit;
 use App\Models\InvoicePayment;
 use Illuminate\Support\Facades\DB;
@@ -22,14 +24,6 @@ class ConsumeCreditAction
             ]);
         }
 
-        $today = now()->setTimezone('Asia/Tehran')->toDateString();
-
-        if ($credit->due_date !== null && $credit->due_date->toDateString() > $today) {
-            throw ValidationException::withMessages([
-                'credit' => 'هنوز تاریخ پرداخت این اعتبار نرسیده است.',
-            ]);
-        }
-
         return DB::transaction(function () use ($credit, $adminId) {
             $existing = InvoicePayment::query()->where('credit_id', $credit->id)->first();
 
@@ -39,7 +33,7 @@ class ConsumeCreditAction
                 ]);
             }
 
-            $payment = (new RecordInvoicePaymentAction)->execute(
+            (new RecordInvoicePaymentAction)->execute(
                 $credit->invoice,
                 PaymentRole::Settlement,
                 PaymentMethod::Credit,
@@ -51,12 +45,17 @@ class ConsumeCreditAction
                     'notes' => 'پرداخت اعتبار '.$credit->credit_code,
                 ],
                 $adminId,
+                PaymentStatus::Paid,
+                now(),
             );
 
             $credit->update([
-                'status' => CreditStatus::Consumed->value,
+                'status' => CreditStatus::Paid->value,
                 'consumed_at' => now(),
+                'paid_at' => now(),
             ]);
+
+            (new ConvertPreInvoiceIfEligibleAction)->execute($credit->invoice->fresh(), $adminId);
 
             return $credit->fresh(['invoice.customer', 'payment']);
         });

@@ -8,15 +8,15 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('admins', function (Blueprint $table) {
-            $table->string('phone')->nullable()->after('email');
+        Schema::table('invoices', function (Blueprint $table) {
+            $table->decimal('discount_amount', 18, 2)->default(0)->after('tax_amount');
         });
     }
 
     public function down(): void
     {
-        Schema::table('admins', function (Blueprint $table) {
-            $table->dropColumn('phone');
+        Schema::table('invoices', function (Blueprint $table) {
+            $table->dropColumn('discount_amount');
         });
     }
 };

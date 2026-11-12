@@ -35,7 +35,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'color_id',
     'is_active',
     'is_archived',
-    'is_customizable',
+    'is_brandable',
     'metadata',
     'last_price_updated_at',
     'expiration_date',
@@ -43,7 +43,6 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'brand_id',
     'unit_of_measure_id',
     'material',
-    'material_uom_id',
     'has_fixed_size',
     'size_type',
     'box_length',
@@ -68,7 +67,7 @@ class Product extends Model implements HasMedia
         'box_height' => 'decimal:4',
         'is_active' => 'boolean',
         'is_archived' => 'boolean',
-        'is_customizable' => 'boolean',
+        'is_brandable' => 'boolean',
         'has_fixed_size' => 'boolean',
         'has_expiration' => 'boolean',
         'needs_serial' => 'boolean',
@@ -186,11 +185,6 @@ class Product extends Model implements HasMedia
         return $this->resolvedValue('material');
     }
 
-    public function resolveMaterialUomId(): mixed
-    {
-        return $this->resolvedValue('material_uom_id');
-    }
-
     public function resolveHasFixedSize(): mixed
     {
         return $this->resolvedValue('has_fixed_size');
@@ -231,9 +225,9 @@ class Product extends Model implements HasMedia
         return $this->resolvedValue('needs_serial');
     }
 
-    public function resolveIsCustomizable(): bool
+    public function resolveIsBrandable(): bool
     {
-        return (bool) $this->resolvedValue('is_customizable');
+        return (bool) $this->resolvedValue('is_brandable');
     }
 
     // ------------------------------------------------------------------
@@ -325,14 +319,9 @@ class Product extends Model implements HasMedia
         return $this->belongsTo(UnitOfMeasure::class, 'unit_of_measure_id')
             ->withDefault([
                 'id' => UnitOfMeasure::COUNT_ID,
-                'name' => 'Count',
-                'symbol' => 'تعداد',
+                'name' => 'تعداد',
+                'symbol' => 'عدد',
             ]);
-    }
-
-    public function materialUom(): BelongsTo
-    {
-        return $this->belongsTo(UnitOfMeasure::class, 'material_uom_id');
     }
 
     public function suppliers(): BelongsToMany
@@ -430,6 +419,20 @@ class Product extends Model implements HasMedia
         return $this->productFiles()->isNotEmpty();
     }
 
+    public function resolvedProductFiles(): MediaCollection
+    {
+        if ($this->parent_id === null) {
+            return $this->productFiles();
+        }
+
+        return $this->rootParent()?->productFiles() ?? new MediaCollection;
+    }
+
+    public function hasFiles(): bool
+    {
+        return $this->resolvedProductFiles()->isNotEmpty();
+    }
+
     public function inquiries(): HasMany
     {
         return $this->hasMany(Inquiry::class);
@@ -438,6 +441,11 @@ class Product extends Model implements HasMedia
     public function bomItems(): HasMany
     {
         return $this->hasMany(BundleBomItem::class);
+    }
+
+    public function brandings(): HasMany
+    {
+        return $this->hasMany(BundleBranding::class);
     }
 
     public function supplierQuotes(): HasMany
@@ -499,7 +507,9 @@ class Product extends Model implements HasMedia
      */
     public function supplyPriceDollar(): ?float
     {
-        $primary = $this->primarySupplier()->first();
+        $primary = $this->relationLoaded('suppliers')
+            ? $this->suppliers->firstWhere('pivot.is_primary', true)
+            : $this->primarySupplier()->first();
 
         if ($primary
             && $primary->pivot->inquiries_enabled
@@ -607,11 +617,17 @@ class Product extends Model implements HasMedia
         return $query->whereNull('parent_id');
     }
 
-    public function scopeCustomizable($query)
+    public function scopeBrandable($query)
     {
         return $query->where(function ($query) {
-            $query->where('is_customizable', true)
-                ->orWhereHas('parent', fn ($parent) => $parent->where('is_customizable', true));
+            $query->where('is_brandable', true)
+                ->orWhereHas('parent', fn ($parent) => $parent->where('is_brandable', true));
         });
+    }
+
+    public function scopeNotBrandable($query)
+    {
+        return $query->where('is_brandable', false)
+            ->whereDoesntHave('parent', fn ($parent) => $parent->where('is_brandable', true));
     }
 }

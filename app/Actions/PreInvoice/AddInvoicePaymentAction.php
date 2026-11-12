@@ -2,8 +2,11 @@
 
 namespace App\Actions\PreInvoice;
 
+use App\Actions\Wallet\DebitCustomerWalletAction;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentRole;
+use App\Enums\PaymentSource;
+use App\Enums\PaymentStatus;
 use App\Models\Invoice;
 use Illuminate\Validation\ValidationException;
 
@@ -29,6 +32,37 @@ class AddInvoicePaymentAction
 
         $method = PaymentMethod::from($data['method']);
         $role = isset($data['role']) ? PaymentRole::from($data['role']) : PaymentRole::Settlement;
+
+        if ($method === PaymentMethod::Wallet) {
+            $remaining = $invoice->remainingPayableAmount();
+
+            if ($amount > $remaining) {
+                throw ValidationException::withMessages([
+                    'amount' => 'مبلغ پرداخت نمی‌تواند از مانده سفارش بیشتر باشد.',
+                ]);
+            }
+
+            (new DebitCustomerWalletAction)->execute(
+                $invoice->customer_id,
+                $amount,
+                $invoice,
+                "پرداخت با کیف پول برای پیش‌فاکتور {$invoice->pre_invoice_code}",
+                $createdBy,
+            );
+
+            (new RecordInvoicePaymentAction)->execute(
+                $invoice,
+                $role,
+                $method,
+                $amount,
+                array_merge($data, ['source' => PaymentSource::Wallet->value]),
+                $createdBy,
+                PaymentStatus::Paid,
+                now(),
+            );
+
+            return $invoice->fresh(['payments']);
+        }
 
         (new RecordInvoicePaymentAction)->execute($invoice, $role, $method, $amount, $data, $createdBy);
 

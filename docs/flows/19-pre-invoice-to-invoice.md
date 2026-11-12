@@ -1,0 +1,344 @@
+# 19 — Pre-invoice → Invoice (payments, SLA, finance)
+
+- Flow ID: `sales.pre-invoice-to-invoice`
+- Status: canonical
+- Audience: Admin frontend (Sales + Finance)
+- Base paths: `/admin/pre-invoices`, `/admin/finance/pre-invoices`, `/admin/credits`
+- Auth: `auth:admin-api`
+- Permissions: `sales.pre-invoices.manage`, `sales.credits.manage`, `finance.pre-invoices.view`, `finance.pre-invoices.approve`, `finance.credits.view`, `finance.credits.approve`
+
+## Purpose
+
+After the pre-invoice is created (flow 18), sales uploads the signed SLA, adds
+payments, and finance approves them. When the customer has approved **and** the
+paid share reaches the conversion threshold, the pre-invoice becomes an
+**invoice** (`finance_approved`) and operations take over.
+
+## Rules
+
+- The pre-invoice starts at `status = pre_invoice`.
+- Customer approval is a **flag** (`customer_approved`), set by the signed SLA
+  upload — not a status.
+- Payments:
+  - `cash` / `bank_transfer` / `check` → `pending`, approved/rejected by finance.
+  - `wallet` → `paid` immediately (wallet debited).
+  - `coupon` → `paid` immediately (created at checkout, flow 18).
+  - `credit` → request → finance approve → consume (creates a `paid` payment).
+- Conversion requires **both**:
+  1. `customer_approved = true`, and
+  2. `conversionPaidAmount / total >= config('pricing.invoice_conversion_threshold')`
+     (default `0.70`).
+- `conversionPaidAmount` = paid non-credit payments + consumed/paid credits
+  (`consumed`, `paid`). An `approved` but not-yet-consumed credit does **not**
+  count.
+- On conversion to `finance_approved`:
+  - production is scheduled (capacity + supply orders),
+  - design projects are created,
+  - the lead stage becomes `invoiced`.
+- Status pipeline: `pre_invoice → finance_approved → supply → production →
+  ready_for_delivery → completed` (+ `cancelled`).
+- Cancelling refunds the paid amount to the customer's wallet and releases
+  production/supplier capacity.
+
+## 1. Read the pre-invoice
+
+`GET /admin/pre-invoices/{invoice}`
+
+The response includes a sale-side `tracking` block:
+
+```json
+"tracking": {
+  "sla_uploaded": false,
+  "customer_approved": false,
+  "paid_amount": 0,
+  "credited_amount": 0,
+  "conversion_paid_amount": 0,
+  "paid_percent": 0,
+  "threshold_percent": 70,
+  "finance_approved": false
+}
+```
+
+- `paid_amount` = Σ `paid` payments.
+- `credited_amount` = Σ consumed/paid credits.
+- `conversion_paid_amount` = paid non-credit payments + consumed/paid credits.
+- `paid_percent` = `conversion_paid_amount / total × 100`.
+- `threshold_percent` = conversion threshold (default `70`).
+- `finance_approved` = the invoice has passed the pre-invoice phase.
+
+## 2. Upload the signed SLA (customer approval)
+
+`POST /admin/pre-invoices/{invoice}/sla`
+
+```json
+{ "media_id": 91 }
+```
+
+- Upload the signed SLA via `POST /admin/media/upload` first.
+- Sets `sla_media_id`, `sla_uploaded_at`, and `customer_approved = true`.
+- Response: `{ "data": { "invoice": { ... } } }`.
+
+The printable commitment form is available at
+`GET /admin/pre-invoices/{invoice}/commitment-form` (PDF).
+
+## 3. Add a payment
+
+`POST /admin/pre-invoices/{invoice}/payments`
+
+```json
+{
+  "amount": 30000000,
+  "method": "bank_transfer",
+  "receipt_media_id": 91,
+  "payment_date": "1405/08/01",
+  "bank_account_id": "mellat-ara",
+  "transfer_reference": "TR-1"
+}
+```
+
+Wallet:
+
+```json
+{ "amount": 30000000, "method": "wallet" }
+```
+
+- `amount` required, `> 0`.
+- `method` required (`cash` | `bank_transfer` | `check` | `wallet`).
+- `receipt_media_id` required for `cash` / `bank_transfer` / `check`; not for
+  `wallet`.
+- `role` optional (`advance` | `settlement`); defaults to `settlement`.
+- Cash / bank / check start `pending`; wallet is `paid` immediately and debits
+  the wallet.
+- `wallet` amount must be `<=` wallet balance and `<=` remaining payable.
+
+## 4. Coupons (after creation)
+
+`POST /admin/coupons/{coupon}/use`
+
+```json
+{ "invoice_id": 31, "customer_id": 4 }
+```
+
+- Only `unused` coupons; the budget must be active.
+- Creates a `paid` coupon payment; `invoices.total` is unchanged.
+- Checkout coupons (flow 18) already create a `paid` coupon payment.
+
+## 5. Credits (customer credit payment)
+
+Credits are invoice-scoped and only available while the invoice is
+`pre_invoice`. The full credit lifecycle (request → customer confirmation →
+signed document → finance approve/reject → consume) is in
+`docs/flows/20-credits.md`.
+
+Summary:
+- `POST /admin/pre-invoices/{invoice}/credits` — request.
+- `POST /admin/credits/{credit}/customer` — customer confirmation.
+- `POST /admin/credits/{credit}/document` — signed document.
+- `POST /admin/finance/credits/{credit}/approve|reject` — finance decision.
+- `POST /admin/credits/{credit}/consume` — creates a `paid` credit payment
+  (auto-approved; the credit was already approved).
+- The credit payment appears in the finance pre-invoice queue as `paid` (§6–§9).
+
+## 6. Finance queue
+
+`GET /admin/finance/pre-invoices`
+
+Payment-centric: one row per payment, with its order context.
+
+| Query | Notes |
+|---|---|
+| `status` | **payment status**: `pending` \| `paid` \| `rejected` \| `bounced` \| `overdue` |
+| `invoice_status` | **order status**: `pre_invoice` \| `finance_approved` \| `supply` \| `production` \| `ready_for_delivery` \| `completed` \| `cancelled` |
+| `per_page` | default `15` |
+
+The queue includes all payment sources:
+- `manual` — cash / bank / check (`pending`, needs finance approval).
+- `coupon` — `paid` immediately (auto-approved).
+- `wallet` — `paid` immediately (auto-approved).
+- `credit` — `paid` on consume (auto-approved; the credit was already approved),
+  so it appears here as `paid`.
+
+No `invoice_remaining` payment is created on conversion; the remaining amount is
+tracked but not paid yet.
+
+Row shape:
+
+```json
+{
+  "id": 62,
+  "order_number": 31,
+  "pre_invoice_code": "12345",
+  "customer": { "id": 4, "legal_name": "شرکت درجی کالا" },
+  "current_payment": 100716000,
+  "total_paid": 67144000,
+  "source": "manual",
+  "source_label": "دستی",
+  "method": "check",
+  "method_label": "چک",
+  "status": "pending",
+  "status_label": "در انتظار",
+  "invoice_status": "pre_invoice",
+  "invoice_status_label": "پیش‌فاکتور",
+  "created_at": "1405/07/28 13:05"
+}
+```
+
+## 7. Finance approve / reject a payment
+
+`POST /admin/finance/pre-invoices/{invoice}/payments/{payment}/approve` — no body.
+
+- Only a `pending` payment of the invoice.
+- Marks it `paid` (`paid_at = now()`).
+- If `customer_approved` and the paid share reaches the threshold, the invoice
+  converts to `finance_approved`.
+
+`POST /admin/finance/pre-invoices/{invoice}/payments/{payment}/reject`
+
+```json
+{ "rejection_reason_id": 12, "rejection_notes": "..." }
+```
+
+- `rejection_reason_id` must be a `payment` context reason.
+- Marks the payment `rejected`.
+
+Both return the finance detail shape:
+
+```json
+{
+  "data": {
+    "invoice": {
+      "order_name": "پک شب یلدا",
+      "paid_amount": 50000000,
+      "credited_amount": 0,
+      "conversion_paid_amount": 50000000,
+      "paid_percent": 29.79,
+      "remaining_amount": 117860000,
+      "invoice_threshold_percent": 70,
+      "current_payment": null
+    }
+  }
+}
+```
+
+## 8. Finance approve / reject the invoice as a whole
+
+`POST /admin/finance/pre-invoices/{invoice}/approve` — no body.
+
+- Only a `pre_invoice`.
+- Requires `customer_approved = true` and paid share ≥ threshold, else `422`.
+- Converts to `finance_approved`.
+
+`POST /admin/finance/pre-invoices/{invoice}/reject`
+
+```json
+{ "rejection_reason_id": 12, "rejection_notes": "..." }
+```
+
+- `rejection_reason_id` must be a `pre_invoice` context reason.
+- Records the reason; status stays `pre_invoice` so sales can fix and resubmit.
+
+## 9. Conversion
+
+Conversion happens automatically when a payment is approved or a credit is
+consumed, if:
+
+```
+status = pre_invoice
+customer_approved = true
+total > 0
+conversionPaidAmount / total >= invoice_conversion_threshold (0.70)
+```
+
+On conversion (`finance_approved`):
+
+1. `ScheduleProductionAction` reserves stock, creates supply orders, and
+   schedules production batches.
+2. `CreateDesignProjectsAction` creates design projects.
+3. The lead stage becomes `invoiced`.
+
+No `invoice_remaining` payment is created on conversion; the remaining amount is
+tracked but not paid yet.
+
+## 10. Operations stages
+
+After conversion the stored status advances:
+
+| From | To | When |
+|---|---|---|
+| `finance_approved` | `supply` | via the status endpoint |
+| `supply` | `production` | `supply_done` **and** `design_done` |
+| `production` | `ready_for_delivery` | all production batches completed |
+| `ready_for_delivery` | `completed` | via the status endpoint |
+
+`POST /admin/pre-invoices/{invoice}/status`
+
+```json
+{ "status": "supply" }
+```
+
+See `docs/production-warehouse.md` for supply orders, production batches, and
+delivery.
+
+## 11. Cancel
+
+`POST /admin/pre-invoices/{invoice}/cancel`
+
+```json
+{ "rejection_reason_id": 12, "rejection_notes": "..." }
+```
+
+- `rejection_reason_id` must be a `pre_invoice` context reason.
+- Sets `status = cancelled`, records the reason, releases production/supplier
+  capacity, and credits the paid amount to the customer's wallet.
+
+## Conversion math
+
+```
+total                  = items_subtotal + vip_amount + sale_method_amount + tax_amount
+paid_amount            = Σ paid payments
+credited_amount        = Σ consumed/paid credits (consumed | paid)
+conversion_paid_amount = paid non-credit payments + credited_amount
+paid_percent           = conversion_paid_amount / total × 100
+threshold_percent      = invoice_conversion_threshold × 100   (default 70)
+remaining_amount       = total - conversion_paid_amount
+```
+
+## Statuses
+
+| Entity | Values |
+|---|---|
+| Invoice | `pre_invoice`, `finance_approved`, `supply`, `production`, `ready_for_delivery`, `completed`, `cancelled` |
+| Payment | `pending`, `paid`, `rejected`, `bounced`, `overdue` |
+| Payment source | `manual`, `invoice_remaining`, `credit`, `wallet`, `coupon` |
+| Payment method | `cash`, `bank_transfer`, `check`, `credit`, `wallet`, `coupon`, `undetermined` |
+| Credit | `requested`, `customer_confirmed`, `signed_document_uploaded`, `approved`, `rejected`, `consumed`, `paid`, `cancelled` |
+
+## Errors
+
+| HTTP | When |
+|---|---|
+| 401 | Missing/invalid admin token |
+| 403 | Missing sales/finance permission |
+| 404 | Invoice/payment/credit not found |
+| 422 | Invalid status transition, payment not pending, invoice not `pre_invoice`, customer not approved, paid share below threshold, credit not in the required status, credit due date not reached, duplicate active credit, invalid rejection reason |
+
+## Seed data
+
+- `ProductPricingSeeder` gives bundles approved inquiries with supply + sale
+  prices.
+- `LeadSeeder` / `LeadFinalizeSeeder` create leads at `pre_invoice`.
+- `CreditTest` / `FinancePreInvoiceTest` cover the credit and finance paths.
+
+## Current code gaps
+
+None.
+
+## Confirmed decisions
+
+1. Customer approval is the `customer_approved` flag set by the SLA upload.
+2. Conversion requires both customer approval and the paid-share threshold.
+3. `conversionPaidAmount` includes paid non-credit payments and consumed/paid
+   credits; approved-only credits do not count.
+4. Conversion schedules production, creates design projects, and moves the lead
+   to `invoiced`. No `invoice_remaining` payment is created on conversion.
+5. Cancelling refunds the paid amount to the wallet and releases capacity.

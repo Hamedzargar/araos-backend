@@ -22,12 +22,14 @@ one-time `pre_invoice_code`. That is the **only** way to create a pre-invoice.
 
 1. Add a bundle to the cart (from the catalog).
 2. Read the bundle's BOM tree + brandings → render the required option choices.
-3. On each change call **preview** → live unit price, MOQ state and earliest
-   delivery date per line.
+3. On each change call **preview** → live unit price, MOQ state, supplier
+   capacity and earliest delivery date per line.
 4. At checkout, enter the `pre_invoice_code` → call **resolve lead** → show the
    readonly customer/person and offer the lead's bundles for optional add.
-5. Choose delivery / sale / payment options.
+5. Choose delivery / sale options.
 6. **Create** the pre-invoice.
+7. Add payments afterwards via §9.1 — creation does **not** create a payment or
+   receipt.
 
 ## 3. Auth & permission
 
@@ -51,6 +53,9 @@ one-time `pre_invoice_code`. That is the **only** way to create a pre-invoice.
 
 All responses use the envelope: `{ "data": ... }` on success,
 `{ "error": { "code", "message", "details" } }` on failure.
+
+Creation does **not** create a payment or receipt. Payments are added after
+creation via `POST /admin/pre-invoices/{invoice}/payments` (§9.1).
 
 ## 5. Reading the bundle for cart options
 
@@ -120,13 +125,13 @@ required_moq         = highest triggered level
 `POST /admin/pre-invoices/preview`
 
 Request (one entry per cart line, same shape as create `items`). `sale_method`
-and `payment_mode` are **optional** — send them once the user has chosen them at
-checkout to get the full totals breakdown:
+is **optional** — send it once the user has chosen it at checkout to get the
+full totals breakdown:
 
 ```json
 {
   "sale_method": "online",
-  "payment_mode": "advance",
+  "coupon_codes": ["CP-1"],
   "items": [
     {
       "bundle_id": 7,
@@ -162,14 +167,18 @@ Response:
         "earliest_date": "1405/08/08"
       }
     ],
+    "coupons": [
+      { "id": 10, "code": "CP-1", "amount": 5000000 }
+    ],
     "totals": {
       "items_subtotal": 140000000,
       "vip_amount": 7000000,
       "sale_method_amount": 5600000,
       "tax_amount": 15260000,
-      "total": 167860000,
-      "advance_amount": 67144000,
-      "remaining_amount": 100716000,
+      "discount_amount": 5000000,
+      "total": 162860000,
+      "advance_amount": 0,
+      "remaining_amount": 0,
       "complete": true
     }
   }
@@ -179,11 +188,19 @@ Response:
 - **Cart page** (no `sale_method` yet): `totals.items_subtotal` and `totals.vip_amount`
   are filled; the rate-dependent fields are `null` and `complete = false`. Show the
   subtotal; leave tax/total blank until checkout.
-- **Checkout** (with `sale_method`, optionally `payment_mode`): `complete = true` and
-  the full breakdown is returned — identical to what `create` will persist.
+- **Checkout** (with `sale_method`): `complete = true` and the full breakdown is
+  returned — identical to what `create` will persist.
+- `advance_amount` / `remaining_amount` are always `0`; payments are added after
+  creation (§9.1).
+- `coupon_codes` are validated but not consumed; `discount_amount` is applied
+  after tax and reduces `total`.
 - `below_moq = true` or `missing_pricing = true` → block checkout.
 - `delivery_date` entered later must be **≥** `earliest_date`.
 - Nothing is persisted (call it debounced on every change).
+
+The full per-line error contract (`exceeds_capacity`, `capacity_shortfalls`,
+`missing_lead_time`, `missing_process_time`, `over_horizon`,
+`unavailable_reason`) is documented in `docs/flows/18-cart-and-order.md`.
 
 ## 9. Create
 
@@ -196,7 +213,7 @@ Response:
   "delivery_address_id": 12,
   "delivery_mode": "consolidated",
   "sale_method": "online",
-  "payment_mode": "advance",
+  "coupon_codes": ["CP-1"],
   "notes": "توضیح اختیاری",
   "items": [
     {
@@ -210,9 +227,6 @@ Response:
         "branding": [ { "bundle_branding_id": 9, "needed": true } ]
       }
     }
-  ],
-  "payments": [
-    { "method": "check", "amount": 50000000, "receipt_media_id": 91, "payment_date": "1405/07/28", "check_number": "CH-1029", "check_due_date": "1405/09/10", "bank_account_id": "mellat-ara" }
   ]
 }
 ```
@@ -221,21 +235,10 @@ Notes:
 
 - `delivery_address_id` is **required** when `delivery_method = "ship_to_address"`.
 - Dates are **Jalali** (`1405/07/28`) - see §14. The API accepts and returns Jalali; you never convert.
-- `payments` is **exactly one** row. `role` is derived server-side (`settlement` for
-  full, `advance` for advance) — do not send it.
-- **Full payment** (`payment_mode = "full"`) → the row's amount is the whole `total`
-  (don't send `amount`).
-- **Advance payment** (`payment_mode = "advance"`) → send `amount` (the pre-payment).
-  The frontend converts the chosen percentage to an amount and shows the remaining
-  (`total − amount`). `amount` must be `> 0` and `≤ total`.
-- `receipt_media_id` is **required** for every payment (all methods). Upload the file
-  via `POST /admin/media/upload` first, then send the returned `id`.
-- `payment_date` — optional Jalali date the payment was made.
-- `bank_account_id` — optional; the chosen company account (see §9.5). The backend
-  resolves and stores `bank_name` from it.
-- Method-specific fields: `check_number`/`check_due_date` for `check`;
-  `transfer_reference` for `bank_transfer`.
-- **Every payment starts `pending`** and must be approved by finance (§15.3).
+- Creation does **not** create a payment or receipt. Add payments afterwards via
+  §9.1. `payment_mode` is no longer sent; the server stores `full` for backward
+  compatibility and `advance_amount` / `remaining_amount` are `0`.
+- **Every payment added later starts `pending`** and must be approved by finance (§15.3).
 
 Response: `201` is not used; success is `200` with the created document:
 
@@ -255,14 +258,15 @@ Response: `201` is not used; success is `200` with the created document:
       "delivery_address": { "id": 12, "address_name": "دفتر مرکزی" },
       "sale_method": "online",
       "sale_method_rate": 0.04,
-      "payment_mode": "advance",
+      "payment_mode": "full",
       "items_subtotal": 140000000,
       "vip_amount": 7000000,
       "sale_method_amount": 5600000,
       "tax_amount": 15260000,
-      "total": 167860000,
-      "advance_amount": 50000000,
-      "remaining_amount": 117860000,
+      "discount_amount": 5000000,
+      "total": 162860000,
+      "advance_amount": 0,
+      "remaining_amount": 0,
       "notes": "توضیح اختیاری",
       "issued_at": "1405/07/28 13:05",
       "valid_until": "1405/08/01 13:05",
@@ -289,9 +293,10 @@ Response: `201` is not used; success is `200` with the created document:
           ]
         }
       ],
-      "payments": [
-        { "id": 61, "role": "advance", "role_label": "علی‌الحساب", "method": "check", "method_label": "چک", "amount": 50000000, "status": "pending", "receipt_media_id": 91, "receipt_url": "https://example.com/storage/91/receipt.pdf", "payment_date": "1405/07/28", "check_number": "CH-1029", "check_due_date": "1405/09/10", "bank_account_id": "mellat-ara", "bank_name": "بانک ملت - حساب شرکت آراهنر" }
+      "coupons": [
+        { "id": 10, "code": "CP-1", "amount": 5000000, "status": "used", "status_label": "مصرف تخفیف" }
       ],
+      "payments": [],
       "created_at": "1405/07/28 13:05",
       "updated_at": "1405/07/28 13:05"
     }
@@ -303,21 +308,35 @@ Response: `201` is not used; success is `200` with the created document:
 
 `POST /admin/pre-invoices/{invoice}/payments`
 
-Sales adds a payment to an existing order — typically to push the paid share up
-to the conversion threshold (see §15).
+Sales adds a payment to an existing order — this is the **only** way to add a
+payment (creation no longer creates one), typically to push the paid share up to
+the conversion threshold (see §15).
 
 ```json
 { "amount": 30000000, "method": "bank_transfer", "receipt_media_id": 91, "payment_date": "1405/08/01", "bank_account_id": "mellat-ara", "transfer_reference": "TR-1" }
 ```
 
+Pay with the customer wallet:
+
+```json
+{ "amount": 30000000, "method": "wallet" }
+```
+
 - `amount` — required, `> 0`.
-- `method` — required (`cash` | `bank_transfer` | `check`).
-- `receipt_media_id` — **required** (all methods); upload via `POST /admin/media/upload`.
+- `method` — required (`cash` | `bank_transfer` | `check` | `wallet`).
+- `receipt_media_id` — **required** for `cash` / `bank_transfer` / `check`; **not**
+  required for `wallet`. Upload via `POST /admin/media/upload`.
 - `payment_date` — optional Jalali date the payment was made.
 - `bank_account_id` — optional company account (see §9.5).
 - `role` — optional (`advance` | `settlement`); defaults to `settlement`.
 - Method-specific fields as in §9.
-- **Every payment starts `pending`** and is approved/rejected by finance (§15.3).
+- Cash / bank-transfer / check payments start `pending` and are approved/rejected by finance
+- `wallet` payments are **paid immediately**: the customer's wallet is debited
+  (`wallet_transactions` type `debit`), the payment is stored with
+  `source = wallet`, and the remaining amount decreases. The amount must be
+  `<=` the wallet balance and `<=` the invoice's remaining payable amount.
+  The customer's balance is returned by the resolve-lead endpoint
+  (`data.wallet.balance`). (§15.3).
 
 Response: `{ "data": { "invoice": { ... } } }` (the §10 shape).
 
@@ -383,6 +402,17 @@ Config-driven list for the payment "destination bank" select (extend in
 
 - Send the chosen `id` as `bank_account_id` on a payment; the backend stores it and
   resolves `bank_name` to `label`.
+
+### 9.6 Coupons
+
+Coupons can be applied **at checkout** via `coupon_codes[]` on preview/create.
+The discount is applied after tax and reduces `total`; creation marks the
+coupons `used` and links them to the invoice.
+
+A coupon can also be linked to an existing order via
+`POST /admin/coupons/{coupon}/use` with `{ "invoice_id": 31, "customer_id": 4 }`.
+That path records the discount but does **not** change `invoices.total`.
+Multiple coupons may be applied to one order. See `docs/coupons.md`.
 
 ## 10. Show
 
@@ -508,16 +538,17 @@ items_subtotal    = Σ line_total
 vip_amount        = Σ(line_total of VIP lines) × vip_delivery_rate      (5%)
 sale_method_amount= items_subtotal × sale_method_rate
 pre_tax_total     = items_subtotal + vip_amount + sale_method_amount
-tax_amount        = pre_tax_total × pre_invoice_tax_rate                 (10%)
-total             = pre_tax_total + tax_amount
-advance_amount    = (payment_mode = advance) ? the sent pre-payment amount : 0
-remaining_amount  = (payment_mode = advance) ? total − advance_amount : 0
+tax_amount        = pre_tax_total x pre_invoice_tax_rate                 (10%)
+gross_total       = pre_tax_total + tax_amount
+discount_amount   = Σ applied coupon amounts (after tax)
+total             = gross_total - discount_amount
+advance_amount    = 0   (payments are added after creation)
+remaining_amount  = 0
 ```
 
 Rates live in `config/pricing.php` (`pre_invoice_tax_rate`, `vip_delivery_rate`,
-`advance_payment_rate`, `sale_method_rates`). `advance_payment_rate` (40%) is now
-only a **preview suggestion** — the actual pre-payment amount is chosen by the
-admin and sent at creation.
+`sale_method_rates`). `advance_payment_rate` is no longer used by creation; the
+admin adds payments after the order exists (§9.1).
 
 ## 12. Enums
 
@@ -527,9 +558,9 @@ admin and sent at creation.
 | `delivery_mode` | `consolidated`, `split` |
 | `delivery_timing` | `normal`, `vip` |
 | `sale_method` | `online` (4%), `broker` (8%), `internal` (10%) |
-| `payment_mode` | `full` (پرداخت کامل), `advance` (پیش‌پرداخت) |
-| `payments[].method` | `cash`, `bank_transfer`, `check` |
-| `payments[].role` | `advance`, `settlement` (derived on create; optional on add-payment) |
+| `payment_mode` (read) | always `full` on create; kept for backward compatibility |
+| `payments[].method` | `cash`, `bank_transfer`, `check`, `wallet` (add-payment only) |
+| `payments[].role` | `advance`, `settlement` (optional on add-payment; defaults to `settlement`) |
 | `status` (read) | `pre_invoice`, `finance_approved`, `supply`, `production`, `ready_for_delivery`, `completed`, `cancelled` |
 | `customer_approved` (read) | boolean flag — customer approval (set by the sales SLA upload) |
 
@@ -540,7 +571,7 @@ admin and sent at creation.
 | 401 | Missing/invalid admin token |
 | 403 | Missing `sales.pre-invoices.manage` |
 | 404 | `pre_invoice_code` not found (resolve lead) |
-| 422 | Validation, plus business rules: unknown code, lead not at `invoice` stage, lead already invoiced, quantity below required MOQ, missing sale price, `delivery_date` before `earliest_date`, or wrong `payments` combination for the `payment_mode` |
+| 422 | Validation, plus business rules: unknown code, lead not at `invoice` stage, lead already invoiced, quantity below required MOQ, missing sale price, `delivery_date` before `earliest_date`, invalid/inactive coupon code, insufficient wallet balance, or wallet amount above the remaining payable amount |
 
 ## 14. Dates (Jalali)
 
@@ -638,7 +669,8 @@ Returns the standard pre-invoice shape (§10) **plus** the finance extras:
 | `payments[].rejection_reason_id` / `rejection_reason_title` / `rejection_notes` | rejection details (set on reject) |
 
 > `remaining_amount` here is **total − paid** (the finance meaning). The sales
-> show/create endpoints keep their own `remaining_amount` = total − advance.
+> show/create endpoints keep their own `remaining_amount`, which is `0` because
+> payments are added after creation.
 
 ### 15.3 Approve / reject a payment
 

@@ -237,14 +237,14 @@ class SupplierWizardTest extends TestCase
 
         $this->postJson('/admin/suppliers/work-areas', ['name' => 'تولید مقوا'])
             ->assertCreated()
-            ->assertJsonPath('work_area.slug', 'tolyd-mkoa');
+            ->assertJsonPath('data.slug', 'tolyd-mkoa');
 
         $area = SupplierWorkArea::firstOrFail();
 
         // Same name again -> unique suffixed slug.
         $this->postJson('/admin/suppliers/work-areas', ['name' => 'تولید مقوا'])
             ->assertCreated()
-            ->assertJsonPath('work_area.slug', 'tolyd-mkoa-2');
+            ->assertJsonPath('data.slug', 'tolyd-mkoa-2');
 
         $this->getJson('/admin/suppliers/work-areas')
             ->assertOk()
@@ -254,10 +254,10 @@ class SupplierWizardTest extends TestCase
 
         $this->putJson("/admin/suppliers/work-areas/{$area->id}", ['name' => 'چاپ'])
             ->assertOk()
-            ->assertJsonPath('work_area.name', 'چاپ')
-            ->assertJsonPath('work_area.slug', 'chap');
+            ->assertJsonPath('data.name', 'چاپ')
+            ->assertJsonPath('data.slug', 'chap');
 
-        $this->deleteJson("/admin/suppliers/work-areas/{$area->id}")->assertOk();
+        $this->deleteJson("/admin/suppliers/work-areas/{$area->id}")->assertNoContent();
         $this->assertDatabaseMissing('work_areas', ['id' => $area->id]);
     }
 

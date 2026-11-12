@@ -8,245 +8,275 @@ use App\Models\Bundle;
 use App\Models\BundleBadge;
 use App\Models\BundleCategory;
 use App\Models\BundleTag;
-use App\Models\Category;
 use App\Models\Product;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Collection;
 
 class BundleSeeder extends Seeder
 {
     public function run(): void
     {
-        // Idempotent: skip when bundles already exist.
-        if (Bundle::where('slug', 'sample-bundle')->exists()) {
+        if (Bundle::where('slug', 'mohana')->exists()) {
             return;
         }
 
         $variations = Product::whereIn('slug', [
-            'sample-product-red',
-            'sample-branding-product-blue',
-            'sample-general-product-green',
-            'sample-printed-mug-black',
-            'sample-tote-bag-yellow',
-            'sample-notebook-purple',
+            'plaque-zard',
+            'keychain-khakestari',
+            'medal-zard',
+            'banderole-ghermez',
+            'label-abi',
+            'business-card-sefid',
+            'postcard-zard',
+            'photo-frame-sefid',
+            'ceramic-pot-sefid',
+            'decorative-statue-khakestari',
+            'paper-cup-sefid',
+            'paper-plate-sefid',
+            'paper-napkin-sefid',
+            'cardboard-box-khakestari',
+            'fluke-narenji',
+            'hardbox-meshki',
+            'envelope-sefid',
         ])->get()->keyBy('slug');
 
-        // Bundle BOM/brandings must reference variations, keyed here by their parent slug.
-        $products = collect([
-            'sample-product' => $variations->get('sample-product-red'),
-            'sample-branding-product' => $variations->get('sample-branding-product-blue'),
-            'sample-general-product' => $variations->get('sample-general-product-green'),
-            'sample-printed-mug' => $variations->get('sample-printed-mug-black'),
-            'sample-tote-bag' => $variations->get('sample-tote-bag-yellow'),
-            'sample-notebook' => $variations->get('sample-notebook-purple'),
-        ]);
+        $categories = BundleCategory::whereIn('slug', [
+            'gift-packages',
+            'welcome-packages',
+            'custom-packages',
+        ])->get()->keyBy('slug');
 
-        $category = Category::where('slug', 'printing')->first();
-        $bundleCategory = BundleCategory::where('slug', 'promotional-packages')->first();
-        $tag1 = BundleTag::where('name', 'پرفروش')->first();
-        $tag2 = BundleTag::where('name', 'ویژه')->first();
-        $tag3 = BundleTag::where('name', 'جدید')->first();
-        $badge = BundleBadge::where('name', 'پرفروش')->first();
+        $tags = BundleTag::orderBy('id')->pluck('id');
+        $badges = BundleBadge::orderBy('id')->pluck('id');
 
-        if ($products->count() < 6 || ! $category || ! $bundleCategory) {
-            return;
+        $sampleFile = database_path('seeders/samples/sample.svg');
+
+        foreach ($this->bundles() as $index => $definition) {
+            $category = $categories->get($definition['category']);
+
+            if (! $category) {
+                continue;
+            }
+
+            $bom = $this->resolveBom($definition['bom'], $variations);
+            $brandings = $this->resolveBrandings($definition['brandings'], $variations);
+
+            if ($bom === null || $brandings === null) {
+                continue;
+            }
+
+            $bundle = (new CreateBundleAction)->execute([
+                'name' => $definition['name'],
+                'slug' => $definition['slug'],
+                'bundle_type' => $definition['bundle_type'],
+                'short_description' => $definition['short_description'],
+                'long_description' => $definition['long_description'],
+                'site_description' => $definition['site_description'],
+                'sale_description' => $definition['sale_description'],
+                'brief_description' => $definition['brief_description'],
+                'moq' => $definition['moq'],
+                'is_active' => true,
+                'is_archived' => false,
+                'minimum_order_quantity' => $definition['minimum_order_quantity'],
+                'unit_packing_time_min' => 30,
+                'bundle_category_id' => $category->getKey(),
+                'bundle_tag_ids' => $tags->slice($index % max(1, $tags->count()), 2)->values()->all(),
+                'bundle_badge_ids' => $badges->slice($index % max(1, $badges->count()), 1)->values()->all(),
+                'bom' => $bom,
+                'brandings' => $brandings,
+            ]);
+
+            if (file_exists($sampleFile)) {
+                $bundle->addMedia($sampleFile)->preservingOriginal()->toMediaCollection('featured_image');
+                $bundle->addMedia($sampleFile)->preservingOriginal()->toMediaCollection('brief_gallery');
+            }
+
+            $bundle->update([
+                'assemble_time' => 8 + ($index * 2),
+                'extra_fees' => 8 + $index,
+            ]);
+
+            (new RecalculateBundlePriceAction)->execute($bundle);
         }
-
-        // ------------------------------------------------------------------
-        // Bundle 1: ODM, active, 3-level BOM tree, brandings, moq, tags/badges/fees
-        // ------------------------------------------------------------------
-        $odmBundle = (new CreateBundleAction)->execute([
-            'name' => 'نمونه باندل ODM',
-            'slug' => 'sample-bundle',
-            'bundle_type' => 'odm',
-            'site_description' => 'توضیحات سایت برای باندل نمونه ODM',
-            'sale_description' => 'توضیحات فروش برای باندل نمونه',
-            'brief_description' => 'باندل نمونه با درخت سه‌سطحی',
-            'moq' => ['level_one' => 10, 'level_two' => 50, 'level_three' => 100],
-            'is_active' => true,
-            'is_archived' => false,
-            'minimum_order_quantity' => 1,
-            'unit_packing_time_min' => 30,
-            'category_id' => $category->getKey(),
-            'bundle_category_id' => $bundleCategory->getKey(),
-            'bundle_tag_ids' => [$tag1?->getKey(), $tag2?->getKey()],
-            'bundle_badge_ids' => [$badge?->getKey()],
-            'bom' => [
-                [
-                    'product_id' => $products['sample-product']->getKey(),
-                    'quantity' => 2,
-                    'check_mode' => 'mandatory',
-                    'is_changeable' => false,
-                    'change_type' => null,
-                    'alternatives' => null,
-                    'children' => [
-                        [
-                            'product_id' => $products['sample-branding-product']->getKey(),
-                            'quantity' => 1,
-                            'check_mode' => 'normal',
-                            'is_changeable' => true,
-                            'change_type' => 'alternative',
-                            'alternatives' => [[
-                                'product_id' => $products['sample-printed-mug']->getKey(),
-                                'quantity' => 1,
-                            ]],
-                            'children' => [
-                                [
-                                    'product_id' => $products['sample-printed-mug']->getKey(),
-                                    'quantity' => 1,
-                                    'check_mode' => 'normal',
-                                    'is_changeable' => true,
-                                    'change_type' => 'custom_design',
-                                    'alternatives' => null,
-                                    'children' => [],
-                                ],
-                            ],
-                        ],
-                    ],
-                ],
-                [
-                    'product_id' => $products['sample-general-product']->getKey(),
-                    'quantity' => 1,
-                    'check_mode' => 'normal',
-                    'is_changeable' => true,
-                    'change_type' => null,
-                    'alternatives' => null,
-                    'children' => [],
-                ],
-            ],
-            'brandings' => [
-                [
-                    'product_id' => $products['sample-product']->getKey(),
-                    'width' => 20,
-                    'height' => 10,
-                    'mockup_media_id' => null,
-                    'description' => 'لوگو روی جعبه',
-                ],
-                [
-                    'product_id' => $products['sample-branding-product']->getKey(),
-                    'width' => 15,
-                    'height' => 5,
-                    'mockup_media_id' => null,
-                    'description' => 'لوگو روی محصول',
-                ],
-            ],
-        ]);
-
-        $this->completeOperations($odmBundle, assembleTime: 90, extraFees: 10);
-
-        // ------------------------------------------------------------------
-        // Bundle 2: OEM, active, simple BOM, moq, tag
-        // ------------------------------------------------------------------
-        $oemBundle = (new CreateBundleAction)->execute([
-            'name' => 'نمونه باندل OEM',
-            'slug' => 'sample-bundle-oem',
-            'bundle_type' => 'oem',
-            'site_description' => 'توضیحات سایت برای باندل OEM',
-            'sale_description' => 'توضیحات فروش برای باندل OEM',
-            'brief_description' => 'باندل نمونه OEM',
-            'moq' => ['level_one' => 25, 'level_two' => 100, 'level_three' => 250],
-            'is_active' => true,
-            'is_archived' => false,
-            'minimum_order_quantity' => 5,
-            'unit_packing_time_min' => 45,
-            'category_id' => $category->getKey(),
-            'bundle_category_id' => $bundleCategory->getKey(),
-            'bundle_tag_ids' => [$tag3?->getKey()],
-            'bom' => [
-                [
-                    'product_id' => $products['sample-tote-bag']->getKey(),
-                    'quantity' => 1,
-                    'check_mode' => 'mandatory',
-                    'is_changeable' => false,
-                    'change_type' => null,
-                    'alternatives' => null,
-                    'children' => [
-                        [
-                            'product_id' => $products['sample-notebook']->getKey(),
-                            'quantity' => 1,
-                            'check_mode' => 'normal',
-                            'is_changeable' => true,
-                            'change_type' => 'alternative',
-                            'alternatives' => [[
-                                'product_id' => $products['sample-general-product']->getKey(),
-                                'quantity' => 1,
-                            ]],
-                            'children' => [],
-                        ],
-                    ],
-                ],
-                [
-                    'product_id' => $products['sample-printed-mug']->getKey(),
-                    'quantity' => 2,
-                    'check_mode' => 'normal',
-                    'is_changeable' => true,
-                    'change_type' => 'custom_design',
-                    'alternatives' => null,
-                    'children' => [],
-                ],
-            ],
-            'brandings' => [
-                [
-                    'product_id' => $products['sample-tote-bag']->getKey(),
-                    'width' => 20,
-                    'height' => 15,
-                    'mockup_media_id' => null,
-                    'description' => 'چاپ روی ساک',
-                ],
-                [
-                    'product_id' => $products['sample-printed-mug']->getKey(),
-                    'width' => 8,
-                    'height' => 8,
-                    'mockup_media_id' => null,
-                    'description' => 'لوگو روی ماگ',
-                ],
-            ],
-        ]);
-
-        $this->completeOperations($oemBundle, assembleTime: 120, extraFees: 12);
-
-        // ------------------------------------------------------------------
-        // Bundle 3: archived (tests ?archived=true filter)
-        // ------------------------------------------------------------------
-        (new CreateBundleAction)->execute([
-            'name' => 'باندل بایگانی‌شده',
-            'slug' => 'sample-bundle-archived',
-            'bundle_type' => 'odm',
-            'site_description' => 'باندل بایگانی‌شده برای تست',
-            'sale_description' => null,
-            'brief_description' => 'باندل بایگانی‌شده',
-            'moq' => null,
-            'is_active' => false,
-            'is_archived' => true,
-            'minimum_order_quantity' => 1,
-            'unit_packing_time_min' => null,
-            'category_id' => $category->getKey(),
-            'bundle_category_id' => $bundleCategory->getKey(),
-            'bom' => [
-                [
-                    'product_id' => $products['sample-general-product']->getKey(),
-                    'quantity' => 1,
-                    'check_mode' => 'normal',
-                    'is_changeable' => true,
-                    'change_type' => null,
-                    'alternatives' => null,
-                    'children' => [],
-                ],
-            ],
-        ]);
     }
 
     /**
-     * Complete the operation step so the bundle becomes sellable: the pricing
-     * calculator requires assemble_time + extra_fees, then recalculates the
-     * bundle price and the is_sellable flag.
+     * @return array<int, array<string, mixed>>
      */
-    protected function completeOperations(Bundle $bundle, int $assembleTime, float $extraFees): void
+    protected function bundles(): array
     {
-        $bundle->update([
-            'assemble_time' => $assembleTime,
-            'extra_fees' => $extraFees,
-        ]);
+        return [
+            [
+                'name' => 'مهنا',
+                'slug' => 'mohana',
+                'bundle_type' => 'odm',
+                'category' => 'gift-packages',
+                'short_description' => 'پکیج هدیه مهنا با جعبه مقوایی، فلوک و لیوان کاغذی',
+                'long_description' => 'پکیج هدیه مهنا شامل جعبه مقوایی، فلوک و لیوان کاغذی است که با پلاک و باندرول برندسازی می‌شود.',
+                'site_description' => 'پکیج هدیه مهنا؛ ترکیبی از اقلام کاربردی با بسته‌بندی شیک برای هدیه دادن.',
+                'sale_description' => 'پکیج هدیه مهنا با امکان سفارش از ۱۰۰ عدد و برندسازی اختصاصی.',
+                'brief_description' => 'پکیج هدیه مهنا',
+                'moq' => ['level_one' => 100, 'level_two' => 200, 'level_three' => 300],
+                'minimum_order_quantity' => 100,
+                'bom' => [
+                    ['product' => 'cardboard-box-khakestari', 'quantity' => 1, 'check_mode' => 'mandatory', 'is_changeable' => false, 'change_type' => null],
+                    ['product' => 'fluke-narenji', 'quantity' => 1, 'check_mode' => 'normal', 'is_changeable' => true, 'change_type' => null],
+                    ['product' => 'paper-cup-sefid', 'quantity' => 1, 'check_mode' => 'normal', 'is_changeable' => true, 'change_type' => null],
+                ],
+                'brandings' => ['plaque-zard', 'banderole-ghermez'],
+            ],
+            [
+                'name' => 'چله نشین',
+                'slug' => 'chele-neshin',
+                'bundle_type' => 'odm',
+                'category' => 'welcome-packages',
+                'short_description' => 'پکیج خوش‌آمدگویی چله نشین با قاب عکس، گلدان سرامیکی و مجسمه تزئینی',
+                'long_description' => 'پکیج چله نشین شامل قاب عکس، گلدان سرامیکی و مجسمه تزئینی است و با جاسوییچی و برچسب برندسازی می‌شود.',
+                'site_description' => 'پکیج چله نشین؛ انتخابی گرم برای خوش‌آمدگویی و قدردانی از مهمانان.',
+                'sale_description' => 'پکیج چله نشین با حداقل سفارش ۲۰۰ عدد و امکان برندسازی.',
+                'brief_description' => 'پکیج خوش‌آمدگویی چله نشین',
+                'moq' => ['level_one' => 200, 'level_two' => 400, 'level_three' => 600],
+                'minimum_order_quantity' => 200,
+                'bom' => [
+                    ['product' => 'photo-frame-sefid', 'quantity' => 1, 'check_mode' => 'mandatory', 'is_changeable' => false, 'change_type' => null],
+                    ['product' => 'ceramic-pot-sefid', 'quantity' => 1, 'check_mode' => 'normal', 'is_changeable' => true, 'change_type' => null],
+                    ['product' => 'decorative-statue-khakestari', 'quantity' => 1, 'check_mode' => 'normal', 'is_changeable' => true, 'change_type' => null],
+                ],
+                'brandings' => ['keychain-khakestari', 'label-abi'],
+            ],
+            [
+                'name' => 'آراما',
+                'slug' => 'arama',
+                'bundle_type' => 'oem',
+                'category' => 'custom-packages',
+                'short_description' => 'پکیج هدیه سازمانی آراما با هاردباکس، بشقاب کاغذی و پاکت نامه',
+                'long_description' => 'پکیج آراما شامل هاردباکس، بشقاب کاغذی (با جایگزین دستمال کاغذی) و پاکت نامه است و با مدال و کارت ویزیت برندسازی می‌شود.',
+                'site_description' => 'پکیج هدیه سازمانی آراما؛ مناسب برای قدردانی از مشتریان و همکاران.',
+                'sale_description' => 'پکیج آراما با حداقل سفارش ۵۰ عدد و امکان انتخاب اقلام جایگزین.',
+                'brief_description' => 'پکیج هدیه سازمانی آراما',
+                'moq' => ['level_one' => 50, 'level_two' => 100, 'level_three' => 150],
+                'minimum_order_quantity' => 50,
+                'bom' => [
+                    ['product' => 'hardbox-meshki', 'quantity' => 1, 'check_mode' => 'mandatory', 'is_changeable' => false, 'change_type' => null],
+                    ['product' => 'paper-plate-sefid', 'quantity' => 1, 'check_mode' => 'normal', 'is_changeable' => true, 'change_type' => 'alternative', 'alternatives' => [['product' => 'paper-napkin-sefid', 'quantity' => 1]]],
+                    ['product' => 'envelope-sefid', 'quantity' => 1, 'check_mode' => 'normal', 'is_changeable' => true, 'change_type' => null],
+                ],
+                'brandings' => ['medal-zard', 'business-card-sefid'],
+            ],
+            [
+                'name' => 'شب آواز',
+                'slug' => 'shab-avaz',
+                'bundle_type' => 'oem',
+                'category' => 'gift-packages',
+                'short_description' => 'پکیج هدیه شب آواز با فلوک، جعبه مقوایی و لیوان کاغذی',
+                'long_description' => 'پکیج شب آواز شامل فلوک، جعبه مقوایی با طراحی اختصاصی و لیوان کاغذی (با جایگزین بشقاب کاغذی) است و با پلاک و کارت پستال برندسازی می‌شود.',
+                'site_description' => 'پکیج شب آواز؛ ترکیبی از هدایای مناسبتی با طراحی اختصاصی.',
+                'sale_description' => 'پکیج شب آواز با حداقل سفارش ۱۵۰ عدد و امکان طراحی اختصاصی جعبه.',
+                'brief_description' => 'پکیج هدیه شب آواز',
+                'moq' => ['level_one' => 150, 'level_two' => 300, 'level_three' => 450],
+                'minimum_order_quantity' => 150,
+                'bom' => [
+                    ['product' => 'fluke-narenji', 'quantity' => 1, 'check_mode' => 'mandatory', 'is_changeable' => false, 'change_type' => null],
+                    ['product' => 'cardboard-box-khakestari', 'quantity' => 1, 'check_mode' => 'normal', 'is_changeable' => true, 'change_type' => 'custom_design'],
+                    ['product' => 'paper-cup-sefid', 'quantity' => 1, 'check_mode' => 'normal', 'is_changeable' => true, 'change_type' => 'alternative', 'alternatives' => [['product' => 'paper-plate-sefid', 'quantity' => 1]]],
+                ],
+                'brandings' => ['plaque-zard', 'postcard-zard'],
+            ],
+            [
+                'name' => 'پکیج ساده',
+                'slug' => 'simple-package',
+                'bundle_type' => 'odm',
+                'category' => 'custom-packages',
+                'short_description' => 'پکیج ساده با جعبه مقوایی و فلوک',
+                'long_description' => 'پکیج ساده شامل جعبه مقوایی و فلوک است و بدون برندسازی ارائه می‌شود.',
+                'site_description' => 'پکیج ساده؛ گزینه‌ای اقتصادی برای بسته‌بندی و هدیه.',
+                'sale_description' => 'پکیج ساده با حداقل سفارش ۲۵ عدد و بدون برندسازی.',
+                'brief_description' => 'پکیج ساده',
+                'moq' => ['level_one' => 25, 'level_two' => 50, 'level_three' => 75],
+                'minimum_order_quantity' => 25,
+                'bom' => [
+                    ['product' => 'cardboard-box-khakestari', 'quantity' => 1, 'check_mode' => 'mandatory', 'is_changeable' => false, 'change_type' => null],
+                    ['product' => 'fluke-narenji', 'quantity' => 1, 'check_mode' => 'normal', 'is_changeable' => true, 'change_type' => null],
+                ],
+                'brandings' => [],
+            ],
+        ];
+    }
 
-        (new RecalculateBundlePriceAction)->execute($bundle);
+    /**
+     * @param  array<int, array<string, mixed>>  $items
+     * @param  Collection<string, Product>  $variations
+     * @return array<int, array<string, mixed>>|null
+     */
+    protected function resolveBom(array $items, $variations): ?array
+    {
+        $resolved = [];
+
+        foreach ($items as $item) {
+            $product = $variations->get($item['product']);
+
+            if (! $product) {
+                return null;
+            }
+
+            $alternatives = null;
+
+            if (! empty($item['alternatives'])) {
+                $alternatives = [];
+
+                foreach ($item['alternatives'] as $alternative) {
+                    $alternativeProduct = $variations->get($alternative['product']);
+
+                    if (! $alternativeProduct) {
+                        return null;
+                    }
+
+                    $alternatives[] = [
+                        'product_id' => $alternativeProduct->getKey(),
+                        'quantity' => $alternative['quantity'] ?? 1,
+                    ];
+                }
+            }
+
+            $resolved[] = [
+                'product_id' => $product->getKey(),
+                'quantity' => $item['quantity'] ?? 1,
+                'check_mode' => $item['check_mode'] ?? 'normal',
+                'is_changeable' => $item['is_changeable'] ?? true,
+                'change_type' => $item['change_type'] ?? null,
+                'alternatives' => $alternatives,
+                'children' => [],
+            ];
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * @param  array<int, string>  $items
+     * @param  Collection<string, Product>  $variations
+     * @return array<int, array<string, mixed>>|null
+     */
+    protected function resolveBrandings(array $items, $variations): ?array
+    {
+        $resolved = [];
+
+        foreach ($items as $slug) {
+            $product = $variations->get($slug);
+
+            if (! $product) {
+                return null;
+            }
+
+            $resolved[] = [
+                'product_id' => $product->getKey(),
+                'width' => 10,
+                'height' => 5,
+                'mockup_media_id' => null,
+                'description' => 'چاپ لوگو',
+            ];
+        }
+
+        return $resolved;
     }
 }

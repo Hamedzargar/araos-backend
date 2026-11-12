@@ -14,6 +14,7 @@ use App\Http\Resources\ProductResource;
 use App\Http\Resources\SupplierResource;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Support\ApiResponse;
 use App\Support\AuditContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +27,7 @@ class SupplierController extends Controller
         $this->authorize('viewAny', Supplier::class);
 
         $suppliers = $this->scopeFor(Supplier::query(), Supplier::class)
-            ->with('workAreas')
+            ->with(['workAreas', 'marketer', 'approvalRequests'])
             ->when($request->filled('nature'), fn ($q) => $q->where('nature', $request->string('nature')))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
@@ -44,7 +45,7 @@ class SupplierController extends Controller
     {
         $this->authorize('view', $supplier);
 
-        $supplier->load(['workAreas', 'connectedGoods.parent', 'documents', 'approvalRequests.steps']);
+        $supplier->load(['workAreas', 'connectedGoods.parent', 'documents.media', 'marketer', 'approvalRequests.steps']);
 
         return new SupplierResource($supplier);
     }
@@ -55,10 +56,7 @@ class SupplierController extends Controller
 
         $supplier = (new CreateSupplierAction)->execute($request->validated());
 
-        return response()->json([
-            'message' => 'تأمین‌کننده ایجاد شد',
-            'supplier' => new SupplierResource($supplier),
-        ], 201);
+        return ApiResponse::success(new SupplierResource($supplier), [], 201);
     }
 
     public function update(UpdateSupplierRequest $request, Supplier $supplier): JsonResponse
@@ -67,10 +65,7 @@ class SupplierController extends Controller
 
         $supplier = (new UpdateSupplierAction)->execute($supplier, $request->validated());
 
-        return response()->json([
-            'message' => 'تأمین‌کننده به‌روزرسانی شد',
-            'supplier' => new SupplierResource($supplier),
-        ]);
+        return ApiResponse::success(new SupplierResource($supplier));
     }
 
     public function destroy(Supplier $supplier): JsonResponse
@@ -79,7 +74,7 @@ class SupplierController extends Controller
 
         $supplier->delete();
 
-        return response()->json(['message' => 'تأمین‌کننده حذف شد']);
+        return response()->json(null, 204);
     }
 
     // ------------------------------------------------------------------
@@ -110,8 +105,7 @@ class SupplierController extends Controller
 
         $supplier->connectedGoods()->syncWithoutDetaching($request->validated()['goods_ids']);
 
-        return response()->json([
-            'message' => 'کالاها به تأمین‌کننده متصل شدند',
+        return ApiResponse::success([
             'connected_goods' => $supplier->connectedGoods()->pluck('products.id')->toArray(),
         ]);
     }
@@ -131,6 +125,6 @@ class SupplierController extends Controller
             AuditContext::metadata(),
         ));
 
-        return response()->json(['message' => 'کالا از تأمین‌کننده جدا شد']);
+        return ApiResponse::success();
     }
 }

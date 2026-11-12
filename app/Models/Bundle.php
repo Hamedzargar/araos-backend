@@ -42,7 +42,6 @@ use Spatie\MediaLibrary\InteractsWithMedia;
     'bundle_price_dollar',
     'profit_margin',
     'price_computed_at',
-    'category_id',
     'bundle_category_id',
 ])]
 class Bundle extends Model implements HasMedia
@@ -68,11 +67,6 @@ class Bundle extends Model implements HasMedia
         'profit_margin' => 'decimal:2',
         'price_computed_at' => JalaliDateTime::class,
     ];
-
-    public function category(): BelongsTo
-    {
-        return $this->belongsTo(Category::class);
-    }
 
     public function bundleCategory(): BelongsTo
     {

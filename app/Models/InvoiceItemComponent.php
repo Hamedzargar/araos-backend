@@ -112,6 +112,27 @@ class InvoiceItemComponent extends Model implements HasMedia
     }
 
     /**
+     * The first touch point for this component's file: design or supply.
+     *
+     * - design: substituted / custom print / branding, or a file rejected by supply.
+     * - supply: a product file that supply can review before design touches it.
+     */
+    public function firstTouch(): string
+    {
+        if ($this->supplier_design_approved === false || $this->design_review_needed) {
+            return 'design';
+        }
+
+        if ($this->design_control_status === DesignControlStatus::Substituted
+            || $this->is_custom_print
+            || $this->is_branding) {
+            return 'design';
+        }
+
+        return 'supply';
+    }
+
+    /**
      * The design parts this component participates in (used by the workspace).
      *
      * @return array<int, string>

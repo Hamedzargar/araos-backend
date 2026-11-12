@@ -29,7 +29,7 @@ class BundleBrandingResource extends JsonResource
             'name' => $this->product->displayName(),
             'slug' => $this->product->slug,
             'product_type' => $this->product->product_type->value,
-            'is_customizable' => $this->product->is_customizable,
+            'is_brandable' => $this->product->is_brandable,
             'category' => $this->product->resolvedCategory()
                 ? new CategoryResource($this->product->resolvedCategory())
                 : null,

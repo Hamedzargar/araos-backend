@@ -300,7 +300,6 @@ return [
         'manager_mobile' => 'موبایل مدیر',
         'manager_name' => 'نام مدیر',
         'material' => 'متریال',
-        'material_uom_id' => 'واحد متریال',
         'metadata' => 'فراداده',
         'minimum_order_quantity' => 'حداقل سفارش',
         'mobile' => 'موبایل',

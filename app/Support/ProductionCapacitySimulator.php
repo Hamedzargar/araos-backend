@@ -55,6 +55,36 @@ class ProductionCapacitySimulator
     }
 
     /**
+     * Whether the required capacity fits starting at $from, without consuming it.
+     */
+    public function canConsume(int $requiredMinutes, Carbon $from): bool
+    {
+        $remaining = $requiredMinutes;
+
+        foreach ($this->slots as $entry) {
+            $slot = $entry['slot'];
+
+            if ($slot->date->lt($from)) {
+                continue;
+            }
+
+            $free = max(0, $slot->autoCeiling() - $entry['auto_consumed']);
+
+            if ($free <= 0) {
+                continue;
+            }
+
+            $remaining -= min($free, $remaining);
+
+            if ($remaining <= 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Consume auto capacity for a required amount starting at $from.
      * Returns the completion date, or null when it doesn't fit within the horizon.
      */

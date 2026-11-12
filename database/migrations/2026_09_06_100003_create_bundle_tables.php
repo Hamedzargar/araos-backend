@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -35,7 +36,7 @@ return new class extends Migration
         Schema::create('bundles', function (Blueprint $table) {
             $table->id();
             $table->string('name');
-            $table->string('slug')->unique();
+            $table->string('slug');
             $table->text('short_description')->nullable();
             $table->longText('long_description')->nullable();
 
@@ -58,9 +59,14 @@ return new class extends Migration
             $table->text('operation_description')->nullable();
 
             $table->decimal('price', 14, 2)->nullable();
+            $table->decimal('supply_price_dollar', 14, 2)->nullable();
+            $table->decimal('sale_price', 14, 2)->nullable();
+            $table->decimal('sale_price_dollar', 14, 2)->nullable();
+            $table->decimal('bundle_price', 14, 2)->nullable();
+            $table->decimal('bundle_price_dollar', 14, 2)->nullable();
+            $table->decimal('profit_margin', 8, 2)->nullable();
             $table->timestamp('price_computed_at')->nullable();
 
-            $table->foreignId('category_id')->nullable()->constrained('categories')->nullOnDelete();
             $table->foreignId('bundle_category_id')->nullable()->constrained('bundle_categories')->nullOnDelete();
 
             $table->timestamps();
@@ -68,6 +74,8 @@ return new class extends Migration
 
             $table->index(['is_active', 'is_archived']);
         });
+
+        DB::statement('CREATE UNIQUE INDEX bundles_slug_unique ON bundles (slug) WHERE deleted_at IS NULL');
 
         Schema::create('bundle_bundle_tag', function (Blueprint $table) {
             $table->foreignId('bundle_id')->constrained()->cascadeOnDelete();

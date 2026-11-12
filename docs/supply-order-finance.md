@@ -13,8 +13,9 @@ supply-order creation step.
 - Every supply order gets a **Payment Request** — the payable record finance must
   pay to the supplier.
 - A Payment Request may be auto-approved (no gate) or wait for finance.
-- Finance creates **payment orders** under an approved request. Creating the
-  first payment order marks the supply order finance-approved.
+- Finance creates **payment orders** under a pending request. Creating the first
+  payment order approves the request and marks the supply order finance-approved.
+  There is no manual approve action.
 
 ### Naming
 
@@ -31,10 +32,11 @@ On `supply_orders`:
 
 - `pending_requirement` — not decided yet
 - `pending_payment_request` — approval required, no request yet
-- `pending_finance` — payment request awaiting finance approval
-- `pending_payment_orders` — request approved, waiting for payment orders
-- `approved` — finance approved (auto or first payment order created)
+- `pending_finance` — payment request awaiting finance action
+- `approved` — finance approved (auto, or first payment order created)
 - `rejected` — payment request rejected
+
+> `pending_payment_orders` is a legacy value and is no longer set by the flow.
 
 ## 2. Payment Request
 
@@ -48,8 +50,8 @@ Added fields:
 
 Request statuses:
 
-- `pending` — waiting for finance approval
-- `approved` — finance approved; payment orders may be created
+- `pending` — waiting for finance action
+- `approved` — derived when the first payment order is created
 - `rejected` — finance rejected
 - `not_required` — auto-approved because the buying checklist does not require a finance gate
 
@@ -113,7 +115,7 @@ No finance gate at creation. `buying` stage is pending.
 - `requested_amount` can be from 1 upward, independent of `system_amount`.
 - Request status becomes `pending`; supply order `finance_status = pending_finance`.
 
-### 4.4 Finance approval/rejection
+### 4.4 Finance rejection
 
 `GET /admin/finance/supply-order-payment-requests`
 
@@ -127,11 +129,8 @@ Response includes `meta.metrics` with counts and amounts:
 - `not_required`, `not_required_amount`
 - `total`, `total_system_amount`, `total_requested_amount`
 
-`POST /admin/finance/supply-order-payment-requests/{request}/approve`
-
-- Request becomes `approved`.
-- Supply order becomes `pending_payment_orders`.
-- Buying is **not** completed yet.
+There is **no manual approve endpoint**. A request is approved only by creating
+its first payment order (see 4.5).
 
 `POST .../{request}/reject`
 
@@ -145,7 +144,7 @@ Response includes `meta.metrics` with counts and amounts:
 - Request becomes `rejected`.
 - Supply order `finance_status = rejected`.
 
-### 4.5 Create payment orders
+### 4.5 Create payment orders (derives approval)
 
 `POST /admin/finance/supply-order-payment-requests/{request}/payment-orders`
 
@@ -158,8 +157,11 @@ Response includes `meta.metrics` with counts and amounts:
 }
 ```
 
+- Allowed for a `pending` or `approved` request.
 - Creates payment-order rows with status `pending`.
-- First payment-order creation marks supply order `finance_status = approved`.
+- Creating the first payment order derives approval: the request becomes
+  `approved` (`approved_by` / `approved_at` set) and the supply order
+  `finance_status = approved`.
 - `buying` stage becomes `done`.
 
 ### 4.6 Pay a payment order
@@ -206,7 +208,8 @@ Use the finance-supply-order payment-request endpoints, not the old
 - Include **all** payment requests, including `not_required` auto-approved ones.
 - Show `system_amount`, `document_amount`, `requested_amount`, status, supplier,
   supply order, and payment-order totals.
-- Pending approval actions: approve/reject.
+- Pending request actions: reject or add payment orders. There is no approve
+  button; adding the first payment order approves the request.
 - Approved request: show “add payment orders” and existing orders.
 - `not_required` request: show auto-approved badge and the late-receipt action.
 
@@ -236,8 +239,13 @@ compatibility, but the new frontend should use the finance routes above.
 Additional payment-request metrics:
 
 - `payment_orders_count` / `payment_orders_amount` — issued payment orders
-- `mismatch` / `mismatch_amount` — orders with `mismatch_acknowledged` or `mismatch_type`
+- `mismatch` / `mismatch_amount` — requests where the stated receipt total
+  (`document_amount`) differs from the calculated total (`system_amount`)
 - `rejected` / `rejected_amount` remains the request rejection metric
+
+Mismatch is informational only. It is computed as
+`document_amount - system_amount` (positive = the uploaded receipt states more
+than the calculated quote + tax). Finance cannot set or acknowledge it.
 
 ## 7. Frontend payload/response additions
 
@@ -262,9 +270,7 @@ Each order accepts:
   "amount": 400000,
   "due_date": "1405/09/01",
   "method": "bank_transfer",
-  "notes": "پرداخت اول",
-  "mismatch_type": "amount_mismatch",
-  "mismatch_acknowledged": true
+  "notes": "پرداخت اول"
 }
 ```
 
@@ -283,8 +289,7 @@ Each order accepts:
 The payment-order resource returns:
 
 `receipt_media_id`, `receipt_url`, `cheque_media_id`, `cheque_url`, `notes`,
-`mismatch_type`, `mismatch_acknowledged`, plus `supply_order` product/supplier
-summary when loaded.
+plus `supply_order` product/supplier summary when loaded.
 
 ### Rejection context
 
@@ -295,8 +300,8 @@ Use `context=supply_order` for payment-request rejection. It is available from
 
 - `PATCH /admin/supply-orders/{order}/payment-requirement` → `data.supply_order`
 - `POST /admin/supply-orders/{order}/payment-requests` → `data.payment_request` + `data.supply_order`
-- `.../{request}/approve|reject` → `data.payment_request` (+ `data.supply_order`)
-- `.../{request}/payment-orders` → `data.payment_orders` + `data.payment_request`
+- `.../{request}/reject` → `data.payment_request` (+ `data.supply_order`)
+- `.../{request}/payment-orders` → `data.payment_orders` + `data.payment_request` (also derives request approval)
 - `PUT .../{request}/receipt` → `data.payment_request` + `data.supply_order`
 - `POST .../payment-orders/{paymentOrder}/pay` → `data.payment_order`
 
@@ -309,5 +314,7 @@ Use `context=supply_order` for payment-request rejection. It is available from
 - `payments[] { id, amount, method, method_label, paid_at, reference, receipt_url, created_at }`
 - `payment_orders[]` (full payment-order resource)
 - `payment_orders_total`, `payment_orders_count`, `paid_amount`, `remaining_amount`
+- `mismatch_amount` (`document_amount - system_amount`, null when either is missing)
+- `has_mismatch` (boolean)
 - `rejection_reason_title`, `rejection_notes`
 - `invoice_media { id, url, file_name }` for the uploaded receipt

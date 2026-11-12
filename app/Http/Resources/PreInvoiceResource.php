@@ -50,6 +50,8 @@ class PreInvoiceResource extends JsonResource
             'vip_amount' => (float) $this->vip_amount,
             'sale_method_amount' => (float) $this->sale_method_amount,
             'tax_amount' => (float) $this->tax_amount,
+            'discount_amount' => (float) $this->discount_amount,
+            'extra_fees_amount' => $this->whenLoaded('items', fn () => $this->extraFeesAmount()),
             'total' => (float) $this->total,
             'advance_amount' => (float) $this->advance_amount,
             'remaining_amount' => (float) $this->remaining_amount,
@@ -78,6 +80,13 @@ class PreInvoiceResource extends JsonResource
                 'credit_code' => $this->latestCredit->credit_code,
             ] : null),
             'credits' => CreditResource::collection($this->whenLoaded('credits')),
+            'coupons' => $this->whenLoaded('coupons', fn () => $this->coupons->map(fn ($coupon) => [
+                'id' => $coupon->id,
+                'code' => $coupon->code,
+                'amount' => (float) $coupon->amount,
+                'status' => $coupon->status?->value,
+                'status_label' => $coupon->status?->label(),
+            ])->values()),
 
             // Sale-side tracking: SLA, customer approval, payment progress.
             'tracking' => [

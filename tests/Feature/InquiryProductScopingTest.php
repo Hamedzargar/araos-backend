@@ -117,7 +117,7 @@ class InquiryProductScopingTest extends TestCase
             $this->postJson('/admin/bundles', [
                 'name' => $name,
                 'bundle_type' => 'odm',
-                'bom' => [['product_id' => $variation->id, 'quantity' => 1]],
+                'bom' => [['product_id' => $variation->id, 'quantity' => 1, 'check_mode' => 'mandatory']],
             ])->assertCreated();
         }
 
@@ -128,18 +128,21 @@ class InquiryProductScopingTest extends TestCase
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $parent = Product::create(['name' => 'Parent', 'slug' => 'parent-'.Str::random(4), 'is_customizable' => true]);
-        $v1 = $this->makeVariationOf($parent, 'V1');
-        $v2 = $this->makeVariationOf($parent, 'V2');
-        $v3 = $this->makeVariationOf($parent, 'V3');
-        $v4 = $this->makeVariationOf($parent, 'V4');
+        $bomParent = Product::create(['name' => 'BOM Parent', 'slug' => 'bom-parent-'.Str::random(4), 'is_brandable' => false]);
+        $brandingParent = Product::create(['name' => 'Branding Parent', 'slug' => 'branding-parent-'.Str::random(4), 'is_brandable' => true]);
+
+        $v1 = $this->makeVariationOf($bomParent, 'V1');
+        $v2 = $this->makeVariationOf($bomParent, 'V2');
+        $v3 = $this->makeVariationOf($bomParent, 'V3');
+        $v4 = $this->makeVariationOf($brandingParent, 'V4');
 
         $this->postJson('/admin/bundles', [
             'name' => 'Bundle',
-            'bundle_type' => 'odm',
+            'bundle_type' => 'oem',
             'bom' => [[
                 'product_id' => $v1->id,
                 'quantity' => 1,
+                'check_mode' => 'mandatory',
                 'alternatives' => [['product_id' => $v3->id, 'quantity' => 1]],
                 'children' => [['product_id' => $v2->id, 'quantity' => 1]],
             ]],

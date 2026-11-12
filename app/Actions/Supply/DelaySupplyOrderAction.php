@@ -33,6 +33,7 @@ class DelaySupplyOrderAction
         if (! empty($data['announced_date'])) {
             $order->update([
                 'expected_date' => $data['announced_date'],
+                'promised_delivery_date' => null,
                 'is_overdue' => false,
             ]);
         }

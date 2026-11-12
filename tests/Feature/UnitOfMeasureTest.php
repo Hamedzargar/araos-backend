@@ -32,9 +32,14 @@ class UnitOfMeasureTest extends TestCase
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
+        UnitOfMeasure::updateOrCreate(
+            ['id' => UnitOfMeasure::COUNT_ID],
+            ['name' => 'تعداد', 'symbol' => 'عدد'],
+        );
+
         $uom = UnitOfMeasure::create(['name' => 'موقت', 'symbol' => 'موقت']);
 
-        $this->deleteJson("/admin/unit-of-measures/{$uom->id}")->assertOk();
+        $this->deleteJson("/admin/unit-of-measures/{$uom->id}")->assertNoContent();
 
         $this->assertDatabaseMissing('unit_of_measures', ['id' => $uom->id]);
     }

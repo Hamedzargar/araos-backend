@@ -16,6 +16,7 @@ class WarehouseApproveSupplyOrderRequest extends FormRequest
     {
         return [
             'status' => ['required', Rule::in(['accepted', 'accepted_with_issues', 'rejected'])],
+            'delivered_quantity' => ['nullable', 'integer', 'min:0'],
             'accepted_quantity' => ['nullable', 'integer', 'min:0'],
             'missing_quantity' => ['nullable', 'integer', 'min:0'],
             'damaged_quantity' => ['nullable', 'integer', 'min:0'],

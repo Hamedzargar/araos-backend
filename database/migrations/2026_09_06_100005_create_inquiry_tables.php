@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -24,8 +25,13 @@ return new class extends Migration
             $table->boolean('is_manual')->default(false);
             $table->string('request_code')->unique();
 
-            $table->enum('status', ['supplier_assignment', 'pricing', 'review', 'approved', 'rejected', 'cancelled', 'expired'])->default('supplier_assignment');
+            $table->enum('status', ['supplier_assignment', 'pricing', 'pending', 'review', 'approved', 'rejected', 'cancelled', 'expired'])->default('supplier_assignment');
             $table->string('currency', 3)->default('IRT');
+
+            $table->decimal('sale_price_toman', 14, 2)->nullable();
+            $table->decimal('sale_price_dollar', 14, 2)->nullable();
+            $table->timestamp('sale_price_set_at')->nullable();
+            $table->foreignId('sale_price_set_by')->nullable()->constrained('admins')->nullOnDelete();
 
             $table->nullableMorphs('requested_by');
             $table->text('notes')->nullable();
@@ -53,6 +59,7 @@ return new class extends Migration
 
             $table->boolean('can_supply')->nullable();
             $table->decimal('offered_price', 14, 2)->nullable();
+            $table->decimal('offered_price_dollar', 14, 2)->nullable();
             $table->foreignId('unit_of_measure_id')->nullable()->constrained('unit_of_measures')->nullOnDelete();
             $table->timestamp('price_ttl')->nullable();
             $table->text('notes')->nullable();
@@ -63,7 +70,7 @@ return new class extends Migration
 
             $table->timestamps();
 
-            $table->index(['product_id', 'supplier_id']);
+            $table->unique(['product_id', 'supplier_id']);
             $table->index(['supplier_id', 'submitted_at']);
         });
 
@@ -92,10 +99,15 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->string('type');
             $table->morphs('notifiable');
-            $table->text('data');
+            $table->jsonb('data');
             $table->timestamp('read_at')->nullable();
+            $table->timestamp('seen_at')->nullable();
             $table->timestamps();
+
+            $table->index(['notifiable_type', 'notifiable_id', 'created_at'], 'notifications_notifiable_created_idx');
         });
+
+        DB::statement('CREATE INDEX notifications_unread_partial ON notifications (notifiable_id) WHERE read_at IS NULL');
     }
 
     public function down(): void

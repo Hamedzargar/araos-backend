@@ -103,7 +103,7 @@ class ColorTest extends TestCase
 
         $color = Color::create(['name' => 'موقت', 'hex' => '#ABCDEF']);
 
-        $this->deleteJson("/admin/colors/{$color->id}")->assertOk();
+        $this->deleteJson("/admin/colors/{$color->id}")->assertNoContent();
 
         $this->assertDatabaseMissing('colors', ['id' => $color->id]);
     }

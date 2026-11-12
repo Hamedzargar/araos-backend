@@ -23,8 +23,6 @@ class CreateSupplyOrderPaymentOrdersRequest extends FormRequest
             'orders.*.reference' => ['nullable', 'string', 'max:255'],
             'orders.*.bank_snapshot' => ['nullable', 'array'],
             'orders.*.notes' => ['nullable', 'string'],
-            'orders.*.mismatch_type' => ['nullable', 'string', 'max:50'],
-            'orders.*.mismatch_acknowledged' => ['nullable', 'boolean'],
         ];
     }
 }

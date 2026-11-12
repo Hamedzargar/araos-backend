@@ -10,23 +10,22 @@ class UnitOfMeasureSeeder extends Seeder
 {
     public function run(): void
     {
-        // ID 1 is a system constant: "Count" / "تعداد"
-        if (! UnitOfMeasure::whereKey(1)->exists()) {
-            DB::table('unit_of_measures')->insert([
-                'id' => 1,
-                'name' => 'Count',
-                'symbol' => 'تعداد',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+        $units = [
+            1 => ['name' => 'تعداد', 'symbol' => 'عدد'],
+            2 => ['name' => 'کیلوگرم', 'symbol' => 'کیلوگرم'],
+            3 => ['name' => 'گرم', 'symbol' => 'گرم'],
+            4 => ['name' => 'لیتر', 'symbol' => 'لیتر'],
+            5 => ['name' => 'متر', 'symbol' => 'متر'],
+            6 => ['name' => 'بسته', 'symbol' => 'بسته'],
+            7 => ['name' => 'جعبه', 'symbol' => 'جعبه'],
+            8 => ['name' => 'دست', 'symbol' => 'دست'],
+            9 => ['name' => 'قطعه', 'symbol' => 'قطعه'],
+        ];
+
+        foreach ($units as $id => $unit) {
+            UnitOfMeasure::updateOrCreate(['id' => $id], $unit);
         }
 
-        // Explicit id insert does not advance the sequence; realign it.
         DB::statement("SELECT setval('unit_of_measures_id_seq', (SELECT COALESCE(MAX(id), 1) FROM unit_of_measures))");
-
-        UnitOfMeasure::firstOrCreate(['name' => 'قطعه'], ['symbol' => 'Piece']);
-        UnitOfMeasure::firstOrCreate(['name' => 'دست'], ['symbol' => 'Set']);
-        UnitOfMeasure::firstOrCreate(['name' => 'جعبه'], ['symbol' => 'Box']);
-        UnitOfMeasure::firstOrCreate(['name' => 'کیلوگرم'], ['symbol' => 'Kilogram']);
     }
 }

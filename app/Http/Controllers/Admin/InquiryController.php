@@ -23,6 +23,7 @@ use App\Models\BundleBomItem;
 use App\Models\Inquiry;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -88,10 +89,7 @@ class InquiryController extends Controller
             $request->input('notes')
         );
 
-        return response()->json([
-            'message' => 'استعلام دستی ایجاد شد',
-            'inquiry' => new InquiryResource($inquiry),
-        ], 201);
+        return ApiResponse::success(new InquiryResource($inquiry), [], 201);
     }
 
     public function cancel(Inquiry $inquiry): JsonResponse
@@ -100,7 +98,7 @@ class InquiryController extends Controller
 
         $inquiry->update(['status' => InquiryStatus::Cancelled->value]);
 
-        return response()->json(['message' => 'استعلام لغو شد']);
+        return ApiResponse::success(new InquiryResource($inquiry->fresh()));
     }
 
     // ------------------------------------------------------------------
@@ -131,10 +129,7 @@ class InquiryController extends Controller
 
         $inquiry = (new AssignInquirySuppliersAction)->execute($inquiry, $request->validated()['supplier_ids']);
 
-        return response()->json([
-            'message' => 'تأمین‌کنندگان استعلام به‌روزرسانی شدند',
-            'inquiry' => new InquiryResource($inquiry),
-        ]);
+        return ApiResponse::success(new InquiryResource($inquiry));
     }
 
     public function savePricing(
@@ -153,8 +148,7 @@ class InquiryController extends Controller
         $inquirySupplier = collect($inquiryData['inquiry_suppliers'] ?? [])
             ->firstWhere('supplier_id', $supplier->getKey());
 
-        return response()->json([
-            'message' => 'قیمت‌گذاری تأمین‌کننده ثبت شد',
+        return ApiResponse::success([
             'inquiry_supplier' => $inquirySupplier,
             'supplier_id' => $supplier->getKey(),
             'quote' => new SupplierQuoteResource($quote),
@@ -168,10 +162,7 @@ class InquiryController extends Controller
 
         $inquiry = (new FinalizeInquiryPricingAction)->execute($inquiry);
 
-        return response()->json([
-            'message' => 'قیمت‌گذاری نهایی شد و استعلام وارد مرحله بازبینی شد',
-            'inquiry' => new InquiryResource($inquiry),
-        ]);
+        return ApiResponse::success(new InquiryResource($inquiry));
     }
 
     public function approve(ApproveInquiryRequest $request, Inquiry $inquiry): JsonResponse
@@ -180,10 +171,7 @@ class InquiryController extends Controller
 
         $inquiry = (new ApproveInquiryAction)->execute($inquiry, $request->integer('supplier_id'));
 
-        return response()->json([
-            'message' => 'استعلام تأیید شد',
-            'inquiry' => new InquiryResource($inquiry),
-        ]);
+        return ApiResponse::success(new InquiryResource($inquiry));
     }
 
     public function rejectAll(RejectAllInquiryRequest $request, Inquiry $inquiry): JsonResponse
@@ -196,9 +184,6 @@ class InquiryController extends Controller
             $request->input('rejection_notes')
         );
 
-        return response()->json([
-            'message' => 'استعلام رد شد',
-            'inquiry' => new InquiryResource($inquiry),
-        ]);
+        return ApiResponse::success(new InquiryResource($inquiry));
     }
 }

@@ -30,8 +30,6 @@ class SupplyOrderPaymentOrderResource extends JsonResource
             'reference' => $this->reference,
             'bank_snapshot' => $this->bank_snapshot,
             'notes' => $this->notes,
-            'mismatch_type' => $this->mismatch_type,
-            'mismatch_acknowledged' => (bool) $this->mismatch_acknowledged,
             'supply_order' => $this->whenLoaded('supplyOrder', fn () => $this->supplyOrder ? [
                 'id' => $this->supplyOrder->id,
                 'product' => $this->supplyOrder->component?->product ? [

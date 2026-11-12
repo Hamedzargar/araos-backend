@@ -12,6 +12,7 @@ use App\Http\Resources\SalePricingBundleResource;
 use App\Http\Resources\SalePricingProductResource;
 use App\Models\Bundle;
 use App\Models\Inquiry;
+use App\Support\ApiResponse;
 use App\Support\BundleProductUsage;
 use App\Support\ExchangeRate;
 use Illuminate\Http\JsonResponse;
@@ -70,7 +71,6 @@ class SalePricingController extends Controller
     public function showBundle(Bundle $bundle): JsonResponse
     {
         $bundle->load([
-            'category',
             'bundleCategory',
             'bomItems.product.parent',
             'bomItems.product.category',
@@ -78,9 +78,7 @@ class SalePricingController extends Controller
             'bomItems.product.unitOfMeasure',
         ]);
 
-        return response()->json([
-            'bundle' => new SalePricingBundleResource($bundle),
-        ]);
+        return ApiResponse::success(new SalePricingBundleResource($bundle));
     }
 
     /**
@@ -90,7 +88,7 @@ class SalePricingController extends Controller
     {
         $toman = (float) $request->validated()['price_toman'];
 
-        return response()->json([
+        return ApiResponse::success([
             'inquiry_id' => $inquiry->id,
             'product_id' => $inquiry->product_id,
             'price_toman' => $toman,
@@ -114,8 +112,7 @@ class SalePricingController extends Controller
             ->orderBy('id')
             ->get();
 
-        return response()->json([
-            'message' => 'قیمت فروش ثبت شد',
+        return ApiResponse::success([
             'inquiry' => new InquiryResource($inquiry),
             'bundles' => BundleResource::collection($bundles)->resolve(),
         ]);

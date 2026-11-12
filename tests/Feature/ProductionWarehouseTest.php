@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Actions\Bundle\CreateBundleAction;
 use App\Actions\PreInvoice\SyncInvoiceStageAction;
-use App\Actions\Production\DeliverSupplyOrderAction;
 use App\Actions\Production\ScheduleProductionAction;
 use App\Enums\DesignProjectStatus;
 use App\Enums\InvoiceStatus;
@@ -17,6 +16,7 @@ use App\Models\Bundle;
 use App\Models\Customer;
 use App\Models\CustomerUser;
 use App\Models\DesignProject;
+use App\Models\DesignSnapshot;
 use App\Models\Inquiry;
 use App\Models\Invoice;
 use App\Models\InvoiceItemComponent;
@@ -191,12 +191,28 @@ class ProductionWarehouseTest extends TestCase
             'product_id' => $product->id,
             'quantity' => $quantity,
             'ordered_quantity' => $quantity,
+            'design_sync_needed' => false,
+            'supplier_approved' => true,
         ]);
 
         $order->update(['invoice_item_component_id' => $component->id]);
         $component->update(['supply_order_id' => $order->id]);
 
         return $component;
+    }
+
+    protected function completeBuying(SupplyOrder $order): void
+    {
+        $order->update([
+            'requires_finance_approval' => false,
+            'finance_status' => 'approved',
+            'finance_approved_at' => now(),
+            'supplier_accepted_at' => now(),
+        ]);
+
+        $order->stages()
+            ->where('key', 'buying')
+            ->update(['status' => 'done', 'completed_at' => now()]);
     }
 
     protected function makeFinanceSupplyOrder(): SupplyOrder
@@ -271,24 +287,36 @@ class ProductionWarehouseTest extends TestCase
             'ordered_at' => now(),
         ]);
         $this->attachComponent($order, $product, 60);
+        $this->completeBuying($order);
 
         $product->suppliers()->updateExistingPivot($supplier->id, ['used_capacity' => 60]);
 
-        (new DeliverSupplyOrderAction)->execute($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => 'علی',
+        ])->assertOk();
 
-        // Option B: delivery releases the supplier capacity; no stock yet.
+        // The promise date does not release capacity or stock.
+        $this->assertSame(SupplyOrderStatus::Ordered, $order->fresh()->status);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'used_capacity' => 60,
+        ]);
+
+        // Warehouse approval records the receipt, releases capacity, and receipts stock.
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted',
+            'delivered_quantity' => 60,
+        ])->assertOk()
+            ->assertJsonPath('data.supply_order.warehouse_status', 'accepted');
+
         $this->assertSame(SupplyOrderStatus::Delivered, $order->fresh()->status);
         $this->assertDatabaseHas('product_supplier', [
             'product_id' => $product->id,
             'supplier_id' => $supplier->id,
             'used_capacity' => 0,
         ]);
-
-        // Warehouse approval receipts the stock.
-        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", ['status' => 'accepted'])
-            ->assertOk()
-            ->assertJsonPath('data.supply_order.warehouse_status', 'accepted');
-
         $this->assertDatabaseHas('warehouse_stock', [
             'warehouse_id' => $warehouse->id,
             'product_id' => $product->id,
@@ -516,10 +544,10 @@ class ProductionWarehouseTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.project.product_name', 'Prod Bundle')
             ->assertJsonPath('data.project.bom_item_count', 2)
-            ->assertJsonPath('data.project.parts.0.key', 'bom_review')
-            ->assertJsonPath('data.project.parts.0.progress.total', 1)
-            ->assertJsonPath('data.project.parts.4.key', 'final_brief')
-            ->assertJsonPath('data.project.parts.4.progress.total', 1);
+            ->assertJsonPath('data.project.parts.0.key', 'needs_file')
+            ->assertJsonPath('data.project.parts.0.progress.total', 0)
+            ->assertJsonPath('data.project.parts.3.key', 'final_brief')
+            ->assertJsonPath('data.project.parts.3.progress.total', 1);
     }
 
     public function test_design_parts_expose_status_and_action(): void
@@ -537,18 +565,94 @@ class ProductionWarehouseTest extends TestCase
 
         $this->getJson("/admin/design-projects/{$project->id}")
             ->assertOk()
-            ->assertJsonPath('data.project.parts.0.key', 'bom_review')
-            ->assertJsonPath('data.project.parts.0.description', 'کنترل لیست اقلام سفارش‌شده')
-            ->assertJsonPath('data.project.parts.0.status', 'not_started')
-            ->assertJsonPath('data.project.parts.0.status_label', 'انجام نشده')
-            ->assertJsonPath('data.project.parts.0.action.key', 'review')
-            ->assertJsonPath('data.project.parts.0.done', false);
+            ->assertJsonPath('data.project.parts.0.key', 'needs_file')
+            ->assertJsonPath('data.project.parts.0.status', 'not_applicable')
+            ->assertJsonPath('data.project.parts.0.applicable', false)
+            ->assertJsonPath('data.project.parts.1.key', 'custom_print')
+            ->assertJsonPath('data.project.parts.1.status', 'not_applicable')
+            ->assertJsonPath('data.project.parts.2.key', 'branding')
+            ->assertJsonPath('data.project.parts.2.status', 'not_applicable')
+            ->assertJsonPath('data.project.parts.3.key', 'final_brief')
+            ->assertJsonPath('data.project.parts.3.status', 'design_approved')
+            ->assertJsonPath('data.project.parts.3.done', true);
+    }
 
-        // The BOM check is a project-level approve/log.
-        $this->postJson("/admin/design-projects/{$project->id}/parts/bom_review/approve")
+    public function test_supplier_design_rejection_reopens_needs_file(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+
+        $item = $project->items()->firstOrFail();
+        $item->update([
+            'is_cloud' => true,
+            'design_sync_needed' => true,
+            'supplier_design_approved' => false,
+            'design_review_needed' => true,
+        ]);
+
+        $this->getJson("/admin/design-projects/{$project->id}")
             ->assertOk()
-            ->assertJsonPath('data.project.parts.0.status', 'design_approved')
-            ->assertJsonPath('data.project.parts.0.done', true);
+            ->assertJsonPath('data.project.parts.0.key', 'needs_file')
+            ->assertJsonPath('data.project.parts.0.status', 'supplier_rejected')
+            ->assertJsonPath('data.project.parts.0.done', false)
+            ->assertJsonPath('data.project.parts.0.action.key', 'view');
+    }
+
+    public function test_brief_is_auto_approved_without_alternative_or_custom_design(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $this->assertNotNull($project->finalBrief?->approved_at);
+
+        $this->getJson("/admin/design-projects/{$project->id}")
+            ->assertOk()
+            ->assertJsonPath('data.project.parts.3.key', 'final_brief')
+            ->assertJsonPath('data.project.parts.3.status', 'design_approved')
+            ->assertJsonPath('data.project.parts.3.done', true);
+    }
+
+    public function test_needs_file_first_touch_supply_vs_design(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $items = $project->items()->orderBy('id')->get();
+
+        // Product file only → supply first.
+        $items[0]->update(['is_cloud' => true, 'is_custom_print' => false, 'is_branding' => false]);
+
+        // Custom design → design first.
+        $items[1]->update(['is_cloud' => false, 'is_custom_print' => true]);
+
+        $this->getJson("/admin/design-projects/{$project->id}")
+            ->assertOk()
+            ->assertJsonPath('data.project.parts.0.key', 'needs_file')
+            ->assertJsonPath('data.project.parts.0.first_touch', 'supply')
+            ->assertJsonPath('data.project.parts.1.key', 'custom_print')
+            ->assertJsonPath('data.project.parts.1.first_touch', 'design');
     }
 
     public function test_operations_stage_syncs_from_supply_and_design_flags(): void
@@ -670,7 +774,7 @@ class ProductionWarehouseTest extends TestCase
         $this->assertDatabaseMissing('warehouse_admin', ['warehouse_id' => $warehouse->id, 'admin_id' => $admin->id]);
     }
 
-    public function test_partial_supply_order_delivery(): void
+    public function test_partial_warehouse_receipt_keeps_order_open(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -684,22 +788,24 @@ class ProductionWarehouseTest extends TestCase
             'status' => SupplyOrderStatus::Ordered->value,
             'ordered_at' => now(),
         ]);
-        $item = $this->attachComponent($order, $product, 100);
+        $this->attachComponent($order, $product, 100);
+        $this->completeBuying($order);
         $product->suppliers()->updateExistingPivot($supplier->id, ['used_capacity' => 100]);
 
-        // Partial delivery keeps the order open (Option B: no stock at delivery).
-        $this->postJson("/admin/supply-orders/{$order->id}/deliver", [
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => 'علی',
+        ])->assertOk();
+
+        // A partial receipt keeps the order open and releases only the received capacity.
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
             'delivered_quantity' => 40,
+            'accepted_quantity' => 40,
+            'missing_quantity' => 60,
         ])->assertOk()->assertJsonPath('data.supply_order.status', 'ordered');
 
         $this->assertDatabaseHas('product_supplier', ['product_id' => $product->id, 'supplier_id' => $supplier->id, 'used_capacity' => 60]);
-
-        // Delivering the rest closes it.
-        $this->postJson("/admin/supply-orders/{$order->id}/deliver")
-            ->assertOk()
-            ->assertJsonPath('data.supply_order.status', 'delivered');
-
-        $this->assertDatabaseHas('product_supplier', ['product_id' => $product->id, 'supplier_id' => $supplier->id, 'used_capacity' => 0]);
     }
 
     public function test_supply_order_has_five_stages_and_finance_fields(): void
@@ -735,12 +841,130 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.supply_order.final_amount', 1100000)
             ->assertJsonPath('data.supply_order.check_beneficiary', 'شرکت تست');
 
+        $order->update(['requires_finance_approval' => false, 'finance_status' => 'approved']);
+
         $this->postJson("/admin/supply-orders/{$order->id}/stages/buying", ['status' => 'done'])
             ->assertOk()
             ->assertJsonPath('data.supply_order.stages_progress.done', 1)
             ->assertJsonPath('data.supply_order.stages_progress.total', 5)
             ->assertJsonPath('data.supply_order.stages.0.key', 'buying')
             ->assertJsonPath('data.supply_order.stages.0.status', 'done');
+    }
+
+    public function test_delivery_date_requires_buying_done(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('GuardDeliver', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+        $this->attachComponent($order, $product, 10);
+
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => 'علی',
+        ])->assertStatus(422);
+    }
+
+    public function test_warehouse_approve_requires_promised_delivery_date(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('GuardWarehouse', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+        $this->attachComponent($order, $product, 10);
+        $this->completeBuying($order);
+
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", ['status' => 'accepted'])
+            ->assertStatus(422);
+
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => 'علی',
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted',
+            'delivered_quantity' => 10,
+        ])->assertOk();
+    }
+
+    public function test_update_stage_cannot_skip(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('GuardSkip', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+        $this->attachComponent($order, $product, 10);
+
+        $this->postJson("/admin/supply-orders/{$order->id}/stages/warehouse_delivery", ['status' => 'done'])
+            ->assertStatus(422);
+    }
+
+    public function test_supplier_design_approval_requires_design_approval(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('GuardDesign', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+        $component = $this->attachComponent($order, $product, 10);
+        $component->update([
+            'design_sync_needed' => true,
+            'design_control_status' => 'substituted',
+        ]);
+
+        $this->postJson("/admin/supply-orders/{$order->id}/components/{$component->id}/design-approve", [
+            'approved' => true,
+        ])->assertStatus(422);
+    }
+
+    public function test_finance_approved_creates_design_snapshot(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $item = $invoice->items()->first();
+        $snapshot = DesignSnapshot::where('invoice_item_id', $item->id)->firstOrFail();
+
+        $this->assertSame(1, $snapshot->version);
+        $this->assertTrue($snapshot->parts()->where('part', 'brief')->exists());
     }
 
     public function test_supplier_accept_request_finance_approval_and_payment(): void
@@ -813,7 +1037,7 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.supply_order.rejections.0.rejection_reason_title', 'دلیل رد');
     }
 
-    public function test_deliver_records_details_and_completes_stage(): void
+    public function test_delivery_date_records_promise_and_starts_stage(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -829,16 +1053,15 @@ class ProductionWarehouseTest extends TestCase
             'expected_date' => now()->addDays(5)->toDateString(),
         ]);
         $this->attachComponent($order, $product, 10);
+        $this->completeBuying($order);
         $product->suppliers()->updateExistingPivot($supplier->id, ['used_capacity' => 10]);
 
-        $this->postJson("/admin/supply-orders/{$order->id}/deliver", [
-            'delivered_date' => JalaliDate::toJalaliDate(now()),
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
             'deliverer_name' => 'علی',
-            'description' => 'تحویل شد',
         ])->assertOk()
-            ->assertJsonPath('data.supply_order.status', 'delivered')
-            ->assertJsonPath('data.supply_order.deliveries.0.deliverer_name', 'علی')
-            ->assertJsonPath('data.supply_order.stages.1.status', 'done');
+            ->assertJsonPath('data.supply_order.promised_delivery_date', JalaliDate::toJalaliDate(now()))
+            ->assertJsonPath('data.supply_order.stages.1.status', 'in_progress');
     }
 
     public function test_delay_records_dates_and_releases_capacity(): void
@@ -872,7 +1095,7 @@ class ProductionWarehouseTest extends TestCase
         $this->assertDatabaseHas('product_supplier', ['product_id' => $product->id, 'supplier_id' => $supplier->id, 'used_capacity' => 0]);
     }
 
-    public function test_overdue_blocks_delivery(): void
+    public function test_overdue_blocks_delivery_date(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -889,9 +1112,11 @@ class ProductionWarehouseTest extends TestCase
             'is_overdue' => true,
         ]);
         $this->attachComponent($order, $product, 10);
+        $this->completeBuying($order);
 
-        $this->postJson("/admin/supply-orders/{$order->id}/deliver", [
-            'delivered_date' => JalaliDate::toJalaliDate(now()),
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => 'علی',
         ])->assertStatus(422);
     }
 
@@ -929,10 +1154,15 @@ class ProductionWarehouseTest extends TestCase
             'ordered_at' => now(),
         ]);
         $this->attachComponent($order, $product, 100);
-        (new DeliverSupplyOrderAction)->execute($order->fresh());
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => 'علی',
+        ])->assertOk();
 
         $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
             'status' => 'accepted_with_issues',
+            'delivered_quantity' => 100,
             'accepted_quantity' => 90,
             'missing_quantity' => 10,
         ])->assertOk()
@@ -966,14 +1196,68 @@ class ProductionWarehouseTest extends TestCase
             'ordered_at' => now(),
         ]);
         $this->attachComponent($order, $product, 10);
-        (new DeliverSupplyOrderAction)->execute($order->fresh());
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => 'علی',
+        ])->assertOk();
 
-        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", ['status' => 'rejected'])
-            ->assertOk()
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'rejected',
+            'delivered_quantity' => 10,
+        ])->assertOk()
             ->assertJsonPath('data.supply_order.warehouse_status', 'rejected');
 
         $this->assertNotNull($order->fresh()->decide_after);
         $this->assertDatabaseCount('warehouse_stock', 0);
+    }
+
+    public function test_supply_orders_can_be_filtered_by_warehouse_approval_queue(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('Queue', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'expected_date' => now()->addDays(5)->toDateString(),
+        ]);
+        $this->attachComponent($order, $product, 10);
+        $this->completeBuying($order);
+
+        // Not in the queue before the supplier announces a date.
+        $this->getJson('/admin/supply-orders?awaiting_warehouse_approval=1')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => 'علی',
+        ])->assertOk();
+
+        $this->getJson('/admin/supply-orders?awaiting_warehouse_approval=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $order->id)
+            ->assertJsonPath('meta.metrics.awaiting_warehouse_approval', 1);
+
+        $this->getJson('/admin/supply-orders?stage=warehouse_approval&stage_status=pending')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted',
+            'delivered_quantity' => 10,
+        ])->assertOk();
+
+        $this->getJson('/admin/supply-orders?awaiting_warehouse_approval=1')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
     }
 
     public function test_manual_ceiling_is_the_full_slot(): void
@@ -1458,10 +1742,16 @@ class ProductionWarehouseTest extends TestCase
 
         $this->assertSame($scrapItem->supply_quantity, $order->component->ordered_quantity);
 
-        (new DeliverSupplyOrderAction)->execute($order);
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => 'علی',
+        ])->assertOk();
 
-        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", ['status' => 'accepted'])
-            ->assertOk();
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted',
+            'delivered_quantity' => $order->component->ordered_quantity,
+        ])->assertOk();
 
         $scrapRequest->refresh();
 
@@ -1681,19 +1971,17 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('meta.metrics.total_system_amount', 1000);
 
         $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/approve")
-            ->assertOk()
-            ->assertJsonPath('data.payment_request.status', 'approved');
-
-        $this->assertSame('pending_payment_orders', $order->fresh()->finance_status->value);
+            ->assertNotFound();
 
         $orders = $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/payment-orders", [
             'orders' => [
-                ['amount' => 400, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'bank_transfer', 'notes' => 'پرداخت اول', 'mismatch_type' => 'amount_mismatch', 'mismatch_acknowledged' => true],
+                ['amount' => 400, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'bank_transfer', 'notes' => 'پرداخت اول'],
                 ['amount' => 600, 'due_date' => JalaliDate::toJalaliDate(now()->addDays(10)), 'method' => 'cash'],
             ],
         ])->assertOk()->json('data.payment_orders');
 
         $this->assertCount(2, $orders);
+        $this->assertSame('approved', SupplyOrderRequest::find($paymentRequest['id'])->status->value);
         $this->assertSame('approved', $order->fresh()->finance_status->value);
         $this->assertDatabaseHas('supply_order_stages', [
             'supply_order_id' => $order->id,
@@ -1707,6 +1995,8 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.payment_request.supplier.id', $order->supplier_id)
             ->assertJsonPath('data.payment_request.payment_orders_count', 2)
             ->assertJsonPath('data.payment_request.payment_orders_total', 1000)
+            ->assertJsonPath('data.payment_request.mismatch_amount', 200)
+            ->assertJsonPath('data.payment_request.has_mismatch', true)
             ->assertJsonPath('data.payment_request.remaining_amount', 1200);
 
         $this->getJson('/admin/finance/supply-order-payment-requests')
@@ -1714,7 +2004,7 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('meta.metrics.payment_orders_count', 2)
             ->assertJsonPath('meta.metrics.payment_orders_amount', 1000)
             ->assertJsonPath('meta.metrics.mismatch', 1)
-            ->assertJsonPath('meta.metrics.mismatch_amount', 400);
+            ->assertJsonPath('meta.metrics.mismatch_amount', 200);
 
         $this->getJson('/admin/finance/supply-order-payment-orders')
             ->assertOk()
@@ -1725,8 +2015,7 @@ class ProductionWarehouseTest extends TestCase
         $this->getJson("/admin/finance/supply-order-payment-orders/{$orders[0]['id']}")
             ->assertOk()
             ->assertJsonPath('data.payment_order.amount', 400)
-            ->assertJsonPath('data.payment_order.method_label', 'انتقال بانکی')
-            ->assertJsonPath('data.payment_order.mismatch_acknowledged', true);
+            ->assertJsonPath('data.payment_order.method_label', 'انتقال بانکی');
 
         $receiptId = $this->uploadReceipt('pay-receipt.pdf');
 
@@ -1772,3 +2061,4 @@ class ProductionWarehouseTest extends TestCase
         $this->assertSame('rejected', $order->fresh()->finance_status->value);
     }
 }
+

@@ -44,6 +44,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'vip_amount',
     'sale_method_amount',
     'tax_amount',
+    'discount_amount',
     'total',
     'advance_amount',
     'remaining_amount',
@@ -70,6 +71,7 @@ class Invoice extends Model
         'vip_amount' => 'decimal:2',
         'sale_method_amount' => 'decimal:2',
         'tax_amount' => 'decimal:2',
+        'discount_amount' => 'decimal:2',
         'total' => 'decimal:2',
         'advance_amount' => 'decimal:2',
         'remaining_amount' => 'decimal:2',
@@ -117,6 +119,11 @@ class Invoice extends Model
         return $this->hasMany(Credit::class);
     }
 
+    public function coupons(): HasMany
+    {
+        return $this->hasMany(Coupon::class);
+    }
+
     public function latestCredit(): HasOne
     {
         return $this->hasOne(Credit::class)->latestOfMany();
@@ -157,7 +164,6 @@ class Invoice extends Model
     {
         return (float) $this->credits()
             ->whereIn('status', [
-                CreditStatus::Approved->value,
                 CreditStatus::Consumed->value,
                 CreditStatus::Paid->value,
             ])
@@ -191,6 +197,25 @@ class Invoice extends Model
             ->values();
 
         return $names->isEmpty() ? null : $names->implode('، ');
+    }
+
+    /**
+     * The extra-fees (service cost) portion of the invoice items, in toman.
+     * The fee is a percentage inside each item's unit price.
+     */
+    public function extraFeesAmount(): float
+    {
+        return (float) $this->items->sum(function (InvoiceItem $item) {
+            $percent = (float) ($item->bundle?->extra_fees ?? 0);
+
+            if ($percent <= 0) {
+                return 0.0;
+            }
+
+            $unitExtra = (float) $item->unit_price - ((float) $item->unit_price / (1 + $percent / 100));
+
+            return round($unitExtra * (float) $item->quantity, 2);
+        });
     }
 
     /**

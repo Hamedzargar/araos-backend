@@ -157,8 +157,9 @@ Response: paginated `CreditResource` plus `meta.metrics`:
 
 ### 4.1 Conversion impact
 
-`Invoice::conversionPaidAmount()` = paid non-credit payments + approved credits
-(`approved`, `consumed`, `paid`). The conversion threshold uses this value.
+`Invoice::conversionPaidAmount()` = paid non-credit, non-coupon payments +
+consumed/paid credits (`consumed`, `paid`). The conversion threshold uses this
+value against `conversionBaseAmount` (`total - couponDiscountAmount`).
 
 ### 4.2 Invoice-remaining payment
 
@@ -167,7 +168,7 @@ On transition to `finance_approved`, the system creates:
 - `source = invoice_remaining`
 - `method = undetermined`
 - `status = pending`
-- `amount = invoice.total - conversionPaidAmount`
+- `amount = invoice.conversionBaseAmount - conversionPaidAmount`
 - `due_date = latest invoice-item delivery date + 7 days`
 
 No duplicate remaining payment is created for the same invoice.

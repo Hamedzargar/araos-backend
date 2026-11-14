@@ -22,7 +22,7 @@ Reference spec for the design-operations module.
 `bundle_branding_id`, `product_id`, `quantity`, `ordered_quantity`, `delivered_quantity`,
 `check_mode` (`normal`|`mandatory`, from the BOM node),
 roles `is_bom`/`is_branding`/`is_custom_print`/`is_cloud`,
-`design_sync_needed`, `design_review_needed`, `supplier_design_approved` (nullable),
+`supplier_design_approved` (nullable),
 `supplier_approved`, `design_control_status` (`unchanged`|`substituted`|`new_file_needed`),
 `substituted_product_id`, `width`, `height`, `box_dimensions`,
 `box_material`, `item_type`, `has_substituted_goods`, `substitution_reason`,
@@ -52,16 +52,19 @@ component list is always dense.
 - `design_projects` + `design_final_briefs` are created (one per invoice item).
 - Supply order lines are assigned (see `production-warehouse.md`).
 
-### Derived flags
+### Derived flags (not stored)
 
 | Flag | True when |
 |---|---|
-| `design_sync_needed` | `has_files` **or** `is_branding` **or** `is_custom_print` **or** substituted |
-| `design_review_needed` | `is_branding` **or** `is_custom_print` **or** substituted |
+| `design_sync_needed` | `is_branding` **or** `is_custom_print` **or** `is_cloud` **or** `check_mode = mandatory` |
+| `design_review_needed` | `supplier_design_approved = false` **or** (`first_touch = design` and `approved_at` is null) |
 
-**Alternatives require a new file:** choosing an alternative makes the component
-`substituted`, which sets `design_review_needed` — it goes to design first, then
-to supply, exactly like a custom design.
+**First touch:** branding/custom print → design. Mandatory → design when **any**
+alternative is used in the order, else supply. Cloud → supply.
+
+**Alternatives:** choosing an alternative does **not** itself require a file. It
+selects the alternative product's files for the cloud check and flips every
+mandatory component in the order to design-first.
 
 ### Snapshots (frozen per part)
 
@@ -190,8 +193,8 @@ The checklist has **4 parts** in this order:
 
 | # | Part key | Label | Source |
 |---|---|---|---|
-| 1 | `needs_file` | اقلام نیازمند فایل | components with `is_cloud` **or** substituted |
-| 2 | `custom_print` | دیزاین اختصاصی | components with `is_custom_print` |
+| 1 | `needs_file` | اقلام نیازمند فایل | `(is_cloud or check_mode = mandatory) and not is_branding and not is_custom_print` |
+| 2 | `custom_print` | دیزاین اختصاصی | `is_custom_print and not is_branding` |
 | 3 | `branding` | برندینگ | components with `is_branding` |
 | 4 | `final_brief` | بریف اجرایی | the project's `design_final_briefs` row |
 
@@ -323,8 +326,8 @@ The shape of each row inside `project.items[]` (also returned by
 ## 6. Approval & `design_done`
 
 - Each component row has `approved_at`; the final brief has `approved_at`.
-- Approving a component (`approved = true`) sets `approved_at` and clears
-  `design_review_needed` (design has re-checked / replaced the files).
+- Approving a component (`approved = true`) sets `approved_at` and clears any
+  prior supplier rejection (design has re-checked / replaced the files).
 - A project is **`completed`** when **all** its rows + the final brief are approved.
 - When **every** project of the invoice is completed → `invoices.design_done = true`
   → `SyncInvoiceStageAction` advances `supply → production` (with `supply_done`).
@@ -356,5 +359,5 @@ The shape of each row inside `project.items[]` (also returned by
 ## 8. Supplier approval (two steps)
 
 The supplier approves each **supply order component** in two steps (see
-`production-warehouse.md` §16). A design-level rejection flips
-`design_review_needed` back to `true`, sending the row back to the design team.
+`production-warehouse.md` §16). A design-level rejection sets
+`supplier_design_approved = false`, sending the row back to the design team.

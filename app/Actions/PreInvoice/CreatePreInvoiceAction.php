@@ -337,15 +337,7 @@ class CreatePreInvoiceAction
         }
 
         return array_values(array_map(function (array $component) {
-            $isBranding = $component['is_branding'] ?? false;
-            $isCustomPrint = $component['is_custom_print'] ?? false;
-            $isCloud = $component['is_cloud'] ?? false;
-            // Using an alternative requires a new file: design checks it first.
-            $substituted = ($component['design_control_status'] ?? null) === DesignControlStatus::Substituted->value;
-
             return array_merge($component, [
-                'design_sync_needed' => $isBranding || $isCustomPrint || $isCloud || $substituted,
-                'design_review_needed' => $isBranding || $isCustomPrint || $substituted,
                 'supplier_approved' => false,
             ]);
         }, $components));

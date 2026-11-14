@@ -21,6 +21,7 @@ class ProductionMonitoringController extends Controller
             isset($data['date']) ? JalaliDate::parseDateInput($data['date']) : null,
             isset($data['shift']) ? (int) $data['shift'] : null,
             isset($data['production_line']) ? (int) $data['production_line'] : null,
+            isset($data['slot_id']) ? (int) $data['slot_id'] : null,
         ));
     }
 }

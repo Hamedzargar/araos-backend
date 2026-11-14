@@ -6,6 +6,7 @@ use App\Enums\ProductionScrapItemStatus;
 use App\Enums\ProductionScrapRequestStatus;
 use App\Enums\ProductionScrapType;
 use App\Enums\ProductionUnitStatus;
+use App\Enums\ScrapLocation;
 use App\Models\ProductionBatch;
 use App\Models\ProductionScrapRequest;
 use App\Models\Warehouse;
@@ -14,9 +15,14 @@ use Illuminate\Validation\ValidationException;
 
 class ReportProductionScrapsAction
 {
-    public function execute(ProductionBatch $batch, array $items, ?int $adminId = null, ?string $notes = null): array
-    {
-        return DB::transaction(function () use ($batch, $items, $adminId, $notes) {
+    public function execute(
+        ProductionBatch $batch,
+        array $items,
+        ?int $adminId = null,
+        ?string $notes = null,
+        ScrapLocation $location = ScrapLocation::ProductionLine,
+    ): array {
+        return DB::transaction(function () use ($batch, $items, $adminId, $notes, $location) {
             $batch->loadMissing('items');
 
             $batchItems = $batch->items->keyBy('product_id');
@@ -83,6 +89,7 @@ class ReportProductionScrapsAction
                     'issued_quantity' => 0,
                     'supply_quantity' => 0,
                     'type' => $row['type'],
+                    'location' => $location->value,
                     'status' => ProductionScrapItemStatus::Pending->value,
                     'reason' => $row['reason'],
                     'created_by' => $adminId,

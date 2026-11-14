@@ -19,7 +19,9 @@ use App\Http\Controllers\Admin\CrmSlaStageController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\CustomerRejectionReasonController;
 use App\Http\Controllers\Admin\DepartmentController;
+use App\Http\Controllers\Admin\DeliveryController;
 use App\Http\Controllers\Admin\DesignProjectController;
+use App\Http\Controllers\Admin\OrderQualificationController;
 use App\Http\Controllers\Admin\FinanceCouponBudgetController;
 use App\Http\Controllers\Admin\FinanceCreditController;
 use App\Http\Controllers\Admin\FinancePaymentController;
@@ -37,7 +39,6 @@ use App\Http\Controllers\Admin\OperationController;
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\PreInvoiceController;
 use App\Http\Controllers\Admin\ProductController;
-use App\Http\Controllers\Admin\ProductionBarcodeReportController;
 use App\Http\Controllers\Admin\ProductionBatchController;
 use App\Http\Controllers\Admin\ProductionConfigController;
 use App\Http\Controllers\Admin\ProductionFinalizedBatchController;
@@ -711,12 +712,6 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::get('production/finalized-batches', [ProductionFinalizedBatchController::class, 'index'])
         ->middleware('dept.permission:production.batches.view');
 
-    Route::get('production/barcode-report', [ProductionBarcodeReportController::class, 'index'])
-        ->middleware('dept.permission:production.batches.view');
-
-    Route::get('production/barcode-report/pdf', [ProductionBarcodeReportController::class, 'pdf'])
-        ->middleware('dept.permission:production.batches.view');
-
     Route::get('production/stop-reasons', [ProductionConfigController::class, 'stopReasons'])
         ->middleware('dept.permission:production.batches.view');
 
@@ -820,7 +815,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:production.batches.view');
         Route::post('{productionBatch}/line', [ProductionBatchController::class, 'assignLine'])
             ->middleware('dept.permission:production.batches.manage');
-        Route::post('{productionBatch}/stop', [ProductionBatchController::class, 'stop'])
+        Route::post('{productionBatch}/start', [ProductionBatchController::class, 'start'])
             ->middleware('dept.permission:production.batches.manage');
         Route::post('{productionBatch}/split', [ProductionBatchController::class, 'split'])
             ->middleware('dept.permission:production.batches.manage');
@@ -849,6 +844,20 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
 
     Route::post('production-units/{productionUnit}/status', [ProductionBatchController::class, 'updateUnit'])
         ->middleware('dept.permission:production.batches.manage');
+
+    Route::prefix('deliveries')->group(function () {
+        Route::get('/', [DeliveryController::class, 'index'])
+            ->middleware('dept.permission:production.batches.view');
+        Route::get('{invoice}', [DeliveryController::class, 'show'])
+            ->middleware('dept.permission:production.batches.view');
+        Route::post('{invoice}', [DeliveryController::class, 'store'])
+            ->middleware('dept.permission:production.batches.manage');
+
+        Route::get('{invoice}/qualification', [OrderQualificationController::class, 'show'])
+            ->middleware('dept.permission:production.batches.view');
+        Route::post('{invoice}/qualification', [OrderQualificationController::class, 'store'])
+            ->middleware('dept.permission:production.batches.manage');
+    });
 
     Route::prefix('sales-meetings')->group(function () {
         Route::get('/', [SalesMeetingController::class, 'index'])

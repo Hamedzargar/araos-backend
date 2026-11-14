@@ -95,7 +95,7 @@ class SupplyOrderWorkflow
 
     public function assertDesignApproved(SupplyOrder $order, InvoiceItemComponent $component): void
     {
-        if (! $component->design_sync_needed) {
+        if (! $component->requiresDesignSync()) {
             return;
         }
 
@@ -122,7 +122,7 @@ class SupplyOrderWorkflow
 
     public function assertSupplierDesignApproved(SupplyOrder $order, InvoiceItemComponent $component): void
     {
-        if (! $component->design_sync_needed) {
+        if (! $component->requiresDesignSync()) {
             return;
         }
 

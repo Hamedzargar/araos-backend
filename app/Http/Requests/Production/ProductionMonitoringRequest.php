@@ -21,6 +21,7 @@ class ProductionMonitoringRequest extends FormRequest
             'date' => ['nullable', new JalaliDateRule],
             'shift' => ['nullable', Rule::enum(ProductionShift::class)],
             'production_line' => ['nullable', Rule::enum(ProductionLine::class)],
+            'slot_id' => ['nullable', 'integer', 'exists:production_slots,id'],
         ];
     }
 }

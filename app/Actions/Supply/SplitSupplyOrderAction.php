@@ -54,8 +54,6 @@ class SplitSupplyOrderAction
                 'is_branding' => $component->is_branding,
                 'is_custom_print' => $component->is_custom_print,
                 'is_cloud' => $component->is_cloud,
-                'design_sync_needed' => $component->design_sync_needed,
-                'design_review_needed' => $component->design_review_needed,
                 'snapshots' => $component->snapshots,
             ]);
 

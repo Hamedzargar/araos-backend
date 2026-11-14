@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Casts\JalaliDateTime;
-use App\Enums\DesignControlStatus;
 use App\Enums\DesignProjectStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -37,9 +36,10 @@ class DesignProject extends Model
         $items = $this->items;
 
         return match ($part) {
-            'needs_file' => $items->filter(fn ($row) => $row->design_control_status === DesignControlStatus::Substituted
-                || ($row->is_cloud && ! $row->is_custom_print && ! $row->is_branding)),
-            'custom_print' => $items->where('is_custom_print', true),
+            'needs_file' => $items->filter(fn ($row) => ! $row->is_branding
+                && ! $row->is_custom_print
+                && ($row->is_cloud || $row->check_mode === 'mandatory')),
+            'custom_print' => $items->where('is_custom_print', true)->where('is_branding', false),
             'branding' => $items->where('is_branding', true),
             default => collect(),
         };

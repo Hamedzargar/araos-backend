@@ -35,6 +35,9 @@ Canonical, frontend-readable flow documentation for the AraOS API.
 | 19 | Pre-invoice → Invoice | `sales.pre-invoice-to-invoice` | canonical |
 | 20 | Credits | `sales.credits` | canonical |
 | 21 | Supply orders | `production.supply-orders` | canonical |
+| 22 | Production | `production.batches` | draft |
+| 23 | Customer delivery | `production.customer-delivery` | draft |
+| 24 | Order qualification | `production.order-qualification` | draft |
 
 ## Conventions
 

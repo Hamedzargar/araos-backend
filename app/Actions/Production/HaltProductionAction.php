@@ -53,8 +53,8 @@ class HaltProductionAction
             $batches = ProductionBatch::query()
                 ->whereIn('status', [
                     ProductionBatchStatus::WaitingForProductionLine->value,
-                    ProductionBatchStatus::WaitingForAssemble->value,
-                    ProductionBatchStatus::Assembling->value,
+                    ProductionBatchStatus::WaitingForStart->value,
+                    ProductionBatchStatus::Started->value,
                 ])
                 ->get();
 

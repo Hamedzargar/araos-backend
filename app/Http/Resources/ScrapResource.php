@@ -27,6 +27,8 @@ class ScrapResource extends JsonResource
             'remaining_quantity' => max(0, (int) $this->quantity - (int) $this->issued_quantity - (int) $this->supply_quantity),
             'type' => $this->type?->value,
             'type_label' => $this->type?->label(),
+            'location' => $this->location?->value,
+            'location_label' => $this->location?->label(),
             'status' => $this->status?->value,
             'status_label' => $this->status?->label(),
             'supply_order' => $this->whenLoaded('supplyOrder', fn () => $this->supplyOrder ? [

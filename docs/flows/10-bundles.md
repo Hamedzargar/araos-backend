@@ -20,9 +20,8 @@ Bundles are the **sellable packages**. Products are components; a bundle combine
 - Brandings must be variations and **brandable**.
 - BOM and branding sets are **disjoint**.
 - `custom_design` is only allowed on products that have files.
-- `check_mode = mandatory` marks the BOM item whose **design file must be re-uploaded by the design team in the supply order** when an alternative is chosen for another item.
-  - Example: A = mandatory, B has alternative C. Customer chooses C → A's design file must be re-uploaded.
-  - Every bundle must have at least one `mandatory` BOM item.
+- `check_mode = mandatory` marks a BOM item whose file is checked in the supply order. If **any** alternative is chosen in the order, every mandatory item goes to design first; otherwise supply checks it first.
+  - Example: A = mandatory, B has alternative C. Customer chooses C → A goes to design first.
 - The same product can appear in multiple BOM nodes, but avoid it in seed data.
 - Media: `featured_image` + `brief_gallery`; `gallery` is supported but optional.
 - `bundle_badge_ids` is optional (FE does not send it).
@@ -282,7 +281,6 @@ Validation:
 | `brandings.*.mockup_media_id` | nullable, exists `media.id` |
 
 Business validation:
-- At least one `check_mode = mandatory` in the BOM tree.
 - `custom_design` only when the product has files.
 - ODM cannot use `alternative` or `custom_design`.
 - BOM and branding product sets are disjoint.
@@ -403,7 +401,6 @@ Five bundles:
 | 5 | پکیج ساده | ODM | 25/50/75 | simple | none | custom-packages |
 
 Rules for the seed:
-- Each bundle has at least one `mandatory` BOM item.
 - `custom_design` products have files.
 - BOM/alternatives use non-brandable variations.
 - Brandings use brandable variations.
@@ -422,7 +419,6 @@ Fixed:
 - `ValidatesBundleProducts` enforces:
   - BOM non-brandable.
   - `custom_design` requires files.
-  - At least one `mandatory` BOM item.
   - ODM cannot use `alternative` / `custom_design`.
   - BOM and branding sets disjoint.
 - `BundleSeeder` rewritten with the 5-bundle matrix.

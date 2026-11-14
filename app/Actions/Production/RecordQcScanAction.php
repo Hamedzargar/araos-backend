@@ -13,9 +13,9 @@ class RecordQcScanAction
     public function execute(ProductionBatch $batch, string $barcode, ?int $adminId = null): array
     {
         return DB::transaction(function () use ($batch, $barcode, $adminId) {
-            if ($batch->status === ProductionBatchStatus::Paused) {
+            if ($batch->status !== ProductionBatchStatus::Started) {
                 throw ValidationException::withMessages([
-                    'barcode' => 'تولید متوقف است و اسکن QC امکان‌پذیر نیست.',
+                    'barcode' => 'ابتدا باید بچ شروع شود.',
                 ]);
             }
 
@@ -31,8 +31,6 @@ class RecordQcScanAction
             }
 
             if ($unit->status === ProductionUnitStatus::QcPassed) {
-                (new SyncProductionBatchStatusAction)->execute($unit);
-
                 return [
                     'unit' => $unit->fresh('qcPassedBy'),
                     'already_scanned' => true,
@@ -50,8 +48,6 @@ class RecordQcScanAction
                 'qc_passed_at' => now(),
                 'qc_passed_by' => $adminId,
             ]);
-
-            (new SyncProductionBatchStatusAction)->execute($unit->fresh());
 
             return [
                 'unit' => $unit->fresh('qcPassedBy'),

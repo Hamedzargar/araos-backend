@@ -30,6 +30,12 @@ class CompleteProductionBatchAction
             ]);
         }
 
+        if ($batch->status !== ProductionBatchStatus::Started) {
+            throw ValidationException::withMessages([
+                'status' => 'ابتدا باید بچ شروع شود.',
+            ]);
+        }
+
         $progress = $batch->qcSummary();
 
         if (! $progress['is_complete']) {

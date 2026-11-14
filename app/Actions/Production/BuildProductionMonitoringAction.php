@@ -19,10 +19,12 @@ use Illuminate\Support\Collection;
 
 class BuildProductionMonitoringAction
 {
-    public function execute(?Carbon $date = null, ?int $shift = null, ?int $line = null): array
+    public function execute(?Carbon $date = null, ?int $shift = null, ?int $line = null, ?int $slotId = null): array
     {
         $currentSlot = $this->resolveSlot();
-        $slot = ($date !== null || $shift !== null) ? $this->resolveSlot($date, $shift) : $currentSlot;
+        $slot = $slotId !== null
+            ? ProductionSlot::find($slotId)
+            : (($date !== null || $shift !== null) ? $this->resolveSlot($date, $shift) : $currentSlot);
 
         if (! $slot) {
             return [
@@ -33,6 +35,7 @@ class BuildProductionMonitoringAction
                 'current_order' => null,
                 'active_stop' => null,
                 'events' => [],
+                'started_slots' => $this->startedSlots($currentSlot),
             ];
         }
 
@@ -54,6 +57,7 @@ class BuildProductionMonitoringAction
 
         $batches = ProductionBatch::query()
             ->where('production_slot_id', $slot->id)
+            ->whereNotNull('started_at')
             ->with([
                 'scraps.product',
                 'invoiceItem.bundle',
@@ -98,7 +102,35 @@ class BuildProductionMonitoringAction
                 'affected_batches_count' => $activeStop->batches_count,
             ] : null,
             'events' => $this->events($batches, $stops),
+            'started_slots' => $this->startedSlots($currentSlot),
         ];
+    }
+
+    /**
+     * Slots that currently have started batches, for the shift switcher.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function startedSlots(?ProductionSlot $currentSlot): array
+    {
+        return ProductionSlot::query()
+            ->whereHas('batches', fn ($query) => $query->whereNotNull('started_at'))
+            ->withCount([
+                'batches as started_batches_count' => fn ($query) => $query->whereNotNull('started_at'),
+            ])
+            ->orderByDesc('date')
+            ->orderByDesc('shift')
+            ->get()
+            ->map(fn (ProductionSlot $slot) => [
+                'id' => $slot->id,
+                'date' => JalaliDate::toJalaliDate($slot->date),
+                'shift' => $slot->shift?->value,
+                'shift_label' => $slot->shift?->label(),
+                'batches_count' => (int) $slot->started_batches_count,
+                'is_current' => $currentSlot !== null && $slot->id === $currentSlot->id,
+            ])
+            ->values()
+            ->all();
     }
 
     protected function resolveSlot(?Carbon $date = null, ?int $shift = null): ?ProductionSlot
@@ -254,12 +286,12 @@ class BuildProductionMonitoringAction
     protected function currentOrder(Collection $batches, ProductionSlot $slot): ?array
     {
         $current = $batches
-            ->filter(fn (ProductionBatch $batch) => $batch->status === ProductionBatchStatus::Assembling)
+            ->filter(fn (ProductionBatch $batch) => $batch->status === ProductionBatchStatus::Started)
             ->sortByDesc(fn (ProductionBatch $batch) => $batch->started_at?->getTimestamp() ?? $batch->id)
             ->first();
 
         $current ??= $batches->first(
-            fn (ProductionBatch $batch) => $batch->status === ProductionBatchStatus::WaitingForAssemble
+            fn (ProductionBatch $batch) => $batch->status === ProductionBatchStatus::WaitingForStart
         );
 
         return $current ? $this->batchPayload($current, $slot) : null;
@@ -313,7 +345,7 @@ class BuildProductionMonitoringAction
             'status_label' => $batch->status?->label(),
             'display_status' => $display['value'],
             'display_status_label' => $display['label'],
-            'is_current' => $batch->status === ProductionBatchStatus::Assembling,
+            'is_current' => $batch->status === ProductionBatchStatus::Started,
             'target_quantity' => $quantity,
             'assembled_quantity' => $assembled,
             'healthy_quantity' => $healthy,
@@ -342,10 +374,10 @@ class BuildProductionMonitoringAction
         }
 
         return match ($batch->status) {
-            ProductionBatchStatus::Assembling => ['value' => 'assembling', 'label' => 'در حال اسمبل'],
-            ProductionBatchStatus::WaitingForAssemble => ['value' => 'queued', 'label' => 'بعدی در صف'],
+            ProductionBatchStatus::Started => ['value' => 'started', 'label' => 'شروع شده'],
+            ProductionBatchStatus::WaitingForStart => ['value' => 'queued', 'label' => 'بعدی در صف'],
             ProductionBatchStatus::WaitingForProductionLine => ['value' => 'queued', 'label' => 'در انتظار خط تولید'],
-            ProductionBatchStatus::WaitingForBomCheck => ['value' => 'queued', 'label' => 'در انتظار تأیید BOM'],
+            ProductionBatchStatus::WaitingForWarehouseReceipt => ['value' => 'queued', 'label' => 'در انتظار دریافت انبار'],
             ProductionBatchStatus::Paused => ['value' => 'paused', 'label' => 'متوقف موقت'],
             ProductionBatchStatus::Stopped => ['value' => 'stopped', 'label' => 'متوقف شده'],
             ProductionBatchStatus::Cancelled => ['value' => 'cancelled', 'label' => 'لغو شده'],

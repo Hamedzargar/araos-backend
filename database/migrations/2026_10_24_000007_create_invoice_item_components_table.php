@@ -38,8 +38,6 @@ return new class extends Migration
             $table->boolean('is_cloud')->default(false);
 
             // Design flags.
-            $table->boolean('design_sync_needed')->default(false);
-            $table->boolean('design_review_needed')->default(false);
             $table->boolean('supplier_design_approved')->nullable();
             $table->boolean('supplier_approved')->default(false);
 

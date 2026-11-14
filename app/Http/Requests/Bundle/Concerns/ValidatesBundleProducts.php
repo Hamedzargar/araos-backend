@@ -60,15 +60,9 @@ trait ValidatesBundleProducts
      */
     protected function validateBomTree(Validator $validator, array $bom, ?string $bundleType): void
     {
-        $hasMandatory = false;
-
-        $walk = function (array $nodes, string $path) use (&$walk, &$hasMandatory, $validator, $bundleType) {
+        $walk = function (array $nodes, string $path) use (&$walk, $validator, $bundleType) {
             foreach ($nodes as $index => $node) {
                 $nodePath = "{$path}.{$index}";
-
-                if (($node['check_mode'] ?? null) === 'mandatory') {
-                    $hasMandatory = true;
-                }
 
                 $changeType = $node['change_type'] ?? null;
 
@@ -97,10 +91,6 @@ trait ValidatesBundleProducts
         };
 
         $walk($bom, 'bom');
-
-        if (! $hasMandatory) {
-            $validator->errors()->add('bom', 'At least one BOM item must have check_mode = mandatory.');
-        }
     }
 
     /**

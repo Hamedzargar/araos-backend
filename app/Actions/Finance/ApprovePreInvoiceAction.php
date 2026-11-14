@@ -28,10 +28,10 @@ class ApprovePreInvoiceAction
             ]);
         }
 
-        $total = (float) $invoice->total;
+        $base = $invoice->conversionBaseAmount();
         $threshold = (float) config('pricing.invoice_conversion_threshold', 0.70);
 
-        if ($total <= 0 || ($invoice->conversionPaidAmount() / $total) < $threshold) {
+        if ($base <= 0 || ($invoice->conversionPaidAmount() / $base) < $threshold) {
             throw ValidationException::withMessages([
                 'invoice' => 'مبلغ پرداخت‌شده به حد نصاب نرسیده است.',
             ]);

@@ -26,11 +26,13 @@ paid share reaches the conversion threshold, the pre-invoice becomes an
   - `credit` → request → finance approve → consume (creates a `paid` payment).
 - Conversion requires **both**:
   1. `customer_approved = true`, and
-  2. `conversionPaidAmount / total >= config('pricing.invoice_conversion_threshold')`
+  2. `conversionPaidAmount / conversionBaseAmount >= config('pricing.invoice_conversion_threshold')`
      (default `0.70`).
-- `conversionPaidAmount` = paid non-credit payments + consumed/paid credits
-  (`consumed`, `paid`). An `approved` but not-yet-consumed credit does **not**
-  count.
+- `conversionBaseAmount` = `total - couponDiscountAmount`. Coupons are a discount,
+  so they reduce the base and are **not** counted as paid.
+- `conversionPaidAmount` = paid non-credit, non-coupon payments + consumed/paid
+  credits (`consumed`, `paid`). An `approved` but not-yet-consumed credit does
+  **not** count.
 - On conversion to `finance_approved`:
   - production is scheduled (capacity + supply orders),
   - design projects are created,
@@ -52,6 +54,8 @@ The response includes a sale-side `tracking` block:
   "customer_approved": false,
   "paid_amount": 0,
   "credited_amount": 0,
+  "coupon_discount_amount": 0,
+  "conversion_base_amount": 0,
   "conversion_paid_amount": 0,
   "paid_percent": 0,
   "threshold_percent": 70,
@@ -61,8 +65,10 @@ The response includes a sale-side `tracking` block:
 
 - `paid_amount` = Σ `paid` payments.
 - `credited_amount` = Σ consumed/paid credits.
-- `conversion_paid_amount` = paid non-credit payments + consumed/paid credits.
-- `paid_percent` = `conversion_paid_amount / total × 100`.
+- `coupon_discount_amount` = paid coupon payments (excluded from conversion).
+- `conversion_base_amount` = `total - coupon_discount_amount`.
+- `conversion_paid_amount` = paid non-credit, non-coupon payments + consumed/paid credits.
+- `paid_percent` = `conversion_paid_amount / conversion_base_amount x 100`.
 - `threshold_percent` = conversion threshold (default `70`).
 - `finance_approved` = the invoice has passed the pre-invoice phase.
 
@@ -245,8 +251,8 @@ consumed, if:
 ```
 status = pre_invoice
 customer_approved = true
-total > 0
-conversionPaidAmount / total >= invoice_conversion_threshold (0.70)
+conversionBaseAmount > 0
+conversionPaidAmount / conversionBaseAmount >= invoice_conversion_threshold (0.70)
 ```
 
 On conversion (`finance_approved`):
@@ -295,12 +301,14 @@ delivery.
 
 ```
 total                  = items_subtotal + vip_amount + sale_method_amount + tax_amount
+coupon_discount_amount = Σ paid coupon payments
+conversion_base_amount = total - coupon_discount_amount
 paid_amount            = Σ paid payments
 credited_amount        = Σ consumed/paid credits (consumed | paid)
-conversion_paid_amount = paid non-credit payments + credited_amount
-paid_percent           = conversion_paid_amount / total × 100
-threshold_percent      = invoice_conversion_threshold × 100   (default 70)
-remaining_amount       = total - conversion_paid_amount
+conversion_paid_amount = paid non-credit, non-coupon payments + credited_amount
+paid_percent           = conversion_paid_amount / conversion_base_amount x 100
+threshold_percent      = invoice_conversion_threshold x 100   (default 70)
+remaining_amount       = conversion_base_amount - conversion_paid_amount
 ```
 
 ## Statuses

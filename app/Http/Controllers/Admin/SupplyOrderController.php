@@ -445,7 +445,6 @@ class SupplyOrderController extends Controller
 
         $component->update([
             'supplier_design_approved' => $approved,
-            'design_review_needed' => ! $approved,
             'rejection_reason_id' => $approved ? null : ($data['rejection_reason_id'] ?? null),
             'rejection_notes' => $approved ? null : ($data['notes'] ?? null),
             'rejection_context' => $approved ? null : 'supply_order_design',

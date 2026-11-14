@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\PreInvoice\ConvertPreInvoiceIfEligibleAction;
 use App\Models\Admin;
 use App\Models\Bundle;
 use App\Models\Customer;
@@ -295,5 +296,23 @@ class FinancePreInvoiceTest extends TestCase
             'rejection_reason_title' => 'عدم تایید مالی',
             'rejection_notes' => 'توضیح',
         ]);
+    }
+
+    public function test_coupon_is_excluded_from_conversion_threshold(): void
+    {
+        $invoice = $this->makeInvoice();
+        $invoice->update(['customer_approved' => true]);
+
+        $invoice->payments()->create(['role' => 'settlement', 'method' => 'coupon', 'amount' => 200, 'status' => 'paid', 'source' => 'coupon', 'paid_at' => now()]);
+        $invoice->payments()->create(['role' => 'settlement', 'method' => 'cash', 'amount' => 500, 'status' => 'paid', 'paid_at' => now()]);
+
+        $this->assertSame(800.0, $invoice->conversionBaseAmount());
+        $this->assertSame(500.0, $invoice->conversionPaidAmount());
+        $this->assertNull((new ConvertPreInvoiceIfEligibleAction)->execute($invoice->fresh()));
+
+        $invoice->payments()->create(['role' => 'settlement', 'method' => 'cash', 'amount' => 60, 'status' => 'paid', 'paid_at' => now()]);
+
+        $this->assertSame(560.0, $invoice->fresh()->conversionPaidAmount());
+        $this->assertNotNull((new ConvertPreInvoiceIfEligibleAction)->execute($invoice->fresh()));
     }
 }

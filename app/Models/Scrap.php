@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ProductionScrapItemStatus;
 use App\Enums\ProductionScrapType;
+use App\Enums\ScrapLocation;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
     'issued_quantity',
     'supply_quantity',
     'type',
+    'location',
     'status',
     'reason',
     'created_by',
@@ -32,6 +34,7 @@ class Scrap extends Model
 {
     protected $casts = [
         'type' => ProductionScrapType::class,
+        'location' => ScrapLocation::class,
         'status' => ProductionScrapItemStatus::class,
         'quantity' => 'integer',
         'issued_quantity' => 'integer',

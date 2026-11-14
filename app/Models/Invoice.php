@@ -7,6 +7,7 @@ use App\Enums\CreditStatus;
 use App\Enums\DeliveryMethod;
 use App\Enums\DeliveryMode;
 use App\Enums\InvoiceStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentMode;
 use App\Enums\PaymentStatus;
 use App\Enums\SaleMethod;
@@ -45,6 +46,8 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'sale_method_amount',
     'tax_amount',
     'discount_amount',
+    'qualification_average',
+    'qualification_completed_at',
     'total',
     'advance_amount',
     'remaining_amount',
@@ -72,6 +75,8 @@ class Invoice extends Model
         'sale_method_amount' => 'decimal:2',
         'tax_amount' => 'decimal:2',
         'discount_amount' => 'decimal:2',
+        'qualification_average' => 'decimal:1',
+        'qualification_completed_at' => JalaliDateTime::class,
         'total' => 'decimal:2',
         'advance_amount' => 'decimal:2',
         'remaining_amount' => 'decimal:2',
@@ -139,6 +144,21 @@ class Invoice extends Model
         return $this->hasManyThrough(DesignProject::class, InvoiceItem::class);
     }
 
+    public function productionBatches(): HasManyThrough
+    {
+        return $this->hasManyThrough(ProductionBatch::class, InvoiceItem::class);
+    }
+
+    public function customerDelivery(): HasOne
+    {
+        return $this->hasOne(CustomerDelivery::class);
+    }
+
+    public function qualificationAnswers(): HasMany
+    {
+        return $this->hasMany(InvoiceQualificationAnswer::class);
+    }
+
     public function sla(): BelongsTo
     {
         return $this->belongsTo(Media::class, 'sla_media_id');
@@ -170,11 +190,33 @@ class Invoice extends Model
             ->sum('approved_amount');
     }
 
+    /**
+     * Coupon payments are a discount, not a real payment: they are excluded from
+     * the conversion threshold (both the paid amount and the base).
+     */
+    public function couponDiscountAmount(): float
+    {
+        return (float) $this->payments()
+            ->where('method', PaymentMethod::Coupon->value)
+            ->where('status', PaymentStatus::Paid->value)
+            ->sum('amount');
+    }
+
+    /**
+     * The amount the conversion threshold is measured against: the invoice total
+     * minus coupon discounts. Credits are real payments and stay in the paid side.
+     */
+    public function conversionBaseAmount(): float
+    {
+        return max(0, (float) $this->total - $this->couponDiscountAmount());
+    }
+
     public function conversionPaidAmount(): float
     {
         $paidPayments = (float) $this->payments()
             ->where('status', PaymentStatus::Paid->value)
             ->whereNull('credit_id')
+            ->where('method', '!=', PaymentMethod::Coupon->value)
             ->sum('amount');
 
         return $paidPayments + $this->approvedCreditsAmount();
@@ -182,7 +224,7 @@ class Invoice extends Model
 
     public function remainingPayableAmount(): float
     {
-        return max(0, (float) $this->total - $this->conversionPaidAmount());
+        return max(0, $this->conversionBaseAmount() - $this->conversionPaidAmount());
     }
 
     /**

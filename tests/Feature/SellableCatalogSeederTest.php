@@ -71,12 +71,6 @@ class SellableCatalogSeederTest extends TestCase
             $this->assertNotNull($bundle->assemble_time);
             $this->assertNotNull($bundle->extra_fees);
 
-            $this->assertGreaterThanOrEqual(
-                1,
-                $bundle->bomItems()->where('check_mode', 'mandatory')->count(),
-                "[{$slug}] needs at least one mandatory BOM item."
-            );
-
             foreach ($bundle->bomItems()->with('product.parent')->get() as $item) {
                 $this->assertFalse(
                     $item->product->resolveIsBrandable(),

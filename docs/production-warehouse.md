@@ -233,7 +233,7 @@ All under `/admin`, `auth:admin-api`, gated by `production.*` permissions.
 | GET | `/admin/production-batches` | list |
 | GET | `/admin/production-batches/{productionBatch}` | show |
 | POST | `/admin/production-batches/{productionBatch}/line` | assign production line |
-| POST | `/admin/production-batches/{productionBatch}/stop` | legacy batch stop |
+| POST | `/admin/production-batches/{productionBatch}/start` | start the batch |
 | POST | `/admin/production-batches/{productionBatch}/split` | split done vs remainder |
 | POST | `/admin/production-batches/{productionBatch}/scrap` | report missing/scrap |
 | POST | `/admin/production-batches/{productionBatch}/scraps` | bulk scrap → warehouse request |
@@ -245,8 +245,6 @@ All under `/admin`, `auth:admin-api`, gated by `production.*` permissions.
 | POST | `/admin/production/stop` | total production stop |
 | POST | `/admin/production-stops/{stop}/resume` | resume total production stop |
 | GET | `/admin/production/finalized-batches` | finalized batches report |
-| GET | `/admin/production/barcode-report` | barcode archive report |
-| GET | `/admin/production/barcode-report/pdf` | barcode report PDF |
 | GET | `/admin/production-scrap-requests` | warehouse scrap queue |
 | GET | `/admin/production-scrap-requests/{request}` | scrap request detail |
 | POST | `/admin/production-scrap-requests/{request}/resolve` | issue stock / create supply orders / replacement batch |
@@ -442,7 +440,7 @@ Base `/admin/production-batches` · `auth:admin-api` · `production.batches.view
   "quantity": 50, "total_quantity": 50, "capacity_minutes": 1500,
   "source": "auto", "source_label": "سیستمی",
   "is_extra": false, "is_delayed": false,
-  "status": "waiting_for_bom_check", "status_label": "در انتظار تایید اقلام BOM",
+  "status": "waiting_for_warehouse_receipt", "status_label": "در انتظار دریافت اقلام از انبار",
   "production_line": null, "production_line_label": null,
   "items": [ { "id": 7, "product_id": 12, "product": { "id": 12, "name": "..." },
               "required_quantity": 100, "per_product_quantity": 2, "issued_quantity": 0 } ],
@@ -476,7 +474,7 @@ Base `/admin/production-batches` · `auth:admin-api` · `production.batches.view
 | `items[].per_product_quantity` | per-single-bundle quantity = `required_quantity ÷ quantity` |
 | `is_extra` | `source = manual` (admin-created) |
 | `is_delayed` | a supply order feeding the batch's items has announced a delay |
-| `status` | `waiting_for_bom_check` → `waiting_for_production_line` → `waiting_for_assemble` → `assembling` → `completed` (+ `stopped`/`cancelled`) |
+| `status` | `waiting_for_warehouse_receipt` → `waiting_for_production_line` → `waiting_for_start` → `started` → `completed` (+ `stopped`/`cancelled`) |
 | `units[]` | `id`, `production_batch_id`, `assemble_barcode`, `status`, `status_label`, `assembled_at`, `scrap_reason` |
 
 Actions (`production.batches.manage`): `POST .../{batch}/line`, `.../{batch}/stop`,
@@ -486,7 +484,7 @@ Actions (`production.batches.manage`): `POST .../{batch}/line`, `.../{batch}/sto
 (permission `production.batches.view`) returns an **A4 portrait PDF** with one
 **linear-barcode card per package (unit)** — bundle name, invoice id, customer
 name, a Code128 barcode of the unit's `assemble_barcode`, and its text. Available
-from `waiting_for_assemble` onward (`409` before that).
+from `waiting_for_start` onward (`409` before that).
 
 ### 14b.1 Batch items approval (تایید اقلام BOM)
 
@@ -499,14 +497,24 @@ the supply-order warehouse approval (§16.11):
 { "items": [ { "product_id": 12, "accepted_quantity": 90, "missing_quantity": 10, "damaged_quantity": 0, "reason": "..." } ] }
 ```
 
-- Missing / damaged quantities are recorded as `scraps` (source `production_batch`).
-- The **affected units** (`ceil(qty ÷ per_unit_bom_qty)`) are marked `scrap` and
-  **split into a new manual batch** (the original keeps the remaining units).
-- Moves the batch from `waiting_for_bom_check` to `waiting_for_production_line`.
+- Missing / damaged quantities are recorded as `scraps` with
+  `location = warehouse_receipt`.
+- A `production_scrap_request` is created; the affected units are marked `scrap`.
+- The replacement batch is created when the warehouse resolves the scrap request
+  (no auto-split).
+- Moves the batch from `waiting_for_warehouse_receipt` to `waiting_for_production_line`.
+
+### 14b.2 Start
+
+`POST /admin/production-batches/{batch}/start`
+
+- Requires `waiting_for_start`.
+- Sets `started` + `started_at`.
+- Only started batches appear in monitoring.
 
 ### 14c. Live monitoring — API contract
 
-`GET /admin/production/monitoring?date&shift&production_line`
+`GET /admin/production/monitoring?date&shift&production_line&slot_id`
 · `auth:admin-api` · permission `production.batches.view`.
 
 | Query | Notes |
@@ -514,9 +522,17 @@ the supply-order warehouse approval (§16.11):
 | `date` | Jalali `Y/m/d` (optional). Defaults to today. |
 | `shift` | `1` \| `2` \| `3` (optional). Defaults to the current Tehran shift when `date` is today, otherwise shift 1. |
 | `production_line` | `1..6` (optional). When sent, only that line is returned. |
+| `slot_id` | select a specific slot directly (used by the shift switcher). |
 
-When the requested slot does not exist the endpoint still returns `200` with
-`shift = null`, `summary = null`, `current_order = null`, and empty `lines`.
+Only batches with `started_at` are included.
+
+Default is the current slot based on the current Tehran time. `started_slots[]`
+lists slots that currently have started batches (`id`, `date`, `shift`,
+`shift_label`, `batches_count`, `is_current`).
+
+When the selected slot does not exist it still returns `200` with
+`shift = null`, `summary = null`, `current_order = null`, empty `lines`, and
+`started_slots[]`.
 
 ```json
 {
@@ -538,10 +554,10 @@ When the requested slot does not exist the endpoint still returns `200` with
     {
       "production_line": 1, "production_line_label": "لاین ۱",
       "batches_count": 3, "is_active": true,
-      "batches": [ { "id": 4, "production_number": 4, "display_status": "assembling", "display_status_label": "در حال اسمبل", "is_current": true, "target_quantity": 25, "assembled_quantity": 17, "healthy_quantity": 12, "remaining_quantity": 13, "progress_percent": 48, "estimated_work_minutes": 750, "estimated_duration_minutes": 94, "elapsed_seconds": 1632, "started_at": "1405/08/23 10:15", "completed_at": null, "stopped_at": null } ]
+      "batches": [ { "id": 4, "production_number": 4, "display_status": "started", "display_status_label": "شروع شده", "is_current": true, "target_quantity": 25, "assembled_quantity": 17, "healthy_quantity": 12, "remaining_quantity": 13, "progress_percent": 48, "estimated_work_minutes": 750, "estimated_duration_minutes": 94, "elapsed_seconds": 1632, "started_at": "1405/08/23 10:15", "completed_at": null, "stopped_at": null } ]
     }
   ],
-  "current_order": { "id": 4, "production_line": 1, "display_status": "assembling", "target_quantity": 25, "healthy_quantity": 12, "remaining_quantity": 13, "progress_percent": 48, "estimated_duration_minutes": 94, "elapsed_seconds": 1632 },
+  "current_order": { "id": 4, "production_line": 1, "display_status": "started", "target_quantity": 25, "healthy_quantity": 12, "remaining_quantity": 13, "progress_percent": 48, "estimated_duration_minutes": 94, "elapsed_seconds": 1632 },
   "events": [
     { "id": "stop-4", "type": "stop", "type_label": "توقف ثبت شد", "reason": "خرابی ابزار/تجهیزات", "batch_id": 4, "production_line": 1, "occurred_at": "1405/08/23 11:20" },
     { "id": "scrap-9", "type": "scrap_request", "type_label": "درخواست ضایعات", "quantity": 5, "product": { "id": 12, "name": "..." }, "batch_id": 4, "production_line": 1, "occurred_at": "1405/08/23 11:05" }
@@ -616,7 +632,7 @@ Response:
   },
   "already_scanned": false,
   "qc": { "target": 20, "scanned": 5, "remaining": 15, "progress_percent": 25, "is_complete": false },
-  "batch": { "id": 4, "status": "assembling", "status_label": "در حال اسمبل", "completed_at": null }
+  "batch": { "id": 4, "status": "started", "status_label": "شروع شده", "completed_at": null }
 }
 ```
 
@@ -717,8 +733,8 @@ shortage, quality issue, manpower shortage, other).
 ```
 
 - Creates a `production_stops` record (`scope = all`, status `active`).
-- Pauses every active batch (`waiting_for_production_line`, `waiting_for_assemble`,
-  `assembling`) by setting batch status `paused`; unit statuses and slot capacity
+- Pauses every active batch (`waiting_for_production_line`, `waiting_for_start`,
+  `started`) by setting batch status `paused`; unit statuses and slot capacity
   remain unchanged.
 - Creates `production_stop_batches` rows with each batch's `previous_status`.
 - Notifies production managers (`ProductionHaltedNotification`), excluding the
@@ -738,15 +754,13 @@ shortage, quality issue, manpower shortage, other).
 - Marks the stop `resumed`, stores `resumed_at` / `resumed_by`, and marks pivot
   rows resumed.
 
-The legacy `POST /admin/production-batches/{batch}/stop` remains available for
-backward compatibility, but the production UI uses the total-scope stop.
-
 ### 14g. Manual batch completion & delivery handoff
 
 `POST /admin/production-batches/{batch}/complete`
 · permission `production.batches.manage`.
 
 - QC scan no longer auto-completes a batch.
+- The batch must be `started`.
 - Completion is allowed only when `qc_passed_units >= batch.quantity`; otherwise
   returns `422` with the remaining unit count.
 - Stores `completed_at`, `completed_by`, and optional `completion_notes`.
@@ -775,30 +789,68 @@ Returns completed batches with:
 - `delivery_status` (`pending` / `delivered`) and delivery actor/time
 - slot, bundle, invoice, customer, and production line
 
-### 14i. Barcode report
+## 14j. Customer delivery
 
-`GET /admin/production/barcode-report?invoice_id|pre_invoice_code&search&scan_status&per_page`
-· permission `production.batches.view`.
+Base `/admin/deliveries` · `auth:admin-api` · permission
+`production.batches.view` (read) / `production.batches.manage` (deliver).
 
-Returns paginated production units and `meta.metrics`:
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/admin/deliveries?status&search&per_page` | delivery list |
+| GET | `/admin/deliveries/{invoice}` | delivery detail |
+| POST | `/admin/deliveries/{invoice}` | deliver the order |
+
+`status` — `pending` (ready for delivery) | `delivered` (completed).
+
+`POST /admin/deliveries/{invoice}`:
+
+```json
+{ "receiver_name": "علی", "notes": "تحویل در محل" }
+```
+
+- Requires the invoice to be `ready_for_delivery`.
+- Requires every batch `completed` and `delivered_to_delivery_at` set.
+- Requires `order_quantity === production_quantity`.
+- Creates a `customer_deliveries` row with `delivered_at = now()`.
+- Moves the invoice to `completed`.
+
+List/detail row:
 
 ```json
 {
-  "total_barcodes": 12450,
-  "produced": 9200,
-  "not_produced": 3250,
-  "scanned": 7470,
-  "scrapped": 0,
-  "stopped": 0,
-  "progress_percent": 60
+  "id": 12,
+  "pre_invoice_code": "12345",
+  "status": "ready_for_delivery",
+  "status_label": "آماده تحویل",
+  "customer": { "id": 4, "legal_name": "شرکت نمونه" },
+  "order_quantity": 100,
+  "production_quantity": 100,
+  "batches_count": 2,
+  "completed_batches_count": 2,
+  "delivered_to_delivery_count": 2,
+  "can_deliver": true,
+  "blocked_reason": null,
+  "delivery": null,
+  "qualification_average": null,
+  "qualification_completed_at": null,
+  "created_at": "1405/08/20 10:00"
 }
 ```
 
-Each row carries barcode, product/bundle, invoice, scan status, `qc_passed_at`,
-and operator (`qc_passed_by`, otherwise `assembled_by`).
+### Order qualification
 
-`GET /admin/production/barcode-report/pdf?invoice_id|pre_invoice_code`
-returns the same report as an A4 PDF (the only report export implemented).
+`GET /admin/deliveries/{invoice}/qualification`
+`POST /admin/deliveries/{invoice}/qualification`
+
+```json
+{ "answers": [ { "question_id": 1, "answer_text": "...", "score": 8 } ] }
+```
+
+- Only delivered orders can be evaluated.
+- Questions are the active CRM qualification questions.
+- Scores are `1..10`; `answer_text` is required.
+- When every active question is answered, `qualification_average` is stored on
+  the invoice with one decimal and `qualification_completed_at` is set.
 
 ## 15. Warehouses — API contract
 
@@ -1026,8 +1078,7 @@ The **list row** also carries `products` (distinct product names) and `total_qua
 `legal_name`, `national_id`, `account_holder`, `account_number`, `card_number`, `sheba_number`.
 
 ### 16.5 Supplier approval (two steps)
-Each component is approved by the supplier in up to two steps. Only lines with
-`design_sync_needed = true` go through step 1.
+Each component is approved by the supplier in up to two steps. Components that require design sync (branding, custom print, cloud, or mandatory) go through step 1.
 
 `POST /admin/supply-orders/{supplyOrder}/components/{component}/design-approve`
 (step 1 — design files)
@@ -1037,8 +1088,7 @@ Each component is approved by the supplier in up to two steps. Only lines with
 ```
 
 - `approved = true` → `supplier_design_approved = true`.
-- `approved = false` → `supplier_design_approved = false`, **`design_review_needed = true`**
-  (the row goes back to the design team), and the latest rejection is stored with
+- `approved = false` → `supplier_design_approved = false` (the row goes back to the design team), and the latest rejection is stored with
   `rejection_context = "supply_order_design"`.
 
 `POST /admin/supply-orders/{supplyOrder}/components/{component}/approve`
@@ -1075,7 +1125,7 @@ published:
 
 | Sub-step | Source |
 |---|---|
-| تایید فایل‌های چاپ (conditional) | components with `design_sync_needed = true` → `.../components/{c}/design-approve` (§16.5) |
+| تایید فایل‌های چاپ (conditional) | components that require design sync → `.../components/{c}/design-approve` (§16.5) |
 | امکان خرید | `.../components/{c}/approve` (§16.5) |
 | تسویه و اعتبار | `PUT /admin/supply-orders/{order}` (§16.7) |
 | review / publish | `POST /admin/supply-orders/{order}/stages/buying` `{ "status": "done" }` |
@@ -1318,8 +1368,10 @@ A rejected/missing part **releases the supplier capacity**.
 
 `scraps` (polymorphic on `source`): `source_type`/`source_id`
 (`production_batch` | `supply_order`), `product_id`, `unit_id`, `quantity`,
-`type` (`missing`|`scrap`), `reason`, `created_by` — so every missing/scrap says
-whether it came from production or the warehouse.
+`type` (`missing`|`scrap`), `location`
+(`warehouse_delivery`|`warehouse_receipt`|`production_line`), `reason`,
+`created_by` - so every missing/scrap says whether it came from production or
+the warehouse and where it was detected.
 
 ```json
 "scraps": [
@@ -1336,6 +1388,7 @@ whether it came from production or the warehouse.
 
 - Auto (system) batches: `auto_ceiling = total − critical` (≤ 70%).
 - Manual (admin) batches: `manual_ceiling = total_capacity` (the **whole slot**).
+
 
 
 

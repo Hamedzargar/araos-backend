@@ -79,8 +79,7 @@ class CreateDesignSnapshotAction
             return 'custom_design';
         }
 
-        if ($component->design_control_status === DesignControlStatus::Substituted
-            || $component->is_cloud) {
+        if ($component->is_cloud || $component->check_mode === 'mandatory') {
             return 'needs_file';
         }
 

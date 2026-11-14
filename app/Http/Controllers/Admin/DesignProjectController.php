@@ -87,9 +87,8 @@ class DesignProjectController extends Controller
             'substitution_reason' => $data['substitution_reason'] ?? $item->substitution_reason,
             'notes' => $data['notes'] ?? $item->notes,
             'approved_at' => $approved ? ($item->approved_at ?? now()) : null,
-            // Design review clears the supplier-facing review flag and any prior
-            // supplier rejection, so the supplier re-reviews the updated row.
-            'design_review_needed' => $approved ? false : $item->design_review_needed,
+            // Design review clears any prior supplier rejection so the supplier
+            // re-reviews the updated row.
             'rejection_reason_id' => $approved ? null : $item->rejection_reason_id,
             'rejection_notes' => $approved ? null : $item->rejection_notes,
             'rejection_context' => $approved ? null : $item->rejection_context,
@@ -119,7 +118,6 @@ class DesignProjectController extends Controller
             foreach ($project->componentsForPart($part) as $component) {
                 $component->update([
                     'approved_at' => $component->approved_at ?? now(),
-                    'design_review_needed' => false,
                     'rejection_reason_id' => null,
                     'rejection_notes' => null,
                     'rejection_context' => null,

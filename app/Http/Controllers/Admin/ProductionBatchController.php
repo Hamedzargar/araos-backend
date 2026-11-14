@@ -8,8 +8,7 @@ use App\Actions\Production\CompleteProductionBatchAction;
 use App\Actions\Production\RecordQcScanAction;
 use App\Actions\Production\ReportProductionScrapsAction;
 use App\Actions\Production\SendProductionBatchToDeliveryAction;
-use App\Actions\Production\StopProductionBatchAction;
-use App\Actions\Production\SyncProductionBatchStatusAction;
+use App\Actions\Production\StartProductionBatchAction;
 use App\Enums\ProductionBatchSource;
 use App\Enums\ProductionBatchStatus;
 use App\Enums\ProductionUnitStatus;
@@ -21,7 +20,6 @@ use App\Http\Requests\Production\ReportProductionScrapRequest;
 use App\Http\Requests\Production\ReportProductionScrapsRequest;
 use App\Http\Requests\Production\ScanProductionUnitRequest;
 use App\Http\Requests\Production\SplitProductionBatchRequest;
-use App\Http\Requests\Production\StopProductionBatchRequest;
 use App\Http\Requests\Production\UpdateProductionUnitRequest;
 use App\Http\Resources\ProductionBatchResource;
 use App\Http\Resources\ProductionScrapRequestResource;
@@ -90,15 +88,15 @@ class ProductionBatchController extends Controller
 
     /**
      * A4 portrait PDF with one linear-barcode card per package (unit). Available
-     * from `waiting_for_assemble` onward.
+     * from `waiting_for_start` onward.
      */
     public function barcodes(ProductionBatch $productionBatch): Response
     {
         abort_unless(in_array($productionBatch->status, [
-            ProductionBatchStatus::WaitingForAssemble,
-            ProductionBatchStatus::Assembling,
+            ProductionBatchStatus::WaitingForStart,
+            ProductionBatchStatus::Started,
             ProductionBatchStatus::Completed,
-        ], true), 409, 'بارکدها فقط از مرحله «در انتظار اسمبل» قابل چاپ هستند.');
+        ], true), 409, 'بارکدها فقط پس از تخصیص خط تولید قابل چاپ هستند.');
 
         $pdf = (new ProductionBarcodePdf)->cards($productionBatch);
 
@@ -112,25 +110,21 @@ class ProductionBatchController extends Controller
     {
         $productionBatch->update([
             'production_line' => $request->validated()['production_line'],
-            'status' => ProductionBatchStatus::WaitingForAssemble->value,
+            'status' => ProductionBatchStatus::WaitingForStart->value,
         ]);
 
         return ApiResponse::success(['batch' => new ProductionBatchResource($productionBatch)]);
     }
 
-    /**
-     * Stop a batch: release its capacity and stop its not-yet-assembled units.
-     */
-    public function stop(StopProductionBatchRequest $request, ProductionBatch $productionBatch): JsonResponse
+    public function start(ProductionBatch $productionBatch): JsonResponse
     {
-        $batch = (new StopProductionBatchAction)->execute(
+        $batch = (new StartProductionBatchAction)->execute(
             $productionBatch,
-            $request->validated(),
             auth('admin-api')->id(),
         );
 
         return ApiResponse::success([
-            'batch' => new ProductionBatchResource($batch->load(['slot', 'units', 'stopper', 'referredTo'])),
+            'batch' => new ProductionBatchResource($batch->load(['slot', 'items.product.parent', 'units'])),
         ]);
     }
 
@@ -266,9 +260,9 @@ class ProductionBatchController extends Controller
         $qcPassedAt = $productionUnit->qc_passed_at;
         $qcPassedBy = $productionUnit->qc_passed_by;
 
-        if ($batch->status === ProductionBatchStatus::Paused) {
+        if ($batch->status !== ProductionBatchStatus::Started) {
             throw ValidationException::withMessages([
-                'status' => 'تولید متوقف است و تغییر وضعیت واحد امکان‌پذیر نیست.',
+                'status' => 'ابتدا باید بچ شروع شود.',
             ]);
         }
 
@@ -290,8 +284,6 @@ class ProductionBatchController extends Controller
             'qc_passed_at' => $qcPassedAt,
             'qc_passed_by' => $qcPassedBy,
         ]);
-
-        (new SyncProductionBatchStatusAction)->execute($productionUnit);
 
         $this->syncInvoiceStage($productionUnit->batch->load('invoiceItem'));
 

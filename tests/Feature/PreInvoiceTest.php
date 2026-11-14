@@ -272,7 +272,7 @@ class PreInvoiceTest extends TestCase
         $itemId = $response->json('data.invoice.items.0.id');
 
         $this->assertDatabaseHas('invoice_item_components', ['invoice_item_id' => $itemId, 'product_id' => $b->id, 'is_bom' => true, 'design_control_status' => 'substituted']);
-        $this->assertDatabaseHas('invoice_item_components', ['invoice_item_id' => $itemId, 'product_id' => $designItem->product_id, 'is_custom_print' => true, 'design_review_needed' => true]);
+        $this->assertDatabaseHas('invoice_item_components', ['invoice_item_id' => $itemId, 'product_id' => $designItem->product_id, 'is_custom_print' => true]);
         $this->assertDatabaseHas('invoice_item_components', ['invoice_item_id' => $itemId, 'product_id' => $branding->product_id, 'is_branding' => true]);
     }
 
@@ -1406,7 +1406,7 @@ class PreInvoiceTest extends TestCase
             ->firstOrFail();
 
         $this->assertTrue((bool) $component->is_cloud);
-        $this->assertTrue((bool) $component->design_sync_needed);
+        $this->assertTrue($component->requiresDesignSync());
         $this->assertNotEmpty($component->snapshots['files'] ?? []);
     }
 }

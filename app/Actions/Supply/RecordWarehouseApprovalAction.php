@@ -6,6 +6,7 @@ use App\Actions\Production\DeliverSupplyOrderAction;
 use App\Actions\Production\ResolveProductionScrapRequestAction;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
+use App\Enums\ScrapLocation;
 use App\Enums\SupplyOrderWarehouseStatus;
 use App\Enums\WarehouseStockMovementType;
 use App\Models\Scrap;
@@ -77,6 +78,7 @@ class RecordWarehouseApprovalAction
                             'product_id' => $component->product_id,
                             'quantity' => $qty,
                             'type' => $type,
+                            'location' => ScrapLocation::WarehouseReceipt->value,
                             'reason' => $data['notes'] ?? null,
                             'created_by' => $adminId,
                         ]);

@@ -192,7 +192,7 @@ class ScheduleProductionAction
                 'quantity' => $batchQuantity,
                 'capacity_minutes' => $capacity,
                 'source' => ProductionBatchSource::Auto->value,
-                'status' => ProductionBatchStatus::WaitingForBomCheck->value,
+                'status' => ProductionBatchStatus::WaitingForWarehouseReceipt->value,
             ]);
 
             foreach ($materials as $material) {

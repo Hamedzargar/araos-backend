@@ -52,8 +52,8 @@ class InvoiceItemComponentResource extends JsonResource
             'kinds' => $this->kinds(),
 
             // Design flags
-            'design_sync_needed' => $this->design_sync_needed,
-            'design_review_needed' => $this->design_review_needed,
+            'design_sync_needed' => $this->requiresDesignSync(),
+            'design_review_needed' => $this->designReviewNeeded(),
             'first_touch' => $this->firstTouch(),
             'supplier_design_approved' => $this->supplier_design_approved,
             'supplier_approved' => $this->supplier_approved,

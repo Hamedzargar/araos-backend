@@ -16,6 +16,7 @@ return new class extends Migration
             $table->foreignId('unit_id')->nullable()->constrained('production_units')->nullOnDelete();
             $table->unsignedInteger('quantity');
             $table->string('type'); // missing | scrap
+            $table->string('location')->nullable(); // warehouse_delivery | warehouse_receipt | production_line
             $table->text('reason')->nullable();
             $table->foreignId('created_by')->nullable()->constrained('admins')->nullOnDelete();
             $table->timestamps();

@@ -424,6 +424,8 @@ sale-side `tracking` block:
   "sla_uploaded": true,
   "customer_approved": true,
   "paid_amount": 50000000,
+  "coupon_discount_amount": 0,
+  "conversion_base_amount": 50000000,
   "paid_percent": 60,
   "threshold_percent": 70,
   "finance_approved": false
@@ -431,7 +433,7 @@ sale-side `tracking` block:
 ```
 
 - `sla_uploaded` = an SLA file is attached; `customer_approved` = the flag is set.
-- `paid_amount` / `paid_percent` = Σ paid payments and its share of `total`.
+- `paid_amount` / `paid_percent` = total paid payments and its share of `conversion_base_amount` (total - coupons).
 - `threshold_percent` = the conversion threshold (default 70).
 - `finance_approved` = the invoice has passed the pre-invoice phase (`is_invoice`).
 
@@ -660,15 +662,17 @@ Returns the standard pre-invoice shape (§10) **plus** the finance extras:
 |---|---|
 | `order_name` | joined bundle names of the items (e.g. «پک یلدا، پک نوروز») |
 | `customer_approved` | boolean flag — customer approval (set by the sales SLA upload) |
-| `paid_amount` | Σ the invoice's `paid` payments |
-| `paid_percent` | `paid_amount / total × 100` (0–100) |
-| `remaining_amount` | `total − paid_amount` (the actual unpaid balance) |
+| `paid_amount` | total of the invoice's `paid` payments |
+| `coupon_discount_amount` | total paid coupon payments (excluded from conversion) |
+| `conversion_base_amount` | `total - coupon_discount_amount` |
+| `paid_percent` | `conversion_paid_amount / conversion_base_amount x 100` (0-100) |
+| `remaining_amount` | `conversion_base_amount - conversion_paid_amount` (the actual unpaid balance) |
 | `invoice_threshold_percent` | the conversion threshold (0–100, default 70) |
 | `current_payment` | amount of the pending payment awaiting approval, else `null` |
 | `payments[].receipt_url` | URL of the payment's receipt file, else `null` |
 | `payments[].rejection_reason_id` / `rejection_reason_title` / `rejection_notes` | rejection details (set on reject) |
 
-> `remaining_amount` here is **total − paid** (the finance meaning). The sales
+> `remaining_amount` here is **conversion_base_amount - conversion_paid_amount** (the finance meaning). The sales
 > show/create endpoints keep their own `remaining_amount`, which is `0` because
 > payments are added after creation.
 

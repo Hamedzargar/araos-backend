@@ -52,20 +52,23 @@ Each part has a `first_touch`: `design` or `supply`.
 
 | Part | Source | `first_touch` |
 |---|---|---|
-| `needs_file` | mandatory alternative (`substituted`) + product files (`is_cloud`) | `design` for substituted or supply-rejected; `supply` for a product file |
-| `custom_design` | components with `is_custom_print` | `design` |
+| `needs_file` | product files (`is_cloud`) + `check_mode = mandatory` | `supply` for cloud; `design` for mandatory when any alternative is used, else `supply` |
+| `custom_design` | components with `is_custom_print` (not branding) | `design` |
 | `branding` | components with `is_branding` | `design` |
 | `brief` | the invoice item's final brief (file + description) | `design` |
 
-- `needs_file` replaces the old `mandatory` part. It contains mandatory
-  alternatives, product-file items, and any file rejected by supply.
+- `needs_file` contains product-file items (`is_cloud`) and mandatory items
+  (`check_mode = mandatory`), excluding branding/custom-print rows.
 - A product with files (`is_cloud`) uses the product's **resolved**
-  `product-files` (parent variation counts).
+  `product-files` (parent variation counts). An alternative uses the alternative
+  product's files.
 - `first_touch = design`: design must update/approve the snapshot before supply
   can approve. On supply rejection → back to design (new version).
 - `first_touch = supply`: supply reviews the existing file first. On rejection →
-  `design_review_needed = true`, design uploads a new version, then supply
+  `supplier_design_approved = false`, design uploads a new version, then supply
   re-approves.
+- Mandatory is order-scoped: if **any** alternative is used in the order, every
+  mandatory item becomes design-first; otherwise it is supply-first (like cloud).
 - If the supplier rejects a file, the `needs_file` part re-opens
   (`supplier_rejected`, action `review`).
 - Parts with no matching rows are **not applicable** (`status = not_applicable`,
@@ -101,13 +104,14 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 { "approved": true, "rejection_reason_id": null, "notes": null }
 ```
 
-- `first_touch = design` (substituted / custom design / branding): the design
-  team must approve the snapshot part first.
-- `first_touch = supply` (product file): supply may approve without design
-  approval; on rejection it goes to design for a new version.
+- `first_touch = design` (branding / custom print / mandatory with an alternative
+  in the order): the design team must approve the snapshot part first.
+- `first_touch = supply` (cloud / mandatory without an alternative): supply may
+  approve without design approval; on rejection it goes to design for a new
+  version.
 - `approved = true` → `supplier_design_approved = true`; snapshot part
   `supplier_approved_at`.
-- `approved = false` → `design_review_needed = true`; snapshot part
+- `approved = false` → `supplier_design_approved = false`; snapshot part
   `supplier_rejected_at`; design must upload a new version.
 
 ### 3.2 Feasibility
@@ -118,8 +122,8 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 { "approved": true, "rejection_reason_id": null, "notes": null }
 ```
 
-- Requires the supplier design step (`design-approve`) when
-  `design_sync_needed = true`.
+- Requires the supplier design step (`design-approve`) when the component
+  requires design sync (branding, custom print, cloud, or mandatory).
 - `approved = true` → `supplier_approved = true`.
 
 ### 3.3 Settlement & credit

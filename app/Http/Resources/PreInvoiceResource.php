@@ -94,9 +94,11 @@ class PreInvoiceResource extends JsonResource
                 'customer_approved' => (bool) $this->customer_approved,
                 'paid_amount' => $this->totalPaid(),
                 'credited_amount' => $this->approvedCreditsAmount(),
+                'coupon_discount_amount' => $this->couponDiscountAmount(),
+                'conversion_base_amount' => $this->conversionBaseAmount(),
                 'conversion_paid_amount' => $this->conversionPaidAmount(),
-                'paid_percent' => (float) $this->total > 0
-                    ? round($this->conversionPaidAmount() / (float) $this->total * 100, 2)
+                'paid_percent' => $this->conversionBaseAmount() > 0
+                    ? round($this->conversionPaidAmount() / $this->conversionBaseAmount() * 100, 2)
                     : 0.0,
                 'threshold_percent' => round((float) config('pricing.invoice_conversion_threshold', 0.70) * 100, 2),
                 'finance_approved' => $this->status?->isInvoice() ?? false,

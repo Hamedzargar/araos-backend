@@ -32,8 +32,6 @@ use Spatie\MediaLibrary\InteractsWithMedia;
     'is_branding',
     'is_custom_print',
     'is_cloud',
-    'design_sync_needed',
-    'design_review_needed',
     'supplier_design_approved',
     'supplier_approved',
     'design_control_status',
@@ -64,8 +62,6 @@ class InvoiceItemComponent extends Model implements HasMedia
         'is_branding' => 'boolean',
         'is_custom_print' => 'boolean',
         'is_cloud' => 'boolean',
-        'design_sync_needed' => 'boolean',
-        'design_review_needed' => 'boolean',
         'supplier_design_approved' => 'boolean',
         'supplier_approved' => 'boolean',
         'design_control_status' => DesignControlStatus::class,
@@ -112,24 +108,68 @@ class InvoiceItemComponent extends Model implements HasMedia
     }
 
     /**
+     * True when any component of the same invoice item uses an alternative.
+     * Mandatory file checks are order-scoped: one alternative flips every
+     * mandatory component to design-first.
+     */
+    public function orderHasAlternative(): bool
+    {
+        if ($this->relationLoaded('invoiceItem') && $this->invoiceItem->relationLoaded('components')) {
+            return $this->invoiceItem->components->contains(
+                fn ($component) => $component->design_control_status === DesignControlStatus::Substituted
+            );
+        }
+
+        return $this->invoiceItem()
+            ->whereHas('components', fn ($query) => $query->where(
+                'design_control_status',
+                DesignControlStatus::Substituted->value,
+            ))
+            ->exists();
+    }
+
+    /**
+     * Whether this component participates in the design/supply file flow.
+     * Branding and custom print win over mandatory and cloud.
+     */
+    public function requiresDesignSync(): bool
+    {
+        return $this->is_branding
+            || $this->is_custom_print
+            || $this->is_cloud
+            || $this->check_mode === 'mandatory';
+    }
+
+    /**
      * The first touch point for this component's file: design or supply.
      *
-     * - design: substituted / custom print / branding, or a file rejected by supply.
-     * - supply: a product file that supply can review before design touches it.
+     * - branding / custom print: design.
+     * - mandatory: design when any alternative is used in the order, else supply.
+     * - cloud: supply.
      */
     public function firstTouch(): string
     {
-        if ($this->supplier_design_approved === false || $this->design_review_needed) {
+        if ($this->is_branding || $this->is_custom_print) {
             return 'design';
         }
 
-        if ($this->design_control_status === DesignControlStatus::Substituted
-            || $this->is_custom_print
-            || $this->is_branding) {
-            return 'design';
+        if ($this->check_mode === 'mandatory') {
+            return $this->orderHasAlternative() ? 'design' : 'supply';
         }
 
         return 'supply';
+    }
+
+    /**
+     * Whether design still has to review/reupload this component's file.
+     */
+    public function designReviewNeeded(): bool
+    {
+        if ($this->supplier_design_approved === false) {
+            return true;
+        }
+
+        return $this->firstTouch() === 'design' && $this->approved_at === null;
     }
 
     /**

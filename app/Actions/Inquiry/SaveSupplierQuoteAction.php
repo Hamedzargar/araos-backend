@@ -4,9 +4,11 @@ namespace App\Actions\Inquiry;
 
 use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Enums\InquiryStatus;
+use App\Enums\PriceHistorySource;
 use App\Models\Bundle;
 use App\Models\Inquiry;
 use App\Models\Product;
+use App\Models\ProductPriceHistory;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Support\BundleProductUsage;
@@ -157,6 +159,15 @@ class SaveSupplierQuoteAction
         }
 
         $product->update(['last_price_updated_at' => now()]);
+
+        ProductPriceHistory::create([
+            'product_id' => $product->getKey(),
+            'supplier_id' => $supplier->getKey(),
+            'price' => $offeredPrice,
+            'source' => PriceHistorySource::Systematic->value,
+            'recorded_at' => now(),
+            'created_by' => auth('admin-api')->id(),
+        ]);
 
         $product->connectSupplier($supplier->getKey());
 

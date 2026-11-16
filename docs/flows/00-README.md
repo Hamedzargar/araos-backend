@@ -38,6 +38,7 @@ Canonical, frontend-readable flow documentation for the AraOS API.
 | 22 | Production | `production.batches` | draft |
 | 23 | Customer delivery | `production.customer-delivery` | draft |
 | 24 | Order qualification | `production.order-qualification` | draft |
+| 25 | Price inquiries | `sales.price-inquiries` | draft |
 
 ## Conventions
 

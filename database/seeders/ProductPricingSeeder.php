@@ -91,7 +91,6 @@ class ProductPricingSeeder extends Seeder
             $saleToman = (int) round($quotedPrice * self::SALE_MARKUP);
 
             $inquiry = Inquiry::where('product_id', $variation->getKey())
-                ->where('is_manual', false)
                 ->latest('id')
                 ->first();
 
@@ -109,7 +108,6 @@ class ProductPricingSeeder extends Seeder
             } else {
                 Inquiry::create($attributes + [
                     'product_id' => $variation->getKey(),
-                    'is_manual' => false,
                     'request_code' => Inquiry::generateRequestCode(),
                 ]);
             }

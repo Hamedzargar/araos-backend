@@ -73,7 +73,6 @@ class InquiryProductScopingTest extends TestCase
     {
         $inquiry = Inquiry::create([
             'product_id' => $product->id,
-            'is_manual' => true,
             'request_code' => Inquiry::generateRequestCode(),
             'status' => 'supplier_assignment',
         ]);

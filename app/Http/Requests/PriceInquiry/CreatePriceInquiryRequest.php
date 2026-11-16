@@ -1,10 +1,10 @@
 <?php
 
-namespace App\Http\Requests\Inquiry;
+namespace App\Http\Requests\PriceInquiry;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-class CreateManualInquiryRequest extends FormRequest
+class CreatePriceInquiryRequest extends FormRequest
 {
     public function authorize(): bool
     {
@@ -15,7 +15,8 @@ class CreateManualInquiryRequest extends FormRequest
     {
         return [
             'product_id' => ['required', 'integer', 'exists:products,id'],
-            'notes' => ['nullable', 'string'],
+            'quantity' => ['required', 'integer', 'min:1'],
+            'description' => ['required', 'string', 'max:2000'],
         ];
     }
 }

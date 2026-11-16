@@ -49,6 +49,7 @@ use App\Http\Controllers\Admin\ProductionStopController;
 use App\Http\Controllers\Admin\RejectionReasonController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SaleCreditController;
+use App\Http\Controllers\Admin\SalePriceInquiryController;
 use App\Http\Controllers\Admin\SalePricingController;
 use App\Http\Controllers\Admin\SalesMeetingController;
 use App\Http\Controllers\Admin\ShowroomScheduleController;
@@ -56,6 +57,7 @@ use App\Http\Controllers\Admin\ShowroomSlotController;
 use App\Http\Controllers\Admin\StateController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\SupplierWorkAreaController;
+use App\Http\Controllers\Admin\SupplyPriceInquiryController;
 use App\Http\Controllers\Admin\SupplyOrderController;
 use App\Http\Controllers\Admin\UnitOfMeasureController;
 use App\Http\Controllers\Admin\WarehouseController;
@@ -306,8 +308,6 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:inquiries.view');
         Route::get('{inquiry}', [InquiryController::class, 'show'])
             ->middleware('dept.permission:inquiries.view');
-        Route::post('manual', [InquiryController::class, 'createManual'])
-            ->middleware('dept.permission:inquiries.manual.create');
         Route::post('{inquiry}/suppliers', [InquiryController::class, 'assignSuppliers'])
             ->middleware('dept.permission:inquiries.edit');
         Route::put('{inquiry}/suppliers/{supplier}/pricing', [InquiryController::class, 'savePricing'])
@@ -320,6 +320,32 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:inquiries.edit');
         Route::post('{inquiry}/cancel', [InquiryController::class, 'cancel'])
             ->middleware('dept.permission:inquiries.cancel');
+    });
+
+    // Sale price inquiries (manual, 24h, inform-only)
+    Route::prefix('sales')->group(function () {
+        Route::get('products', [SalePriceInquiryController::class, 'products'])
+            ->middleware('dept.permission:price-inquiries.view');
+        Route::get('products/{product}/price-history', [SalePriceInquiryController::class, 'priceHistory'])
+            ->middleware('dept.permission:price-inquiries.view');
+        Route::get('products/{product}', [SalePriceInquiryController::class, 'product'])
+            ->middleware('dept.permission:price-inquiries.view');
+        Route::post('price-inquiries', [SalePriceInquiryController::class, 'storeRequest'])
+            ->middleware('dept.permission:price-inquiries.request');
+        Route::get('price-inquiries/{priceInquiryRequest}', [SalePriceInquiryController::class, 'showRequest'])
+            ->middleware('dept.permission:price-inquiries.view');
+    });
+
+    // Supply price inquiry queue
+    Route::prefix('supply/price-inquiries')->group(function () {
+        Route::get('/', [SupplyPriceInquiryController::class, 'index'])
+            ->middleware('dept.permission:price-inquiries.view');
+        Route::post('{priceInquiryRequest}/suppliers', [SupplyPriceInquiryController::class, 'attachSupplier'])
+            ->middleware('dept.permission:price-inquiries.manage');
+        Route::delete('{priceInquiryRequest}/suppliers/{supplier}', [SupplyPriceInquiryController::class, 'detachSupplier'])
+            ->middleware('dept.permission:price-inquiries.manage');
+        Route::put('{priceInquiryRequest}/suppliers/{supplier}', [SupplyPriceInquiryController::class, 'saveQuote'])
+            ->middleware('dept.permission:price-inquiries.manage');
     });
 
     // Supplier lookup for inquiry assignment

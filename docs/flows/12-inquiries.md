@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/inquiries`
 - Auth: `auth:admin-api`
-- Permissions: `inquiries.view`, `inquiries.create`, `inquiries.edit`, `inquiries.delete`, `inquiries.submit`, `inquiries.cancel`, `inquiries.manual.create`, `sale-pricing.view`, `sale-pricing.edit`
+- Permissions: `inquiries.view`, `inquiries.create`, `inquiries.edit`, `inquiries.delete`, `inquiries.submit`, `inquiries.cancel`, `sale-pricing.view`, `sale-pricing.edit`
 
 ## Purpose
 
@@ -18,7 +18,6 @@ An inquiry is a **variation-scoped** sourcing request. It collects supplier quot
   - every BOM node (any depth)
   - every BOM alternative
   - every branding
-- Manual inquiries: `POST /admin/inquiries/manual`.
 - Status: `supplier_assignment | pricing | pending | review | approved | rejected | cancelled | expired`.
 - Status derivation:
   - no suppliers attached → `supplier_assignment`
@@ -64,7 +63,6 @@ Query:
 | Param | Type | Description |
 |---|---|---|
 | `status` | string | Filter by inquiry status. |
-| `is_manual` | bool | Filter manual inquiries. |
 | `product_id` | int | Filter by variation. |
 | `bundle_id` | int | Filter by bundle BOM products. |
 | `supplier_id` | int | Filter by assigned supplier. |
@@ -80,7 +78,6 @@ Response `200`:
       "id": 1,
       "product_id": 10,
       "product": { "id": 10, "name": "جعبه مقوایی - خاکستری" },
-      "is_manual": false,
       "request_code": "INQ-20260926103045-Ab3xYz",
       "status": "review",
       "currency": "IRT",
@@ -168,31 +165,11 @@ Response `200`:
 }
 ```
 
-## 3. Create a manual inquiry
+## 3. Manual inquiries
 
-`POST /admin/inquiries/manual`
-
-Payload:
-
-```json
-{
-  "product_id": 10,
-  "notes": "استعلام دستی برای محصول بدون باندل"
-}
-```
-
-Validation:
-
-| Field | Rules |
-|---|---|
-| `product_id` | required, exists `products.id` |
-| `notes` | nullable, string |
-
-Response `201`:
-
-```json
-{ "data": { "id": 2, "status": "supplier_assignment" } }
-```
+The old manual inquiry flow (`POST /admin/inquiries/manual`) was removed. Use the
+price-inquiry flow in [`25-price-inquiries.md`](25-price-inquiries.md) for
+inform-only, 24h quotes.
 
 ## 4. Assign suppliers
 
@@ -415,7 +392,7 @@ Response `200`:
 ## Seed data
 
 - Bundle variations: approved inquiries with supply + sale prices (from `ProductPricingSeeder`).
-- Manual inquiries on non-bundle variations:
+- Non-bundle variations:
   - `car-hanger-meshki` → `supplier_assignment`
   - `fabric-bracelet-abi` → `pricing` (2 suppliers, no quotes)
   - `bag-hanger-ghermez` → `review` (2 suppliers, quotes submitted, no primary)
@@ -425,7 +402,7 @@ Response `200`:
 Fixed:
 - `InquiryController` uses the standard `{ data }` envelope.
 - `SalePricingController` uses the standard `{ data }` envelope.
-- `InquirySeeder` creates manual inquiries in `supplier_assignment`, `pricing`, and `review` states.
+- `InquirySeeder` creates non-bundle inquiries in `supplier_assignment`, `pricing`, and `review` states.
 - `bundle_min_profit_margin` is configurable via `config('pricing.bundle_min_profit_margin')` (default 30).
 
 Remaining:
@@ -437,4 +414,5 @@ Remaining:
 2. Margin is overall bundle, not per BOM.
 3. Minimum margin is `config('pricing.bundle_min_profit_margin')` (default 30).
 4. Inquiries are variation-scoped and auto-created by bundles.
-5. Manual inquiries exist for non-bundled products.
+5. Inform-only manual price quotes use the separate price-inquiry flow (flow 25).
+

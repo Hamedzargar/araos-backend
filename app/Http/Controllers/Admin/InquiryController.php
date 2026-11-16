@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Inquiry\ApproveInquiryAction;
 use App\Actions\Inquiry\AssignInquirySuppliersAction;
-use App\Actions\Inquiry\CreateManualInquiryAction;
 use App\Actions\Inquiry\FinalizeInquiryPricingAction;
 use App\Actions\Inquiry\RejectAllInquiryAction;
 use App\Actions\Inquiry\SaveSupplierQuoteAction;
@@ -13,7 +12,6 @@ use App\Enums\SupplierStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Inquiry\ApproveInquiryRequest;
 use App\Http\Requests\Inquiry\AssignInquirySuppliersRequest;
-use App\Http\Requests\Inquiry\CreateManualInquiryRequest;
 use App\Http\Requests\Inquiry\RejectAllInquiryRequest;
 use App\Http\Requests\Inquiry\SaveSupplierQuoteRequest;
 use App\Http\Resources\InquiryResource;
@@ -44,7 +42,6 @@ class InquiryController extends Controller
                 'product.suppliers.marketer',
             ])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
-            ->when($request->filled('is_manual'), fn ($q) => $q->where('is_manual', $request->boolean('is_manual')))
             ->when($request->filled('product_id'), fn ($q) => $q->where('product_id', $request->product_id))
             ->when($request->filled('bundle_id'), fn ($q) => $q->whereIn(
                 'product_id',
@@ -75,21 +72,6 @@ class InquiryController extends Controller
         ]);
 
         return new InquiryResource($inquiry);
-    }
-
-    public function createManual(CreateManualInquiryRequest $request): JsonResponse
-    {
-        $this->authorize('createManual', Inquiry::class);
-
-        $product = Product::findOrFail($request->product_id);
-
-        $inquiry = (new CreateManualInquiryAction)->execute(
-            $product,
-            $request->user(),
-            $request->input('notes')
-        );
-
-        return ApiResponse::success(new InquiryResource($inquiry), [], 201);
     }
 
     public function cancel(Inquiry $inquiry): JsonResponse

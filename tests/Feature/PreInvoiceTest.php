@@ -85,7 +85,6 @@ class PreInvoiceTest extends TestCase
 
         Inquiry::create([
             'product_id' => $variation->id,
-            'is_manual' => true,
             'request_code' => Inquiry::generateRequestCode(),
             'status' => 'approved',
             'sale_price_dollar' => $saleDollar,

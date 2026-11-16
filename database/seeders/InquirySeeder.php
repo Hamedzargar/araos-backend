@@ -3,7 +3,7 @@
 namespace Database\Seeders;
 
 use App\Actions\Inquiry\AssignInquirySuppliersAction;
-use App\Actions\Inquiry\CreateManualInquiryAction;
+use App\Actions\Inquiry\GenerateBundleInquiryAction;
 use App\Actions\Inquiry\SaveSupplierQuoteAction;
 use App\Models\Admin;
 use App\Models\Inquiry;
@@ -78,10 +78,7 @@ class InquirySeeder extends Seeder
             return null;
         }
 
-        if (Inquiry::where('product_id', $product->getKey())->where('is_manual', true)->exists()) {
-            return null;
-        }
-
-        return (new CreateManualInquiryAction)->execute($product, $admin, 'داده نمونه استعلام');
+        return (new GenerateBundleInquiryAction)->execute($product);
     }
 }
+

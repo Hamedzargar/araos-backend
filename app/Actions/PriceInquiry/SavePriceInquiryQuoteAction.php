@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Actions\PriceInquiry;
+
+use App\Enums\PriceHistorySource;
+use App\Enums\PriceInquiryStatus;
+use App\Models\PriceInquiryQuote;
+use App\Models\PriceInquiryRequest;
+use App\Models\ProductPriceHistory;
+use App\Models\Supplier;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class SavePriceInquiryQuoteAction
+{
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function execute(
+        PriceInquiryRequest $request,
+        Supplier $supplier,
+        array $data,
+        ?int $adminId = null,
+    ): PriceInquiryQuote {
+        if ($request->isExpired()) {
+            throw ValidationException::withMessages([
+                'request' => 'این درخواست استعلام منقضی شده است.',
+            ]);
+        }
+
+        $product = $request->product;
+
+        if (! $product || ! $product->suppliers()->whereKey($supplier->id)->exists()) {
+            throw ValidationException::withMessages([
+                'supplier_id' => 'این تامین‌کننده به محصول متصل نیست.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($request, $supplier, $data, $adminId) {
+            $quote = $request->quotes()->updateOrCreate(
+                ['supplier_id' => $supplier->id],
+                [
+                    'price' => $data['price'],
+                    'lead_time_days' => (int) $data['lead_time_days'],
+                    'description' => $data['description'] ?? null,
+                    'expires_at' => now()->addHours(24),
+                    'created_by' => $adminId,
+                ],
+            );
+
+            ProductPriceHistory::create([
+                'product_id' => $request->product_id,
+                'supplier_id' => $supplier->id,
+                'price' => $data['price'],
+                'source' => PriceHistorySource::Manual->value,
+                'recorded_at' => now(),
+                'created_by' => $adminId,
+            ]);
+
+            if ($request->status === PriceInquiryStatus::Pending) {
+                $request->update(['status' => PriceInquiryStatus::Quoted->value]);
+            }
+
+            return $quote->fresh(['supplier']);
+        });
+    }
+}

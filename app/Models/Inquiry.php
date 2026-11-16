@@ -14,7 +14,6 @@ use Illuminate\Support\Str;
 
 #[Fillable([
     'product_id',
-    'is_manual',
     'request_code',
     'status',
     'currency',
@@ -36,7 +35,6 @@ class Inquiry extends Model
     use HasFactory;
 
     protected $casts = [
-        'is_manual' => 'boolean',
         'status' => InquiryStatus::class,
         'submitted_at' => JalaliDateTime::class,
         'sale_price_toman' => 'decimal:2',
@@ -140,10 +138,5 @@ class Inquiry extends Model
             InquiryStatus::Cancelled->value,
             InquiryStatus::Expired->value,
         ]);
-    }
-
-    public function scopeManual($query)
-    {
-        return $query->where('is_manual', true);
     }
 }

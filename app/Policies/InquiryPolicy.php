@@ -85,14 +85,6 @@ class InquiryPolicy
     }
 
     /**
-     * Determine whether the user can create manual inquiries.
-     */
-    public function createManual(Admin $user): bool
-    {
-        return $user->can('inquiries.manual.create');
-    }
-
-    /**
      * Determine whether the user can assign suppliers to the inquiry.
      */
     public function assignSuppliers(Admin $user, Inquiry $inquiry): bool

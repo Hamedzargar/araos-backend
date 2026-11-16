@@ -14,7 +14,6 @@ class InquiryResource extends JsonResource
             'id' => $this->id,
             'product_id' => $this->product_id,
             'product' => new ProductResource($this->whenLoaded('product')),
-            'is_manual' => $this->is_manual,
             'request_code' => $this->request_code,
             'status' => $this->status->value,
             'currency' => $this->currency,

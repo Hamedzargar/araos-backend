@@ -40,7 +40,6 @@ class GenerateBundleInquiryAction
 
             return Inquiry::create([
                 'product_id' => $product->getKey(),
-                'is_manual' => false,
                 'request_code' => Inquiry::generateRequestCode(),
                 'status' => InquiryStatus::SupplierAssignment->value,
             ]);

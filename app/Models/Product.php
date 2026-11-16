@@ -338,6 +338,16 @@ class Product extends Model implements HasMedia
             ->wherePivot('is_primary', true);
     }
 
+    public function priceInquiryRequests(): HasMany
+    {
+        return $this->hasMany(PriceInquiryRequest::class);
+    }
+
+    public function priceHistory(): HasMany
+    {
+        return $this->hasMany(ProductPriceHistory::class);
+    }
+
     /**
      * Capacity of the chosen (primary) supplier for this variation.
      *
@@ -552,6 +562,45 @@ class Product extends Model implements HasMedia
             ->flatMap(fn (SupplierQuote $quote) => $quote->leadTimes)
             ->filter(fn (SupplierQuoteLeadTime $leadTime) => $leadTime->normal_days !== null)
             ->min(fn (SupplierQuoteLeadTime $leadTime) => (int) $leadTime->normal_days);
+    }
+
+    /**
+     * Available stock in the main warehouse (on_hand − reserved).
+     */
+    public function mainWarehouseAvailable(): int
+    {
+        $main = Warehouse::main();
+
+        if (! $main) {
+            return 0;
+        }
+
+        $stock = WarehouseStock::query()
+            ->where('warehouse_id', $main->id)
+            ->where('product_id', $this->id)
+            ->first();
+
+        return $stock?->available() ?? 0;
+    }
+
+    /**
+     * Latest of the systematic price update and the latest manual price inquiry.
+     */
+    public function lastInquiryAt(): ?\Carbon\Carbon
+    {
+        $systematic = $this->last_price_updated_at;
+        $manual = $this->priceInquiryRequests()->latest('id')->value('created_at');
+        $manual = $manual ? \Carbon\Carbon::parse($manual) : null;
+
+        if ($systematic === null) {
+            return $manual;
+        }
+
+        if ($manual === null) {
+            return $systematic;
+        }
+
+        return $systematic->greaterThan($manual) ? $systematic : $manual;
     }
 
     /**

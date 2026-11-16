@@ -22,7 +22,6 @@ return new class extends Migration
             $table->id();
             $table->foreignId('product_id')->constrained('products')->cascadeOnDelete();
 
-            $table->boolean('is_manual')->default(false);
             $table->string('request_code')->unique();
 
             $table->enum('status', ['supplier_assignment', 'pricing', 'pending', 'review', 'approved', 'rejected', 'cancelled', 'expired'])->default('supplier_assignment');

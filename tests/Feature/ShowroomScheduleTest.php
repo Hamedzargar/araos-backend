@@ -10,13 +10,13 @@ use App\Support\JalaliDate;
 use App\Support\ShowroomScheduleGenerator;
 use Carbon\Carbon;
 use Database\Seeders\ShowroomWeekdayHoursSeeder;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class ShowroomScheduleTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function makeAdmin(): Admin
     {

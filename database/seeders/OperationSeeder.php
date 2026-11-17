@@ -12,17 +12,17 @@ class OperationSeeder extends Seeder
     {
         $groups = [
             ['name' => 'چاپ', 'slug' => 'printing', 'operations' => [
-                ['name' => 'چاپ تک‌رنگ', 'price' => 5000],
-                ['name' => 'چاپ دورنگ', 'price' => 9000],
-                ['name' => 'چاپ فول‌رنگ', 'price' => 15000],
+                ['name' => 'چاپ تک‌رنگ', 'price' => 50000],
+                ['name' => 'چاپ دورنگ', 'price' => 90000],
+                ['name' => 'چاپ فول‌رنگ', 'price' => 150000],
             ]],
             ['name' => 'برش', 'slug' => 'finishing', 'operations' => [
-                ['name' => 'برش موضعی', 'price' => 3000],
-                ['name' => 'برش تمام‌رو', 'price' => 4500],
+                ['name' => 'برش موضعی', 'price' => 30000],
+                ['name' => 'برش تمام‌رو', 'price' => 45000],
             ]],
             ['name' => 'برش‌کاری', 'slug' => 'cutting', 'operations' => [
-                ['name' => 'برش لیزر', 'price' => 7000],
-                ['name' => 'برش قالب', 'price' => 8000],
+                ['name' => 'برش لیزر', 'price' => 70000],
+                ['name' => 'برش قالب', 'price' => 80000],
             ]],
         ];
 

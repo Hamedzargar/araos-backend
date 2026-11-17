@@ -3,13 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Admin;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class AdminPhoneTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function makeAdmin(): Admin
     {

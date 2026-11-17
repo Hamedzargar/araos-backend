@@ -677,12 +677,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::prefix('finance/supply-order-payment-requests')->group(function () {
         Route::get('/', [FinanceSupplyOrderPaymentRequestController::class, 'index'])
             ->middleware('dept.permission:finance.supply-orders.view');
-        Route::get('rejection-reasons', [FinanceSupplyOrderPaymentRequestController::class, 'rejectionReasons'])
+        Route::get('mismatch-types', [FinanceSupplyOrderPaymentRequestController::class, 'mismatchTypes'])
             ->middleware('dept.permission:finance.supply-orders.view');
         Route::get('{supplyOrderRequest}', [FinanceSupplyOrderPaymentRequestController::class, 'show'])
             ->middleware('dept.permission:finance.supply-orders.view');
-        Route::post('{supplyOrderRequest}/reject', [FinanceSupplyOrderPaymentRequestController::class, 'reject'])
-            ->middleware('dept.permission:finance.supply-orders.approve');
         Route::post('{supplyOrderRequest}/payment-orders', [FinanceSupplyOrderPaymentRequestController::class, 'paymentOrders'])
             ->middleware('dept.permission:finance.supply-orders.approve');
     });
@@ -852,6 +850,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{productionBatch}/scraps', [ProductionBatchController::class, 'scraps'])
             ->middleware('dept.permission:production.batches.manage');
         Route::post('{productionBatch}/qc-scan', [ProductionBatchController::class, 'scanQc'])
+            ->middleware('dept.permission:production.batches.manage');
+        // TEMP: mark all units as QC-passed for testing. Remove before production.
+        Route::post('{productionBatch}/qc-scan-all', [ProductionBatchController::class, 'scanQcAll'])
             ->middleware('dept.permission:production.batches.manage');
         Route::post('{productionBatch}/complete', [ProductionBatchController::class, 'complete'])
             ->middleware('dept.permission:production.batches.manage');

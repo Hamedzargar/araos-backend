@@ -7,6 +7,7 @@ use App\Enums\ProductionBatchSource;
 use App\Enums\ProductionBatchStatus;
 use App\Enums\ProductionSlotStatus;
 use App\Enums\ProductionUnitStatus;
+use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
@@ -14,6 +15,7 @@ use App\Models\InvoiceItemComponent;
 use App\Models\Product;
 use App\Models\ProductionBatch;
 use App\Models\ProductionSlot;
+use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
@@ -79,9 +81,10 @@ class ScheduleProductionAction
     protected function materials(InvoiceItem $item): array
     {
         return $item->components
-            ->map(fn ($component) => [
-                'product_id' => (int) $component->product_id,
-                'quantity' => (int) round((float) $component->quantity),
+            ->groupBy('product_id')
+            ->map(fn ($components, $productId) => [
+                'product_id' => (int) $productId,
+                'quantity' => (int) round($components->sum(fn ($component) => (float) $component->quantity)),
             ])
             ->values()
             ->all();
@@ -89,9 +92,8 @@ class ScheduleProductionAction
 
     /**
      * Reserve available stock and create **one supply order per component**
-     * (per product). The ordered quantity is the stock shortfall; a component
-     * fully covered by stock still gets an order (ordered quantity 0) so its
-     * design/approval flags exist for the supplier.
+     * (per product) for the stock shortfall only. Components fully covered by
+     * stock get no supply order; their stock is reserved for the invoice.
      *
      * @param  Collection<int, InvoiceItemComponent>  $components
      */
@@ -113,10 +115,25 @@ class ScheduleProductionAction
 
             if ($reserve > 0) {
                 $stock->increment('reserved', $reserve);
+
+                StockReservation::create([
+                    'warehouse_id' => $main->id,
+                    'product_id' => $component->product_id,
+                    'invoice_id' => $invoiceId,
+                    'invoice_item_component_id' => $component->id,
+                    'quantity' => $reserve,
+                    'status' => StockReservationStatus::Reserved->value,
+                ]);
             }
 
             $ordered = max(0, $required - $reserve);
             $component->update(['ordered_quantity' => $ordered]);
+
+            if ($ordered <= 0) {
+                $component->update(['supply_order_id' => null]);
+
+                continue;
+            }
 
             $product = Product::find($component->product_id);
             $supplier = $product?->primarySupplier()->first();
@@ -142,12 +159,20 @@ class ScheduleProductionAction
 
             $component->update(['supply_order_id' => $order->id]);
 
-            if ($ordered > 0) {
-                DB::table('product_supplier')
-                    ->where('product_id', $component->product_id)
-                    ->where('supplier_id', $supplier->id)
-                    ->increment('used_capacity', $ordered);
-            }
+            StockReservation::create([
+                'warehouse_id' => $main->id,
+                'product_id' => $component->product_id,
+                'invoice_id' => $invoiceId,
+                'invoice_item_component_id' => $component->id,
+                'supply_order_id' => $order->id,
+                'quantity' => $ordered,
+                'status' => StockReservationStatus::Pending->value,
+            ]);
+
+            DB::table('product_supplier')
+                ->where('product_id', $component->product_id)
+                ->where('supplier_id', $supplier->id)
+                ->increment('used_capacity', $ordered);
         }
     }
 

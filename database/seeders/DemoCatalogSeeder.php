@@ -226,12 +226,12 @@ class DemoCatalogSeeder extends Seeder
         // bundle becomes sellable: supply price on the variation and a sale
         // price on its inquiry, then finish the operation step.
         foreach ($createdVariations as $index => $variation) {
-            $supplyToman = 100000 + ($index * 50000);
-            $saleToman = (int) round($supplyToman * 1.6);
+            $supplyRial = 1000000 + ($index * 500000);
+            $saleRial = (int) round($supplyRial * 1.6);
 
             $variation->suppliers()->updateExistingPivot($primarySupplier->getKey(), [
-                'last_quoted_price' => $supplyToman,
-                'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($supplyToman),
+                'last_quoted_price' => $supplyRial,
+                'last_quoted_price_dollar' => ExchangeRate::rialToDollar($supplyRial),
                 'last_quoted_at' => now(),
                 'max_capacity' => 10000,
             ]);
@@ -241,8 +241,8 @@ class DemoCatalogSeeder extends Seeder
             if ($inquiry) {
                 $inquiry->update([
                     'status' => InquiryStatus::Approved->value,
-                    'sale_price_toman' => $saleToman,
-                    'sale_price_dollar' => ExchangeRate::tomanToDollar($saleToman),
+                    'sale_price_rial' => $saleRial,
+                    'sale_price_dollar' => ExchangeRate::rialToDollar($saleRial),
                     'sale_price_set_at' => now(),
                     'need_sale_review' => false,
                 ]);

@@ -27,11 +27,19 @@ checks the current stage, so the frontend cannot skip steps.
   re-approve it.
 - Finance is a gate inside `buying`; delivery is blocked until `buying` is done.
 - Warehouse approval is blocked until delivery is done.
+- `invoice_upload` and `final_settlement` are supply-order bookkeeping only; they
+  do **not** block the invoice status. The invoice advances after warehouse
+  approval (`supply_done`).
+- Received stock for an invoice-linked order is reserved for that invoice
+  (`stock_reservations`) and cannot be consumed by another order. Manual
+  (invoice-less) orders are warehouse replenishment and are not reserved.
 
 ## 1. Create
 
 **Automatic:** when an invoice reaches `finance_approved`,
-`ScheduleProductionAction` creates one supply order per component (product).
+`ScheduleProductionAction` reserves the main-warehouse stock and creates one
+supply order per component **only for the stock shortfall**. A component fully
+covered by stock gets no supply order.
 
 **Manual:** `POST /admin/supply-orders`
 
@@ -167,8 +175,8 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 ```
 
 - Requires `requires_finance_approval = true` and feasibility done.
-- Finance rejects via `/admin/finance/supply-order-payment-requests`; approval is
-  derived from creating the first payment order (no manual approve).
+- There is **no reject action** for payment requests. Finance either creates the
+  first payment order (which approves the request) or leaves it pending.
 
 `POST /admin/supply-orders/{order}/payments`
 
@@ -177,6 +185,17 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 ```
 
 - Requires `finance_status = approved`.
+
+### 3.4b Finance payment requests & mismatch
+
+- Finance lists requests at `GET /admin/finance/supply-order-payment-requests`.
+- There is **no reject action** for payment requests.
+- Payment orders: `POST .../{request}/payment-orders` with `orders[]`.
+  Creating the first order approves the request.
+- When the request has a mismatch (`has_mismatch = true`), every payment order
+  must include `mismatch_type` from `config/supply_order.php`
+  (`WE` | `WS` | `BS`). No mismatch → omit it.
+- Options: `GET /admin/finance/supply-order-payment-requests/mismatch-types`.
 
 ### 3.5 Publish
 
@@ -282,6 +301,12 @@ Stock effect for `accepted` / `accepted_with_issues`:
 - `warehouse_stock.on_hand += accepted_quantity`
 - `stock_movements` row: `type = receipt`, `reference_type = SupplyOrder`,
   `reference_id = order.id`, `quantity = accepted_quantity`.
+- If the order belongs to an invoice, the received quantity is **reserved for
+  that invoice**: `warehouse_stock.reserved += accepted_quantity` and its
+  `stock_reservations` row becomes `reserved`. It is not available to other
+  orders.
+- Manual orders (no `invoice_id`) are warehouse replenishment: stock is receipted
+  but **not** reserved.
 
 Payload: `warehouse_status`, `accepted_quantity`, `missing_quantity`,
 `damaged_quantity`, `decide_after`, `scraps[]`.
@@ -318,8 +343,8 @@ warehouse_delivery (expected_date = ordered_at + lead time)
    │
    ▼
 warehouse-approve (requires promised_delivery_date)
-   ├─ accepted ────────────────► receipt stock, stage done
-   ├─ accepted_with_issues ────► receipt accepted qty, scraps, decide_after
+   ├─ accepted ────────────────► receipt stock (+ reserve for invoice), stage done
+   ├─ accepted_with_issues ────► receipt accepted qty (+ reserve), scraps, decide_after
    └─ rejected ────────────────► no stock, decide_after
    │
    ▼ (if issues)
@@ -377,6 +402,18 @@ decide-issue
 | Warehouse delivery outcome | promised (stage `in_progress`), received (stage `done`), couldn't supply (stage `rejected`) |
 | Design snapshot | `draft`, `approved`, `rejected` |
 | Design part | `not_applicable`, `not_started`, `design_approved`, `awaiting_supplier`, `supplier_approved`, `supplier_rejected` |
+
+### Listing status
+
+`status` is only the order lifecycle (`ordered` | `delivered` | `cancelled`).
+The listing/show payload also carries a derived workflow status:
+
+- `overall_status` / `overall_status_label` — the current stage + sub-state:
+  `awaiting_finance`, `buying`, `finance_rejected`, `buying_rejected`,
+  `awaiting_delivery_date`, `awaiting_warehouse_delivery`, `delivery_rejected`,
+  `awaiting_warehouse_approval`, `warehouse_decision`, `warehouse_rejected`,
+  `awaiting_invoice_upload`, `awaiting_final_settlement`, `completed`, `cancelled`.
+- Use `overall_status` for the list badge; keep `status` for the order lifecycle.
 
 ## Errors
 

@@ -525,14 +525,15 @@ The operations pipeline is a **stored** status (not derived on read). A single
 
 | From | To | When |
 |---|---|---|
-| `supply` | `production` | `supply_done` **and** `design_done` are both true |
+| `supply` | `production` | `supply_done` (warehouse approval); `design_done` does not block |
 | `production` | `ready_for_delivery` | all production batches are `completed` |
 
 - `supply_done` is set automatically when **all** of the invoice's supply orders are delivered.
-- `design_done` is a flag set by the design module (not built yet).
+- `design_done` is a flag set by the design module (not built yet); it does not
+  block the invoice status.
 - `ready_for_delivery → completed` and `→ cancelled` are advanced via the status endpoint.
 
-## 11. Totals formula (server, toman)
+## 11. Totals formula (server, rial)
 
 ```
 line_total        = unit_price × quantity

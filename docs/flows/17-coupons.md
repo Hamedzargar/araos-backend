@@ -28,7 +28,7 @@ is a payment linked to an invoice; it does **not** change `invoices.total`.
 - `coupon_budget_id` is optional on create; it defaults to the active budget for
   the current Jalali season.
 - `customer_id` is optional on use; it defaults to the invoice customer.
-- All monetary values are toman (same unit as `invoices.total`).
+- All monetary values are rial (same unit as `invoices.total`).
 
 ## 1. Finance — assign a seasonal budget
 

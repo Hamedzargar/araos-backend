@@ -21,7 +21,7 @@ use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Models\User;
 use App\Support\JalaliDate;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
@@ -29,14 +29,14 @@ use Tests\TestCase;
 
 class PreInvoiceTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function setUp(): void
     {
         parent::setUp();
 
         config([
-            'pricing.dollar_to_toman' => 100000,
+            'pricing.dollar_to_rial' => 1000000,
             'pricing.pre_invoice_tax_rate' => 0.10,
             'pricing.vip_delivery_rate' => 0.05,
             'pricing.sale_method_rates' => ['online' => 0.04, 'broker' => 0.08, 'internal' => 0.10],
@@ -74,7 +74,7 @@ class PreInvoiceTest extends TestCase
             'product_id' => $variation->id,
             'supplier_id' => $supplier->id,
             'can_supply' => true,
-            'offered_price' => $saleDollar * 100000,
+            'offered_price' => $saleDollar * 1000000,
             'offered_price_dollar' => $saleDollar,
             'submitted_at' => now(),
         ]);
@@ -222,14 +222,14 @@ class PreInvoiceTest extends TestCase
 
         $response = $this->postJson('/admin/pre-invoices', $this->payload($bundle))
             ->assertOk()
-            ->assertJsonPath('data.invoice.items_subtotal', 70000000)
-            ->assertJsonPath('data.invoice.sale_method_amount', 2800000)
-            ->assertJsonPath('data.invoice.tax_amount', 7280000)
-            ->assertJsonPath('data.invoice.total', 80080000)
+            ->assertJsonPath('data.invoice.items_subtotal', 700000000)
+            ->assertJsonPath('data.invoice.sale_method_amount', 28000000)
+            ->assertJsonPath('data.invoice.tax_amount', 72800000)
+            ->assertJsonPath('data.invoice.total', 800800000)
             ->assertJsonPath('data.invoice.advance_amount', 0)
             ->assertJsonPath('data.invoice.remaining_amount', 0)
-            ->assertJsonPath('data.invoice.items.0.unit_price', 700000)
-            ->assertJsonPath('data.invoice.items.0.line_total', 70000000)
+            ->assertJsonPath('data.invoice.items.0.unit_price', 7000000)
+            ->assertJsonPath('data.invoice.items.0.line_total', 700000000)
             ->assertJsonCount(0, 'data.invoice.payments');
 
         $invoiceId = $response->json('data.invoice.id');
@@ -265,8 +265,8 @@ class PreInvoiceTest extends TestCase
 
         $response = $this->postJson('/admin/pre-invoices', $payload)->assertOk();
 
-        // b(2×3) + c(5×1) + d(3×1) = 14 dollars => 1,400,000 toman.
-        $response->assertJsonPath('data.invoice.items.0.unit_price', 1400000);
+        // b(2×3) + c(5×1) + d(3×1) = 14 dollars => 14,000,000 rial.
+        $response->assertJsonPath('data.invoice.items.0.unit_price', 14000000);
 
         $itemId = $response->json('data.invoice.items.0.id');
 
@@ -309,7 +309,7 @@ class PreInvoiceTest extends TestCase
         $altItem = $bundle->bomItems()->where('change_type', 'alternative')->firstOrFail();
 
         // b: tier 1000 @ 5 days (order 100 × 3 = 300). c: tier 1000 @ 7 days.
-        // price: b(2×3) + c(5×1) = 11 dollars => 1,100,000 toman.
+        // price: b(2×3) + c(5×1) = 11 dollars => 11,000,000 rial.
         $this->postJson('/admin/pre-invoices/preview', ['items' => [[
             'bundle_id' => $bundle->id,
             'quantity' => 100,
@@ -319,7 +319,7 @@ class PreInvoiceTest extends TestCase
             ],
         ]]])
             ->assertOk()
-            ->assertJsonPath('data.items.0.unit_price', 1100000)
+            ->assertJsonPath('data.items.0.unit_price', 11000000)
             ->assertJsonPath('data.items.0.required_moq', 50)
             ->assertJsonPath('data.items.0.below_moq', false)
             ->assertJsonPath('data.items.0.exceeds_capacity', false)
@@ -480,8 +480,8 @@ class PreInvoiceTest extends TestCase
             'delivery_timing' => 'normal',
         ]]])
             ->assertOk()
-            ->assertJsonPath('data.items.0.line_total', 70000000)
-            ->assertJsonPath('data.totals.items_subtotal', 70000000)
+            ->assertJsonPath('data.items.0.line_total', 700000000)
+            ->assertJsonPath('data.totals.items_subtotal', 700000000)
             ->assertJsonPath('data.totals.vip_amount', 0)
             ->assertJsonPath('data.totals.total', null)
             ->assertJsonPath('data.totals.complete', false);
@@ -496,10 +496,10 @@ class PreInvoiceTest extends TestCase
             ]],
         ])
             ->assertOk()
-            ->assertJsonPath('data.totals.items_subtotal', 70000000)
-            ->assertJsonPath('data.totals.sale_method_amount', 2800000)
-            ->assertJsonPath('data.totals.tax_amount', 7280000)
-            ->assertJsonPath('data.totals.total', 80080000)
+            ->assertJsonPath('data.totals.items_subtotal', 700000000)
+            ->assertJsonPath('data.totals.sale_method_amount', 28000000)
+            ->assertJsonPath('data.totals.tax_amount', 72800000)
+            ->assertJsonPath('data.totals.total', 800800000)
             ->assertJsonPath('data.totals.advance_amount', 0)
             ->assertJsonPath('data.totals.remaining_amount', 0)
             ->assertJsonPath('data.totals.complete', true);
@@ -583,13 +583,13 @@ class PreInvoiceTest extends TestCase
             'sale_method' => 'broker',
         ]);
 
-        // items 70,000,000; vip 5% = 3,500,000; broker 8% = 5,600,000;
-        // pre-tax 79,100,000; tax 10% = 7,910,000; total 87,010,000.
+        // items 700,000,000; vip 5% = 35,000,000; broker 8% = 56,000,000;
+        // pre-tax 791,000,000; tax 10% = 79,100,000; total 870,100,000.
         $response = $this->postJson('/admin/pre-invoices', $payload)
             ->assertOk()
-            ->assertJsonPath('data.invoice.vip_amount', 3500000)
-            ->assertJsonPath('data.invoice.sale_method_amount', 5600000)
-            ->assertJsonPath('data.invoice.total', 87010000)
+            ->assertJsonPath('data.invoice.vip_amount', 35000000)
+            ->assertJsonPath('data.invoice.sale_method_amount', 56000000)
+            ->assertJsonPath('data.invoice.total', 870100000)
             ->assertJsonPath('data.invoice.advance_amount', 0)
             ->assertJsonPath('data.invoice.remaining_amount', 0)
             ->assertJsonCount(0, 'data.invoice.payments');
@@ -600,7 +600,7 @@ class PreInvoiceTest extends TestCase
 
         // Payments are added after creation.
         $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
-            'amount' => 50000000,
+            'amount' => 500000000,
             'method' => 'check',
             'receipt_media_id' => $this->makeMedia(),
             'check_number' => 'CH-1',
@@ -609,7 +609,7 @@ class PreInvoiceTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data.invoice.payments');
 
-        $this->assertDatabaseHas('invoice_payments', ['invoice_id' => $invoiceId, 'role' => 'settlement', 'method' => 'check', 'status' => 'pending', 'amount' => 50000000]);
+        $this->assertDatabaseHas('invoice_payments', ['invoice_id' => $invoiceId, 'role' => 'settlement', 'method' => 'check', 'status' => 'pending', 'amount' => 500000000]);
     }
 
     public function test_list_returns_cards_with_stages_and_valid_until(): void
@@ -633,7 +633,7 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.0.stage_label', 'پیش‌فاکتور')
             ->assertJsonPath('data.0.customer_approved', false)
             ->assertJsonPath('data.0.paid_amount', 0)
-            ->assertJsonPath('data.0.total', 80080000)
+            ->assertJsonPath('data.0.total', 800800000)
             ->assertJsonPath('data.0.expired', false)
             ->assertJsonPath('meta.stages.all', 1)
             ->assertJsonPath('meta.stages.receipt_registered', 1)
@@ -671,7 +671,7 @@ class PreInvoiceTest extends TestCase
         $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
 
         $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
-            'amount' => 1000000,
+            'amount' => 10000000,
             'method' => 'cash',
             'receipt_media_id' => $this->makeMedia(),
         ])->assertOk();
@@ -769,7 +769,7 @@ class PreInvoiceTest extends TestCase
         $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
 
         $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
-            'amount' => 80080000,
+            'amount' => 800800000,
             'method' => 'cash',
             'receipt_media_id' => $this->makeMedia(),
         ])->assertOk();
@@ -822,7 +822,7 @@ class PreInvoiceTest extends TestCase
         $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
 
         $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
-            'amount' => 30000000,
+            'amount' => 300000000,
             'method' => 'bank_transfer',
             'receipt_media_id' => $this->makeMedia(),
             'payment_date' => '1405/08/01',
@@ -851,7 +851,7 @@ class PreInvoiceTest extends TestCase
         $mediaId = $this->makeMedia();
 
         $response = $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
-            'amount' => 1000000,
+            'amount' => 10000000,
             'method' => 'cash',
             'receipt_media_id' => $mediaId,
         ])->assertOk();
@@ -870,7 +870,7 @@ class PreInvoiceTest extends TestCase
         $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
 
         $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
-            'amount' => 30000000,
+            'amount' => 300000000,
             'method' => 'bank_transfer',
             'receipt_media_id' => $this->makeMedia(),
             'transfer_reference' => 'TR-1',
@@ -881,7 +881,7 @@ class PreInvoiceTest extends TestCase
         $this->assertDatabaseHas('invoice_payments', [
             'invoice_id' => $invoiceId,
             'method' => 'bank_transfer',
-            'amount' => 30000000,
+            'amount' => 300000000,
             'status' => 'pending',
         ]);
     }
@@ -977,7 +977,7 @@ class PreInvoiceTest extends TestCase
         $invoiceId = $response->json('data.invoice.id');
 
         $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
-            'amount' => 10000000,
+            'amount' => 100000000,
             'method' => 'check',
             'receipt_media_id' => $this->makeMedia(),
             'check_number' => 'CH-1',
@@ -1027,12 +1027,12 @@ class PreInvoiceTest extends TestCase
         $budget = CouponBudget::create([
             'year' => 1405,
             'quarter' => 1,
-            'amount' => 10000000,
+            'amount' => 100000000,
             'status' => 'active',
         ]);
         $coupon = Coupon::create([
             'code' => 'CP-1',
-            'amount' => 5000000,
+            'amount' => 50000000,
             'status' => 'unused',
             'coupon_budget_id' => $budget->id,
         ]);
@@ -1041,14 +1041,14 @@ class PreInvoiceTest extends TestCase
             'coupon_codes' => ['CP-1'],
         ]))
             ->assertOk()
-            ->assertJsonPath('data.invoice.discount_amount', 5000000)
-            ->assertJsonPath('data.invoice.total', 80080000)
+            ->assertJsonPath('data.invoice.discount_amount', 50000000)
+            ->assertJsonPath('data.invoice.total', 800800000)
             ->assertJsonPath('data.invoice.coupons.0.code', 'CP-1')
             ->assertJsonPath('data.invoice.payments.0.method', 'coupon')
-            ->assertJsonPath('data.invoice.payments.0.amount', 5000000)
+            ->assertJsonPath('data.invoice.payments.0.amount', 50000000)
             ->assertJsonPath('data.invoice.payments.0.status', 'paid')
             ->assertJsonPath('data.invoice.payments.0.source', 'coupon')
-            ->assertJsonPath('data.invoice.tracking.paid_amount', 5000000);
+            ->assertJsonPath('data.invoice.tracking.paid_amount', 50000000);
 
         $invoiceId = $response->json('data.invoice.id');
 
@@ -1056,7 +1056,7 @@ class PreInvoiceTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.invoice.payments.0.method', 'coupon')
             ->assertJsonPath('data.invoice.payments.0.source', 'coupon')
-            ->assertJsonPath('data.invoice.payments.0.amount', 5000000);
+            ->assertJsonPath('data.invoice.payments.0.amount', 50000000);
 
         $this->assertDatabaseHas('coupons', [
             'id' => $coupon->id,
@@ -1078,12 +1078,12 @@ class PreInvoiceTest extends TestCase
         $budget = CouponBudget::create([
             'year' => 1405,
             'quarter' => 1,
-            'amount' => 10000000,
+            'amount' => 100000000,
             'status' => 'active',
         ]);
         $coupon = Coupon::create([
             'code' => 'CP-1',
-            'amount' => 5000000,
+            'amount' => 50000000,
             'status' => 'unused',
             'coupon_budget_id' => $budget->id,
         ]);
@@ -1096,7 +1096,7 @@ class PreInvoiceTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.invoice.payments.0.method', 'coupon')
             ->assertJsonPath('data.invoice.payments.0.source', 'coupon')
-            ->assertJsonPath('data.invoice.payments.0.amount', 5000000)
+            ->assertJsonPath('data.invoice.payments.0.amount', 50000000)
             ->assertJsonPath('data.invoice.payments.0.status', 'paid');
     }
 
@@ -1109,12 +1109,12 @@ class PreInvoiceTest extends TestCase
         $budget = CouponBudget::create([
             'year' => 1405,
             'quarter' => 1,
-            'amount' => 10000000,
+            'amount' => 100000000,
             'status' => 'active',
         ]);
         Coupon::create([
             'code' => 'CP-1',
-            'amount' => 5000000,
+            'amount' => 50000000,
             'status' => 'unused',
             'coupon_budget_id' => $budget->id,
         ]);
@@ -1130,9 +1130,9 @@ class PreInvoiceTest extends TestCase
         ])
             ->assertOk()
             ->assertJsonPath('data.coupons.0.code', 'CP-1')
-            ->assertJsonPath('data.totals.discount_amount', 5000000)
-            ->assertJsonPath('data.totals.total', 80080000)
-            ->assertJsonPath('data.totals.remaining_after_coupons', 75080000);
+            ->assertJsonPath('data.totals.discount_amount', 50000000)
+            ->assertJsonPath('data.totals.total', 800800000)
+            ->assertJsonPath('data.totals.remaining_after_coupons', 750800000);
     }
 
     public function test_coupon_and_wallet_are_applied_after_the_total(): void
@@ -1145,34 +1145,34 @@ class PreInvoiceTest extends TestCase
         $budget = CouponBudget::create([
             'year' => 1405,
             'quarter' => 1,
-            'amount' => 10000000,
+            'amount' => 100000000,
             'status' => 'active',
         ]);
         Coupon::create([
             'code' => 'CP-1',
-            'amount' => 5000000,
+            'amount' => 50000000,
             'status' => 'unused',
             'coupon_budget_id' => $budget->id,
         ]);
 
         CustomerWallet::create([
             'customer_id' => $lead->customer_id,
-            'balance' => 100000000,
+            'balance' => 1000000000,
         ]);
 
         $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
             'coupon_codes' => ['CP-1'],
-            'wallet_amount' => 30000000,
+            'wallet_amount' => 300000000,
         ]))
             ->assertOk()
-            ->assertJsonPath('data.invoice.total', 80080000)
-            ->assertJsonPath('data.invoice.discount_amount', 5000000)
+            ->assertJsonPath('data.invoice.total', 800800000)
+            ->assertJsonPath('data.invoice.discount_amount', 50000000)
             ->assertJsonCount(2, 'data.invoice.payments')
-            ->assertJsonPath('data.invoice.tracking.paid_amount', 35000000);
+            ->assertJsonPath('data.invoice.tracking.paid_amount', 350000000);
 
         $this->assertDatabaseHas('customer_wallets', [
             'customer_id' => $lead->customer_id,
-            'balance' => 70000000,
+            'balance' => 700000000,
         ]);
     }
 
@@ -1199,11 +1199,11 @@ class PreInvoiceTest extends TestCase
 
         CustomerWallet::create([
             'customer_id' => $lead->customer_id,
-            'balance' => 100000000,
+            'balance' => 1000000000,
         ]);
 
         $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
-            'amount' => 30000000,
+            'amount' => 300000000,
             'method' => 'wallet',
         ])
             ->assertOk()
@@ -1213,11 +1213,11 @@ class PreInvoiceTest extends TestCase
 
         $this->assertDatabaseHas('customer_wallets', [
             'customer_id' => $lead->customer_id,
-            'balance' => 70000000,
+            'balance' => 700000000,
         ]);
         $this->assertDatabaseHas('wallet_transactions', [
             'type' => 'debit',
-            'amount' => 30000000,
+            'amount' => 300000000,
             'reference_type' => Invoice::class,
             'reference_id' => $invoiceId,
         ]);
@@ -1238,7 +1238,7 @@ class PreInvoiceTest extends TestCase
         ]);
 
         $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
-            'amount' => 30000000,
+            'amount' => 300000000,
             'method' => 'wallet',
         ])->assertStatus(422);
     }
@@ -1254,11 +1254,11 @@ class PreInvoiceTest extends TestCase
 
         CustomerWallet::create([
             'customer_id' => $lead->customer_id,
-            'balance' => 100000000,
+            'balance' => 1000000000,
         ]);
 
         $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
-            'amount' => 90000000,
+            'amount' => 900000000,
             'method' => 'wallet',
         ])->assertStatus(422);
     }
@@ -1272,12 +1272,12 @@ class PreInvoiceTest extends TestCase
 
         CustomerWallet::create([
             'customer_id' => $lead->customer_id,
-            'balance' => 123456,
+            'balance' => 1234560,
         ]);
 
         $this->getJson('/admin/pre-invoices/lead?pre_invoice_code=12345')
             ->assertOk()
-            ->assertJsonPath('data.wallet.balance', 123456);
+            ->assertJsonPath('data.wallet.balance', 1234560);
     }
 
     public function test_wallet_amount_on_create_debits_wallet_and_creates_paid_payment(): void
@@ -1289,27 +1289,27 @@ class PreInvoiceTest extends TestCase
 
         CustomerWallet::create([
             'customer_id' => $lead->customer_id,
-            'balance' => 100000000,
+            'balance' => 1000000000,
         ]);
 
         $response = $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
-            'wallet_amount' => 30000000,
+            'wallet_amount' => 300000000,
         ]))
             ->assertOk()
             ->assertJsonPath('data.invoice.payments.0.method', 'wallet')
             ->assertJsonPath('data.invoice.payments.0.status', 'paid')
             ->assertJsonPath('data.invoice.payments.0.source', 'wallet')
-            ->assertJsonPath('data.invoice.tracking.paid_amount', 30000000);
+            ->assertJsonPath('data.invoice.tracking.paid_amount', 300000000);
 
         $invoiceId = $response->json('data.invoice.id');
 
         $this->assertDatabaseHas('customer_wallets', [
             'customer_id' => $lead->customer_id,
-            'balance' => 70000000,
+            'balance' => 700000000,
         ]);
         $this->assertDatabaseHas('wallet_transactions', [
             'type' => 'debit',
-            'amount' => 30000000,
+            'amount' => 300000000,
             'reference_type' => Invoice::class,
             'reference_id' => $invoiceId,
         ]);
@@ -1328,7 +1328,7 @@ class PreInvoiceTest extends TestCase
         ]);
 
         $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
-            'wallet_amount' => 30000000,
+            'wallet_amount' => 300000000,
         ]))->assertStatus(422);
     }
 
@@ -1340,7 +1340,7 @@ class PreInvoiceTest extends TestCase
 
         $this->postJson('/admin/pre-invoices/preview', [
             'sale_method' => 'online',
-            'wallet_amount' => 30000000,
+            'wallet_amount' => 300000000,
             'items' => [[
                 'bundle_id' => $bundle->id,
                 'quantity' => 100,
@@ -1348,8 +1348,8 @@ class PreInvoiceTest extends TestCase
             ]],
         ])
             ->assertOk()
-            ->assertJsonPath('data.totals.wallet_amount', 30000000)
-            ->assertJsonPath('data.totals.remaining_after_wallet', 50080000);
+            ->assertJsonPath('data.totals.wallet_amount', 300000000)
+            ->assertJsonPath('data.totals.remaining_after_wallet', 500800000);
     }
 
     public function test_preview_exposes_extra_fees_breakdown(): void
@@ -1369,8 +1369,8 @@ class PreInvoiceTest extends TestCase
         ])
             ->assertOk()
             ->assertJsonPath('data.items.0.extra_fees_percent', 10)
-            ->assertJsonPath('data.items.0.extra_fees_amount', 70000)
-            ->assertJsonPath('data.totals.extra_fees_amount', 7000000);
+            ->assertJsonPath('data.items.0.extra_fees_amount', 700000)
+            ->assertJsonPath('data.totals.extra_fees_amount', 70000000);
     }
 
     public function test_product_files_on_parent_mark_the_component_as_cloud(): void

@@ -2,10 +2,13 @@
 
 namespace App\Actions\Supply;
 
+use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
+use App\Models\StockReservation;
 use App\Models\SupplyOrder;
+use App\Models\WarehouseStock;
 
 /**
  * Re-sources a fully-rejected supply order: assigns a different supplier and a
@@ -38,6 +41,29 @@ class ReSourceSupplyOrderAction
         ]);
 
         $order->component?->update(['delivered_quantity' => 0]);
+
+        if ($order->invoice_id !== null) {
+            $reservation = StockReservation::query()
+                ->where('supply_order_id', $order->id)
+                ->first();
+
+            if ($reservation) {
+                $outstanding = $reservation->remaining();
+
+                if ($reservation->status === StockReservationStatus::Reserved && $outstanding > 0) {
+                    WarehouseStock::query()
+                        ->where('warehouse_id', $reservation->warehouse_id)
+                        ->where('product_id', $reservation->product_id)
+                        ->decrement('reserved', $outstanding);
+                }
+
+                $reservation->update([
+                    'quantity' => $order->component?->ordered_quantity ?? $reservation->quantity,
+                    'issued_quantity' => 0,
+                    'status' => StockReservationStatus::Pending->value,
+                ]);
+            }
+        }
 
         // Re-open the workflow from the delivery step.
         foreach ([SupplyOrderStageKey::WarehouseDelivery, SupplyOrderStageKey::WarehouseApproval] as $key) {

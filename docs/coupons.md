@@ -4,8 +4,7 @@ Flow: `docs/flows/17-coupons.md`.
 
 Base path: `/admin` · auth: Sanctum `admin-api` Bearer token.
 
-All monetary values use the same unit as `invoices.total` (Toman). The UI may
-render Rial.
+All monetary values use the same unit as `invoices.total` (Rial).
 
 ## Reference values
 

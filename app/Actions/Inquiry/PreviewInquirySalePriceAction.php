@@ -15,9 +15,9 @@ class PreviewInquirySalePriceAction
      *
      * @return array<int, array{bundle_id:int, bundle_name:string, current:array, after:array}>
      */
-    public function execute(Inquiry $inquiry, float $toman): array
+    public function execute(Inquiry $inquiry, float $rial): array
     {
-        $dollar = ExchangeRate::tomanToDollar($toman);
+        $dollar = ExchangeRate::rialToDollar($rial);
         $productId = $inquiry->product_id;
         $calculator = new BundlePricingCalculator;
 

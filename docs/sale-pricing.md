@@ -11,19 +11,19 @@ Every bundle has **two pricing layers**:
 | Supply price | Supplier quotes on the product's inquiry | Supply team |
 | Sale price | Sale price set on the product's inquiry | Sale team |
 
-**Dollar is the calculation source.** Toman is only a snapshot of the last price a human entered. When the dollar-to-toman rate changes, all calculations follow the dollar values; toman is re-derived for display.
+**Dollar is the calculation source.** Rial is only a snapshot of the last price a human entered. When the dollar-to-rial rate changes, all calculations follow the dollar values; rial is re-derived for display.
 
 Exchange rate lives in `config/pricing.php`:
 
 ```php
-'dollar_to_toman' => 100000, // hardcoded for now; a future scheduled job will refresh it
+'dollar_to_rial' => 2800000, // hardcoded for now; a future scheduled job will refresh it
 ```
 
 ## 2. Flow
 
 1. Bundle is created → an inquiry is generated for every product in the BOM.
-2. Supply fills the inquiry (supplier quotes) → product supply price (toman + dollar).
-3. Sale opens the product's inquiry, enters a sale price in **toman** → backend derives the dollar value and saves both on the inquiry.
+2. Supply fills the inquiry (supplier quotes) → product supply price (rial + dollar).
+3. Sale opens the product's inquiry, enters a sale price in **rial** → backend derives the dollar value and saves both on the inquiry.
 4. Every bundle that uses the product is recalculated (supply price, sale price, profit margin).
 
 ## 3. Calculation rules
@@ -33,19 +33,19 @@ Exchange rate lives in `config/pricing.php`:
 - **Bundle cost** = Σ(chosen supplier price × BOM quantity) over BOM rows (any depth) + brandings.
 - **Bundle price** = Σ(sale price × BOM quantity) + the operations `extra_fees` percentage (applied on top).
 - **Profit margin** = `(sale_total − cost_total) / sale_total × 100` (on sale; extra fees excluded).
-- **Toman display** = `dollar × current rate`.
+- **Rial display** = `dollar × current rate`.
 - **Sellable** = every BOM node + branding has a chosen supplier and a sale price, margin ≥ 30%, and `/operations/bundles` `assemble_time` + `extra_fees` are set. Alternatives are ignored.
 
 ## 4. Data model (what changed)
 
 | Table | New columns |
 |---|---|
-| `inquiries` | `sale_price_toman`, `sale_price_dollar`, `sale_price_set_at`, `sale_price_set_by` |
+| `inquiries` | `sale_price_rial`, `sale_price_dollar`, `sale_price_set_at`, `sale_price_set_by` |
 | `supplier_quotes` | `offered_price_dollar` |
 | `product_supplier` | `last_quoted_price_dollar` |
-| `bundles` | `supply_price_dollar`, `sale_price` (toman), `sale_price_dollar`, `profit_margin`, `is_sellable` |
+| `bundles` | `supply_price_dollar`, `sale_price` (rial), `sale_price_dollar`, `profit_margin`, `is_sellable` |
 
-`bundles.price` keeps its old meaning: the **supply** price in toman.
+`bundles.price` keeps its old meaning: the **supply** price in rial.
 
 ## 5. Routes
 
@@ -62,7 +62,7 @@ Exchange rate lives in `config/pricing.php`:
 ### Changed response fields
 
 - `SupplierQuoteResource`: added `offered_price_dollar`.
-- `InquiryResource`: added `sale_price_toman`, `sale_price_dollar`, `sale_price_set_at`.
+- `InquiryResource`: added `sale_price_rial`, `sale_price_dollar`, `sale_price_set_at`.
 - `BundleResource`: added `supply_price_dollar`, `sale_price`, `sale_price_dollar`, `profit_margin`.
 
 ## 6. Request / response examples
@@ -79,8 +79,8 @@ Exchange rate lives in `config/pricing.php`:
       "product_id": 12,
       "name": "ماگ سرامیکی",
       "product": { "id": 12, "name": "ماگ سرامیکی", "sku": "MUG-01" },
-      "supply_price": { "dollar": 1.5, "toman": 150000 },
-      "sale_price": { "dollar": 2, "toman": 200000 },
+      "supply_price": { "dollar": 1.5, "rial": 4200000 },
+      "sale_price": { "dollar": 2, "rial": 5600000 },
       "has_sale_price": true,
       "profit_margin": 33.33,
       "bundles_count": 3,
@@ -109,9 +109,9 @@ Returns the standard `BundleResource` collection, now including:
 {
   "id": 7,
   "name": "Bundle A",
-  "price": "200000.00",
+  "price": "5600000.00",
   "supply_price_dollar": 2,
-  "sale_price": "300000.00",
+  "sale_price": "8400000.00",
   "sale_price_dollar": 3,
   "profit_margin": 50
 }
@@ -124,7 +124,7 @@ Returns the standard `BundleResource` collection, now including:
 Request:
 
 ```json
-{ "price_toman": 150000 }
+{ "price_rial": 4200000 }
 ```
 
 Response:
@@ -133,20 +133,20 @@ Response:
 {
   "inquiry_id": 4,
   "product_id": 12,
-  "price_toman": 150000,
+  "price_rial": 4200000,
   "price_dollar": 1.5,
   "bundles": [
     {
       "bundle_id": 7,
       "bundle_name": "Bundle A",
-      "current": { "profit_margin": 0, "bundle_price_toman": 0 },
-      "after": { "profit_margin": 33.33, "bundle_price_toman": 300000 }
+      "current": { "profit_margin": 0, "bundle_price_rial": 0 },
+      "after": { "profit_margin": 33.33, "bundle_price_rial": 8400000 }
     }
   ]
 }
 ```
 
-`current` = bundle pricing before the change, `after` = with the proposed sale price applied. Each is just `{ profit_margin, bundle_price_toman }`. The preview bypasses the completeness gate (unpriced nodes are ignored), so the numbers are never null. Nothing is persisted.
+`current` = bundle pricing before the change, `after` = with the proposed sale price applied. Each is just `{ profit_margin, bundle_price_rial }`. The preview bypasses the completeness gate (unpriced nodes are ignored), so the numbers are never null. Nothing is persisted.
 
 ### 6.4 Save sale price
 
@@ -155,7 +155,7 @@ Response:
 Request:
 
 ```json
-{ "price_toman": 150000 }
+{ "price_rial": 4200000 }
 ```
 
 Response:
@@ -166,7 +166,7 @@ Response:
   "inquiry": {
     "id": 4,
     "product_id": 12,
-    "sale_price_toman": 150000,
+    "sale_price_rial": 4200000,
     "sale_price_dollar": 1.5,
     "sale_price_set_at": "1405/07/28 13:05"
   },
@@ -174,9 +174,9 @@ Response:
     {
       "id": 7,
       "name": "Bundle A",
-      "price": "200000.00",
+      "price": "5600000.00",
       "supply_price_dollar": 2,
-      "sale_price": "300000.00",
+      "sale_price": "8400000.00",
       "sale_price_dollar": 3,
       "profit_margin": 50
     }
@@ -203,9 +203,9 @@ Response:
     "description": "توضیح فروش",
     "site_description": "توضیح سایت",
     "extra_fees": 10,
-    "supply_price": { "dollar": 2, "toman": 200000 },
-    "sale_price": { "dollar": 3, "toman": 300000 },
-    "bundle_price": { "dollar": 3.3, "toman": 330000 },
+    "supply_price": { "dollar": 2, "rial": 5600000 },
+    "sale_price": { "dollar": 3, "rial": 8400000 },
+    "bundle_price": { "dollar": 3.3, "rial": 9240000 },
     "profit_margin": 50,
     "price_computed_at": "1405/07/28 13:05",
     "nodes": [
@@ -219,8 +219,8 @@ Response:
         "quantity": 2,
         "badge": null,
         "bundles_count": 3,
-        "supply_price": { "dollar": 1, "toman": 100000 },
-        "sale_price": { "dollar": 1.5, "toman": 150000 },
+        "supply_price": { "dollar": 1, "rial": 2800000 },
+        "sale_price": { "dollar": 1.5, "rial": 4200000 },
         "profit_margin": 33.33
       }
     ]
@@ -240,7 +240,7 @@ Response:
 ## 7. Notes for the frontend
 
 - The modal should call **preview** on input change (debounced) and render `current` vs `after` per affected bundle; call **save** on confirm.
-- Always display both currencies. Toman is derived from dollar at the current rate, so it can change without any write.
+- Always display both currencies. Rial is derived from dollar at the current rate, so it can change without any write.
 - A product with no sale price yet shows `sale_price.dollar = null`; the bundle calculation falls back to its supply price (so `after`/`current` still resolve).
 - `profit_margin` is `null` when supply is 0 or missing.
 - `sale-pricing.view` / `sale-pricing.edit` are new permissions (seeded for manager/specialist; viewer gets `view`).

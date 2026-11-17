@@ -43,7 +43,7 @@ class InvoiceItem extends Model
     }
 
     /**
-     * The extra-fees (service cost) portion of this item's unit price, in toman.
+     * The extra-fees (service cost) portion of this item's unit price, in rial.
      */
     public function extraFeesAmount(): float
     {

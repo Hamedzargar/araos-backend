@@ -46,7 +46,7 @@ class ProductPricingSeeder extends Seeder
                 continue;
             }
 
-            $quotedPrice = 50000 + ($index * 10000);
+            $quotedPrice = 500000 + ($index * 100000);
 
             $variation->suppliers()->newPivotStatement()
                 ->where('product_id', $variation->getKey())
@@ -61,7 +61,7 @@ class ProductPricingSeeder extends Seeder
                 ],
             ]);
 
-            $dollar = ExchangeRate::tomanToDollar($quotedPrice);
+            $dollar = ExchangeRate::rialToDollar($quotedPrice);
 
             $variation->suppliers()->updateExistingPivot($supplier->getKey(), [
                 'last_quoted_price' => $quotedPrice,
@@ -88,7 +88,7 @@ class ProductPricingSeeder extends Seeder
                 'vip_days' => 3,
             ]);
 
-            $saleToman = (int) round($quotedPrice * self::SALE_MARKUP);
+            $saleRial = (int) round($quotedPrice * self::SALE_MARKUP);
 
             $inquiry = Inquiry::where('product_id', $variation->getKey())
                 ->latest('id')
@@ -96,9 +96,9 @@ class ProductPricingSeeder extends Seeder
 
             $attributes = [
                 'status' => InquiryStatus::Approved->value,
-                'currency' => 'IRT',
-                'sale_price_toman' => $saleToman,
-                'sale_price_dollar' => ExchangeRate::tomanToDollar($saleToman),
+                'currency' => 'IRR',
+                'sale_price_rial' => $saleRial,
+                'sale_price_dollar' => ExchangeRate::rialToDollar($saleRial),
                 'sale_price_set_at' => now(),
                 'need_sale_review' => false,
             ];

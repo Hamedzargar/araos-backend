@@ -2,11 +2,13 @@
 
 namespace App\Actions\Supply;
 
+use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Enums\SupplyOrderWarehouseStatus;
 use App\Models\InvoiceItemComponent;
+use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -69,6 +71,18 @@ class SplitSupplyOrderAction
             ]);
 
             $newComponent->update(['supply_order_id' => $newOrder->id]);
+
+            if ($order->invoice_id !== null) {
+                StockReservation::create([
+                    'warehouse_id' => $order->warehouse_id,
+                    'product_id' => $component->product_id,
+                    'invoice_id' => $order->invoice_id,
+                    'invoice_item_component_id' => $newComponent->id,
+                    'supply_order_id' => $newOrder->id,
+                    'quantity' => $missing,
+                    'status' => StockReservationStatus::Pending->value,
+                ]);
+            }
 
             return $newOrder->fresh();
         });

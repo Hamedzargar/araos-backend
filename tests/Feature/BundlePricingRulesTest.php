@@ -15,20 +15,20 @@ use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Models\UnitOfMeasure;
 use App\Support\ExchangeRate;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class BundlePricingRulesTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        config(['pricing.dollar_to_toman' => 100000]);
+        config(['pricing.dollar_to_rial' => 1000000]);
     }
 
     protected function makeAdmin(): Admin
@@ -63,23 +63,23 @@ class BundlePricingRulesTest extends TestCase
         ]);
     }
 
-    protected function priceProduct(Product $product, Supplier $supplier, float $toman): void
+    protected function priceProduct(Product $product, Supplier $supplier, float $rial): void
     {
         $product->suppliers()->syncWithoutDetaching([
             $supplier->id => ['is_primary' => true, 'inquiries_enabled' => true],
         ]);
 
         $product->suppliers()->updateExistingPivot($supplier->id, [
-            'last_quoted_price' => $toman,
-            'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($toman),
+            'last_quoted_price' => $rial,
+            'last_quoted_price_dollar' => ExchangeRate::rialToDollar($rial),
         ]);
 
         SupplierQuote::create([
             'product_id' => $product->id,
             'supplier_id' => $supplier->id,
             'can_supply' => true,
-            'offered_price' => $toman,
-            'offered_price_dollar' => ExchangeRate::tomanToDollar($toman),
+            'offered_price' => $rial,
+            'offered_price_dollar' => ExchangeRate::rialToDollar($rial),
             'submitted_at' => now(),
         ]);
     }
@@ -101,9 +101,9 @@ class BundlePricingRulesTest extends TestCase
         $b = $this->makeVariation();
         $c = $this->makeVariation();
 
-        $this->priceProduct($a, $supplier, 100000); // 1.00
-        $this->priceProduct($b, $supplier, 200000); // 2.00
-        $this->priceProduct($c, $supplier, 300000); // 3.00
+        $this->priceProduct($a, $supplier, 1000000); // 1.00
+        $this->priceProduct($b, $supplier, 2000000); // 2.00
+        $this->priceProduct($c, $supplier, 3000000); // 3.00
 
         $bundle = $this->makeBundle(
             [['product_id' => $a->id, 'quantity' => 1, 'children' => [
@@ -114,7 +114,7 @@ class BundlePricingRulesTest extends TestCase
 
         // 1 + 2 + 3 = 6.00
         $this->assertSame('6.00', $bundle->fresh()->supply_price_dollar);
-        $this->assertSame('600000.00', $bundle->fresh()->price);
+        $this->assertSame('6000000.00', $bundle->fresh()->price);
     }
 
     public function test_bundle_loses_supply_price_when_any_node_unpriced(): void
@@ -123,8 +123,8 @@ class BundlePricingRulesTest extends TestCase
         $a = $this->makeVariation();
         $b = $this->makeVariation();
 
-        $this->priceProduct($a, $supplier, 100000);
-        $this->priceProduct($b, $supplier, 200000);
+        $this->priceProduct($a, $supplier, 1000000);
+        $this->priceProduct($b, $supplier, 2000000);
 
         $bundle = $this->makeBundle([
             ['product_id' => $a->id, 'quantity' => 1],
@@ -157,7 +157,7 @@ class BundlePricingRulesTest extends TestCase
     {
         $supplier = $this->makeSupplier();
         $product = $this->makeVariation();
-        $this->priceProduct($product, $supplier, 100000); // chosen supplier, 1.00
+        $this->priceProduct($product, $supplier, 1000000); // chosen supplier, 1.00
 
         $bundle = $this->makeBundle([['product_id' => $product->id, 'quantity' => 2]]);
 
@@ -183,16 +183,16 @@ class BundlePricingRulesTest extends TestCase
         $this->assertTrue($bundle->is_sellable);
         $this->assertSame('3.00', $bundle->sale_price_dollar); // pure sale
         $this->assertSame('3.30', $bundle->bundle_price_dollar); // 3.00 + 10%
-        $this->assertSame('330000.00', $bundle->bundle_price);
+        $this->assertSame('3300000.00', $bundle->bundle_price);
         $this->assertSame('33.33', $bundle->profit_margin); // fee excluded from margin
-        $this->assertSame(30000.0, $bundle->extraFeesAmount());
+        $this->assertSame(300000.0, $bundle->extraFeesAmount());
     }
 
     public function test_removing_product_disables_inquiry_when_unused_elsewhere(): void
     {
         $supplier = $this->makeSupplier();
         $product = $this->makeVariation();
-        $this->priceProduct($product, $supplier, 100000);
+        $this->priceProduct($product, $supplier, 1000000);
 
         $bundle = $this->makeBundle([['product_id' => $product->id, 'quantity' => 1]]);
         $inquiry = Inquiry::where('product_id', $product->id)->firstOrFail();
@@ -206,7 +206,7 @@ class BundlePricingRulesTest extends TestCase
     {
         $supplier = $this->makeSupplier();
         $product = $this->makeVariation();
-        $this->priceProduct($product, $supplier, 100000);
+        $this->priceProduct($product, $supplier, 1000000);
 
         $bundleA = $this->makeBundle([['product_id' => $product->id, 'quantity' => 1]]);
         $this->makeBundle([['product_id' => $product->id, 'quantity' => 1]]);
@@ -221,7 +221,7 @@ class BundlePricingRulesTest extends TestCase
     {
         $supplier = $this->makeSupplier();
         $product = $this->makeVariation();
-        $this->priceProduct($product, $supplier, 100000);
+        $this->priceProduct($product, $supplier, 1000000);
 
         $bundle = $this->makeBundle([['product_id' => $product->id, 'quantity' => 1]]);
         $inquiry = Inquiry::where('product_id', $product->id)->firstOrFail();
@@ -242,12 +242,12 @@ class BundlePricingRulesTest extends TestCase
     {
         $supplier = $this->makeSupplier();
         $product = $this->makeVariation();
-        $this->priceProduct($product, $supplier, 100000);
+        $this->priceProduct($product, $supplier, 1000000);
 
         $bundle = $this->makeBundle([], [['product_id' => $product->id]]);
         $inquiry = Inquiry::where('product_id', $product->id)->firstOrFail();
 
-        $preview = (new PreviewInquirySalePriceAction)->execute($inquiry, 150000);
+        $preview = (new PreviewInquirySalePriceAction)->execute($inquiry, 1500000);
 
         $this->assertCount(1, $preview);
         $this->assertSame($bundle->id, $preview[0]['bundle_id']);
@@ -259,7 +259,7 @@ class BundlePricingRulesTest extends TestCase
 
         $supplier = $this->makeSupplier();
         $product = $this->makeVariation();
-        $this->priceProduct($product, $supplier, 100000);
+        $this->priceProduct($product, $supplier, 1000000);
 
         $this->makeBundle([['product_id' => $product->id, 'quantity' => 1]]);
         $this->makeBundle([['product_id' => $product->id, 'quantity' => 1]]);
@@ -280,9 +280,9 @@ class BundlePricingRulesTest extends TestCase
         $c = $this->makeVariation();
         $alt = $this->makeVariation();
 
-        $this->priceProduct($a, $supplier, 100000);
-        $this->priceProduct($b, $supplier, 200000);
-        $this->priceProduct($c, $supplier, 300000);
+        $this->priceProduct($a, $supplier, 1000000);
+        $this->priceProduct($b, $supplier, 2000000);
+        $this->priceProduct($c, $supplier, 3000000);
 
         $bundle = $this->makeBundle(
             [['product_id' => $a->id, 'quantity' => 1, 'alternatives' => [['product_id' => $alt->id]], 'children' => [
@@ -311,7 +311,7 @@ class BundlePricingRulesTest extends TestCase
 
         $supplier = $this->makeSupplier();
         $product = $this->makeVariation();
-        $this->priceProduct($product, $supplier, 100000);
+        $this->priceProduct($product, $supplier, 1000000);
 
         $bundle = $this->makeBundle([['product_id' => $product->id, 'quantity' => 1]]);
         $inquiry = Inquiry::where('product_id', $product->id)->firstOrFail();
@@ -337,17 +337,17 @@ class BundlePricingRulesTest extends TestCase
         );
 
         // BOM is priced; the branding has no chosen supplier yet -> supply null.
-        $this->priceProduct($bom, $supplier, 100000);
+        $this->priceProduct($bom, $supplier, 1000000);
         (new RecalculateBundlePriceAction)->execute($bundle);
         $this->assertNull($bundle->fresh()->supply_price_dollar);
 
         // Choosing + quoting a supplier for the BRANDING must recalc the bundle.
-        $this->priceProduct($branding, $supplier, 200000);
+        $this->priceProduct($branding, $supplier, 2000000);
         $inquiry = Inquiry::where('product_id', $branding->id)->firstOrFail();
 
         (new SaveSupplierQuoteAction)->execute($inquiry, $supplier, [
             'can_supply' => true,
-            'offered_price' => 200000,
+            'offered_price' => 2000000,
             'unit_of_measure_id' => $uom->id,
             'lead_time_ranges' => [['normal_days' => 3, 'vip_days' => 1]],
             'price_ttl' => '1405/06/15',
@@ -364,7 +364,7 @@ class BundlePricingRulesTest extends TestCase
         $supplier = $this->makeSupplier();
         $a = $this->makeVariation();
         $alt = $this->makeVariation();
-        $this->priceProduct($a, $supplier, 100000);
+        $this->priceProduct($a, $supplier, 1000000);
 
         $bundle = $this->makeBundle([
             ['product_id' => $a->id, 'quantity' => 1, 'alternatives' => [['product_id' => $alt->id]]],

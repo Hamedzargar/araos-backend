@@ -75,6 +75,18 @@ class DeliveryOrderResource extends JsonResource
             return null;
         }
 
+        if ($invoice->status === InvoiceStatus::FinanceApproved) {
+            return 'این سفارش هنوز وارد مرحله تامین نشده است.';
+        }
+
+        if ($invoice->status === InvoiceStatus::Supply) {
+            return 'ابتدا تامین باید تکمیل شود.';
+        }
+
+        if ($invoice->status === InvoiceStatus::Production) {
+            return 'این سفارش هنوز آماده تحویل نشده است.';
+        }
+
         if ($invoice->status !== InvoiceStatus::ReadyForDelivery) {
             return 'این سفارش در وضعیت آماده تحویل نیست.';
         }

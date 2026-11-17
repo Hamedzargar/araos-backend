@@ -25,11 +25,11 @@ class SalePricingProductResource extends JsonResource
             ) : null,
             'supply_price' => [
                 'dollar' => $supplyDollar,
-                'toman' => ExchangeRate::dollarToTomanValue($supplyDollar),
+                'rial' => ExchangeRate::dollarToRialValue($supplyDollar),
             ],
             'sale_price' => [
                 'dollar' => $saleDollar,
-                'toman' => ExchangeRate::dollarToTomanValue($saleDollar),
+                'rial' => ExchangeRate::dollarToRialValue($saleDollar),
             ],
             'has_sale_price' => $saleDollar !== null,
             'profit_margin' => $this->margin($supplyDollar, $saleDollar),

@@ -4,12 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\Admin;
 use App\Notifications\UserLoggedInNotification;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Tests\TestCase;
 
 class NotificationTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function makeAdmin(string $email = 'admin@example.com'): Admin
     {

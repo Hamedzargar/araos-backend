@@ -6,14 +6,14 @@ use App\Models\Admin;
 use App\Models\Color;
 use App\Models\Product;
 use App\Models\UnitOfMeasure;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class ProductSlugTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected int $mediaId;
 

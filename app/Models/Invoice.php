@@ -139,6 +139,11 @@ class Invoice extends Model
         return $this->hasMany(SupplyOrder::class);
     }
 
+    public function stockReservations(): HasMany
+    {
+        return $this->hasMany(StockReservation::class);
+    }
+
     public function designProjects(): HasManyThrough
     {
         return $this->hasManyThrough(DesignProject::class, InvoiceItem::class);
@@ -242,7 +247,7 @@ class Invoice extends Model
     }
 
     /**
-     * The extra-fees (service cost) portion of the invoice items, in toman.
+     * The extra-fees (service cost) portion of the invoice items, in rial.
      * The fee is a percentage inside each item's unit price.
      */
     public function extraFeesAmount(): float

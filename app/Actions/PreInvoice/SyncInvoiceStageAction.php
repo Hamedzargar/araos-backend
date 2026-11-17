@@ -13,8 +13,11 @@ use App\Models\ProductionBatch;
  * change that state (supply delivered, production completed) so the status is
  * stored, never derived on read.
  *
- *   supply (+ supply_done + design_done) → production
+ *   supply (warehouse approved) → production
  *   production (+ all batches completed) → ready_for_delivery
+ *
+ * The supply order's invoice-upload and final-settlement stages do not block
+ * the invoice status.
  */
 class SyncInvoiceStageAction
 {
@@ -22,9 +25,13 @@ class SyncInvoiceStageAction
     {
         $invoice = $invoice->fresh();
 
+        if ($invoice->status === InvoiceStatus::FinanceApproved
+            && $invoice->supply_done) {
+            $invoice = (new TransitionInvoiceStatusAction)->execute($invoice, InvoiceStatus::Supply);
+        }
+
         if ($invoice->status === InvoiceStatus::Supply
-            && $invoice->supply_done
-            && $invoice->design_done) {
+            && $invoice->supply_done) {
             $invoice = (new TransitionInvoiceStatusAction)->execute($invoice, InvoiceStatus::Production);
         }
 

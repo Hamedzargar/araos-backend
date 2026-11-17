@@ -17,7 +17,7 @@ class InquiryResource extends JsonResource
             'request_code' => $this->request_code,
             'status' => $this->status->value,
             'currency' => $this->currency,
-            'sale_price_toman' => $this->sale_price_toman !== null ? (float) $this->sale_price_toman : null,
+            'sale_price_rial' => $this->sale_price_rial !== null ? (float) $this->sale_price_rial : null,
             'sale_price_dollar' => $this->sale_price_dollar !== null ? (float) $this->sale_price_dollar : null,
             'sale_price_set_at' => JalaliDate::toJalaliDateTime($this->sale_price_set_at),
             'need_sale_review' => (bool) $this->need_sale_review,

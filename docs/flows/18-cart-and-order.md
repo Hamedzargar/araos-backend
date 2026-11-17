@@ -150,7 +150,7 @@ Response `200`:
 
 | Field | Meaning |
 |---|---|
-| `unit_price` / `line_total` | Selection-aware price (toman). |
+| `unit_price` / `line_total` | Selection-aware price (rial). |
 | `extra_fees_percent` | The bundle's `extra_fees` percentage. |
 | `extra_fees_amount` | Service-cost portion of `unit_price` (per unit); already included in `unit_price`. |
 | `required_moq` | MOQ after selections (`level_one` → `level_two` for an alternative → `level_three` for custom design). |
@@ -523,7 +523,7 @@ The customer's current balance is returned by the resolve-lead endpoint
 See `docs/flows/19-pre-invoice-to-invoice.md` for the full lifecycle (SLA,
 payments, finance approval, conversion, status transitions).
 
-## Totals formula (server, toman)
+## Totals formula (server, rial)
 
 ```
 line_total          = unit_price x quantity

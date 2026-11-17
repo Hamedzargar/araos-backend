@@ -12,16 +12,16 @@ use Illuminate\Support\Facades\DB;
 class SaveInquirySalePriceAction
 {
     /**
-     * Set the sale price for a product's inquiry. Toman is the human input;
+     * Set the sale price for a product's inquiry. Rial is the human input;
      * dollar is derived and becomes the calculation source. Every bundle that
      * uses the product is recalculated.
      */
-    public function execute(Inquiry $inquiry, float $toman): Inquiry
+    public function execute(Inquiry $inquiry, float $rial): Inquiry
     {
-        return DB::transaction(function () use ($inquiry, $toman) {
+        return DB::transaction(function () use ($inquiry, $rial) {
             $inquiry->update([
-                'sale_price_toman' => $toman,
-                'sale_price_dollar' => ExchangeRate::tomanToDollar($toman),
+                'sale_price_rial' => $rial,
+                'sale_price_dollar' => ExchangeRate::rialToDollar($rial),
                 'sale_price_set_at' => now(),
                 'sale_price_set_by' => auth('admin-api')->id(),
                 'need_sale_review' => false,

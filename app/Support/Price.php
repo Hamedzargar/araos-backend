@@ -7,7 +7,7 @@ class Price
     /**
      * Normalize a monetary value for API output.
      *
-     * Persian prices are whole numbers (Rial/Toman); decimal casts serialize as
+     * Persian prices are whole numbers (Rial); decimal casts serialize as
      * strings like "150000.00", so drop the redundant ".00" and expose numeric
      * values while preserving genuine fractional amounts.
      */

@@ -3,10 +3,13 @@
 namespace App\Actions\PreInvoice;
 
 use App\Enums\ProductionBatchStatus;
+use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Models\Invoice;
 use App\Models\ProductionBatch;
+use App\Models\StockReservation;
 use App\Models\SupplyOrder;
+use App\Models\WarehouseStock;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -29,6 +32,27 @@ class ReleaseInvoiceCapacityAction
             foreach ($batches as $batch) {
                 $batch->slot()->decrement('consumed_capacity', $batch->capacity_minutes);
                 $batch->update(['status' => ProductionBatchStatus::Cancelled->value]);
+            }
+
+            $reservations = StockReservation::query()
+                ->where('invoice_id', $invoice->id)
+                ->whereIn('status', [
+                    StockReservationStatus::Pending->value,
+                    StockReservationStatus::Reserved->value,
+                ])
+                ->get();
+
+            foreach ($reservations as $reservation) {
+                $outstanding = $reservation->remaining();
+
+                if ($reservation->status === StockReservationStatus::Reserved && $outstanding > 0) {
+                    WarehouseStock::query()
+                        ->where('warehouse_id', $reservation->warehouse_id)
+                        ->where('product_id', $reservation->product_id)
+                        ->decrement('reserved', $outstanding);
+                }
+
+                $reservation->update(['status' => StockReservationStatus::Released->value]);
             }
 
             $orders = SupplyOrder::query()

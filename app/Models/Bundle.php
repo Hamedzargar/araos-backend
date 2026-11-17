@@ -175,7 +175,7 @@ class Bundle extends Model implements HasMedia
     }
 
     /**
-     * Extra-fees amount in toman: the operation percentage applied to the sale
+     * Extra-fees amount in rial: the operation percentage applied to the sale
      * total (i.e. final bundle price − pure sale price).
      */
     public function extraFeesAmount(): ?float

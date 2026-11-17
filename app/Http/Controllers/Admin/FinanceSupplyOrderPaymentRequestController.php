@@ -4,18 +4,15 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Supply\CreateSupplyOrderPaymentOrdersAction;
 use App\Actions\Supply\PaySupplyOrderPaymentOrderAction;
-use App\Actions\Supply\RejectSupplyOrderPaymentRequestAction;
 use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Supply\CreateSupplyOrderPaymentOrdersRequest;
 use App\Http\Requests\Supply\PaySupplyOrderPaymentOrderRequest;
-use App\Http\Requests\Supply\RejectSupplyOrderPaymentRequestRequest;
 use App\Http\Resources\SupplyOrderPaymentOrderResource;
 use App\Http\Resources\SupplyOrderRequestResource;
 use App\Http\Resources\SupplyOrderResource;
-use App\Models\RejectionReason;
 use App\Models\SupplyOrderPaymentOrder;
 use App\Models\SupplyOrderRequest;
 use App\Support\ApiResponse;
@@ -103,17 +100,6 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
         return ApiResponse::success([
             'payment_request' => new SupplyOrderRequestResource($supplyOrderRequest->load($this->relations())),
         ]);
-    }
-
-    public function reject(RejectSupplyOrderPaymentRequestRequest $request, SupplyOrderRequest $supplyOrderRequest): JsonResponse
-    {
-        $paymentRequest = (new RejectSupplyOrderPaymentRequestAction)->execute(
-            $supplyOrderRequest,
-            (int) $request->validated()['rejection_reason_id'],
-            $request->validated()['rejection_notes'] ?? null,
-        );
-
-        return $this->respond($paymentRequest);
     }
 
     public function paymentOrders(CreateSupplyOrderPaymentOrdersRequest $request, SupplyOrderRequest $supplyOrderRequest): JsonResponse
@@ -207,20 +193,13 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
         ]);
     }
 
-    public function rejectionReasons(): JsonResponse
+    public function mismatchTypes(): JsonResponse
     {
-        $reasons = RejectionReason::query()
-            ->where('context', 'supply_order')
-            ->where('is_active', true)
-            ->orderBy('title')
-            ->get(['id', 'title']);
+        $types = collect(config('supply_order.mismatch_types', []))
+            ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])
+            ->values();
 
-        return ApiResponse::success([
-            'rejection_reasons' => $reasons->map(fn (RejectionReason $reason) => [
-                'id' => $reason->id,
-                'title' => $reason->title,
-            ])->values(),
-        ]);
+        return ApiResponse::success(['mismatch_types' => $types]);
     }
 
     protected function respond(SupplyOrderRequest $request): JsonResponse

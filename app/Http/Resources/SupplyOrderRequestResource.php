@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Enums\PaymentMethod;
 use App\Enums\SupplyOrderPaymentOrderStatus;
+use App\Enums\SupplyOrderRequestStatus;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -37,6 +38,15 @@ class SupplyOrderRequestResource extends JsonResource
             'system_amount' => $this->system_amount !== null ? (float) $this->system_amount : null,
             'mismatch_amount' => $mismatchAmount,
             'has_mismatch' => $mismatchAmount !== null && abs($mismatchAmount) > 0.0,
+            'mismatch_types' => $mismatchAmount !== null && abs($mismatchAmount) > 0.0
+                ? collect(config('supply_order.mismatch_types', []))
+                    ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])
+                    ->values()
+                : [],
+            'can_create_payment_orders' => in_array($this->status, [
+                SupplyOrderRequestStatus::Pending,
+                SupplyOrderRequestStatus::Approved,
+            ], true),
             'approval_mode' => $this->approval_mode,
             'created_by' => $this->created_by,
             'bank_snapshot' => $this->bank_snapshot,

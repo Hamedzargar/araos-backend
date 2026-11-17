@@ -257,8 +257,9 @@ conversionPaidAmount / conversionBaseAmount >= invoice_conversion_threshold (0.7
 
 On conversion (`finance_approved`):
 
-1. `ScheduleProductionAction` reserves stock, creates supply orders, and
-   schedules production batches.
+1. `ScheduleProductionAction` reserves main-warehouse stock for the invoice,
+   creates supply orders **only for the stock shortfall**, and schedules
+   production batches. Received supply orders stay reserved for that invoice.
 2. `CreateDesignProjectsAction` creates design projects.
 3. The lead stage becomes `invoiced`.
 
@@ -272,7 +273,7 @@ After conversion the stored status advances:
 | From | To | When |
 |---|---|---|
 | `finance_approved` | `supply` | via the status endpoint |
-| `supply` | `production` | `supply_done` **and** `design_done` |
+| `supply` | `production` | `supply_done` (warehouse approval); `design_done` does not block |
 | `production` | `ready_for_delivery` | all production batches completed |
 | `ready_for_delivery` | `completed` | via the status endpoint |
 

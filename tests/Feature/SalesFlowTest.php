@@ -7,14 +7,14 @@ use App\Models\Bundle;
 use App\Models\Lead;
 use App\Models\RejectionReason;
 use App\Models\SalesMeeting;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class SalesFlowTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function makeAdmin(string $email = 'actor@example.com'): Admin
     {

@@ -6,13 +6,13 @@ use App\Events\RoleAssigned;
 use App\Models\Admin;
 use App\Models\AuditLog;
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class AuditLogTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function makeAdmin(string $email = 'actor@example.com'): Admin
     {

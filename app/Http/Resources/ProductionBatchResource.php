@@ -3,8 +3,10 @@
 namespace App\Http\Resources;
 
 use App\Enums\ProductionBatchSource;
+use App\Enums\StockReservationStatus;
 use App\Enums\Weekday;
 use App\Support\JalaliDate;
+use App\Support\ProductionBatchMetrics;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -72,29 +74,39 @@ class ProductionBatchResource extends JsonResource
             'is_delayed' => $this->isDelayed(),
             'status' => $this->status?->value,
             'status_label' => $this->status?->label(),
+            'warehouse_receipt_ready' => $this->whenLoaded('items', fn () => $this->warehouseReceiptReady()),
             'production_line' => $this->production_line?->value,
             'production_line_label' => $this->production_line?->label(),
-            'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($item) => [
-                'id' => $item->id,
-                'product_id' => $item->product_id,
-                'product' => $item->relationLoaded('product') && $item->product ? [
-                    'id' => $item->product->id,
-                    'name' => $item->product->displayName(),
-                    'sku' => $item->product->sku,
-                    'unit_of_measure' => $item->product->unitOfMeasure ? [
-                        'id' => $item->product->unitOfMeasure->id,
-                        'name' => $item->product->unitOfMeasure->name,
-                        'symbol' => $item->product->unitOfMeasure->symbol,
+            'items' => $this->whenLoaded('items', fn () => $this->items->map(function ($item) {
+                $required = (int) $item->required_quantity;
+                $reserved = $this->reservedQuantityFor((int) $item->product_id);
+
+                return [
+                    'id' => $item->id,
+                    'product_id' => $item->product_id,
+                    'product' => $item->relationLoaded('product') && $item->product ? [
+                        'id' => $item->product->id,
+                        'name' => $item->product->displayName(),
+                        'sku' => $item->product->sku,
+                        'unit_of_measure' => $item->product->unitOfMeasure ? [
+                            'id' => $item->product->unitOfMeasure->id,
+                            'name' => $item->product->unitOfMeasure->name,
+                            'symbol' => $item->product->unitOfMeasure->symbol,
+                        ] : null,
                     ] : null,
-                ] : null,
-                'required_quantity' => $item->required_quantity,
-                'per_product_quantity' => (int) round($item->required_quantity / max(1, $this->quantity)),
-                'issued_quantity' => $item->issued_quantity,
-            ])),
+                    'required_quantity' => $required,
+                    'per_product_quantity' => (int) round($required / max(1, $this->quantity)),
+                    'reserved_quantity' => $reserved,
+                    'shortage_quantity' => max(0, $required - $reserved),
+                    'is_ready' => $reserved >= $required,
+                    'issued_quantity' => $item->issued_quantity,
+                ];
+            })),
             'units' => ProductionUnitResource::collection($this->whenLoaded('units')),
             'scraps' => ScrapResource::collection($this->whenLoaded('scraps')),
-            'started_at' => JalaliDate::toJalaliDateTime($this->started_at),
-            'completed_at' => JalaliDate::toJalaliDateTime($this->completed_at),
+            'started_at' => JalaliDate::toJalaliDateTimeValue($this->started_at),
+            'completed_at' => JalaliDate::toJalaliDateTimeValue($this->completed_at),
+            'elapsed_seconds' => ProductionBatchMetrics::actualSeconds($this->resource),
             'completed_by' => $this->whenLoaded('completedBy', fn () => $this->completedBy ? [
                 'id' => $this->completedBy->id,
                 'name' => trim($this->completedBy->first_name.' '.$this->completedBy->last_name),
@@ -123,5 +135,32 @@ class ProductionBatchResource extends JsonResource
             ] : null),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];
+    }
+
+    /**
+     * True when every batch item is fully covered by stock reserved for the invoice.
+     */
+    protected function warehouseReceiptReady(): bool
+    {
+        return $this->items->every(
+            fn ($item) => $this->reservedQuantityFor((int) $item->product_id) >= (int) $item->required_quantity
+        );
+    }
+
+    /**
+     * Remaining stock reserved for this invoice and product.
+     */
+    protected function reservedQuantityFor(int $productId): int
+    {
+        $invoice = $this->invoiceItem?->invoice;
+
+        if (! $invoice || ! $invoice->relationLoaded('stockReservations')) {
+            return 0;
+        }
+
+        return (int) $invoice->stockReservations
+            ->where('product_id', $productId)
+            ->where('status', StockReservationStatus::Reserved)
+            ->sum(fn ($reservation) => $reservation->remaining());
     }
 }

@@ -20,7 +20,7 @@ class LeadFinalizeSeeder extends Seeder
 
         foreach ($leads as $lead) {
             (new SetLeadFinalInfoAction)->execute($lead, [
-                'total_budget' => $lead->total_budget ?? 500000000,
+                'total_budget' => $lead->total_budget ?? 5000000000,
                 'purchase_volume' => $lead->purchase_volume ?? 1000,
             ]);
 

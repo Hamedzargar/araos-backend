@@ -12,21 +12,21 @@ use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Models\UnitOfMeasure;
 use App\Support\ExchangeRate;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class SalePricingTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function setUp(): void
     {
         parent::setUp();
 
         // Pin the exchange rate so expectations are deterministic.
-        config(['pricing.dollar_to_toman' => 100000]);
+        config(['pricing.dollar_to_rial' => 1000000]);
     }
 
     protected function makeAdmin(): Admin
@@ -119,13 +119,13 @@ class SalePricingTest extends TestCase
         $uom = $this->makeUom();
         $inquiry = $this->makeInquiry($product, [$supplier->id]);
 
-        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 250000))
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 2500000))
             ->assertOk();
 
         $this->assertDatabaseHas('supplier_quotes', [
             'product_id' => $product->id,
             'supplier_id' => $supplier->id,
-            'offered_price' => 250000,
+            'offered_price' => 2500000,
             'offered_price_dollar' => 2.5,
         ]);
 
@@ -145,8 +145,8 @@ class SalePricingTest extends TestCase
         $uom = $this->makeUom();
         $inquiry = $this->makeInquiry($product, [$supplier->id]);
 
-        // Supply: 100,000 toman => 1.00 dollar.
-        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+        // Supply: 1,000,000 rial => 1.00 dollar.
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 1000000))->assertOk();
 
         // Choose the supplier: bundle supply price requires a chosen supplier.
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
@@ -157,13 +157,13 @@ class SalePricingTest extends TestCase
         $this->assertSame('2.00', $bundle->fresh()->supply_price_dollar);
         $this->assertNull($bundle->fresh()->sale_price_dollar);
 
-        // Sale: 150,000 toman => 1.50 dollar.
-        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_toman' => 150000])
+        // Sale: 1,500,000 rial => 1.50 dollar.
+        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_rial' => 1500000])
             ->assertOk();
 
         $this->assertDatabaseHas('inquiries', [
             'id' => $inquiry->id,
-            'sale_price_toman' => 150000,
+            'sale_price_rial' => 1500000,
             'sale_price_dollar' => 1.5,
         ]);
 
@@ -172,8 +172,8 @@ class SalePricingTest extends TestCase
         // Sale = 2 * 1.50 = 3.00; margin = (3 - 2) / 3 * 100 = 33.33.
         $this->assertSame('3.00', $bundle->sale_price_dollar);
         $this->assertSame('33.33', $bundle->profit_margin);
-        $this->assertSame('200000.00', $bundle->price);
-        $this->assertSame('300000.00', $bundle->sale_price);
+        $this->assertSame('2000000.00', $bundle->price);
+        $this->assertSame('3000000.00', $bundle->sale_price);
     }
 
     public function test_preview_returns_current_and_after_bundle_pricing(): void
@@ -185,20 +185,20 @@ class SalePricingTest extends TestCase
         $uom = $this->makeUom();
         $inquiry = $this->makeInquiry($product, [$supplier->id]);
 
-        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 1000000))->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
 
         $bundle = $this->makeBundle($product, 2);
 
-        $this->postJson("/admin/inquiries/{$inquiry->id}/sale-price/preview", ['price_toman' => 150000])
+        $this->postJson("/admin/inquiries/{$inquiry->id}/sale-price/preview", ['price_rial' => 1500000])
             ->assertOk()
             ->assertJsonPath('data.price_dollar', 1.5)
             ->assertJsonPath('data.bundles.0.bundle_id', $bundle->id)
             // Preview bypasses the completeness gate -> numbers are never null.
             ->assertJsonPath('data.bundles.0.current.profit_margin', 0)
-            ->assertJsonPath('data.bundles.0.current.bundle_price_toman', 0)
+            ->assertJsonPath('data.bundles.0.current.bundle_price_rial', 0)
             ->assertJsonPath('data.bundles.0.after.profit_margin', 33.33)
-            ->assertJsonPath('data.bundles.0.after.bundle_price_toman', 300000);
+            ->assertJsonPath('data.bundles.0.after.bundle_price_rial', 3000000);
 
         // Preview must not persist anything.
         $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'sale_price_dollar' => null]);
@@ -213,9 +213,9 @@ class SalePricingTest extends TestCase
         $uom = $this->makeUom();
         $inquiry = $this->makeInquiry($product, [$supplier->id]);
 
-        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 1000000))->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
-        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_toman' => 150000])->assertOk();
+        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_rial' => 1500000])->assertOk();
 
         $bundle = $this->makeBundle($product, 1);
 
@@ -230,9 +230,9 @@ class SalePricingTest extends TestCase
             ->assertJsonPath('data.nodes.0.sale_price.dollar', 1.5)
             ->assertJsonStructure([
                 'data' => [
-                    'supply_price' => ['dollar', 'toman'],
-                    'sale_price' => ['dollar', 'toman'],
-                    'bundle_price' => ['dollar', 'toman'],
+                    'supply_price' => ['dollar', 'rial'],
+                    'sale_price' => ['dollar', 'rial'],
+                    'bundle_price' => ['dollar', 'rial'],
                     'profit_margin',
                     'nodes',
                 ],
@@ -249,13 +249,13 @@ class SalePricingTest extends TestCase
         $inquiry = $this->makeInquiry($product, [$supplier->id]);
 
         // Choose the supplier, then clear the initial review flag with a sale price.
-        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 1000000))->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
-        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_toman' => 150000])->assertOk();
+        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_rial' => 1500000])->assertOk();
         $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => false]);
 
         // A change to the CHOSEN supplier's price flags it again.
-        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 120000))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 1200000))->assertOk();
         $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => true]);
     }
 
@@ -269,11 +269,11 @@ class SalePricingTest extends TestCase
         $uom = $this->makeUom();
         $inquiry = $this->makeInquiry($product, [$supplierA->id, $supplierB->id]);
 
-        $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom, 100000))->assertOk();
-        $this->putJson($this->pricingUrl($inquiry, $supplierB), $this->pricingPayload($uom, 120000))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom, 1000000))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplierB), $this->pricingPayload($uom, 1200000))->assertOk();
 
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
-        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_toman' => 150000])->assertOk();
+        $this->putJson("/admin/inquiries/{$inquiry->id}/sale-price", ['price_rial' => 1500000])->assertOk();
         $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'need_sale_review' => false]);
 
         // Switching the chosen supplier flags it again.
@@ -290,7 +290,7 @@ class SalePricingTest extends TestCase
         $uom = $this->makeUom();
         $inquiry = $this->makeInquiry($product, [$supplier->id]);
 
-        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 100000))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 1000000))->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
 
         $this->getJson('/admin/sale-pricing/products')
@@ -316,23 +316,23 @@ class SalePricingTest extends TestCase
             ->assertJsonPath('data.0.product.category_path', 'Cat');
     }
 
-    protected function priceProduct(Product $product, Supplier $supplier, float $toman): void
+    protected function priceProduct(Product $product, Supplier $supplier, float $rial): void
     {
         $product->suppliers()->syncWithoutDetaching([
             $supplier->id => ['is_primary' => true, 'inquiries_enabled' => true],
         ]);
 
         $product->suppliers()->updateExistingPivot($supplier->id, [
-            'last_quoted_price' => $toman,
-            'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($toman),
+            'last_quoted_price' => $rial,
+            'last_quoted_price_dollar' => ExchangeRate::rialToDollar($rial),
         ]);
 
         SupplierQuote::create([
             'product_id' => $product->id,
             'supplier_id' => $supplier->id,
             'can_supply' => true,
-            'offered_price' => $toman,
-            'offered_price_dollar' => ExchangeRate::tomanToDollar($toman),
+            'offered_price' => $rial,
+            'offered_price_dollar' => ExchangeRate::rialToDollar($rial),
             'submitted_at' => now(),
         ]);
     }
@@ -344,8 +344,8 @@ class SalePricingTest extends TestCase
         $supplier = $this->makeSupplier();
         $a = $this->makeVariation();
         $b = $this->makeVariation();
-        $this->priceProduct($a, $supplier, 100000); // supply 1.00
-        $this->priceProduct($b, $supplier, 200000); // supply 2.00, no sale yet
+        $this->priceProduct($a, $supplier, 1000000); // supply 1.00
+        $this->priceProduct($b, $supplier, 2000000); // supply 2.00, no sale yet
 
         $bundle = (new CreateBundleAction)->execute([
             'name' => 'Bundle '.Str::random(4),
@@ -360,11 +360,11 @@ class SalePricingTest extends TestCase
 
         // Only product A gets a proposed sale price; B is still unpriced and is
         // ignored (no negative/distorted margin).
-        $this->postJson("/admin/inquiries/{$inquiry->id}/sale-price/preview", ['price_toman' => 150000])
+        $this->postJson("/admin/inquiries/{$inquiry->id}/sale-price/preview", ['price_rial' => 1500000])
             ->assertOk()
             ->assertJsonPath('data.bundles.0.bundle_id', $bundle->id)
             // sale = 1.50×2 = 3.00; cost = 1.00×2 = 2.00 (B ignored) -> 33.33%
             ->assertJsonPath('data.bundles.0.after.profit_margin', 33.33)
-            ->assertJsonPath('data.bundles.0.after.bundle_price_toman', 300000);
+            ->assertJsonPath('data.bundles.0.after.bundle_price_rial', 3000000);
     }
 }

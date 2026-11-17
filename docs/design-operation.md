@@ -6,8 +6,9 @@ Reference spec for the design-operations module.
 
 - **One design project per invoice item** (a bundle in an invoice).
 - Created automatically when the invoice reaches **`finance_approved`**.
-- Runs **in parallel with supply**: the invoice advances `supply → production` only
-  when **both** `supply_done` **and** `design_done` are true.
+- Runs **in parallel with supply**: `design_done` is informational and does not
+  block the invoice status; the invoice advances `supply → production` when
+  `supply_done` (warehouse approval) is true.
 - The project's rows are the invoice item's **components** (see §2), which are
   materialized when the **pre-invoice is created** — one row per effective product.
 
@@ -330,7 +331,7 @@ The shape of each row inside `project.items[]` (also returned by
   prior supplier rejection (design has re-checked / replaced the files).
 - A project is **`completed`** when **all** its rows + the final brief are approved.
 - When **every** project of the invoice is completed → `invoices.design_done = true`
-  → `SyncInvoiceStageAction` advances `supply → production` (with `supply_done`).
+  (informational; it does not block the invoice status).
 
 ## 7. Update payloads
 

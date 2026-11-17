@@ -2,8 +2,11 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderStageStatus;
+use App\Enums\SupplyOrderStatus;
+use App\Enums\SupplyOrderWarehouseStatus;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -12,6 +15,8 @@ class SupplyOrderResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        [$overallStatus, $overallStatusLabel] = $this->overallStatus();
+
         return [
             'id' => $this->id,
             'supplier_id' => $this->supplier_id,
@@ -49,6 +54,8 @@ class SupplyOrderResource extends JsonResource
             ] : null),
             'status' => $this->status?->value,
             'status_label' => $this->status?->label(),
+            'overall_status' => $overallStatus,
+            'overall_status_label' => $overallStatusLabel,
             'ordered_at' => JalaliDate::toJalaliDateTime($this->ordered_at),
             'delivered_at' => JalaliDate::toJalaliDateTime($this->delivered_at),
             'supplier_accepted_at' => JalaliDate::toJalaliDateTime($this->supplier_accepted_at),
@@ -136,5 +143,74 @@ class SupplyOrderResource extends JsonResource
 
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];
+    }
+
+    /**
+     * Human-readable workflow status derived from the stages + finance/warehouse
+     * sub-states. `status` alone is only the order lifecycle (ordered/delivered).
+     *
+     * @return array{0: string, 1: string}
+     */
+    protected function overallStatus(): array
+    {
+        if ($this->status === SupplyOrderStatus::Cancelled) {
+            return ['cancelled', 'لغو شده'];
+        }
+
+        if (! $this->relationLoaded('stages')) {
+            return [$this->status?->value ?? 'unknown', $this->status?->label() ?? 'نامشخص'];
+        }
+
+        $stages = $this->stages->keyBy(fn ($stage) => $stage->key?->value);
+        $isDone = fn (string $key) => $stages->get($key)?->status === SupplyOrderStageStatus::Done;
+        $isRejected = fn (string $key) => $stages->get($key)?->status === SupplyOrderStageStatus::Rejected;
+
+        if (! $isDone('buying')) {
+            if ($isRejected('buying')) {
+                return ['buying_rejected', 'رد شده در خرید'];
+            }
+
+            if ($this->requires_finance_approval === true) {
+                return match ($this->finance_status) {
+                    SupplyOrderFinanceStatus::Rejected => ['finance_rejected', 'رد مالی'],
+                    SupplyOrderFinanceStatus::Approved => ['buying', 'در حال خرید'],
+                    default => ['awaiting_finance', 'در انتظار تایید مالی'],
+                };
+            }
+
+            return ['buying', 'در حال خرید'];
+        }
+
+        if (! $isDone('warehouse_delivery')) {
+            if ($isRejected('warehouse_delivery')) {
+                return ['delivery_rejected', 'رد شده در تحویل'];
+            }
+
+            return $this->promised_delivery_date === null
+                ? ['awaiting_delivery_date', 'در انتظار اعلام تاریخ تحویل']
+                : ['awaiting_warehouse_delivery', 'در انتظار تحویل به انبار'];
+        }
+
+        if (! $isDone('warehouse_approval')) {
+            if ($this->warehouse_status === SupplyOrderWarehouseStatus::Rejected) {
+                return ['warehouse_rejected', 'رد شده در انبار'];
+            }
+
+            if ($this->warehouse_status === SupplyOrderWarehouseStatus::AcceptedWithIssues) {
+                return ['warehouse_decision', 'نیاز به تصمیم انبار'];
+            }
+
+            return ['awaiting_warehouse_approval', 'در انتظار تایید انبار'];
+        }
+
+        if (! $isDone('invoice_upload')) {
+            return ['awaiting_invoice_upload', 'در انتظار بارگذاری فاکتور'];
+        }
+
+        if (! $isDone('final_settlement')) {
+            return ['awaiting_final_settlement', 'در انتظار تسویه نهایی'];
+        }
+
+        return ['completed', 'تکمیل شده'];
     }
 }

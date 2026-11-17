@@ -9,20 +9,20 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Support\ExchangeRate;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class OperationBundleTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        config(['pricing.dollar_to_toman' => 100000]);
+        config(['pricing.dollar_to_rial' => 1000000]);
     }
 
     protected function makeAdmin(): Admin
@@ -57,23 +57,23 @@ class OperationBundleTest extends TestCase
         ]);
     }
 
-    protected function priceProduct(Product $product, Supplier $supplier, float $toman): void
+    protected function priceProduct(Product $product, Supplier $supplier, float $rial): void
     {
         $product->suppliers()->syncWithoutDetaching([
             $supplier->id => ['is_primary' => true, 'inquiries_enabled' => true],
         ]);
 
         $product->suppliers()->updateExistingPivot($supplier->id, [
-            'last_quoted_price' => $toman,
-            'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($toman),
+            'last_quoted_price' => $rial,
+            'last_quoted_price_dollar' => ExchangeRate::rialToDollar($rial),
         ]);
 
         SupplierQuote::create([
             'product_id' => $product->id,
             'supplier_id' => $supplier->id,
             'can_supply' => true,
-            'offered_price' => $toman,
-            'offered_price_dollar' => ExchangeRate::tomanToDollar($toman),
+            'offered_price' => $rial,
+            'offered_price_dollar' => ExchangeRate::rialToDollar($rial),
             'submitted_at' => now(),
         ]);
     }
@@ -93,7 +93,7 @@ class OperationBundleTest extends TestCase
 
         $supplier = $this->makeSupplier();
         $product = $this->makeVariation();
-        $this->priceProduct($product, $supplier, 100000);
+        $this->priceProduct($product, $supplier, 1000000);
 
         $bundle = $this->makeBundle([['product_id' => $product->id, 'quantity' => 1]]);
 
@@ -110,7 +110,7 @@ class OperationBundleTest extends TestCase
             ->assertJsonPath('bundle.status', 'pending')
             ->assertJsonPath('bundle.process_time', 1)
             ->assertJsonPath('bundle.extra_fees_amount', null)
-            ->assertJsonPath('bundle.supply_price.toman', 100000)
+            ->assertJsonPath('bundle.supply_price.rial', 1000000)
             ->assertJsonStructure(['bundle' => ['site_description', 'sale_description', 'featured_image']]);
 
         // Update.
@@ -156,8 +156,8 @@ class OperationBundleTest extends TestCase
 
         // The chosen supplier is slower (10 days); a cheaper non-chosen supplier
         // is faster (3 days) and must not be used for the bundle lead time.
-        $this->attachQuote($product, $chosen, 100000, 10, true);
-        $this->attachQuote($product, $other, 90000, 3, false);
+        $this->attachQuote($product, $chosen, 1000000, 10, true);
+        $this->attachQuote($product, $other, 900000, 3, false);
 
         $bundle = $this->makeBundle([['product_id' => $product->id, 'quantity' => 1]]);
 
@@ -166,7 +166,7 @@ class OperationBundleTest extends TestCase
             ->assertJsonPath('bundle.lead_time', 10);
     }
 
-    protected function attachQuote(Product $product, Supplier $supplier, float $toman, int $normalDays, bool $primary): void
+    protected function attachQuote(Product $product, Supplier $supplier, float $rial, int $normalDays, bool $primary): void
     {
         $product->suppliers()->syncWithoutDetaching([
             $supplier->id => ['is_primary' => $primary, 'inquiries_enabled' => true],
@@ -176,8 +176,8 @@ class OperationBundleTest extends TestCase
             'product_id' => $product->id,
             'supplier_id' => $supplier->id,
             'can_supply' => true,
-            'offered_price' => $toman,
-            'offered_price_dollar' => ExchangeRate::tomanToDollar($toman),
+            'offered_price' => $rial,
+            'offered_price_dollar' => ExchangeRate::rialToDollar($rial),
             'submitted_at' => now(),
         ]);
 

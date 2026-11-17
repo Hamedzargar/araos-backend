@@ -61,7 +61,7 @@ class InquirySeeder extends Seeder
 
                 (new SaveSupplierQuoteAction)->execute($review, $supplier, [
                     'can_supply' => true,
-                    'offered_price' => 80000 + ($index * 10000),
+                    'offered_price' => 800000 + ($index * 100000),
                     'unit_of_measure_id' => $uom->getKey(),
                     'lead_time_ranges' => [
                         ['max_quantity' => 10000, 'normal_days' => 7, 'vip_days' => 3],

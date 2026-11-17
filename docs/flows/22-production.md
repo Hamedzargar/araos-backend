@@ -23,12 +23,16 @@ supply/design, and ends when every batch is completed and handed to delivery.
 - Auto (customer) batches consume ≤ **70%** of a slot; manual (admin) batches may
   use the whole slot.
 - Production is committed at `finance_approved`; the invoice advances to
-  `production` only when `supply_done` **and** `design_done`.
+  `production` when `supply_done` (warehouse approval) is true. `design_done`
+  does not block the invoice status.
 - A batch must be explicitly **started** after line assignment. Only started
   batches appear in monitoring.
 - QC scan does **not** auto-complete a batch; completion is explicit.
 - Scrap/missing records store the detection **location**:
   `warehouse_delivery`, `warehouse_receipt`, or `production_line`.
+- Stock is reserved **per invoice** (`stock_reservations`). Stock received from a
+  supply order is reserved for that invoice and cannot be consumed by another
+  order. A batch can only be approved once its items are reserved for the invoice.
 
 ## 1. Trigger & scheduling
 
@@ -36,11 +40,13 @@ When an invoice reaches `finance_approved`, `ScheduleProductionAction` runs:
 
 1. Each bundle must have `assemble_time`; otherwise `422`.
 2. Supplier capacity is checked for the required materials.
-3. Main-warehouse stock is reserved.
-4. One **supply order per component** is created for the shortfall:
+3. Main-warehouse stock is reserved for the invoice (a `stock_reservations` row).
+4. One **supply order per component** is created **only for the shortfall**:
    - `ordered_quantity = required − reserved`
-   - a component fully covered by stock still gets an order with quantity `0`
-     so its design/approval flags exist.
+   - a component fully covered by stock gets **no** supply order; its stock is
+     reserved for the invoice.
+   - a supply order for the shortfall gets a `pending` reservation that becomes
+     `reserved` when the warehouse receives it.
 5. Assembly is scheduled into open future slots.
 
 ### Capacity math
@@ -104,6 +110,13 @@ waiting_for_warehouse_receipt
 }
 ```
 
+- Requires the batch to be `waiting_for_warehouse_receipt`.
+- Every batch item must be fully covered by stock **reserved for this invoice**
+  (stock already in the warehouse or received from a supply order), else `422`.
+- `accepted_quantity + missing_quantity + damaged_quantity` must equal the
+  batch item's `required_quantity`.
+- Accepted quantities are issued from the reservation
+  (`on_hand`/`reserved` decrease, `stock_movements.type = issue`).
 - Missing/damaged quantities become `scraps` with
   `location = warehouse_receipt`.
 - A `production_scrap_request` is created; affected units are marked `scrap`.
@@ -164,7 +177,8 @@ Units: `queued → assembled → qc_passed`.
 
 - Completed batches only; idempotent.
 - Sets `delivered_to_delivery_at` / `delivered_to_delivery_by`.
-- Separate from the invoice's `ready_for_delivery` status.
+- Also syncs the invoice stage: when every batch is completed the invoice moves
+  to `ready_for_delivery`.
 
 ### 2.7 Split
 
@@ -199,8 +213,9 @@ Units: `queued → assembled → qc_passed`.
 
 Warehouse resolves with `POST /admin/production-scrap-requests/{request}/resolve`:
 
-1. Issue available main-warehouse stock (`stock_movements.type = issue`).
-2. If stock is short, create a supply order for the shortage.
+1. Issue stock **reserved for the invoice** (`stock_movements.type = issue`).
+2. If the reservation is short, create a supply order for the shortage (with a
+   `pending` reservation that becomes `reserved` on receipt).
 3. When every item is issued → create a **replacement manual batch** for the
    affected units and mark the request `completed`.
 4. Otherwise → `awaiting_supply`.
@@ -253,10 +268,15 @@ Key batch fields:
 - `quantity` / `total_quantity`, `capacity_minutes`.
 - `source` (`auto` | `manual`), `is_extra`, `is_delayed`.
 - `status`, `production_line`.
-- `items[]` — product, required/issued quantity, per-product quantity.
+- `warehouse_receipt_ready` — `true` when every batch item is fully covered by
+  stock reserved for the invoice (the same check `approve-items` enforces).
+- `items[]` — product, `required_quantity`, `reserved_quantity`,
+  `shortage_quantity`, `is_ready`, `issued_quantity`, per-product quantity.
 - `units[]` — barcode, status, assembled/QC timestamps and actors.
 - `qc` — `target`, `scanned`, `remaining`, `progress_percent`, `is_complete`.
 - `delivery_status` (`pending` | `delivered`), `needs_reschedule`.
+- `started_at` / `completed_at` — absolute Jalali datetime (`1405/08/23 10:15`).
+- `elapsed_seconds` — production window minus overlapping stop durations.
 - stop fields: `stopped_at`, `stop_reason(_id/_title)`, `stop_notes`, `stopped_by`, `referred_to`.
 
 ## 6. Monitoring & reports
@@ -291,13 +311,16 @@ When the selected slot does not exist it returns `200` with `shift = null`,
 
 Returns completed batches with `target_quantity`, `healthy_quantity`,
 `assembled_quantity`, `scrap_records_count`, `scrapped_quantity`, `stop_count`,
-`actual_seconds`, `delivery_status`, and actor/time fields.
+`actual_seconds`, `elapsed_seconds`, `delivery_status`, and actor/time fields.
 
 ## 7. Invoice stage sync
 
 `SyncInvoiceStageAction` advances the invoice:
 
-- `supply → production` when `supply_done` **and** `design_done`.
+- `supply → production` when `supply_done` (warehouse approval) is true.
+  `design_done` does not block it.
+- The supply order's `invoice_upload` and `final_settlement` stages do not
+  block the invoice status.
 - `production → ready_for_delivery` when every batch of the invoice is
   `completed`.
 - `ready_for_delivery → completed` via the status endpoint.
@@ -306,7 +329,7 @@ Returns completed batches with `target_quantity`, `healthy_quantity`,
 
 | Action | Requires |
 |---|---|
-| `approve-items` | batch in `waiting_for_warehouse_receipt` (not enforced yet) |
+| `approve-items` | batch in `waiting_for_warehouse_receipt`; every item reserved for the invoice |
 | `line` | batch in `waiting_for_production_line` (not enforced yet) |
 | `start` | batch in `waiting_for_start` |
 | `qc-scan` | batch `started`; unit `assembled` (or already `qc_passed`) |
@@ -340,18 +363,17 @@ Returns completed batches with `target_quantity`, `healthy_quantity`,
 
 ## Current code gaps
 
-- `approve-items` does not enforce `waiting_for_warehouse_receipt`.
-- `approve-items` accepts `accepted_quantity` but the action does not use it.
 - `line` does not enforce `waiting_for_production_line`.
 - `split` sets the original batch `completed` without `completed_by`/notes.
-- `send-to-delivery` does not sync the invoice stage (not required by the
-  current invoice lifecycle).
 
 ## Confirmed decisions
 
 1. Production is committed at `finance_approved`.
 2. Auto batches consume ≤ 70%; manual batches may use the full slot.
-3. One supply order per component; shortfall quantity only.
+3. One supply order per component; shortfall quantity only. Fully stock-covered
+   components get no supply order.
+4. Stock is reserved per invoice (`stock_reservations`). Received supply orders
+   are reserved for that invoice and cannot be consumed by another order.
 4. A batch must be explicitly started after line assignment.
 5. Only started batches appear in monitoring.
 6. QC scan is idempotent and does not auto-complete.

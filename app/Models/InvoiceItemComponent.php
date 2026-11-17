@@ -188,7 +188,7 @@ class InvoiceItemComponent extends Model implements HasMedia
     }
 
     /**
-     * The chosen (primary) supplier's cached quoted price (toman).
+     * The chosen (primary) supplier's cached quoted price (rial).
      */
     public function claimedPrice(): ?float
     {

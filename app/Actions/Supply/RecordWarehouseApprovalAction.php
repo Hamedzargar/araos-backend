@@ -4,13 +4,15 @@ namespace App\Actions\Supply;
 
 use App\Actions\Production\DeliverSupplyOrderAction;
 use App\Actions\Production\ResolveProductionScrapRequestAction;
+use App\Enums\ScrapLocation;
+use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
-use App\Enums\ScrapLocation;
 use App\Enums\SupplyOrderWarehouseStatus;
 use App\Enums\WarehouseStockMovementType;
 use App\Models\Scrap;
 use App\Models\StockMovement;
+use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Models\WarehouseStock;
 use Illuminate\Support\Facades\DB;
@@ -51,23 +53,58 @@ class RecordWarehouseApprovalAction
             $missing = $status === SupplyOrderWarehouseStatus::Accepted ? 0 : (int) ($data['missing_quantity'] ?? 0);
             $damaged = $status === SupplyOrderWarehouseStatus::Accepted ? 0 : (int) ($data['damaged_quantity'] ?? 0);
 
-            // Receipt the accepted quantity into stock.
-            if ($accepted > 0 && $component) {
-                $stock = WarehouseStock::firstOrCreate(
-                    ['warehouse_id' => $order->warehouse_id, 'product_id' => $component->product_id],
-                    ['on_hand' => 0, 'reserved' => 0],
-                );
-                $stock->increment('on_hand', $accepted);
+            // Receipt the accepted quantity into stock and reserve it for the
+            // invoice that ordered it (manual replenishment orders have no
+            // invoice and stay available to everyone).
+            if ($component) {
+                if ($accepted > 0) {
+                    $stock = WarehouseStock::firstOrCreate(
+                        ['warehouse_id' => $order->warehouse_id, 'product_id' => $component->product_id],
+                        ['on_hand' => 0, 'reserved' => 0],
+                    );
 
-                StockMovement::create([
-                    'warehouse_id' => $order->warehouse_id,
-                    'product_id' => $component->product_id,
-                    'type' => WarehouseStockMovementType::Receipt->value,
-                    'quantity' => $accepted,
-                    'reference_type' => SupplyOrder::class,
-                    'reference_id' => $order->id,
-                    'created_by' => $adminId,
-                ]);
+                    $stock->increment('on_hand', $accepted);
+
+                    StockMovement::create([
+                        'warehouse_id' => $order->warehouse_id,
+                        'product_id' => $component->product_id,
+                        'type' => WarehouseStockMovementType::Receipt->value,
+                        'quantity' => $accepted,
+                        'reference_type' => SupplyOrder::class,
+                        'reference_id' => $order->id,
+                        'created_by' => $adminId,
+                    ]);
+                }
+
+                if ($order->invoice_id !== null) {
+                    $reservation = StockReservation::query()
+                        ->where('supply_order_id', $order->id)
+                        ->where('status', StockReservationStatus::Pending->value)
+                        ->first();
+
+                    if ($accepted > 0) {
+                        $stock->increment('reserved', $accepted);
+
+                        if ($reservation) {
+                            $reservation->update([
+                                'quantity' => $accepted,
+                                'status' => StockReservationStatus::Reserved->value,
+                            ]);
+                        } else {
+                            StockReservation::create([
+                                'warehouse_id' => $order->warehouse_id,
+                                'product_id' => $component->product_id,
+                                'invoice_id' => $order->invoice_id,
+                                'invoice_item_component_id' => $component->id,
+                                'supply_order_id' => $order->id,
+                                'quantity' => $accepted,
+                                'status' => StockReservationStatus::Reserved->value,
+                            ]);
+                        }
+                    } elseif ($reservation) {
+                        $reservation->update(['status' => StockReservationStatus::Released->value]);
+                    }
+                }
             }
 
             // Record missing / damaged as scraps (source = supply_order).

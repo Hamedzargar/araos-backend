@@ -58,7 +58,7 @@ class SaveSupplierQuoteAction
                     'can_supply' => $canSupply,
                     'offered_price' => $canSupply ? ($data['offered_price'] ?? null) : null,
                     'offered_price_dollar' => $canSupply
-                        ? ExchangeRate::tomanToDollar($data['offered_price'] ?? null)
+                        ? ExchangeRate::rialToDollar($data['offered_price'] ?? null)
                         : null,
                     'unit_of_measure_id' => $canSupply ? ($data['unit_of_measure_id'] ?? null) : null,
                     'price_ttl' => $canSupply ? ($data['price_ttl'] ?? null) : null,
@@ -173,7 +173,7 @@ class SaveSupplierQuoteAction
 
         $product->suppliers()->updateExistingPivot($supplier->getKey(), [
             'last_quoted_price' => $offeredPrice,
-            'last_quoted_price_dollar' => ExchangeRate::tomanToDollar($offeredPrice),
+            'last_quoted_price_dollar' => ExchangeRate::rialToDollar($offeredPrice),
             'last_quoted_at' => now(),
         ]);
 

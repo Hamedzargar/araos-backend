@@ -11,13 +11,13 @@ use App\Models\InputSource;
 use App\Models\State;
 use Database\Seeders\CitySeeder;
 use Database\Seeders\StateSeeder;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class CrmSettingsTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function makeAdmin(): Admin
     {

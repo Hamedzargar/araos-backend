@@ -46,6 +46,7 @@ class ProductionBatchController extends Controller
             ->with([
                 'slot', 'items.product.parent',
                 'invoiceItem.bundle', 'invoiceItem.invoice.customer',
+                'invoiceItem.invoice.stockReservations',
                 'invoiceItem.designProject.finalBrief',
                 'invoiceItem.components.supplyOrder.latestDelay',
             ])
@@ -64,14 +65,16 @@ class ProductionBatchController extends Controller
     {
         return ApiResponse::success([
             'batch' => new ProductionBatchResource(
-                $productionBatch->load(['slot', 'items.product.parent', 'items.product.unitOfMeasure', 'units.qcPassedBy', 'units.assembledBy', 'scraps.product', 'scraps.supplyOrder', 'invoiceItem.bundle', 'invoiceItem.invoice.customer', 'invoiceItem.designProject.finalBrief', 'stopper', 'referredTo', 'completedBy', 'deliveredToDeliveryBy'])
+                $productionBatch->load(['slot', 'items.product.parent', 'items.product.unitOfMeasure', 'units.qcPassedBy', 'units.assembledBy', 'scraps.product', 'scraps.supplyOrder', 'invoiceItem.bundle', 'invoiceItem.invoice.customer', 'invoiceItem.invoice.stockReservations', 'invoiceItem.designProject.finalBrief', 'stopper', 'referredTo', 'completedBy', 'deliveredToDeliveryBy'])
             ),
         ]);
     }
 
     /**
-     * The warehouse approves the batch's BOM items (per product). Missing /
-     * damaged quantities become scraps and split off a new manual batch.
+     * The warehouse approves the batch's BOM items (per product). The batch must
+     * be waiting for warehouse receipt and every item must be reserved for the
+     * invoice. Missing / damaged quantities become scraps; the replacement batch
+     * is created when the scrap request is resolved.
      */
     public function approveItems(ApproveProductionBatchItemsRequest $request, ProductionBatch $productionBatch): JsonResponse
     {
@@ -82,7 +85,7 @@ class ProductionBatchController extends Controller
         );
 
         return ApiResponse::success([
-            'batch' => new ProductionBatchResource($batch->load(['slot', 'items.product.parent', 'units', 'scraps.product'])),
+            'batch' => new ProductionBatchResource($batch->load(['slot', 'items.product.parent', 'units', 'scraps.product', 'invoiceItem.invoice.stockReservations'])),
         ]);
     }
 
@@ -190,7 +193,7 @@ class ProductionBatchController extends Controller
             $slot->increment('consumed_capacity', $remainder * $assembleTime);
         });
 
-        $this->syncInvoiceStage($productionBatch->load('invoiceItem'));
+        $this->syncInvoiceStage($productionBatch->fresh('invoiceItem'));
 
         return ApiResponse::success([
             'batch' => new ProductionBatchResource($productionBatch->fresh(['slot', 'items', 'units'])),
@@ -315,6 +318,48 @@ class ProductionBatchController extends Controller
         ]);
     }
 
+    /**
+     * TEMP: mark every unit in the batch as QC-passed for testing.
+     * Remove this endpoint before production.
+     */
+    public function scanQcAll(ProductionBatch $productionBatch): JsonResponse
+    {
+        $adminId = auth('admin-api')->id();
+
+        $batch = DB::transaction(function () use ($productionBatch, $adminId) {
+            if ($productionBatch->status !== ProductionBatchStatus::Started) {
+                throw ValidationException::withMessages([
+                    'batch' => 'ابتدا باید بچ شروع شود.',
+                ]);
+            }
+
+            $units = $productionBatch->units()->lockForUpdate()->get();
+
+            foreach ($units as $unit) {
+                if (in_array($unit->status, [ProductionUnitStatus::Scrap, ProductionUnitStatus::Stopped], true)) {
+                    continue;
+                }
+
+                $unit->update([
+                    'status' => ProductionUnitStatus::QcPassed->value,
+                    'assembled_at' => $unit->assembled_at ?? now(),
+                    'assembled_by' => $unit->assembled_by ?? $adminId,
+                    'qc_passed_at' => $unit->qc_passed_at ?? now(),
+                    'qc_passed_by' => $unit->qc_passed_by ?? $adminId,
+                ]);
+            }
+
+            return $productionBatch->fresh(['units.qcPassedBy', 'invoiceItem']);
+        });
+
+        $this->syncInvoiceStage($batch);
+
+        return ApiResponse::success([
+            'batch' => new ProductionBatchResource($batch->load(['slot', 'units.qcPassedBy', 'completedBy'])),
+            'qc' => $batch->qcSummary(),
+        ]);
+    }
+
     public function complete(CompleteProductionBatchRequest $request, ProductionBatch $productionBatch): JsonResponse
     {
         $batch = (new CompleteProductionBatchAction)->execute(
@@ -338,6 +383,9 @@ class ProductionBatchController extends Controller
             $productionBatch,
             auth('admin-api')->id(),
         );
+
+        // Advance the invoice to ready_for_delivery when every batch is completed.
+        $this->syncInvoiceStage($batch->load('invoiceItem'));
 
         return ApiResponse::success([
             'batch' => new ProductionBatchResource(

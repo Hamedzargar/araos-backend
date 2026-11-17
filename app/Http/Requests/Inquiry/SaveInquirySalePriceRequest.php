@@ -14,7 +14,7 @@ class SaveInquirySalePriceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'price_toman' => ['required', 'numeric', 'min:0'],
+            'price_rial' => ['required', 'numeric', 'min:0'],
         ];
     }
 }

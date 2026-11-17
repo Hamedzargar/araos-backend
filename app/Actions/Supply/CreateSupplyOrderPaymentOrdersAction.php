@@ -38,6 +38,8 @@ class CreateSupplyOrderPaymentOrdersAction
                     'reference' => $row['reference'] ?? null,
                     'bank_snapshot' => $row['bank_snapshot'] ?? null,
                     'notes' => $row['notes'] ?? null,
+                    'mismatch_type' => $row['mismatch_type'] ?? null,
+                    'mismatch_acknowledged' => isset($row['mismatch_type']) && $row['mismatch_type'] !== null,
                     'created_by' => $adminId,
                 ]);
             }

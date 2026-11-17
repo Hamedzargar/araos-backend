@@ -23,7 +23,7 @@ class BundlePricingCalculator
      * percentage affects only the final bundle price (not supply or sale).
      *
      * @param  array<int, float|null>  $salePriceOverrides  product_id => sale dollar
-     * @return array{supply_price_dollar: float|null, sale_price_dollar: float|null, bundle_price_dollar: float|null, profit_margin: float|null, supply_price_toman: float|null, sale_price_toman: float|null, bundle_price_toman: float|null, is_sellable: bool}
+     * @return array{supply_price_dollar: float|null, sale_price_dollar: float|null, bundle_price_dollar: float|null, profit_margin: float|null, supply_price_rial: float|null, sale_price_rial: float|null, bundle_price_rial: float|null, is_sellable: bool}
      */
     public function calculate(Bundle $bundle, array $salePriceOverrides = []): array
     {
@@ -80,9 +80,9 @@ class BundlePricingCalculator
             'sale_price_dollar' => $salePrice,
             'bundle_price_dollar' => $bundlePrice,
             'profit_margin' => $margin,
-            'supply_price_toman' => ExchangeRate::dollarToTomanValue($supplyPrice),
-            'sale_price_toman' => ExchangeRate::dollarToTomanValue($salePrice),
-            'bundle_price_toman' => ExchangeRate::dollarToTomanValue($bundlePrice),
+            'supply_price_rial' => ExchangeRate::dollarToRialValue($supplyPrice),
+            'sale_price_rial' => ExchangeRate::dollarToRialValue($salePrice),
+            'bundle_price_rial' => ExchangeRate::dollarToRialValue($bundlePrice),
             'is_sellable' => $isSellable,
         ];
     }
@@ -95,7 +95,7 @@ class BundlePricingCalculator
      * and never distorted by unpriced nodes.
      *
      * @param  array<int, float|null>  $salePriceOverrides  product_id => sale dollar
-     * @return array{profit_margin: float, bundle_price_toman: float}
+     * @return array{profit_margin: float, bundle_price_rial: float}
      */
     public function preview(Bundle $bundle, array $salePriceOverrides = []): array
     {
@@ -125,7 +125,7 @@ class BundlePricingCalculator
             'profit_margin' => $saleTotal > 0
                 ? round(($saleTotal - $costTotal) / $saleTotal * 100, 2)
                 : 0.0,
-            'bundle_price_toman' => ExchangeRate::dollarToTomanValue($bundlePrice),
+            'bundle_price_rial' => ExchangeRate::dollarToRialValue($bundlePrice),
         ];
     }
 
@@ -134,7 +134,7 @@ class BundlePricingCalculator
      * (alternatives excluded). Each row carries its own supply/sale/margin.
      *
      * @param  array<int, float|null>  $salePriceOverrides  product_id => sale dollar
-     * @return array<int, array{type: string, id: int, parent_id: int|null, product: Product|null, quantity: float, supply_price_dollar: float|null, sale_price_dollar: float|null, profit_margin: float|null, supply_price_toman: float|null, sale_price_toman: float|null}>
+     * @return array<int, array{type: string, id: int, parent_id: int|null, product: Product|null, quantity: float, supply_price_dollar: float|null, sale_price_dollar: float|null, profit_margin: float|null, supply_price_rial: float|null, sale_price_rial: float|null}>
      */
     public function breakdown(Bundle $bundle, array $salePriceOverrides = []): array
     {
@@ -203,8 +203,8 @@ class BundlePricingCalculator
             'supply_price_dollar' => $cost,
             'sale_price_dollar' => $sale,
             'profit_margin' => $this->margin($cost, $sale),
-            'supply_price_toman' => ExchangeRate::dollarToTomanValue($cost),
-            'sale_price_toman' => ExchangeRate::dollarToTomanValue($sale),
+            'supply_price_rial' => ExchangeRate::dollarToRialValue($cost),
+            'sale_price_rial' => ExchangeRate::dollarToRialValue($sale),
         ];
     }
 

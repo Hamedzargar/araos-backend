@@ -115,7 +115,11 @@ No finance gate at creation. `buying` stage is pending.
 - `requested_amount` can be from 1 upward, independent of `system_amount`.
 - Request status becomes `pending`; supply order `finance_status = pending_finance`.
 
-### 4.4 Finance rejection
+### 4.4 No rejection action
+
+There is **no reject endpoint** for supply-order payment requests. Finance
+either creates payment orders (which approves the request) or leaves the
+request `pending`. The `rejected` status is legacy only.
 
 `GET /admin/finance/supply-order-payment-requests`
 
@@ -125,24 +129,12 @@ Response includes `meta.metrics` with counts and amounts:
 
 - `pending`, `pending_amount`
 - `approved`, `approved_amount`
-- `rejected`, `rejected_amount`
+- `rejected`, `rejected_amount` (legacy)
 - `not_required`, `not_required_amount`
 - `total`, `total_system_amount`, `total_requested_amount`
 
 There is **no manual approve endpoint**. A request is approved only by creating
 its first payment order (see 4.5).
-
-`POST .../{request}/reject`
-
-```json
-{
-  "rejection_reason_id": 12,
-  "rejection_notes": "مبلغ اصلاح شود."
-}
-```
-
-- Request becomes `rejected`.
-- Supply order `finance_status = rejected`.
 
 ### 4.5 Create payment orders (derives approval)
 
@@ -159,6 +151,10 @@ its first payment order (see 4.5).
 
 - Allowed for a `pending` or `approved` request.
 - Creates payment-order rows with status `pending`.
+- When the payment request has a **mismatch** (`has_mismatch = true`), every
+  payment order must include `mismatch_type` from
+  `config/supply_order.php` (`WE` | `WS` | `BS`). When there is no mismatch,
+  `mismatch_type` must be omitted.
 - Creating the first payment order derives approval: the request becomes
   `approved` (`approved_by` / `approved_at` set) and the supply order
   `finance_status = approved`.
@@ -243,9 +239,17 @@ Additional payment-request metrics:
   (`document_amount`) differs from the calculated total (`system_amount`)
 - `rejected` / `rejected_amount` remains the request rejection metric
 
-Mismatch is informational only. It is computed as
-`document_amount - system_amount` (positive = the uploaded receipt states more
-than the calculated quote + tax). Finance cannot set or acknowledge it.
+Mismatch is computed as `document_amount - system_amount` (positive = the
+uploaded receipt states more than the calculated quote + tax). When it exists,
+finance must select a **mismatch type** on each payment order:
+
+- Config: `config/supply_order.php` → `mismatch_types` (`WE`, `WS`, `BS`).
+- Endpoint: `GET /admin/finance/supply-order-payment-requests/mismatch-types`
+  → `{ "data": { "mismatch_types": [ { "value": "WE", "label": "کد WE" }, ... ] } }`.
+- The payment-request resource also returns `mismatch_types` when
+  `has_mismatch = true`.
+- `mismatch_type` is stored on the payment order with
+  `mismatch_acknowledged = true`.
 
 ## 7. Frontend payload/response additions
 
@@ -270,9 +274,13 @@ Each order accepts:
   "amount": 400000,
   "due_date": "1405/09/01",
   "method": "bank_transfer",
-  "notes": "پرداخت اول"
+  "notes": "پرداخت اول",
+  "mismatch_type": "WE"
 }
 ```
+
+`mismatch_type` is required only when the payment request has a mismatch; it
+must be one of the configured values (`WE`, `WS`, `BS`).
 
 ### Paying a payment order
 
@@ -291,16 +299,10 @@ The payment-order resource returns:
 `receipt_media_id`, `receipt_url`, `cheque_media_id`, `cheque_url`, `notes`,
 plus `supply_order` product/supplier summary when loaded.
 
-### Rejection context
-
-Use `context=supply_order` for payment-request rejection. It is available from
-`GET /admin/finance/supply-order-payment-requests/rejection-reasons`.
-
 ### Response envelopes
 
 - `PATCH /admin/supply-orders/{order}/payment-requirement` → `data.supply_order`
 - `POST /admin/supply-orders/{order}/payment-requests` → `data.payment_request` + `data.supply_order`
-- `.../{request}/reject` → `data.payment_request` (+ `data.supply_order`)
 - `.../{request}/payment-orders` → `data.payment_orders` + `data.payment_request` (also derives request approval)
 - `PUT .../{request}/receipt` → `data.payment_request` + `data.supply_order`
 - `POST .../payment-orders/{paymentOrder}/pay` → `data.payment_order`
@@ -316,5 +318,13 @@ Use `context=supply_order` for payment-request rejection. It is available from
 - `payment_orders_total`, `payment_orders_count`, `paid_amount`, `remaining_amount`
 - `mismatch_amount` (`document_amount - system_amount`, null when either is missing)
 - `has_mismatch` (boolean)
-- `rejection_reason_title`, `rejection_notes`
+- `mismatch_types[] { value, label }` — only when `has_mismatch = true`
+- `can_create_payment_orders` (boolean) — `pending` or `approved`
+- `rejection_reason_title`, `rejection_notes` (legacy)
 - `invoice_media { id, url, file_name }` for the uploaded receipt
+
+Payment-order resource additions:
+
+- `mismatch_type` (`WE` | `WS` | `BS` | null)
+- `mismatch_type_label`
+- `mismatch_acknowledged` (boolean)

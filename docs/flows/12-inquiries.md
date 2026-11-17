@@ -31,7 +31,7 @@ An inquiry is a **variation-scoped** sourcing request. It collects supplier quot
 - Finalize requires every assigned supplier to have answered (price or `can_supply = false`).
 - Approve requires a supplier with `can_supply = true` and a non-null `offered_price`; that supplier becomes primary.
 - Reject is allowed in `pending` / `review`.
-- Sale price is set in toman; dollar is derived and is the calculation source.
+- Sale price is set in rial; dollar is derived and is the calculation source.
 - `need_sale_review` is server-owned (the FE does not send it):
   - set when the chosen supplier's price or lead time changes
   - set when the primary supplier changes
@@ -80,8 +80,8 @@ Response `200`:
       "product": { "id": 10, "name": "جعبه مقوایی - خاکستری" },
       "request_code": "INQ-20260926103045-Ab3xYz",
       "status": "review",
-      "currency": "IRT",
-      "sale_price_toman": null,
+      "currency": "IRR",
+      "sale_price_rial": null,
       "sale_price_dollar": null,
       "need_sale_review": false,
       "inquiry_suppliers": [],
@@ -140,7 +140,7 @@ Response `200`:
         "specialist": { "id": 2, "full_name": "تستر ادمین" },
         "pricing": {
           "can_supply": true,
-          "offered_price": 120000,
+          "offered_price": 1200000,
           "offered_price_dollar": 0.43,
           "unit_of_measure_id": 1,
           "lead_time_ranges": [
@@ -210,7 +210,7 @@ Payload (can supply):
 ```json
 {
   "can_supply": true,
-  "offered_price": 120000,
+  "offered_price": 1200000,
   "unit_of_measure_id": 1,
   "lead_time_ranges": [
     { "max_quantity": 100, "normal_days": 7, "vip_days": 3 }
@@ -252,10 +252,10 @@ Response `200`:
     "inquiry_supplier": {
       "supplier_id": 1,
       "status": "pricing_submitted",
-      "pricing": { "offered_price": 120000 }
+      "pricing": { "offered_price": 1200000 }
     },
     "supplier_id": 1,
-    "quote": { "offered_price": 120000, "price_ttl": "1405/09/15" },
+    "quote": { "offered_price": 1200000, "price_ttl": "1405/09/15" },
     "inquiry": { "id": 1, "status": "review" }
   }
 }
@@ -339,7 +339,7 @@ Response `200`:
 Payload:
 
 ```json
-{ "price_toman": 150000 }
+{ "price_rial": 1500000 }
 ```
 
 Response `200`:
@@ -349,14 +349,14 @@ Response `200`:
   "data": {
     "inquiry_id": 1,
     "product_id": 10,
-    "price_toman": 150000,
+"price_rial": 1500000,
     "price_dollar": 0.54,
     "bundles": [
       {
         "bundle_id": 1,
-        "bundle_name": "مهنا",
-        "current": { "profit_margin": 0, "bundle_price_toman": 0 },
-        "after": { "profit_margin": 33.33, "bundle_price_toman": 300000 }
+        "bundle_name": "????",
+        "current": { "profit_margin": 0, "bundle_price_rial": 0 },
+        "after": { "profit_margin": 33.33, "bundle_price_rial": 8400000 }
       }
     ]
   }
@@ -370,11 +370,11 @@ Response `200`:
 Payload:
 
 ```json
-{ "price_toman": 150000 }
+{ "price_rial": 1500000 }
 ```
 
 Side effects:
-- stores `sale_price_toman` + derived `sale_price_dollar`
+- stores `sale_price_rial` + derived `sale_price_dollar`
 - clears `need_sale_review`
 - recalculates every affected bundle
 
@@ -383,7 +383,7 @@ Response `200`:
 ```json
 {
   "data": {
-    "inquiry": { "id": 1, "sale_price_toman": 150000, "sale_price_dollar": 0.54 },
+    "inquiry": { "id": 1, "sale_price_rial": 1500000, "sale_price_dollar": 0.54 },
     "bundles": []
   }
 }

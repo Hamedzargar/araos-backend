@@ -86,14 +86,14 @@ class SalePricingController extends Controller
      */
     public function preview(SaveInquirySalePriceRequest $request, Inquiry $inquiry): JsonResponse
     {
-        $toman = (float) $request->validated()['price_toman'];
+        $rial = (float) $request->validated()['price_rial'];
 
         return ApiResponse::success([
             'inquiry_id' => $inquiry->id,
             'product_id' => $inquiry->product_id,
-            'price_toman' => $toman,
-            'price_dollar' => ExchangeRate::tomanToDollar($toman),
-            'bundles' => (new PreviewInquirySalePriceAction)->execute($inquiry, $toman),
+            'price_rial' => $rial,
+            'price_dollar' => ExchangeRate::rialToDollar($rial),
+            'bundles' => (new PreviewInquirySalePriceAction)->execute($inquiry, $rial),
         ]);
     }
 
@@ -104,7 +104,7 @@ class SalePricingController extends Controller
     {
         $inquiry = (new SaveInquirySalePriceAction)->execute(
             $inquiry,
-            (float) $request->validated()['price_toman']
+            (float) $request->validated()['price_rial']
         );
 
         $bundles = Bundle::query()

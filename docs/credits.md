@@ -1,7 +1,7 @@
 # Credits — API contract
 
 Base path: `/admin` · auth: Sanctum `admin-api` Bearer token.
-Amounts use the same unit as `invoices.total`.
+Amounts use the same unit as `invoices.total` (Rial).
 
 ## 1. Status model
 

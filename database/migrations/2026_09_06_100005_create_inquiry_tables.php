@@ -25,9 +25,9 @@ return new class extends Migration
             $table->string('request_code')->unique();
 
             $table->enum('status', ['supplier_assignment', 'pricing', 'pending', 'review', 'approved', 'rejected', 'cancelled', 'expired'])->default('supplier_assignment');
-            $table->string('currency', 3)->default('IRT');
+            $table->string('currency', 3)->default('IRR');
 
-            $table->decimal('sale_price_toman', 14, 2)->nullable();
+            $table->decimal('sale_price_rial', 14, 2)->nullable();
             $table->decimal('sale_price_dollar', 14, 2)->nullable();
             $table->timestamp('sale_price_set_at')->nullable();
             $table->foreignId('sale_price_set_by')->nullable()->constrained('admins')->nullOnDelete();
@@ -86,7 +86,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('bundle_id')->constrained('bundles')->cascadeOnDelete();
             $table->decimal('price', 14, 2)->nullable();
-            $table->string('currency', 3)->default('IRT');
+            $table->string('currency', 3)->default('IRR');
             $table->jsonb('snapshot')->nullable();
             $table->string('reason')->nullable();
             $table->timestamps();

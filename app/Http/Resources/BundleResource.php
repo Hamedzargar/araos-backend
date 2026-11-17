@@ -88,11 +88,11 @@ class BundleResource extends JsonResource
             'badge' => $node['badge'],
             'supply_price' => [
                 'dollar' => $node['supply_price_dollar'],
-                'toman' => $node['supply_price_toman'],
+                'rial' => $node['supply_price_rial'],
             ],
             'sale_price' => [
                 'dollar' => $node['sale_price_dollar'],
-                'toman' => $node['sale_price_toman'],
+                'rial' => $node['sale_price_rial'],
             ],
             'profit_margin' => $node['profit_margin'],
         ], (new BundlePricingCalculator)->breakdown($this->resource));

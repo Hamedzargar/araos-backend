@@ -37,9 +37,9 @@ class PreInvoicePricingCalculator
         }
 
         $extraFees = (float) ($bundle->extra_fees ?? 0);
-        $baseUnitPrice = ExchangeRate::dollarToTomanValue($saleTotalDollar) ?? 0.0;
+        $baseUnitPrice = ExchangeRate::dollarToRialValue($saleTotalDollar) ?? 0.0;
         $withFeesDollar = round($saleTotalDollar * (1 + $extraFees / 100), 2);
-        $unitPrice = ExchangeRate::dollarToTomanValue($withFeesDollar) ?? 0.0;
+        $unitPrice = ExchangeRate::dollarToRialValue($withFeesDollar) ?? 0.0;
 
         return [
             'unit_price' => round($unitPrice, 2),

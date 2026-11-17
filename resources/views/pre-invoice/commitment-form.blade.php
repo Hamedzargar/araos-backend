@@ -78,7 +78,7 @@
         </tbody>
     </table>
 
-    <div class="section-title">جمع مبالغ (تومان)</div>
+    <div class="section-title">جمع مبالغ (ریال)</div>
     <table class="totals">
         <tr><td>جمع اقلام</td><td>{{ number_format((float) $invoice->items_subtotal) }}</td></tr>
         <tr><td>هزینه ارسال ویژه</td><td>{{ number_format((float) $invoice->vip_amount) }}</td></tr>

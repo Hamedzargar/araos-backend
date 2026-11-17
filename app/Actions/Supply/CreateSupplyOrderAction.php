@@ -3,9 +3,11 @@
 namespace App\Actions\Supply;
 
 use App\Enums\DeliveryTiming;
+use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Models\InvoiceItemComponent;
 use App\Models\Product;
+use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Support\LeadTimeCalculator;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +46,18 @@ class CreateSupplyOrderAction
             ]);
 
             $component->update(['supply_order_id' => $order->id]);
+
+            if ($invoiceId !== null) {
+                StockReservation::create([
+                    'warehouse_id' => $warehouseId,
+                    'product_id' => $productId,
+                    'invoice_id' => $invoiceId,
+                    'invoice_item_component_id' => $component->id,
+                    'supply_order_id' => $order->id,
+                    'quantity' => $quantity,
+                    'status' => StockReservationStatus::Pending->value,
+                ]);
+            }
 
             DB::table('product_supplier')
                 ->where('product_id', $productId)

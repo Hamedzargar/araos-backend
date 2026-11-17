@@ -40,6 +40,13 @@ Reference spec for the production scheduling + warehouse/stock module.
 `id`, `warehouse_id`, `product_id`, `on_hand`, `reserved`, timestamps ·
 unique(`warehouse_id`, `product_id`) · `available = on_hand − reserved`.
 
+### `stock_reservations`
+`id`, `warehouse_id`, `product_id`, `invoice_id` (nullable), `invoice_item_component_id`
+(nullable), `supply_order_id` (nullable), `quantity`, `issued_quantity`, `status`
+(`pending`|`reserved`|`issued`|`released`), timestamps. One row per reservation;
+received supply orders are reserved for their invoice so another order cannot consume
+them. `warehouse_stock.reserved` is the aggregate.
+
 ### `stock_movements`
 `id`, `warehouse_id`, `product_id`, `type` (`receipt`|`issue`|`adjustment`|`transfer`),
 `quantity`, `reference_type`, `reference_id`, `notes`, `created_by`, `created_at`.
@@ -454,6 +461,7 @@ Base `/admin/production-batches` · `auth:admin-api` · `production.batches.view
   "delivery_date": "1405/08/28",
   "qc": { "target": 50, "scanned": 0, "remaining": 50, "progress_percent": 0, "is_complete": false },
   "started_at": null, "completed_at": null,
+  "elapsed_seconds": 0,
   "completed_by": null, "completion_notes": null,
   "delivered_to_delivery_at": null, "delivered_to_delivery_by": null,
   "delivery_status": "pending", "needs_reschedule": false,
@@ -472,6 +480,12 @@ Base `/admin/production-batches` · `auth:admin-api` · `production.batches.view
 | `brief` | from the **design process** final brief — frozen `snapshots` (`description`, `gallery`/`image`) + design `notes`/`files` (§16.11) |
 | `total_quantity` | = `quantity` |
 | `items[].per_product_quantity` | per-single-bundle quantity = `required_quantity ÷ quantity` |
+| `items[].required_quantity` | total quantity needed for this batch item |
+| `items[].reserved_quantity` | stock reserved for this invoice + product (`stock_reservations`, status `reserved`) |
+| `items[].shortage_quantity` | `max(0, required_quantity − reserved_quantity)` |
+| `items[].is_ready` | `reserved_quantity >= required_quantity` |
+| `items[].issued_quantity` | quantity issued to production (set by `approve-items`) |
+| `warehouse_receipt_ready` | `true` when every item `is_ready`; the frontend should gate `approve-items` on this |
 | `is_extra` | `source = manual` (admin-created) |
 | `is_delayed` | a supply order feeding the batch's items has announced a delay |
 | `status` | `waiting_for_warehouse_receipt` → `waiting_for_production_line` → `waiting_for_start` → `started` → `completed` (+ `stopped`/`cancelled`) |
@@ -497,6 +511,13 @@ the supply-order warehouse approval (§16.11):
 { "items": [ { "product_id": 12, "accepted_quantity": 90, "missing_quantity": 10, "damaged_quantity": 0, "reason": "..." } ] }
 ```
 
+- Requires the batch to be `waiting_for_warehouse_receipt`.
+- Every batch item must be fully covered by stock **reserved for this invoice**
+  (stock already in the warehouse or received from a supply order), else `422`.
+- `accepted_quantity + missing_quantity + damaged_quantity` must equal the batch
+  item's `required_quantity`.
+- Accepted quantities are issued from the reservation (`on_hand`/`reserved`
+  decrease, `stock_movements.type = issue`).
 - Missing / damaged quantities are recorded as `scraps` with
   `location = warehouse_receipt`.
 - A `production_scrap_request` is created; the affected units are marked `scrap`.
@@ -687,10 +708,11 @@ Base `/admin/production-scrap-requests` · permission
 
 `resolve`:
 
-1. For each item, issue available main-warehouse stock
+1. For each item, issue stock **reserved for the invoice**
    (`stock_movements.type = issue`).
-2. If stock is insufficient, create a supply order for the shortage using the
-   product's **primary supplier** (invoice-less order, one per product).
+2. If the reservation is insufficient, create a supply order for the shortage
+   using the product's **primary supplier** (linked to the invoice, with a
+   `pending` reservation that becomes `reserved` on receipt).
 3. When every item is issued (stock was available, or the linked supply order
    was warehouse-approved), create a **manual replacement production batch** for
    the request's `affected_units`, reduce the original batch quantity, capacity,
@@ -771,8 +793,9 @@ shortage, quality issue, manpower shortage, other).
 
 - Allowed only for completed batches; idempotent if already delivered.
 - Stores `delivered_to_delivery_at` and `delivered_to_delivery_by`.
-- This is the explicit production → delivery handoff; it is separate from the
-  invoice's `ready_for_delivery` status.
+- Also advances the invoice operations stage via `SyncInvoiceStageAction`; when
+  every batch is completed the invoice moves to `ready_for_delivery`.
+- This is the explicit production → delivery handoff.
 
 ### 14h. Finalized batches report
 
@@ -784,7 +807,7 @@ Returns completed batches with:
 - `target_quantity`, `healthy_quantity`, `assembled_quantity`
 - `scrap_records_count`, `scrapped_quantity`
 - `stop_count` (production stops affecting the batch)
-- `actual_seconds` (production window minus overlapping stop durations)
+- `actual_seconds` / `elapsed_seconds` (production window minus overlapping stop durations)
 - `completed_at`, `completed_by`, `completion_notes`
 - `delivery_status` (`pending` / `delivered`) and delivery actor/time
 - slot, bundle, invoice, customer, and production line
@@ -793,6 +816,11 @@ Returns completed batches with:
 
 Base `/admin/deliveries` · `auth:admin-api` · permission
 `production.batches.view` (read) / `production.batches.manage` (deliver).
+
+Delivery waits for **all** production batches of the order: every batch must be
+`completed` and handed to delivery (`delivered_to_delivery_at` set), and the
+produced quantity must match the ordered quantity. The list/detail exposes
+`can_deliver` and `blocked_reason` for the frontend gate.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -942,12 +970,14 @@ Base: `/admin/supply-orders` · `auth:admin-api` · permission
 ### 16.1 Automatic vs manual
 
 - **Automatic:** when an invoice reaches `finance_approved`, `ScheduleProductionAction`
-  reserves main-warehouse stock and creates **one supply order per component (product)**.
-  The ordered quantity is the stock **shortfall**; a component fully covered by stock
-  still gets an order (quantity 0) so its design/approval flags exist for the supplier.
+  reserves main-warehouse stock and creates **one supply order per component (product)
+  for the stock shortfall only**. A component fully covered by stock gets no supply
+  order; its stock is reserved for the invoice. A shortfall order gets a `pending`
+  reservation that becomes `reserved` on warehouse receipt.
   Components come from the invoice item (materialized when the pre-invoice was created).
 - **Manual:** `POST /admin/supply-orders` creates one order per item in the payload
-  (each order is one product).
+  (each order is one product). Manual orders are warehouse replenishment: stock is
+  receipted but not reserved for an invoice.
 
 ### 16.2 Create
 
@@ -1020,6 +1050,8 @@ list of orders whose supplier announced a delivery date and that are not yet app
   "invoice_id": 88,
   "status": "ordered",
   "status_label": "سفارش شده",
+  "overall_status": "awaiting_finance",
+  "overall_status_label": "در انتظار تایید مالی",
   "ordered_at": "1405/07/28 13:05",
   "delivered_at": null,
   "component": {
@@ -1038,6 +1070,12 @@ list of orders whose supplier announced a delivery date and that are not yet app
 
 - A supply order is **per product**, so it carries a single `component`
   (see `InvoiceItemComponentResource`).
+- `status` is only the order lifecycle (`ordered` | `delivered` | `cancelled`).
+  Use **`overall_status` / `overall_status_label`** for the workflow badge:
+  `awaiting_finance`, `buying`, `finance_rejected`, `buying_rejected`,
+  `awaiting_delivery_date`, `awaiting_warehouse_delivery`, `delivery_rejected`,
+  `awaiting_warehouse_approval`, `warehouse_decision`, `warehouse_rejected`,
+  `awaiting_invoice_upload`, `awaiting_final_settlement`, `completed`, `cancelled`.
 
 ### 16.4b Cartable metrics & specs grid
 
@@ -1345,6 +1383,9 @@ actual receipt here - **stock enters at approval, not at the promise date**.
 - `warehouse_stock.on_hand += accepted_quantity`
 - `stock_movements` row: `type = receipt`, `reference_type = SupplyOrder`,
   `reference_id = order.id`, `quantity = accepted_quantity`.
+- If the order belongs to an invoice, `warehouse_stock.reserved += accepted_quantity`
+  and its `stock_reservations` row becomes `reserved`. The stock is not available to
+  other orders. Manual orders (no `invoice_id`) are not reserved.
 
 **`decide_after`** = the buffer deadline (`now + warehouse_buffer_days`). The frontend
 may show the decide form as soon as `warehouse_status !== "accepted"` and

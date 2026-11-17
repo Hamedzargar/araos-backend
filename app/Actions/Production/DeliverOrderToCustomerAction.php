@@ -2,6 +2,7 @@
 
 namespace App\Actions\Production;
 
+use App\Actions\PreInvoice\SyncInvoiceStageAction;
 use App\Actions\PreInvoice\TransitionInvoiceStatusAction;
 use App\Enums\InvoiceStatus;
 use App\Enums\ProductionBatchStatus;
@@ -25,6 +26,10 @@ class DeliverOrderToCustomerAction
         if ($existing = $invoice->customerDelivery) {
             return $existing;
         }
+
+        // Advance production → ready_for_delivery when all batches are completed.
+        (new SyncInvoiceStageAction)->execute($invoice);
+        $invoice = $invoice->fresh();
 
         if ($invoice->status !== InvoiceStatus::ReadyForDelivery) {
             throw ValidationException::withMessages([

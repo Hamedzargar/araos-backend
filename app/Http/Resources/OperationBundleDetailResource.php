@@ -27,15 +27,15 @@ class OperationBundleDetailResource extends JsonResource
             'is_sellable' => $this->is_sellable,
             'supply_price' => [
                 'dollar' => $this->supply_price_dollar !== null ? (float) $this->supply_price_dollar : null,
-                'toman' => ExchangeRate::dollarToTomanValue($this->supply_price_dollar),
+                'rial' => ExchangeRate::dollarToRialValue($this->supply_price_dollar),
             ],
             'sale_price' => [
                 'dollar' => $this->sale_price_dollar !== null ? (float) $this->sale_price_dollar : null,
-                'toman' => ExchangeRate::dollarToTomanValue($this->sale_price_dollar),
+                'rial' => ExchangeRate::dollarToRialValue($this->sale_price_dollar),
             ],
             'bundle_price' => [
                 'dollar' => $this->bundle_price_dollar !== null ? (float) $this->bundle_price_dollar : null,
-                'toman' => ExchangeRate::dollarToTomanValue($this->bundle_price_dollar),
+                'rial' => ExchangeRate::dollarToRialValue($this->bundle_price_dollar),
             ],
             'profit_margin' => $this->profit_margin !== null ? (float) $this->profit_margin : null,
             'extra_fees_amount' => $this->extraFeesAmount(),

@@ -5,13 +5,13 @@ namespace Tests\Feature;
 use App\Models\Admin;
 use App\Models\BundleBadge;
 use App\Models\BundleTag;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class TagBadgeCrudTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function makeAdmin(): Admin
     {

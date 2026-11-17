@@ -20,12 +20,12 @@ use Database\Seeders\ProductSeeder;
 use Database\Seeders\SupplierApprovalSeeder;
 use Database\Seeders\SupplierSeeder;
 use Database\Seeders\UnitOfMeasureSeeder;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Tests\TestCase;
 
 class SellableCatalogSeederTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     protected function seedCatalog(): void
     {

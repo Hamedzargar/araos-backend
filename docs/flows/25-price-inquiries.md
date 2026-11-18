@@ -47,7 +47,9 @@ Each row is a variation:
 - `display_price_ttl`, `display_price_expired`
 - `price_summary` — `last_price`, `lowest_price` from price history
 - `can_request_price`
-- `has_history`
+- `has_history` — true when the variation has any `product_price_history` row
+  (systematic or manual) or any price-inquiry request, even if no supplier is
+  currently chosen as primary
 - `request_label` (`request` | `request_again` | `null`)
 - `active_price_inquiry` (id, status, quantity, description, expiry)
 
@@ -66,6 +68,11 @@ Display rule:
 - `null` if a valid price exists or an active request exists
 - `request_again` if the price is expired and the variation has history
 - `request` if there is no history (frontend shows the “first request” badge)
+
+`has_history` is derived from `product_price_history` (plus any price-inquiry
+request), not from the chosen supplier. A variation can have systematic quote
+history while no supplier is primary; it must show `request_again`, not the
+“first request” badge.
 
 ## 2. Sale single view (product-level)
 
@@ -119,11 +126,20 @@ Returns requests with product, requester, quotes, expiry.
 
 - Adds the supplier to `product_supplier` with `is_primary = false`,
   `inquiries_enabled = false`.
+- Creates a placeholder quote for this request (`price = null`,
+  `lead_time_days = null`) so the supplier appears in `quotes` immediately.
+- Idempotent: re-attaching keeps the existing pivot flags and quote.
 
 `DELETE /admin/supply/price-inquiries/{request}/suppliers/{supplier}`
 
 - Removes the supplier from `product_supplier` and deletes its quote for the
   request.
+
+> **Frontend contract:** `{request}` and `{supplier}` must be numeric ids.
+> Never call these routes with a placeholder such as `undefined` — resolve the
+> request id from the supply queue row (`active_price_inquiry.id` or the row
+> `id`) before firing the request. Non-numeric ids now return `404` instead of
+> a database error.
 
 ## 7. Save quote
 
@@ -134,6 +150,7 @@ Returns requests with product, requester, quotes, expiry.
 ```
 
 - Supplier must be attached to the product.
+- Updates the placeholder quote created on attach.
 - Sets the quote `expires_at = now + 24h`.
 - Records `product_price_history` with `source = manual`.
 - Moves the request to `quoted`.
@@ -160,7 +177,7 @@ Returns requests with product, requester, quotes, expiry.
 |---|---|
 | 401 | Missing/invalid admin token |
 | 403 | Missing `price-inquiries.*` |
-| 404 | Product/request/supplier not found |
+| 404 | Product/request/supplier not found, or a non-numeric `{request}` / `{supplier}` id |
 | 422 | Not a variation, valid price exists, active request exists, request expired, supplier not attached, invalid score/price |
 
 ## Current code gaps

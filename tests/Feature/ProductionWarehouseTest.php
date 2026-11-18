@@ -1042,6 +1042,7 @@ class ProductionWarehouseTest extends TestCase
             'net_total' => 1000000,
             'tax_amount' => 100000,
             'final_amount' => 1100000,
+            'document_amount' => 1150000,
             'requested_amount' => 1100000,
             'payment_execution' => 'check',
             'check_beneficiary' => 'شرکت تست',
@@ -1049,7 +1050,13 @@ class ProductionWarehouseTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('data.supply_order.settlement_method', 'credit')
             ->assertJsonPath('data.supply_order.final_amount', 1100000)
+            ->assertJsonPath('data.supply_order.document_amount', 1150000)
             ->assertJsonPath('data.supply_order.check_beneficiary', 'شرکت تست');
+
+        $this->assertDatabaseHas('supply_orders', [
+            'id' => $order->id,
+            'document_amount' => 1150000,
+        ]);
 
         $order->update(['requires_finance_approval' => false, 'finance_status' => 'approved']);
 
@@ -1580,6 +1587,28 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.batch.status', 'started');
 
         $this->postJson("/admin/production-units/{$unit->id}/status", ['status' => 'assembled'])->assertOk();
+    }
+
+    public function test_running_batch_elapsed_seconds_counts_from_start(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 1);
+        (new ScheduleProductionAction)->execute($invoice);
+
+        $batch = ProductionBatch::firstOrFail();
+        $this->postJson("/admin/production-batches/{$batch->id}/line", ['production_line' => 1])->assertOk();
+        $this->postJson("/admin/production-batches/{$batch->id}/start")->assertOk();
+
+        $batch->update(['started_at' => now()->subMinutes(5)]);
+
+        $this->getJson("/admin/production-batches/{$batch->id}")
+            ->assertOk()
+            ->assertJsonPath('data.batch.elapsed_seconds', fn ($value) => is_int($value) && $value >= 300);
     }
 
     public function test_scrap_location_is_recorded(): void

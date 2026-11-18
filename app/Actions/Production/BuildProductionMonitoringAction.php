@@ -13,6 +13,7 @@ use App\Models\ProductionBatch;
 use App\Models\ProductionSlot;
 use App\Models\ProductionStop;
 use App\Support\JalaliDate;
+use App\Support\ProductionBatchMetrics;
 use App\Support\ProductionQcProgress;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -309,10 +310,7 @@ class BuildProductionMonitoringAction
         $healthy = (int) ($batch->qc_passed_units_count ?? 0);
         $assembled = (int) ($batch->assembled_units_count ?? 0);
         $estimatedWorkMinutes = (int) $batch->capacity_minutes;
-        $endedAt = $batch->completed_at ?? $batch->stopped_at;
-        $elapsedSeconds = $batch->started_at
-            ? max(0, ($endedAt ?? now())->getTimestamp() - $batch->started_at->getTimestamp())
-            : 0;
+        $elapsedSeconds = ProductionBatchMetrics::elapsedSeconds($batch);
         $display = $this->displayStatus($batch);
 
         return [

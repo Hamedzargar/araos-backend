@@ -145,6 +145,7 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
   "net_total": 69000000,
   "tax_amount": 5000000,
   "final_amount": 74000000,
+  "document_amount": 74500000,
   "requested_amount": 74000000,
   "payment_execution": "check",
   "bank_account": "...",
@@ -155,6 +156,13 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
   "invoice_media_id": 91
 }
 ```
+
+- `document_amount` is the total stated on the uploaded purchase invoice.
+- Cash orders send it on `POST .../payment-requests` (stored on the request).
+- Credit/term orders never create a payment request, so they send it here; it is
+  stored on `supply_orders.document_amount`.
+- The resource `document_amount` prefers the latest payment request, then falls
+  back to the order column.
 
 ### 3.4 Finance
 
@@ -354,6 +362,15 @@ decide-issue
 ```
 
 ## 6. Invoice upload (بارگذاری فاکتور)
+
+The invoice-upload section collects: invoice file (`invoice_media_id`), total
+invoice amount (`document_amount`), requested amount (`requested_amount`), and
+invoice type (`invoice_type`).
+
+- **Cash:** save the fields, then create the payment request with
+  `document_amount` + `requested_amount`.
+- **Credit/term:** save the same fields with `PUT /admin/supply-orders/{order}`
+  (no payment request is created).
 
 `POST /admin/supply-orders/{order}/stages/invoice_upload`
 

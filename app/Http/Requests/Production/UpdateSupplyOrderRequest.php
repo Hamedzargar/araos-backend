@@ -21,6 +21,7 @@ class UpdateSupplyOrderRequest extends FormRequest
             'net_total' => ['nullable', 'numeric', 'min:0'],
             'tax_amount' => ['nullable', 'numeric', 'min:0'],
             'final_amount' => ['nullable', 'numeric', 'min:0'],
+            'document_amount' => ['nullable', 'numeric', 'min:0'],
             'requested_amount' => ['nullable', 'numeric', 'min:0'],
 
             // Payment execution

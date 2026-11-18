@@ -115,6 +115,12 @@ No finance gate at creation. `buying` stage is pending.
 - `requested_amount` can be from 1 upward, independent of `system_amount`.
 - Request status becomes `pending`; supply order `finance_status = pending_finance`.
 
+Credit/term orders do not create a payment request. They store the same
+`document_amount` on the supply order via `PUT /admin/supply-orders/{order}`.
+The supply-order resource returns `document_amount` from the latest payment
+request when one exists, otherwise from `supply_orders.document_amount`.
+
+
 ### 4.4 No rejection action
 
 There is **no reject endpoint** for supply-order payment requests. Finance

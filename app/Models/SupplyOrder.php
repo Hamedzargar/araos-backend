@@ -51,6 +51,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'net_total',
     'tax_amount',
     'final_amount',
+    'document_amount',
     'requested_amount',
     'payment_execution',
     'bank_account',
@@ -83,6 +84,7 @@ class SupplyOrder extends Model
         'net_total' => 'decimal:2',
         'tax_amount' => 'decimal:2',
         'final_amount' => 'decimal:2',
+        'document_amount' => 'decimal:2',
         'requested_amount' => 'decimal:2',
         'check_due_date' => JalaliDate::class,
     ];
@@ -219,10 +221,13 @@ class SupplyOrder extends Model
 
     /**
      * The real bought amount from the uploaded purchase invoice.
+     *
+     * Cash orders store it on the payment request; credit orders (no payment
+     * request) store it on the order itself.
      */
     public function documentAmount(): ?float
     {
-        $amount = $this->latestRequest?->document_amount;
+        $amount = $this->latestRequest?->document_amount ?? $this->document_amount;
 
         return $amount !== null ? (float) $amount : null;
     }

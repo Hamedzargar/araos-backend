@@ -359,6 +359,28 @@ Payload:
 
 `assemble_time` and `extra_fees` are required for `is_sellable`.
 
+### Detail response — summary box
+
+`GET /admin/operation/bundles/{bundle}` returns `{ "bundle": { ... } }`. The
+summary box is built from these existing fields (dollar is the calculation
+source; rial is derived at the current rate):
+
+| Box label | Field | Rule |
+|---|---|---|
+| قیمت تامین (انتخابی) | `supply_price` | Σ chosen (primary) supplier `last_quoted_price_dollar` × BOM/branding quantity |
+| هزینه خدمات | `extra_fees_amount` | `bundle_price.rial − sale_price.rial`; `null` until `extra_fees` and `sale_price` exist |
+| قیمت فروش | `sale_price` | Σ inquiry `sale_price_dollar` × BOM/branding quantity |
+| قیمت کل | `bundle_price` | `sale_price × (1 + extra_fees / 100)`, rounded to 2 decimals in dollar |
+| حاشیه سود باندل | `profit_margin` | `(sale_price − supply_price) / sale_price × 100` |
+| زمان تامین | `lead_time` | max chosen (primary) supplier **systematic** `supplier_quotes` lead time across BOM + brandings |
+
+- `lead_time` ignores manual price-inquiry lead times (`price_inquiry_quotes`).
+  It is `null` when no chosen supplier has a systematic lead time.
+- `extra_fees_amount` is `null` when `extra_fees` or `sale_price` is not set.
+- `process_time` is currently a fixed `1` (placeholder).
+- Alternatives are not included in the box or in `lead_time` (defaults only).
+
+
 ## BOM tree structure
 
 ```json

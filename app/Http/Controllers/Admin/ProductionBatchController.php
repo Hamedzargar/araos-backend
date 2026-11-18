@@ -45,6 +45,7 @@ class ProductionBatchController extends Controller
         $batches = ProductionBatch::query()
             ->with([
                 'slot', 'items.product.parent',
+                'productionStops',
                 'invoiceItem.bundle', 'invoiceItem.invoice.customer',
                 'invoiceItem.invoice.stockReservations',
                 'invoiceItem.designProject.finalBrief',
@@ -65,7 +66,7 @@ class ProductionBatchController extends Controller
     {
         return ApiResponse::success([
             'batch' => new ProductionBatchResource(
-                $productionBatch->load(['slot', 'items.product.parent', 'items.product.unitOfMeasure', 'units.qcPassedBy', 'units.assembledBy', 'scraps.product', 'scraps.supplyOrder', 'invoiceItem.bundle', 'invoiceItem.invoice.customer', 'invoiceItem.invoice.stockReservations', 'invoiceItem.designProject.finalBrief', 'stopper', 'referredTo', 'completedBy', 'deliveredToDeliveryBy'])
+                $productionBatch->load(['slot', 'items.product.parent', 'items.product.unitOfMeasure', 'units.qcPassedBy', 'units.assembledBy', 'scraps.product', 'scraps.supplyOrder', 'productionStops', 'invoiceItem.bundle', 'invoiceItem.invoice.customer', 'invoiceItem.invoice.stockReservations', 'invoiceItem.designProject.finalBrief', 'stopper', 'referredTo', 'completedBy', 'deliveredToDeliveryBy'])
             ),
         ]);
     }

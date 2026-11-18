@@ -264,7 +264,16 @@ class PriceInquiryTest extends TestCase
 
         $this->postJson("/admin/supply/price-inquiries/{$requestId}/suppliers", [
             'supplier_id' => $supplier->id,
-        ])->assertOk();
+        ])->assertOk()
+            ->assertJsonCount(1, 'data.price_inquiry.quotes')
+            ->assertJsonPath('data.price_inquiry.quotes.0.supplier_id', $supplier->id)
+            ->assertJsonPath('data.price_inquiry.quotes.0.price', null);
+
+        $this->assertDatabaseHas('price_inquiry_quotes', [
+            'price_inquiry_request_id' => $requestId,
+            'supplier_id' => $supplier->id,
+            'price' => null,
+        ]);
 
         $this->assertDatabaseHas('product_supplier', [
             'product_id' => $variation->id,
@@ -340,6 +349,84 @@ class PriceInquiryTest extends TestCase
             'quantity' => 50,
             'description' => 'استعلام مجدد',
         ])->assertCreated();
+    }
+
+    public function test_attach_creates_quote_even_when_supplier_already_on_product(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $variation = $this->makeVariation('Existing');
+        $supplier = $this->makeSupplier();
+
+        $variation->suppliers()->attach($supplier->id, [
+            'is_primary' => true,
+            'inquiries_enabled' => true,
+        ]);
+
+        $requestId = $this->postJson('/admin/sales/price-inquiries', [
+            'product_id' => $variation->id,
+            'quantity' => 100,
+            'description' => 'نیاز به استعلام',
+        ])->assertCreated()->json('data.price_inquiry.id');
+
+        $this->postJson("/admin/supply/price-inquiries/{$requestId}/suppliers", [
+            'supplier_id' => $supplier->id,
+        ])->assertOk()
+            ->assertJsonCount(1, 'data.price_inquiry.quotes')
+            ->assertJsonPath('data.price_inquiry.quotes.0.supplier_id', $supplier->id);
+
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $variation->id,
+            'supplier_id' => $supplier->id,
+            'is_primary' => true,
+            'inquiries_enabled' => true,
+        ]);
+    }
+
+    public function test_card_marks_history_when_systematic_quote_exists_without_primary_supplier(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $variation = $this->makeVariation('Quoted');
+        $supplier = $this->makeSupplier();
+
+        $variation->suppliers()->attach($supplier->id, [
+            'is_primary' => false,
+            'inquiries_enabled' => true,
+            'last_quoted_price' => 100000,
+            'last_quoted_at' => now(),
+        ]);
+
+        \App\Models\ProductPriceHistory::create([
+            'product_id' => $variation->id,
+            'supplier_id' => $supplier->id,
+            'price' => 100000,
+            'source' => 'systematic',
+            'recorded_at' => now(),
+        ]);
+
+        $this->getJson('/admin/sales/products')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $variation->id)
+            ->assertJsonPath('data.0.display_price', null)
+            ->assertJsonPath('data.0.has_history', true)
+            ->assertJsonPath('data.0.request_label', 'request_again');
+    }
+
+    public function test_supply_rejects_non_numeric_request_id(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $supplier = $this->makeSupplier();
+
+        $this->postJson('/admin/supply/price-inquiries/undefined/suppliers', [
+            'supplier_id' => $supplier->id,
+        ])->assertNotFound();
+
+        $this->putJson("/admin/supply/price-inquiries/undefined/suppliers/{$supplier->id}", [
+            'price' => 90000,
+            'lead_time_days' => 7,
+        ])->assertNotFound();
     }
 
     public function test_price_history_returns_systematic_and_manual(): void

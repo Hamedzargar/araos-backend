@@ -48,7 +48,11 @@ class SupplyPriceInquiryController extends Controller
     ): JsonResponse {
         $supplier = Supplier::findOrFail($request->validated()['supplier_id']);
 
-        (new AttachPriceInquirySupplierAction)->execute($priceInquiryRequest, $supplier);
+        (new AttachPriceInquirySupplierAction)->execute(
+            $priceInquiryRequest,
+            $supplier,
+            auth('admin-api')->id(),
+        );
 
         return ApiResponse::success([
             'price_inquiry' => new PriceInquiryRequestResource(

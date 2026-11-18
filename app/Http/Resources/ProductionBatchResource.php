@@ -106,7 +106,7 @@ class ProductionBatchResource extends JsonResource
             'scraps' => ScrapResource::collection($this->whenLoaded('scraps')),
             'started_at' => JalaliDate::toJalaliDateTimeValue($this->started_at),
             'completed_at' => JalaliDate::toJalaliDateTimeValue($this->completed_at),
-            'elapsed_seconds' => ProductionBatchMetrics::actualSeconds($this->resource),
+            'elapsed_seconds' => ProductionBatchMetrics::elapsedSeconds($this->resource),
             'completed_by' => $this->whenLoaded('completedBy', fn () => $this->completedBy ? [
                 'id' => $this->completedBy->id,
                 'name' => trim($this->completedBy->first_name.' '.$this->completedBy->last_name),

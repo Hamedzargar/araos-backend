@@ -133,9 +133,7 @@ class SaleProductCardResource extends JsonResource
 
     protected function hasHistory(Product $product): bool
     {
-        return $product->primarySupplier()
-            ->wherePivot('last_quoted_price', '!=', null)
-            ->exists()
+        return $product->priceHistory()->exists()
             || $product->priceInquiryRequests()->exists();
     }
 }

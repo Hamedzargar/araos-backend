@@ -276,7 +276,9 @@ Key batch fields:
 - `qc` — `target`, `scanned`, `remaining`, `progress_percent`, `is_complete`.
 - `delivery_status` (`pending` | `delivered`), `needs_reschedule`.
 - `started_at` / `completed_at` — absolute Jalali datetime (`1405/08/23 10:15`).
-- `elapsed_seconds` — production window minus overlapping stop durations.
+- `elapsed_seconds` — production window minus overlapping stop durations. For a
+  running batch the window ends at `now()`; for a stopped batch at `stopped_at`;
+  for a completed batch at `completed_at`. It is `0` only before `started_at`.
 - stop fields: `stopped_at`, `stop_reason(_id/_title)`, `stop_notes`, `stopped_by`, `referred_to`.
 
 ## 6. Monitoring & reports

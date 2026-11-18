@@ -327,12 +327,15 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('products', [SalePriceInquiryController::class, 'products'])
             ->middleware('dept.permission:price-inquiries.view');
         Route::get('products/{product}/price-history', [SalePriceInquiryController::class, 'priceHistory'])
+            ->whereNumber('product')
             ->middleware('dept.permission:price-inquiries.view');
         Route::get('products/{product}', [SalePriceInquiryController::class, 'product'])
+            ->whereNumber('product')
             ->middleware('dept.permission:price-inquiries.view');
         Route::post('price-inquiries', [SalePriceInquiryController::class, 'storeRequest'])
             ->middleware('dept.permission:price-inquiries.request');
         Route::get('price-inquiries/{priceInquiryRequest}', [SalePriceInquiryController::class, 'showRequest'])
+            ->whereNumber('priceInquiryRequest')
             ->middleware('dept.permission:price-inquiries.view');
     });
 
@@ -341,10 +344,15 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('/', [SupplyPriceInquiryController::class, 'index'])
             ->middleware('dept.permission:price-inquiries.view');
         Route::post('{priceInquiryRequest}/suppliers', [SupplyPriceInquiryController::class, 'attachSupplier'])
+            ->whereNumber('priceInquiryRequest')
             ->middleware('dept.permission:price-inquiries.manage');
         Route::delete('{priceInquiryRequest}/suppliers/{supplier}', [SupplyPriceInquiryController::class, 'detachSupplier'])
+            ->whereNumber('priceInquiryRequest')
+            ->whereNumber('supplier')
             ->middleware('dept.permission:price-inquiries.manage');
         Route::put('{priceInquiryRequest}/suppliers/{supplier}', [SupplyPriceInquiryController::class, 'saveQuote'])
+            ->whereNumber('priceInquiryRequest')
+            ->whereNumber('supplier')
             ->middleware('dept.permission:price-inquiries.manage');
     });
 

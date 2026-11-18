@@ -6,13 +6,18 @@ use App\Models\ProductionBatch;
 
 class ProductionBatchMetrics
 {
-    public static function actualSeconds(ProductionBatch $batch): int
+    /**
+     * Elapsed production time so far (or final when completed/stopped), minus
+     * overlapping stop durations. Works for running batches too.
+     */
+    public static function elapsedSeconds(ProductionBatch $batch): int
     {
-        if ($batch->started_at === null || $batch->completed_at === null) {
+        if ($batch->started_at === null) {
             return 0;
         }
 
-        $seconds = $batch->completed_at->getTimestamp() - $batch->started_at->getTimestamp();
+        $end = $batch->completed_at ?? $batch->stopped_at ?? now();
+        $seconds = $end->getTimestamp() - $batch->started_at->getTimestamp();
         $paused = 0;
 
         foreach ($batch->productionStops as $stop) {
@@ -21,11 +26,24 @@ class ProductionBatchMetrics
             }
 
             $start = max($batch->started_at->getTimestamp(), $stop->started_at->getTimestamp());
-            $end = min($batch->completed_at->getTimestamp(), ($stop->resumed_at ?? now())->getTimestamp());
+            $stopEnd = $stop->resumed_at ?? $end;
+            $endTimestamp = min($end->getTimestamp(), $stopEnd->getTimestamp());
 
-            $paused += max(0, $end - $start);
+            $paused += max(0, $endTimestamp - $start);
         }
 
         return max(0, $seconds - $paused);
+    }
+
+    /**
+     * Final production time of a completed batch.
+     */
+    public static function actualSeconds(ProductionBatch $batch): int
+    {
+        if ($batch->completed_at === null) {
+            return 0;
+        }
+
+        return self::elapsedSeconds($batch);
     }
 }

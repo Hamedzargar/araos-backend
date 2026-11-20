@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Supply\AcceptSupplyOrderAction;
+use App\Actions\Supply\ApproveSupplyOrderInvoiceAction;
+use App\Actions\Supply\ApproveSupplyOrderPaymentAction;
 use App\Actions\Supply\ApproveSupplyOrderRequestAction;
 use App\Actions\Supply\CreateSupplyOrderAction;
 use App\Actions\Supply\CreateSupplyOrderPaymentRequestAction;
@@ -40,6 +42,7 @@ use App\Http\Resources\SupplyOrderRequestResource;
 use App\Http\Resources\SupplyOrderResource;
 use App\Models\InvoiceItemComponent;
 use App\Models\SupplyOrder;
+use App\Models\SupplyOrderPaymentOrder;
 use App\Models\SupplyOrderRequest;
 use App\Models\Warehouse;
 use App\Support\ApiResponse;
@@ -155,6 +158,8 @@ class SupplyOrderController extends Controller
     public function update(UpdateSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
         $supplyOrder->update($request->validated());
+        $supplyOrder->syncCashInvoiceUploadStage();
+        $supplyOrder->syncFinalSettlementStage();
 
         return $this->respond($supplyOrder);
     }
@@ -199,9 +204,16 @@ class SupplyOrderController extends Controller
             SupplyOrderStageKey::Buying => $this->assertBuyingComplete($order, $workflow),
             SupplyOrderStageKey::WarehouseDelivery => $this->assertDeliveryRecorded($order),
             SupplyOrderStageKey::WarehouseApproval => $this->assertWarehouseApproved($order),
-            SupplyOrderStageKey::InvoiceUpload => $this->assertInvoiceUploaded($order),
-            SupplyOrderStageKey::FinalSettlement => null,
+            SupplyOrderStageKey::InvoiceUpload => $this->assertInvoiceUploaded($order, $workflow),
+            SupplyOrderStageKey::FinalSettlement => $this->assertFinalSettlementDerived(),
         };
+    }
+
+    protected function assertFinalSettlementDerived(): void
+    {
+        throw ValidationException::withMessages([
+            'stage' => 'تسویه نهایی به صورت خودکار با تایید و پرداخت کامل دستورهای پرداخت انجام می‌شود و قابل تکمیل دستی نیست.',
+        ]);
     }
 
     protected function assertBuyingComplete(SupplyOrder $order, SupplyOrderWorkflow $workflow): void
@@ -215,6 +227,7 @@ class SupplyOrderController extends Controller
         }
 
         $workflow->assertFinanceApproved($order);
+        $workflow->assertPaymentApproved($order);
     }
 
     protected function assertDeliveryRecorded(SupplyOrder $order): void
@@ -235,13 +248,19 @@ class SupplyOrderController extends Controller
         }
     }
 
-    protected function assertInvoiceUploaded(SupplyOrder $order): void
+    protected function assertInvoiceUploaded(SupplyOrder $order, SupplyOrderWorkflow $workflow): void
     {
+        if ($order->settlement_method === 'cash') {
+            return;
+        }
+
         if ($order->invoice_media_id === null) {
             throw ValidationException::withMessages([
                 'stage' => 'ابتدا فاکتور خرید باید بارگذاری شود.',
             ]);
         }
+
+        $workflow->assertInvoiceApproved($order);
     }
 
     /**
@@ -479,6 +498,30 @@ class SupplyOrderController extends Controller
             'rejection_notes' => $approved ? null : ($data['notes'] ?? null),
             'rejection_context' => $approved ? null : 'supply_order',
         ]);
+
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * The supplier approves a paid payment order (cash flow). This completes
+     * the buying stage so the order can proceed.
+     */
+    public function approvePaymentOrder(SupplyOrder $supplyOrder, SupplyOrderPaymentOrder $paymentOrder): JsonResponse
+    {
+        abort_unless($paymentOrder->supply_order_id === $supplyOrder->id, 404);
+
+        (new ApproveSupplyOrderPaymentAction)->execute($paymentOrder, auth('admin-api')->id());
+
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * The supplier approves the uploaded invoice (credit flow). This only
+     * proceeds the invoice upload stage; buying/delivery may already be done.
+     */
+    public function approveInvoice(SupplyOrder $supplyOrder): JsonResponse
+    {
+        (new ApproveSupplyOrderInvoiceAction)->execute($supplyOrder, auth('admin-api')->id());
 
         return $this->respond($supplyOrder);
     }

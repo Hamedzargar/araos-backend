@@ -7,21 +7,23 @@ use App\Models\Admin;
 use App\Models\Brand;
 use App\Models\Color;
 use App\Models\Inquiry;
+use App\Models\PriceInquiryRequest;
 use App\Models\Product;
+use App\Models\ProductPriceHistory;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Models\UnitOfMeasure;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Support\JalaliDate;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class PriceInquiryTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function makeAdmin(): Admin
     {
@@ -332,7 +334,7 @@ class PriceInquiryTest extends TestCase
             'lead_time_days' => 7,
         ])->assertOk();
 
-        \App\Models\PriceInquiryRequest::whereKey($requestId)->update([
+        PriceInquiryRequest::whereKey($requestId)->update([
             'expires_at' => now()->subHour(),
         ]);
 
@@ -397,7 +399,7 @@ class PriceInquiryTest extends TestCase
             'last_quoted_at' => now(),
         ]);
 
-        \App\Models\ProductPriceHistory::create([
+        ProductPriceHistory::create([
             'product_id' => $variation->id,
             'supplier_id' => $supplier->id,
             'price' => 100000,

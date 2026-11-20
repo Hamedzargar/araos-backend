@@ -21,7 +21,7 @@ use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Models\User;
 use App\Support\JalaliDate;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
@@ -29,7 +29,7 @@ use Tests\TestCase;
 
 class PreInvoiceTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -938,6 +938,121 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.invoice.id', $id)
             ->assertJsonPath('data.invoice.pre_invoice_code', '12345')
             ->assertJsonPath('data.invoice.customer.legal_name', 'Darji Kala');
+    }
+
+    public function test_stages_are_detailed_and_payment_is_percentage_driven(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $id = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $this->getJson("/admin/pre-invoices/{$id}")
+            ->assertOk()
+            ->assertJsonCount(4, 'data.invoice.stages')
+            ->assertJsonPath('data.invoice.stages.0.key', 'created')
+            ->assertJsonPath('data.invoice.stages.0.state', 'done')
+            ->assertJsonPath('data.invoice.stages.1.key', 'sla')
+            ->assertJsonPath('data.invoice.stages.2.key', 'payment')
+            ->assertJsonPath('data.invoice.stages.2.state', 'pending')
+            ->assertJsonPath('data.invoice.stages.2.state_label', 'در انتظار پرداخت')
+            ->assertJsonPath('data.invoice.stages.2.can_act', true)
+            ->assertJsonPath('data.invoice.stages.3.key', 'finance')
+            ->assertJsonPath('data.invoice.stages_progress.total', 4);
+
+        // A pending payment below 70% asks for more uploads.
+        $paymentId = $this->postJson("/admin/pre-invoices/{$id}/payments", [
+            'amount' => 300000000,
+            'method' => 'bank_transfer',
+            'receipt_media_id' => $this->makeMedia(),
+        ])->assertOk()->json('data.invoice.payments.0.id');
+
+        $this->getJson("/admin/pre-invoices/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.stages.2.state', 'awaiting_upload_completion')
+            ->assertJsonPath('data.invoice.stages.2.state_label', 'در انتظار تکمیل بارگذاری')
+            ->assertJsonPath('data.invoice.stages.2.can_act', true);
+
+        // Approving below 70% keeps the payment step waiting for more uploads.
+        $this->postJson("/admin/finance/pre-invoices/{$id}/payments/{$paymentId}/approve")->assertOk();
+
+        $this->getJson("/admin/pre-invoices/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.stages.2.state', 'awaiting_upload_completion')
+            ->assertJsonPath('data.invoice.stages.2.state_label', 'در انتظار تکمیل بارگذاری')
+            ->assertJsonPath('data.invoice.stages.2.can_act', true);
+    }
+
+    public function test_finance_stage_waits_for_finance_after_threshold(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $id = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $paymentId = $this->postJson("/admin/pre-invoices/{$id}/payments", [
+            'amount' => 600000000,
+            'method' => 'bank_transfer',
+            'receipt_media_id' => $this->makeMedia(),
+        ])->assertOk()->json('data.invoice.payments.0.id');
+
+        $this->postJson("/admin/finance/pre-invoices/{$id}/payments/{$paymentId}/approve")->assertOk();
+
+        // Customer not approved yet, so the invoice does not convert; the paid
+        // share is >= 70% so the payment step is done and finance waits.
+        $this->getJson("/admin/pre-invoices/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.stages.2.state', 'done')
+            ->assertJsonPath('data.invoice.stages.3.state', 'awaiting_finance_approval')
+            ->assertJsonPath('data.invoice.stages.3.state_label', 'در انتظار تایید مالی')
+            ->assertJsonPath('data.invoice.stages.3.can_act', false);
+    }
+
+    public function test_pending_payment_at_threshold_waits_for_finance(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $id = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        // 70% uploaded but still pending finance approval.
+        $this->postJson("/admin/pre-invoices/{$id}/payments", [
+            'amount' => 600000000,
+            'method' => 'bank_transfer',
+            'receipt_media_id' => $this->makeMedia(),
+        ])->assertOk();
+
+        $this->getJson("/admin/pre-invoices/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.stages.2.state', 'awaiting_finance_approval')
+            ->assertJsonPath('data.invoice.stages.2.state_label', 'در انتظار تایید مالی')
+            ->assertJsonPath('data.invoice.stages.2.can_act', false)
+            ->assertJsonPath('data.invoice.stages.3.state', 'awaiting_finance_approval')
+            ->assertJsonPath('data.invoice.stages.3.state_label', 'در انتظار تایید مالی');
+    }
+
+    public function test_finance_stage_is_done_after_conversion(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $id = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        Invoice::findOrFail($id)->update(['status' => 'finance_approved']);
+
+        $this->getJson("/admin/pre-invoices/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.stages.3.state', 'done')
+            ->assertJsonPath('data.invoice.stages.3.state_label', 'انجام شده')
+            ->assertJsonPath('data.invoice.stages_progress.done', 2);
     }
 
     public function test_resolves_lead_from_code_with_customer_and_bundles(): void

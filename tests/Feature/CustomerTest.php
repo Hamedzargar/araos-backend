@@ -9,13 +9,13 @@ use App\Models\Customer;
 use App\Models\Lead;
 use App\Models\RejectionReason;
 use App\Models\State;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class CustomerTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function makeAdmin(): Admin
     {

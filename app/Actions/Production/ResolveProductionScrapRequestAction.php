@@ -159,15 +159,9 @@ class ResolveProductionScrapRequestAction
                 && $items->every(fn (Scrap $scrap) => $scrap->status === ProductionScrapItemStatus::Issued);
 
             if ($allIssued) {
-                $replacement = (new CreateReplacementProductionBatchAction)->execute(
-                    $request->batch,
-                    (int) $request->affected_units,
-                );
-
                 $request->update([
                     'status' => ProductionScrapRequestStatus::Completed->value,
                     'completed_at' => now(),
-                    'replacement_batch_id' => $replacement?->id,
                 ]);
             } else {
                 $request->update(['status' => ProductionScrapRequestStatus::AwaitingSupply->value]);

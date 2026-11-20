@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Admin;
 use App\Actions\Inquiry\UpdateSupplierInquiryPreferenceAction;
 use App\Actions\Product\ArchiveProductAction;
 use App\Actions\Product\CreateProductAction;
+use App\Actions\Product\ListSystematicSuppliersAction;
 use App\Actions\Product\UpdateProductAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Product\StoreProductRequest;
 use App\Http\Requests\Product\UpdateProductRequest;
 use App\Http\Requests\Product\UpdateSupplierInquiryPreferenceRequest;
 use App\Http\Resources\ProductResource;
+use App\Http\Resources\SystematicSupplierResource;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Support\ApiResponse;
@@ -54,6 +56,18 @@ class ProductController extends Controller
         $product->loadCount(['variations' => fn ($q) => $q->whereNull('deleted_at')]);
 
         return new ProductResource($product);
+    }
+
+    /**
+     * Systematic suppliers for the operation-decision supplier picker.
+     */
+    public function systematicSuppliers(Product $product): AnonymousResourceCollection
+    {
+        $this->authorize('view', $product);
+
+        $quotes = (new ListSystematicSuppliersAction)->execute($product);
+
+        return SystematicSupplierResource::collection($quotes);
     }
 
     public function store(StoreProductRequest $request): JsonResponse

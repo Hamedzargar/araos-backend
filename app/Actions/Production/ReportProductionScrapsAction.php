@@ -2,6 +2,8 @@
 
 namespace App\Actions\Production;
 
+use App\Actions\Supply\RecordOperationDecisionEventAction;
+use App\Enums\DelayCause;
 use App\Enums\ProductionScrapItemStatus;
 use App\Enums\ProductionScrapRequestStatus;
 use App\Enums\ProductionScrapType;
@@ -104,10 +106,29 @@ class ReportProductionScrapsAction
                         'status' => ProductionUnitStatus::Scrap->value,
                         'scrap_reason' => $reasons !== [] ? implode('، ', array_unique($reasons)) : null,
                     ]);
+
+                $delayedBatch = (new SplitDelayedBatchAction)->execute(
+                    $batch,
+                    $affected,
+                    $batch->slot()->firstOrFail(),
+                    $adminId,
+                    false,
+                );
+
+                $scrapRequest->update(['replacement_batch_id' => $delayedBatch->id]);
+
+                (new RecordOperationDecisionEventAction)->execute(
+                    $batch,
+                    $location === ScrapLocation::WarehouseReceipt
+                        ? DelayCause::Warehouse
+                        : DelayCause::Production,
+                    $affected,
+                    $batch->invoiceItem?->invoice_id,
+                );
             }
 
             return [
-                'request' => $scrapRequest->load('scraps.product'),
+                'request' => $scrapRequest->fresh(['scraps.product', 'replacementBatch']),
                 'affected_units' => $affected,
             ];
         });

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Casts\JalaliDate;
 use App\Casts\JalaliDateTime;
 use App\Enums\SupplyOrderFinanceStatus;
+use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
@@ -18,6 +19,8 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 #[Fillable([
+    'parent_supply_order_id',
+    'is_delayed',
     'supplier_id',
     'warehouse_id',
     'invoice_id',
@@ -60,10 +63,13 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'check_due_date',
     'check_description',
     'invoice_media_id',
+    'supplier_invoice_approved_at',
+    'supplier_invoice_approved_by',
 ])]
 class SupplyOrder extends Model
 {
     protected $casts = [
+        'is_delayed' => 'boolean',
         'status' => SupplyOrderStatus::class,
         'ordered_at' => JalaliDateTime::class,
         'delivered_at' => JalaliDateTime::class,
@@ -87,6 +93,7 @@ class SupplyOrder extends Model
         'document_amount' => 'decimal:2',
         'requested_amount' => 'decimal:2',
         'check_due_date' => JalaliDate::class,
+        'supplier_invoice_approved_at' => JalaliDateTime::class,
     ];
 
     protected static function booted(): void
@@ -107,6 +114,102 @@ class SupplyOrder extends Model
                 ['status' => SupplyOrderStageStatus::Pending->value],
             );
         }
+
+        $this->syncCashInvoiceUploadStage();
+    }
+
+    /**
+     * Cash orders never upload an invoice, so the invoice_upload stage is
+     * auto-passed. Keep the stored row in sync with the derived state.
+     */
+    public function syncCashInvoiceUploadStage(): void
+    {
+        if ($this->settlement_method !== 'cash') {
+            return;
+        }
+
+        $this->stages()
+            ->where('key', SupplyOrderStageKey::InvoiceUpload->value)
+            ->where('status', '!=', SupplyOrderStageStatus::Done->value)
+            ->update([
+                'status' => SupplyOrderStageStatus::Done->value,
+                'completed_at' => now(),
+            ]);
+    }
+
+    /**
+     * Final settlement is derived from payment orders: every active order must
+     * be paid and supplier-approved, and the paid total must reach the
+     * requested amount. Finance can add more orders until that is true.
+     */
+    public function isFinalSettlementReached(): bool
+    {
+        $this->loadMissing(['latestRequest.paymentOrders']);
+
+        $orders = $this->latestRequest?->paymentOrders ?? collect();
+
+        $active = $orders->where('status', '!=', SupplyOrderPaymentOrderStatus::Cancelled);
+
+        if ($active->isEmpty()) {
+            return false;
+        }
+
+        if ($active->contains(fn (SupplyOrderPaymentOrder $paymentOrder) => $paymentOrder->status !== SupplyOrderPaymentOrderStatus::Paid)) {
+            return false;
+        }
+
+        if ($active->contains(fn (SupplyOrderPaymentOrder $paymentOrder) => $paymentOrder->supplier_approved_at === null)) {
+            return false;
+        }
+
+        $requested = $this->requestedAmount() ?? $this->documentAmount();
+
+        if ($requested === null) {
+            return true;
+        }
+
+        return (float) $active->sum('amount') >= $requested;
+    }
+
+    /**
+     * Persist the derived final-settlement state so the stored stage row and
+     * the API agree. Called after payment orders are created, paid or approved.
+     */
+    public function syncFinalSettlementStage(): void
+    {
+        $stage = $this->stages()
+            ->where('key', SupplyOrderStageKey::FinalSettlement->value)
+            ->first();
+
+        if ($stage?->status === SupplyOrderStageStatus::Done) {
+            return;
+        }
+
+        if (! $this->isFinalSettlementReached()) {
+            return;
+        }
+
+        $this->stages()
+            ->where('key', SupplyOrderStageKey::FinalSettlement->value)
+            ->update([
+                'status' => SupplyOrderStageStatus::Done->value,
+                'completed_at' => now(),
+            ]);
+    }
+
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(SupplyOrder::class, 'parent_supply_order_id');
+    }
+
+    public function delayedChildren(): HasMany
+    {
+        return $this->hasMany(SupplyOrder::class, 'parent_supply_order_id');
+    }
+
+    public function operationDecisions(): MorphMany
+    {
+        return $this->morphMany(OperationDecision::class, 'source');
     }
 
     public function supplier(): BelongsTo
@@ -200,6 +303,20 @@ class SupplyOrder extends Model
     public function invoiceMedia(): BelongsTo
     {
         return $this->belongsTo(Media::class, 'invoice_media_id');
+    }
+
+    public function supplierInvoiceApprover(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'supplier_invoice_approved_by');
+    }
+
+    /**
+     * The first payment order of the latest request. It is the gate for the
+     * cash buying stage: it must be paid and supplier-approved.
+     */
+    public function firstPaymentOrder(): ?SupplyOrderPaymentOrder
+    {
+        return $this->latestRequest?->paymentOrders()->orderBy('id')->first();
     }
 
     public function creator(): BelongsTo

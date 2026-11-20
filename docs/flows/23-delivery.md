@@ -21,6 +21,8 @@ moves the invoice to `completed`.
 - Every batch must be handed to the delivery unit
   (`delivered_to_delivery_at` set).
 - The produced quantity must equal the ordered quantity.
+- Delivery is blocked while any delayed supply order or delayed batch is still
+  open (`is_delayed = true` and not complete). See `26-operation-decisions.md`.
 - `receiver_name` is required; `delivered_at` is set automatically.
 - On delivery, the invoice becomes `completed`.
 
@@ -96,7 +98,7 @@ Response:
 | Action | Requires |
 |---|---|
 | `index` / `show` | invoice in `ready_for_delivery` or `completed` |
-| `store` | invoice `ready_for_delivery`; all batches `completed`; all batches handed to delivery; order quantity = production quantity |
+| `store` | invoice `ready_for_delivery`; all batches `completed`; all batches handed to delivery; order quantity = production quantity; no open delayed supply order or delayed batch |
 
 ## Statuses
 
@@ -113,7 +115,7 @@ Response:
 | 401 | Missing/invalid admin token |
 | 403 | Missing `production.batches.*` |
 | 404 | Invoice not found |
-| 422 | Invoice not ready, batches incomplete, batches not handed to delivery, quantity mismatch |
+| 422 | Invoice not ready, batches incomplete, batches not handed to delivery, quantity mismatch, open delayed supply order or delayed batch |
 
 ## Current code gaps
 

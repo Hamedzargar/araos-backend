@@ -13,7 +13,7 @@ enum SupplyOrderStageKey: string
     public function label(): string
     {
         return match ($this) {
-            self::Buying => 'خریداری کالا',
+            self::Buying => 'مرحله خرید',
             self::WarehouseDelivery => 'تحویل به انبار',
             self::WarehouseApproval => 'تایید انبار',
             self::InvoiceUpload => 'بارگذاری فاکتور',

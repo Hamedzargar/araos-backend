@@ -27,6 +27,8 @@ class PaySupplyOrderPaymentOrderAction
             'cheque_media_id' => $data['cheque_media_id'] ?? $order->cheque_media_id,
         ]);
 
+        $order->supplyOrder->syncFinalSettlementStage();
+
         return $order->fresh(['supplyOrder', 'request']);
     }
 }

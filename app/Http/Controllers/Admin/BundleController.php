@@ -60,7 +60,7 @@ class BundleController extends Controller
 
         $options = Product::query()
             ->whereNotNull('parent_id')
-            ->with(['parent', 'color', 'unitOfMeasure', 'productFileMedia'])
+            ->with(['parent', 'parent.unitOfMeasure', 'color', 'unitOfMeasure', 'productFileMedia'])
             ->when($request->filled('search'), fn ($q) => $q->where(function ($q) use ($request) {
                 $q->where('name', 'like', "%{$request->search}%")
                     ->orWhere('sku', 'like', "%{$request->search}%")

@@ -2,16 +2,21 @@
 
 namespace App\Actions\Inquiry;
 
+use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Enums\InquiryStatus;
+use App\Models\Bundle;
 use App\Models\Inquiry;
 use App\Models\RejectionReason;
+use App\Support\BundleProductUsage;
 use Illuminate\Support\Facades\DB;
 
 class RejectAllInquiryAction
 {
     /**
      * Reject the inquiry (rejection is inquiry-level in the variation-scoped
-     * model). Rejected inquiries may re-apply pricing later.
+     * model). Rejected inquiries may re-apply pricing later. Rejecting an
+     * approved inquiry also clears the chosen (primary) supplier so the
+     * variation no longer has a supply price.
      */
     public function execute(Inquiry $inquiry, ?int $rejectionReasonId, ?string $rejectionNotes): Inquiry
     {
@@ -20,13 +25,31 @@ class RejectAllInquiryAction
                 ! in_array($inquiry->status->value, [
                     InquiryStatus::Pending->value,
                     InquiryStatus::Review->value,
+                    InquiryStatus::Approved->value,
                 ]),
-                'رد کردن فقط در مرحله بازبینی (review) مجاز است.'
+                'رد کردن فقط در مرحله بازبینی (review) یا تأیید شده (approved) مجاز است.'
             );
 
             $reasonTitle = $rejectionReasonId
                 ? RejectionReason::find($rejectionReasonId)?->title
                 : null;
+
+            $product = $inquiry->product;
+
+            if ($product) {
+                DB::table('product_supplier')
+                    ->where('product_id', $product->getKey())
+                    ->where('is_primary', true)
+                    ->update(['is_primary' => false]);
+
+                foreach ((new BundleProductUsage)->bundleIdsUsingProduct($product->getKey()) as $bundleId) {
+                    $bundle = Bundle::find($bundleId);
+
+                    if ($bundle) {
+                        (new RecalculateBundlePriceAction)->execute($bundle);
+                    }
+                }
+            }
 
             $inquiry->update([
                 'status' => InquiryStatus::Rejected->value,

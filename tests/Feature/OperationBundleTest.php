@@ -9,14 +9,14 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Support\ExchangeRate;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class OperationBundleTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function setUp(): void
     {

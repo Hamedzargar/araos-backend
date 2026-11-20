@@ -30,7 +30,6 @@ class FinancePreInvoiceController extends Controller
         $payments = InvoicePayment::query()
             ->whereIn('source', [
                 PaymentSource::Manual->value,
-                PaymentSource::Coupon->value,
                 PaymentSource::Wallet->value,
                 PaymentSource::Credit->value,
             ])

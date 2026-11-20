@@ -11,14 +11,14 @@ use App\Models\Invoice;
 use App\Models\Lead;
 use App\Models\RejectionReason;
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class FinancePreInvoiceTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function makeAdmin(): Admin
     {
@@ -117,7 +117,7 @@ class FinancePreInvoiceTest extends TestCase
             ->assertJsonCount(2, 'data');
     }
 
-    public function test_listing_includes_manual_coupon_wallet_and_credit_payments(): void
+    public function test_listing_includes_manual_wallet_and_credit_payments_but_not_coupon(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -132,15 +132,24 @@ class FinancePreInvoiceTest extends TestCase
             ->pluck('source')
             ->all();
 
-        $this->assertEqualsCanonicalizing(['manual', 'coupon', 'wallet', 'credit'], $sources);
+        $this->assertEqualsCanonicalizing(['manual', 'wallet', 'credit'], $sources);
 
         $this->getJson('/admin/finance/pre-invoices?status=paid')
             ->assertOk()
-            ->assertJsonCount(2, 'data');
+            ->assertJsonCount(1, 'data');
 
         $this->getJson('/admin/finance/pre-invoices?status=pending')
             ->assertOk()
             ->assertJsonCount(2, 'data');
+
+        $detailSources = collect(
+            $this->getJson("/admin/finance/pre-invoices/{$invoice->id}")
+                ->assertOk()
+                ->assertJsonCount(3, 'data.invoice.payments')
+                ->json('data.invoice.payments'),
+        )->pluck('source')->all();
+
+        $this->assertNotContains('coupon', $detailSources);
     }
 
     public function test_detail_returns_finance_extras(): void

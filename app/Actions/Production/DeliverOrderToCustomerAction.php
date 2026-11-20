@@ -8,6 +8,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\ProductionBatchStatus;
 use App\Models\CustomerDelivery;
 use App\Models\Invoice;
+use App\Support\DelayedOrderGate;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -33,9 +34,11 @@ class DeliverOrderToCustomerAction
 
         if ($invoice->status !== InvoiceStatus::ReadyForDelivery) {
             throw ValidationException::withMessages([
-                'invoice' => 'این سفارش در وضعیت آماده تحویل نیست.',
+                'invoice' => 'سفارش در وضعیت آماده تحویل نیست.',
             ]);
         }
+
+        (new DelayedOrderGate)->assertClear($invoice);
 
         $batches = $invoice->productionBatches()->get();
 

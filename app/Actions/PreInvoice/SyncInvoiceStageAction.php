@@ -6,6 +6,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\ProductionBatchStatus;
 use App\Models\Invoice;
 use App\Models\ProductionBatch;
+use App\Support\DelayedOrderGate;
 
 /**
  * Recomputes an invoice's operations stage from the underlying state and
@@ -35,7 +36,9 @@ class SyncInvoiceStageAction
             $invoice = (new TransitionInvoiceStatusAction)->execute($invoice, InvoiceStatus::Production);
         }
 
-        if ($invoice->status === InvoiceStatus::Production && $this->allBatchesCompleted($invoice)) {
+        if ($invoice->status === InvoiceStatus::Production
+            && $this->allBatchesCompleted($invoice)
+            && ! (new DelayedOrderGate)->hasOpenDelays($invoice)) {
             $invoice = (new TransitionInvoiceStatusAction)->execute($invoice, InvoiceStatus::ReadyForDelivery);
         }
 

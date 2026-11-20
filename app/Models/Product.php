@@ -361,8 +361,23 @@ class Product extends Model implements HasMedia
             return null;
         }
 
-        $max = $primary->pivot->max_capacity;
-        $used = (int) ($primary->pivot->used_capacity ?? 0);
+        return $this->supplierCapacityFor($primary->getKey());
+    }
+
+    /**
+     * Capacity of a specific supplier for this product. Null when the supplier
+     * is not connected to the product.
+     */
+    public function supplierCapacityFor(int $supplierId): ?array
+    {
+        $supplier = $this->suppliers()->whereKey($supplierId)->first();
+
+        if (! $supplier) {
+            return null;
+        }
+
+        $max = $supplier->pivot->max_capacity;
+        $used = (int) ($supplier->pivot->used_capacity ?? 0);
 
         return [
             'max' => $max !== null ? (int) $max : null,
@@ -636,6 +651,32 @@ class Product extends Model implements HasMedia
         return $this->suppliers()
             ->wherePivot('inquiries_enabled', true)
             ->pluck('suppliers.id');
+    }
+
+    /**
+     * Supplier ids with a valid systematic quote: a priced quote whose TTL has
+     * not expired and that carries at least one normal lead-time tier. Manual
+     * 24h price-inquiry quotes are not systematic and are excluded.
+     */
+    public function systematicSupplierIds(): Collection
+    {
+        return SupplierQuote::query()
+            ->where('product_id', $this->getKey())
+            ->where('can_supply', true)
+            ->whereNotNull('price_ttl')
+            ->where('price_ttl', '>', now())
+            ->where(fn ($query) => $query
+                ->whereNotNull('offered_price')
+                ->orWhereNotNull('offered_price_dollar'))
+            ->whereHas('leadTimes', fn ($query) => $query->whereNotNull('normal_days'))
+            ->pluck('supplier_id')
+            ->unique()
+            ->values();
+    }
+
+    public function isSystematicSupplier(int $supplierId): bool
+    {
+        return $this->systematicSupplierIds()->contains($supplierId);
     }
 
     public function hasValidInquiry(): bool

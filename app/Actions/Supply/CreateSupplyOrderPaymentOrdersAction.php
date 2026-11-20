@@ -54,6 +54,8 @@ class CreateSupplyOrderPaymentOrdersAction
 
             (new MarkSupplyOrderFinanceApprovedAction)->execute($request->supplyOrder, $adminId);
 
+            $request->supplyOrder->syncFinalSettlementStage();
+
             return $created;
         });
     }

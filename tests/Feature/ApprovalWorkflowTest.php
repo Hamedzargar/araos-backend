@@ -9,13 +9,13 @@ use App\Models\Admin;
 use App\Models\ApprovalRequest;
 use App\Models\Department;
 use App\Models\Supplier;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class ApprovalWorkflowTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function makeAdmin(): Admin
     {

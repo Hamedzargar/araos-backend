@@ -10,14 +10,14 @@ use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Models\UnitOfMeasure;
 use App\Support\JalaliDate;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class InquiryFlowTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function makeAdmin(): Admin
     {
@@ -363,6 +363,47 @@ class InquiryFlowTest extends TestCase
         $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")
             ->assertOk()
             ->assertJsonPath('data.status', 'review');
+    }
+
+    public function test_reject_all_clears_chosen_supplier_when_approved(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('تأمین‌کننده');
+        $uom = $this->makeUom();
+        $reason = RejectionReason::create(['context' => 'inquiry', 'title' => 'قیمت بالاست']);
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'approved');
+
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'is_primary' => true,
+        ]);
+
+        $this->postJson("/admin/inquiries/{$inquiry->id}/reject-all", [
+            'rejection_reason_id' => $reason->id,
+            'rejection_notes' => 'تأمین‌کننده انتخاب‌شده رد شد',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'rejected');
+
+        $this->assertDatabaseHas('inquiries', [
+            'id' => $inquiry->id,
+            'status' => 'rejected',
+            'rejection_reason_id' => $reason->id,
+        ]);
+
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'is_primary' => false,
+        ]);
     }
 
     public function test_inquiry_show_includes_product_identity_card(): void

@@ -30,6 +30,9 @@ checks the current stage, so the frontend cannot skip steps.
 - `invoice_upload` and `final_settlement` are supply-order bookkeeping only; they
   do **not** block the invoice status. The invoice advances after warehouse
   approval (`supply_done`).
+- `final_settlement` is **derived**, not manual. It completes automatically when
+  every active payment order is paid and supplier-approved and the paid total
+  reaches the requested amount. Finance can add more payment orders until then.
 - Received stock for an invoice-linked order is reserved for that invoice
   (`stock_reservations`) and cannot be consumed by another order. Manual
   (invoice-less) orders are warehouse replenishment and are not reserved.
@@ -183,6 +186,9 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 ```
 
 - Requires `requires_finance_approval = true` and feasibility done.
+- Creating a payment request **auto-accepts the order** if it was not accepted
+  yet (`supplier_accepted_at` set, `buying` stage → `in_progress`), so the
+  stage reflects the finance work instead of staying "در انتظار پذیرش".
 - There is **no reject action** for payment requests. Finance either creates the
   first payment order (which approves the request) or leaves it pending.
 
@@ -199,11 +205,43 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 - Finance lists requests at `GET /admin/finance/supply-order-payment-requests`.
 - There is **no reject action** for payment requests.
 - Payment orders: `POST .../{request}/payment-orders` with `orders[]`.
-  Creating the first order approves the request.
+  Creating the first order approves the request and marks the order
+  finance-approved, but **does not complete `buying`**.
 - When the request has a mismatch (`has_mismatch = true`), every payment order
   must include `mismatch_type` from `config/supply_order.php`
-  (`WE` | `WS` | `BS`). No mismatch → omit it.
+  (`WE` | `WS` | `BS`). No mismatch  omit it.
 - Options: `GET /admin/finance/supply-order-payment-requests/mismatch-types`.
+
+### 3.4c Cash: pay + supplier approval
+
+Cash orders require the **first payment order** to be paid and approved by the
+supplier before `buying` can complete.
+
+`POST /admin/finance/supply-order-payment-orders/{paymentOrder}/pay`
+
+```json
+{ "payment_date": "1404/01/01", "method": "bank_transfer", "reference": "..." }
+```
+
+- Marks the payment order `paid`.
+
+`POST /admin/supply-orders/{order}/payment-orders/{paymentOrder}/approve`
+
+- The supplier approves the paid payment order.
+- Sets `supplier_approved_at` / `supplier_approved_by` and completes `buying`.
+- Rejected with `422` when the order is not `paid` yet.
+
+### 3.4d Credit: invoice approval
+
+Credit orders do not create payment orders. After the supplier uploads the
+purchase invoice, the supplier approves it; approval only proceeds the
+`invoice_upload` stage (buying/delivery may already be done).
+
+`POST /admin/supply-orders/{order}/invoice/approve`
+
+- Sets `supplier_invoice_approved_at` / `supplier_invoice_approved_by`.
+- Required for `invoice_upload` to become `done` when
+  `settlement_method = credit`.
 
 ### 3.5 Publish
 
@@ -214,6 +252,10 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 ```
 
 - Only allowed when design, feasibility, and finance are complete.
+- For cash (`requires_finance_approval = true`), the first payment order must be
+  `paid` and supplier-approved.
+- For credit (`requires_finance_approval = false`), finance is auto-approved and
+  `buying` completes immediately.
 
 ## 4. Warehouse delivery (تحویل به انبار)
 
@@ -300,7 +342,8 @@ actual receipt here — **stock enters at approval, not at the promise date**.
 - `accepted_with_issues` → only `accepted_quantity` is receipted;
   `missing_quantity` / `damaged_quantity` are recorded as `scraps`
   (`missing` / `scrap`); `decide_after = now + warehouse_buffer_days`.
-- `rejected` → nothing receipted; `decide_after` set.
+- `rejected` → nothing receipted; the full delivered quantity is recorded as missing;
+  `decide_after` set.
 - Completes `warehouse_delivery` and advances `warehouse_approval`.
 - Releases the supplier capacity for the received quantity.
 
@@ -337,6 +380,20 @@ Payload: `warehouse_status`, `accepted_quantity`, `missing_quantity`,
   `expected_date`, resets delivery/approval data, and re-opens
   `warehouse_delivery` + `warehouse_approval` as `pending`.
 - The rejected/missing part releases the supplier capacity.
+
+### 5.1b Operation decision (canonical delay path)
+
+`POST /admin/supply-orders/{order}/operation-decision`
+
+The operation decision is the canonical path for a delayed supply order. It
+records the supply decision (same / new systematic supplier) and the production
+shift for the delayed part. Stock coverage runs first: unreserved warehouse stock
+is reserved, and only the uncovered quantity creates a delayed supply order
+linked to the parent (`parent_supply_order_id`). The source order is flagged
+`is_delayed = true` and the invoice badge is recomputed. See
+`26-operation-decisions.md` for the payload and rules.
+
+`decide-issue` remains available for the split / re-source paths.
 
 ### 5.2 Flow summary
 
@@ -383,13 +440,20 @@ invoice type (`invoice_type`).
 
 ## 7. Final settlement (تسویه نهایی)
 
-`POST /admin/supply-orders/{order}/stages/final_settlement`
+Final settlement is **derived from payment orders** — there is no manual
+completion endpoint. The stage is marked `done` automatically when:
 
-```json
-{ "status": "done" }
-```
+1. every active (non-cancelled) payment order of the latest request is `paid`,
+2. every active payment order has `supplier_approved_at` set, and
+3. the sum of active payment-order amounts is `>=` the requested amount
+   (`latestRequest.requested_amount`, falling back to `document_amount`).
 
-- Requires `invoice_upload = done`.
+Finance can keep adding payment orders to the latest request until the total
+reaches the requested amount. The sync runs after payment orders are created,
+paid, or supplier-approved.
+
+`POST /admin/supply-orders/{order}/stages/final_settlement` is rejected with
+`422`; the stage cannot be completed by hand.
 
 ## Guards
 
@@ -399,8 +463,8 @@ invoice type (`invoice_type`).
 | `delay` | `buying = done` (stage stays `in_progress`) |
 | `warehouse-approve` | `buying = done` + `promised_delivery_date` set |
 | `decide-issue` | `warehouse_status != accepted` + missing/damaged > 0 (`split`) |
-| `invoice_upload` done | `warehouse_approval = done` + `invoice_media_id` |
-| `final_settlement` done | `invoice_upload = done` |
+| `invoice_upload` done | `warehouse_approval = done` + `invoice_media_id`; cash auto-passes |
+| `final_settlement` done | derived: all active payment orders paid + supplier-approved + paid total ≥ requested |
 | `updateStage` | only the current stage; no skipping |
 | `design-approve` | snapshot part approved by design |
 | `approve` (feasibility) | supplier design approved (if needed) |
@@ -429,8 +493,57 @@ The listing/show payload also carries a derived workflow status:
   `awaiting_finance`, `buying`, `finance_rejected`, `buying_rejected`,
   `awaiting_delivery_date`, `awaiting_warehouse_delivery`, `delivery_rejected`,
   `awaiting_warehouse_approval`, `warehouse_decision`, `warehouse_rejected`,
-  `awaiting_invoice_upload`, `awaiting_final_settlement`, `completed`, `cancelled`.
+  `awaiting_invoice_upload`, `awaiting_supplier_invoice_approval`,
+  `awaiting_final_settlement`, `final_settlement_rejected`, `completed`,
+  `cancelled`.
 - Use `overall_status` for the list badge; keep `status` for the order lifecycle.
+
+### Stage state & next action
+
+Each row in `stages[]` now carries the derived state and the single allowed
+next action:
+
+```json
+{
+  "key": "buying",
+  "status": "in_progress",
+  "state": "awaiting_payment",
+  "state_label": "در انتظار پرداخت",
+  "next_action": "pay_payment_order",
+  "next_action_label": "پرداخت دستور پرداخت",
+  "can_act": true,
+  "blocked_reason": null
+}
+```
+
+- `state` is the specific sub-state; `status` stays the raw stage status.
+- `stage_status_label` is the display label to render on the stage row; it
+  equals `state_label` (the detailed sub-state), so the frontend can use one
+  field instead of choosing between `status_label` and `state_label`.
+- `next_action` is `null` when the stage is done or blocked.
+- `blocked_reason` explains why the stage cannot advance.
+- `can_act` is the frontend gate: render the stage button only when `true`.
+  It is `false` for `awaiting_payment`, `awaiting_supplier_approval`
+  (buying), and `awaiting_warehouse_receipt` (warehouse_delivery). The
+  matching API endpoints still work; the flag only disables the UI button.
+- Cash `buying` states: `pending`, `awaiting_design`,
+  `awaiting_supplier_design`, `awaiting_feasibility`,
+  `awaiting_finance_requirement`, `awaiting_payment_request`,
+  `awaiting_finance_approval`, `awaiting_payment`,
+  `awaiting_supplier_approval`, `ready_to_complete`, `done`, `rejected`.
+- Credit `invoice_upload` states: `awaiting_invoice_upload`,
+  `awaiting_supplier_approval`, `ready_to_complete`, `done`, `rejected`.
+- Cash `invoice_upload` auto-passes: the stored stage row is marked `done`
+  (no invoice upload needed), so `status`, `state`, and `stage_status_label`
+  all agree. `final_settlement` is the next stage. The row is synced when the
+  order is created/updated with `settlement_method = cash` and when the
+  warehouse approval completes.
+- `final_settlement` states: `awaiting_payment_order` (no active orders, or
+  paid total below requested — `next_action: add_payment_order`),
+  `awaiting_payment` (an active order is unpaid — `next_action:
+  pay_payment_order`), `awaiting_supplier_approval` (a paid order is not yet
+  supplier-approved — `next_action: approve_payment`), `done`, `rejected`.
+  The stored row is synced to `done` when the derived condition is met.
 
 ## Errors
 
@@ -439,7 +552,7 @@ The listing/show payload also carries a derived workflow status:
 | 401 | Missing/invalid admin token |
 | 403 | Missing `production.supply-orders.*` |
 | 404 | Supply order/component/request not found |
-| 422 | Stage skipped, previous stage not done, design not approved, feasibility not approved, finance not approved, delivery before buying, warehouse approval before delivery, invoice upload before warehouse approval |
+| 422 | Stage skipped, previous stage not done, design not approved, feasibility not approved, finance not approved, payment order not paid/supplier-approved (cash), invoice not supplier-approved (credit), delivery before buying, warehouse approval before delivery, invoice upload before warehouse approval |
 
 ## Seed data
 

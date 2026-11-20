@@ -28,7 +28,11 @@ class ProductOptionResource extends JsonResource
             'is_brandable' => $this->resolveIsBrandable(),
             'can_be_branded' => $this->resolveIsBrandable(),
             'has_files' => $this->hasFiles(),
-            'unit_of_measure' => new UnitOfMeasureResource($this->whenLoaded('unitOfMeasure')),
+            'unit_of_measure' => new UnitOfMeasureResource(
+                $this->unit_of_measure_id !== null
+                    ? $this->unitOfMeasure
+                    : ($this->parent?->unitOfMeasure ?? $this->unitOfMeasure)
+            ),
             'color' => new ColorResource($this->whenLoaded('color')),
             'featured_image' => $this->getFirstMediaUrl('featured_image'),
             'featured_image_id' => $this->getFirstMedia('featured_image')?->getKey(),

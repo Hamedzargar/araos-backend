@@ -20,6 +20,8 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'cheque_media_id',
     'status',
     'paid_at',
+    'supplier_approved_at',
+    'supplier_approved_by',
     'payment_date',
     'reference',
     'bank_snapshot',
@@ -35,6 +37,7 @@ class SupplyOrderPaymentOrder extends Model
         'due_date' => JalaliDate::class,
         'status' => SupplyOrderPaymentOrderStatus::class,
         'paid_at' => JalaliDateTime::class,
+        'supplier_approved_at' => JalaliDateTime::class,
         'payment_date' => JalaliDate::class,
         'bank_snapshot' => 'array',
         'mismatch_acknowledged' => 'boolean',
@@ -53,6 +56,16 @@ class SupplyOrderPaymentOrder extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'created_by');
+    }
+
+    public function supplierApprover(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'supplier_approved_by');
+    }
+
+    public function isSupplierApproved(): bool
+    {
+        return $this->supplier_approved_at !== null;
     }
 
     public function receiptMedia(): BelongsTo

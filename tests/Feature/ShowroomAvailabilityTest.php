@@ -6,13 +6,13 @@ use App\Enums\Weekday;
 use App\Models\Admin;
 use App\Models\ShowroomSlot;
 use App\Support\JalaliDate;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class ShowroomAvailabilityTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function makeAdmin(): Admin
     {

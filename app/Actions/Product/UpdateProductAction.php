@@ -42,6 +42,14 @@ class UpdateProductAction
 
             $product->update($data);
 
+            // Variations inherit the parent's unit of measure. When the parent's
+            // UoM changes, cascade it so product-options and quotes stay correct.
+            if ($product->parent_id === null && array_key_exists('unit_of_measure_id', $data)) {
+                $product->variations()->update([
+                    'unit_of_measure_id' => $product->unit_of_measure_id,
+                ]);
+            }
+
             // SKU is always auto-generated from the product ids.
             $product->update(['sku' => $product->generateSku()]);
 

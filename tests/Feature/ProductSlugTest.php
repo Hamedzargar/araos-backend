@@ -6,14 +6,14 @@ use App\Models\Admin;
 use App\Models\Color;
 use App\Models\Product;
 use App\Models\UnitOfMeasure;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class ProductSlugTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected int $mediaId;
 
@@ -21,7 +21,13 @@ class ProductSlugTest extends TestCase
     {
         parent::setUp();
 
-        UnitOfMeasure::create(['name' => 'Count', 'symbol' => 'تعداد']);
+        DB::table('unit_of_measures')->insert([
+            'id' => UnitOfMeasure::COUNT_ID,
+            'name' => 'Count',
+            'symbol' => 'تعداد',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
         Color::create(['name' => 'Red', 'hex' => '#FF0000', 'is_active' => true]);
 
         $this->mediaId = DB::table('media')->insertGetId([

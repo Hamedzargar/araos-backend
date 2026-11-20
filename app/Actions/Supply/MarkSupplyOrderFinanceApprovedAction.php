@@ -3,8 +3,6 @@
 namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderFinanceStatus;
-use App\Enums\SupplyOrderStageKey;
-use App\Enums\SupplyOrderStageStatus;
 use App\Models\SupplyOrder;
 
 class MarkSupplyOrderFinanceApprovedAction
@@ -20,13 +18,6 @@ class MarkSupplyOrderFinanceApprovedAction
             'finance_approved_at' => now(),
             'finance_approved_by' => $adminId,
         ]);
-
-        $order->stages()
-            ->where('key', SupplyOrderStageKey::Buying->value)
-            ->update([
-                'status' => SupplyOrderStageStatus::Done->value,
-                'completed_at' => now(),
-            ]);
 
         return $order->fresh();
     }

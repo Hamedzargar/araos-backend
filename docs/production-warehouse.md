@@ -254,7 +254,7 @@ All under `/admin`, `auth:admin-api`, gated by `production.*` permissions.
 | GET | `/admin/production/finalized-batches` | finalized batches report |
 | GET | `/admin/production-scrap-requests` | warehouse scrap queue |
 | GET | `/admin/production-scrap-requests/{request}` | scrap request detail |
-| POST | `/admin/production-scrap-requests/{request}/resolve` | issue stock / create supply orders / replacement batch |
+| POST | `/admin/production-scrap-requests/{request}/resolve` | issue stock / create supply orders |
 | POST | `/admin/production-units/{productionUnit}/status` | update a unit |
 
 ## 12. Frontend note — `finance_approved` commits production
@@ -521,8 +521,8 @@ the supply-order warehouse approval (§16.11):
 - Missing / damaged quantities are recorded as `scraps` with
   `location = warehouse_receipt`.
 - A `production_scrap_request` is created; the affected units are marked `scrap`.
-- The replacement batch is created when the warehouse resolves the scrap request
-  (no auto-split).
+- The delayed batch is split immediately at the control; the replacement batch
+  is created and linked to the scrap request.
 - Moves the batch from `waiting_for_warehouse_receipt` to `waiting_for_production_line`.
 
 ### 14b.2 Start
@@ -704,7 +704,7 @@ Base `/admin/production-scrap-requests` · permission
 |---|---|---|
 | GET | `/admin/production-scrap-requests?status&production_batch_id&per_page` | warehouse queue |
 | GET | `/admin/production-scrap-requests/{request}` | request detail |
-| POST | `/admin/production-scrap-requests/{request}/resolve` | issue stock / create shortages / create replacement batch |
+| POST | `/admin/production-scrap-requests/{request}/resolve` | issue stock / create shortages |
 
 `resolve`:
 
@@ -714,14 +714,13 @@ Base `/admin/production-scrap-requests` · permission
    using the product's **primary supplier** (linked to the invoice, with a
    `pending` reservation that becomes `reserved` on receipt).
 3. When every item is issued (stock was available, or the linked supply order
-   was warehouse-approved), create a **manual replacement production batch** for
-   the request's `affected_units`, reduce the original batch quantity, capacity,
-   and BOM item quantities proportionally, and mark the request `completed`.
+   was warehouse-approved), mark the request `completed`.
 4. If any item is still waiting for supply, request status becomes
-   `awaiting_supply`; the replacement batch is not created yet.
+   `awaiting_supply`.
 
-Warehouse approval of a linked supply order automatically re-runs `resolve`, so
-received materials are issued and the replacement batch is created without a
+The delayed batch is already split at the control; the replacement batch exists
+and is linked to the request. Warehouse approval of a linked supply order
+automatically re-runs `resolve`, so received materials are issued without a
 second manual call.
 
 Request statuses: `pending`, `awaiting_supply`, `completed`, `cancelled`.
@@ -1174,8 +1173,11 @@ The mockup header «۴ از ۷» is stale — use `stages_progress.total` (5).
 
 `warehouse_delivery` is started by `delivery-date` (§16.3) and completed by
 `warehouse-approve` (§16.11); `warehouse_approval` is advanced by
-`warehouse-approve`. `invoice_upload` and `final_settlement` have no UI yet; they
-advance with the generic stages endpoint.
+`warehouse-approve`. `invoice_upload` advances with the generic stages endpoint
+(cash auto-passes). `final_settlement` is **derived** from payment orders: it
+completes automatically when every active payment order is paid and
+supplier-approved and the paid total reaches the requested amount. The generic
+stages endpoint rejects manual `final_settlement` completion.
 
 `POST /admin/supply-orders/{supplyOrder}/stages/{stage}` - body
 `{ "status": "done", "notes": null }`. `{stage}` is a stage key. Returns the

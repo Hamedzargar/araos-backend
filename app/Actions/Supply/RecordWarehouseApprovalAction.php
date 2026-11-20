@@ -4,6 +4,7 @@ namespace App\Actions\Supply;
 
 use App\Actions\Production\DeliverSupplyOrderAction;
 use App\Actions\Production\ResolveProductionScrapRequestAction;
+use App\Enums\DelayCause;
 use App\Enums\ScrapLocation;
 use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStageKey;
@@ -16,6 +17,7 @@ use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Models\WarehouseStock;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Records the warehouse's actual receipt of a supply order. The supplier only
@@ -24,7 +26,8 @@ use Illuminate\Support\Facades\DB;
  * - accepted: full delivered quantity receipted; stage done.
  * - accepted_with_issues: only the accepted quantity receipted; the missing /
  *   damaged are recorded as scraps; the order waits for a decision (buffer).
- * - rejected: nothing receipted; the order waits for a decision (buffer).
+ * - rejected: nothing receipted; the full delivered quantity is recorded as
+ *   missing and the order waits for a decision (buffer).
  */
 class RecordWarehouseApprovalAction
 {
@@ -50,8 +53,20 @@ class RecordWarehouseApprovalAction
                 ? 0
                 : (int) ($data['accepted_quantity'] ?? $delivered);
 
-            $missing = $status === SupplyOrderWarehouseStatus::Accepted ? 0 : (int) ($data['missing_quantity'] ?? 0);
             $damaged = $status === SupplyOrderWarehouseStatus::Accepted ? 0 : (int) ($data['damaged_quantity'] ?? 0);
+            $ordered = (int) ($component?->ordered_quantity ?? $delivered);
+
+            $missing = match ($status) {
+                SupplyOrderWarehouseStatus::Accepted => 0,
+                SupplyOrderWarehouseStatus::Rejected => $delivered,
+                default => (int) ($data['missing_quantity'] ?? max(0, $ordered - $accepted - $damaged)),
+            };
+
+            if ($status === SupplyOrderWarehouseStatus::Accepted && $accepted < $ordered) {
+                throw ValidationException::withMessages([
+                    'status' => 'برای تحویل ناقص، وضعیت را accepted_with_issues انتخاب کنید.',
+                ]);
+            }
 
             // Receipt the accepted quantity into stock and reserve it for the
             // invoice that ordered it (manual replenishment orders have no
@@ -125,6 +140,15 @@ class RecordWarehouseApprovalAction
 
             $hasIssue = $status !== SupplyOrderWarehouseStatus::Accepted;
 
+            if ($hasIssue) {
+                (new RecordOperationDecisionEventAction)->execute(
+                    $order,
+                    DelayCause::Supply,
+                    $missing + $damaged,
+                    $order->invoice_id,
+                );
+            }
+
             $order->update([
                 'warehouse_status' => $status->value,
                 'accepted_quantity' => $accepted,
@@ -146,6 +170,9 @@ class RecordWarehouseApprovalAction
                 ->update($hasIssue
                     ? ['status' => SupplyOrderStageStatus::InProgress->value, 'started_at' => now()]
                     : ['status' => SupplyOrderStageStatus::Done->value, 'completed_at' => now()]);
+
+            $order->syncCashInvoiceUploadStage();
+            $order->syncFinalSettlementStage();
 
             $scrap = Scrap::query()->where('supply_order_id', $order->id)->first();
 

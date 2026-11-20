@@ -2,6 +2,7 @@
 
 namespace App\Actions\Production;
 
+use App\Actions\PreInvoice\SyncInvoiceDelayAction;
 use App\Actions\PreInvoice\SyncInvoiceStageAction;
 use App\Enums\SupplyOrderStatus;
 use App\Models\Invoice;
@@ -78,6 +79,7 @@ class DeliverSupplyOrderAction
             $invoice->update(['supply_done' => true]);
         }
 
+        (new SyncInvoiceDelayAction)->execute($invoice);
         (new SyncInvoiceStageAction)->execute($invoice);
     }
 }

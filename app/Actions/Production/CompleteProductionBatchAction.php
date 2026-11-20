@@ -2,6 +2,7 @@
 
 namespace App\Actions\Production;
 
+use App\Actions\PreInvoice\SyncInvoiceDelayAction;
 use App\Enums\ProductionBatchStatus;
 use App\Models\ProductionBatch;
 use Illuminate\Validation\ValidationException;
@@ -50,6 +51,12 @@ class CompleteProductionBatchAction
             'completed_by' => $actorId,
             'completion_notes' => $notes,
         ]);
+
+        $batch->loadMissing('invoiceItem.invoice');
+
+        if ($invoice = $batch->invoiceItem?->invoice) {
+            (new SyncInvoiceDelayAction)->execute($invoice);
+        }
 
         return $batch->fresh();
     }

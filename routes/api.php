@@ -18,10 +18,9 @@ use App\Http\Controllers\Admin\CrmQualificationQuestionController;
 use App\Http\Controllers\Admin\CrmSlaStageController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\CustomerRejectionReasonController;
-use App\Http\Controllers\Admin\DepartmentController;
 use App\Http\Controllers\Admin\DeliveryController;
+use App\Http\Controllers\Admin\DepartmentController;
 use App\Http\Controllers\Admin\DesignProjectController;
-use App\Http\Controllers\Admin\OrderQualificationController;
 use App\Http\Controllers\Admin\FinanceCouponBudgetController;
 use App\Http\Controllers\Admin\FinanceCreditController;
 use App\Http\Controllers\Admin\FinancePaymentController;
@@ -36,6 +35,8 @@ use App\Http\Controllers\Admin\MediaController;
 use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\OperationBundleController;
 use App\Http\Controllers\Admin\OperationController;
+use App\Http\Controllers\Admin\OperationDecisionController;
+use App\Http\Controllers\Admin\OrderQualificationController;
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\PreInvoiceController;
 use App\Http\Controllers\Admin\ProductController;
@@ -57,8 +58,8 @@ use App\Http\Controllers\Admin\ShowroomSlotController;
 use App\Http\Controllers\Admin\StateController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\SupplierWorkAreaController;
-use App\Http\Controllers\Admin\SupplyPriceInquiryController;
 use App\Http\Controllers\Admin\SupplyOrderController;
+use App\Http\Controllers\Admin\SupplyPriceInquiryController;
 use App\Http\Controllers\Admin\UnitOfMeasureController;
 use App\Http\Controllers\Admin\WarehouseController;
 use App\Http\Controllers\Admin\WarehouseStockController;
@@ -240,6 +241,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('/', [ProductController::class, 'store'])
             ->middleware('dept.permission:products.create');
         Route::get('{product}', [ProductController::class, 'show'])
+            ->middleware('dept.permission:products.view');
+        Route::get('{product}/systematic-suppliers', [ProductController::class, 'systematicSuppliers'])
             ->middleware('dept.permission:products.view');
         Route::put('{product}', [ProductController::class, 'update'])
             ->middleware('dept.permission:products.edit');
@@ -814,6 +817,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/payments', [SupplyOrderController::class, 'recordPayment'])
             ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/payment-orders/{paymentOrder}/approve', [SupplyOrderController::class, 'approvePaymentOrder'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/invoice/approve', [SupplyOrderController::class, 'approveInvoice'])
+            ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/delivery-date', [SupplyOrderController::class, 'setDeliveryDate'])
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/delay', [SupplyOrderController::class, 'delay'])
@@ -821,6 +828,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{supplyOrder}/warehouse-approve', [SupplyOrderController::class, 'warehouseApprove'])
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/decide-issue', [SupplyOrderController::class, 'decideIssue'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/operation-decision', [OperationDecisionController::class, 'storeForSupplyOrder'])
             ->middleware('dept.permission:production.supply-orders.manage');
         // Supplier two-step approval: design review, then the supply line.
         Route::post('{supplyOrder}/components/{component}/design-approve', [SupplyOrderController::class, 'approveDesign'])
@@ -857,6 +866,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:production.batches.manage');
         Route::post('{productionBatch}/scraps', [ProductionBatchController::class, 'scraps'])
             ->middleware('dept.permission:production.batches.manage');
+        Route::post('{productionBatch}/operation-decision', [OperationDecisionController::class, 'storeForProductionBatch'])
+            ->middleware('dept.permission:production.batches.manage');
         Route::post('{productionBatch}/qc-scan', [ProductionBatchController::class, 'scanQc'])
             ->middleware('dept.permission:production.batches.manage');
         // TEMP: mark all units as QC-passed for testing. Remove before production.
@@ -867,6 +878,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{productionBatch}/send-to-delivery', [ProductionBatchController::class, 'sendToDelivery'])
             ->middleware('dept.permission:production.batches.manage');
     });
+
+    Route::get('operation-decisions', [OperationDecisionController::class, 'index'])
+        ->middleware('dept.permission:production.supply-orders.view');
 
     Route::prefix('production-scrap-requests')->group(function () {
         Route::get('/', [ProductionScrapRequestController::class, 'index'])

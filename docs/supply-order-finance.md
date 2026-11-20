@@ -16,6 +16,11 @@ supply-order creation step.
 - Finance creates **payment orders** under a pending request. Creating the first
   payment order approves the request and marks the supply order finance-approved.
   There is no manual approve action.
+- **Cash:** the first payment order must be **paid** and **supplier-approved**
+  before `buying` completes. The supplier sees the order's payment orders and
+  approves the paid one.
+- **Credit:** no payment order. After uploading the invoice, the supplier
+  approves it; approval only proceeds `invoice_upload`.
 
 ### Naming
 
@@ -164,7 +169,7 @@ its first payment order (see 4.5).
 - Creating the first payment order derives approval: the request becomes
   `approved` (`approved_by` / `approved_at` set) and the supply order
   `finance_status = approved`.
-- `buying` stage becomes `done`.
+- `buying` stays `in_progress`; it is **not** completed here.
 
 ### 4.6 Pay a payment order
 
@@ -176,7 +181,26 @@ its first payment order (see 4.5).
 
 Marks the payment order `paid`.
 
-### 4.7 Late receipt for no-gate request
+### 4.7 Supplier approves the payment order (cash)
+
+`POST /admin/supply-orders/{order}/payment-orders/{paymentOrder}/approve`
+
+- The supplier approves the **paid** first payment order.
+- Sets `supplier_approved_at` / `supplier_approved_by` on the payment order.
+- Completes `buying` so the order can proceed to delivery.
+- Rejected with `422` when the order is not `paid`.
+
+### 4.8 Supplier approves the invoice (credit)
+
+`POST /admin/supply-orders/{order}/invoice/approve`
+
+- The supplier approves the uploaded purchase invoice.
+- Sets `supplier_invoice_approved_at` / `supplier_invoice_approved_by`.
+- Required for `invoice_upload` to become `done` when
+  `settlement_method = credit`.
+- Only proceeds the step; buying/delivery may already be done.
+
+### 4.9 Late receipt for no-gate request
 
 `PUT /admin/supply-orders/{order}/payment-requests/{request}/receipt`
 
@@ -197,10 +221,16 @@ without reopening finance approval.
 - Use `PATCH .../payment-requirement` from that part.
 - Show `finance_status` and `finance_status_label`.
 - If `requires_finance_approval = false`, the finance part should show
-  “auto-approved / no finance gate” and the request still appears in finance
+  "auto-approved / no finance gate" and the request still appears in finance
   payment requests.
-- `buying` completes automatically in the no-gate path; in the gated path it
-  completes when the first payment order is created.
+- `buying` completes automatically in the no-gate path. In the gated path it
+  completes only after the first payment order is **paid** and **supplier-approved**.
+- Show the order's `payment_orders` in the supplier view. Each order exposes
+  `status`, `paid_at`, `supplier_approved_at`, `is_supplier_approved`.
+- Supplier action for cash: `POST .../payment-orders/{paymentOrder}/approve`
+  (only when `status = paid`).
+- Supplier action for credit: `POST .../invoice/approve` after uploading the
+  invoice.
 
 ### Payment request listing
 
@@ -229,6 +259,9 @@ compatibility, but the new frontend should use the finance routes above.
 | GET | `/admin/finance/supply-order-payment-requests/{request}` | payment-request detail |
 | GET | `/admin/finance/supply-order-payment-orders` | treasury payment-order queue |
 | GET | `/admin/finance/supply-order-payment-orders/{paymentOrder}` | payment-order detail |
+| POST | `/admin/finance/supply-order-payment-orders/{paymentOrder}/pay` | mark payment order paid |
+| POST | `/admin/supply-orders/{order}/payment-orders/{paymentOrder}/approve` | supplier approves a paid order (cash) |
+| POST | `/admin/supply-orders/{order}/invoice/approve` | supplier approves the invoice (credit) |
 
 `GET /admin/finance/supply-order-payment-orders` filters:
 
@@ -312,6 +345,8 @@ plus `supply_order` product/supplier summary when loaded.
 - `.../{request}/payment-orders` → `data.payment_orders` + `data.payment_request` (also derives request approval)
 - `PUT .../{request}/receipt` → `data.payment_request` + `data.supply_order`
 - `POST .../payment-orders/{paymentOrder}/pay` → `data.payment_order`
+- `POST /admin/supply-orders/{order}/payment-orders/{paymentOrder}/approve` → `data.supply_order`
+- `POST /admin/supply-orders/{order}/invoice/approve` → `data.supply_order`
 
 ### Payment request resource shape
 
@@ -334,3 +369,4 @@ Payment-order resource additions:
 - `mismatch_type` (`WE` | `WS` | `BS` | null)
 - `mismatch_type_label`
 - `mismatch_acknowledged` (boolean)
+- `supplier_approved_at`, `supplier_approved_by`, `is_supplier_approved`

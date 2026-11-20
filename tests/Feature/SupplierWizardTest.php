@@ -7,7 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierWorkArea;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
@@ -15,7 +15,7 @@ use Tests\TestCase;
 
 class SupplierWizardTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function makeAdmin(): Admin
     {
@@ -94,16 +94,16 @@ class SupplierWizardTest extends TestCase
         $mediaId = $this->makeMedia();
         $area = $this->makeWorkArea('تولید مقوا');
 
-        $this->postJson('/admin/suppliers', $this->wizardPayload([
+        $supplierId = $this->postJson('/admin/suppliers', $this->wizardPayload([
             'work_area_ids' => [$area->id],
             'connected_goods' => [['id' => $product->id]],
             'documents' => [['kind' => 'contract', 'media_id' => $mediaId, 'file_name' => 'contract.pdf']],
-        ]))->assertCreated();
+        ]))->assertCreated()->json('data.id');
 
         $this->assertDatabaseHas('suppliers', ['nature' => 'legal', 'company_name' => 'شرکت نمونه']);
         $this->assertDatabaseHas('work_areas', ['name' => 'تولید مقوا', 'slug' => 'tolyd-mkoa']);
-        $this->assertDatabaseHas('supplier_work_area', ['supplier_id' => 1, 'work_area_id' => $area->id]);
-        $this->assertDatabaseHas('product_supplier', ['supplier_id' => 1, 'product_id' => $product->id]);
+        $this->assertDatabaseHas('supplier_work_area', ['supplier_id' => $supplierId, 'work_area_id' => $area->id]);
+        $this->assertDatabaseHas('product_supplier', ['supplier_id' => $supplierId, 'product_id' => $product->id]);
         $this->assertDatabaseHas('supplier_documents', ['kind' => 'contract', 'media_id' => $mediaId]);
     }
 

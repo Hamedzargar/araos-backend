@@ -30,7 +30,7 @@ An inquiry is a **variation-scoped** sourcing request. It collects supplier quot
 - Pricing fields: `can_supply`, `offered_price`, `unit_of_measure_id`, `lead_time_ranges[]`, `price_ttl`, `notes`, `not_suppliable_reason`.
 - Finalize requires every assigned supplier to have answered (price or `can_supply = false`).
 - Approve requires a supplier with `can_supply = true` and a non-null `offered_price`; that supplier becomes primary.
-- Reject is allowed in `pending` / `review`.
+- Reject is allowed in `pending` / `review` / `approved`. Rejecting an `approved` inquiry clears the chosen (primary) supplier and recalculates bundle prices.
 - Sale price is set in rial; dollar is derived and is the calculation source.
 - `need_sale_review` is server-owned (the FE does not send it):
   - set when the chosen supplier's price or lead time changes
@@ -313,8 +313,9 @@ Payload:
 ```
 
 Rules:
-- allowed in `pending` / `review`
+- allowed in `pending` / `review` / `approved`
 - rejection is inquiry-level and mirrored onto each supplier entry
+- when the inquiry is `approved`, the chosen (primary) supplier is cleared and bundle prices are recalculated
 
 Response `200`:
 

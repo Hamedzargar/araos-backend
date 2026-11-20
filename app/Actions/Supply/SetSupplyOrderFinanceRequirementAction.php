@@ -55,6 +55,7 @@ class SetSupplyOrderFinanceRequirementAction
                 ]);
 
                 (new MarkSupplyOrderFinanceApprovedAction)->execute($order, $adminId);
+                (new CompleteSupplyOrderBuyingAction)->execute($order);
 
                 return $order->fresh(['latestRequest']);
             }

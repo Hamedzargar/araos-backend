@@ -2,7 +2,9 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\PreInvoiceStageKey;
 use App\Support\JalaliDate;
+use App\Support\PreInvoiceStageState;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -10,6 +12,8 @@ class PreInvoiceResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $stages = $this->stages();
+
         return [
             'id' => $this->id,
             'pre_invoice_code' => $this->pre_invoice_code,
@@ -19,6 +23,10 @@ class PreInvoiceResource extends JsonResource
             'customer_approved' => (bool) $this->customer_approved,
             'supply_done' => (bool) $this->supply_done,
             'design_done' => (bool) $this->design_done,
+            'is_delayed' => (bool) $this->is_delayed,
+            'delayed_delivery_date' => JalaliDate::toJalaliDate($this->delayed_delivery_date),
+            'delay_cause' => $this->delay_cause?->value,
+            'delay_cause_label' => $this->delay_cause?->label(),
             'sla_media_id' => $this->sla_media_id,
             'sla_url' => $this->sla?->getUrl(),
             'sla_uploaded_at' => JalaliDate::toJalaliDateTime($this->sla_uploaded_at),
@@ -104,8 +112,37 @@ class PreInvoiceResource extends JsonResource
                 'finance_approved' => $this->status?->isInvoice() ?? false,
             ],
 
+            // Detailed pipeline stages (checklist). Each row carries the derived
+            // state so the frontend can render the label and gate its button.
+            'stages' => $stages,
+            'stages_progress' => [
+                'done' => collect($stages)->where('state', 'done')->count(),
+                'total' => count($stages),
+            ],
+
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function stages(): array
+    {
+        return collect(PreInvoiceStageState::ORDER)->map(function (PreInvoiceStageKey $key) {
+            $state = PreInvoiceStageState::for($this->resource, $key);
+
+            return [
+                'key' => $key->value,
+                'label' => $key->label(),
+                'state' => $state['state'],
+                'state_label' => $state['state_label'],
+                'next_action' => $state['next_action'],
+                'next_action_label' => $state['next_action_label'],
+                'can_act' => $state['can_act'],
+                'blocked_reason' => $state['blocked_reason'],
+            ];
+        })->values()->all();
     }
 }

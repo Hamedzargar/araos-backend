@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Enums\SupplyOrderFinanceStatus;
+use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Models\InvoiceItemComponent;
@@ -13,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Linear supply-order lifecycle:
  *
- *   buying → warehouse_delivery → warehouse_approval → invoice_upload → final_settlement
+ *   buying -> warehouse_delivery -> warehouse_approval -> invoice_upload -> final_settlement
  *
  * Every action checks the current stage so the frontend cannot skip steps.
  */
@@ -35,6 +36,10 @@ class SupplyOrderWorkflow
 
     public function isDone(SupplyOrder $order, SupplyOrderStageKey $key): bool
     {
+        if ($key === SupplyOrderStageKey::InvoiceUpload && $order->settlement_method === 'cash') {
+            return true;
+        }
+
         return $this->stage($order, $key)?->status === SupplyOrderStageStatus::Done;
     }
 
@@ -53,7 +58,7 @@ class SupplyOrderWorkflow
     {
         if ($this->current($order) !== $key) {
             throw ValidationException::withMessages([
-                'stage' => 'فقط مرحله جاری قابل تغییر است.',
+                'stage' => 'این مرحله در حال حاضر فعال نیست.',
             ]);
         }
     }
@@ -70,7 +75,7 @@ class SupplyOrderWorkflow
 
         if (! $this->isDone($order, $previous)) {
             throw ValidationException::withMessages([
-                'stage' => "ابتدا مرحله «{$previous->label()}» باید تکمیل شود.",
+                'stage' => "مرحله قبل «{$previous->label()}» هنوز تکمیل نشده است.",
             ]);
         }
     }
@@ -79,7 +84,7 @@ class SupplyOrderWorkflow
     {
         if (! $this->isDone($order, $key)) {
             throw ValidationException::withMessages([
-                'stage' => "ابتدا مرحله «{$key->label()}» باید تکمیل شود.",
+                'stage' => "مرحله «{$key->label()}» هنوز تکمیل نشده است.",
             ]);
         }
     }
@@ -88,7 +93,7 @@ class SupplyOrderWorkflow
     {
         if (! $this->isDone($order, SupplyOrderStageKey::Buying)) {
             throw ValidationException::withMessages([
-                'stage' => 'ابتدا مرحله خرید کالا باید تکمیل شود.',
+                'stage' => 'مرحله خرید هنوز تکمیل نشده است.',
             ]);
         }
     }
@@ -107,7 +112,7 @@ class SupplyOrderWorkflow
 
         if (! $snapshot) {
             throw ValidationException::withMessages([
-                'design' => 'نسخه طراحی برای این سفارش ثبت نشده است.',
+                'design' => 'فایل طراحی برای این سفارش ثبت نشده است.',
             ]);
         }
 
@@ -115,7 +120,7 @@ class SupplyOrderWorkflow
 
         if (! $part || $part->approved_at === null) {
             throw ValidationException::withMessages([
-                'design' => 'فایل‌های طراحی این کالا هنوز توسط تیم طراحی تایید نشده است.',
+                'design' => 'فایل طراحی هنوز توسط تیم طراحی تایید نشده است.',
             ]);
         }
     }
@@ -128,7 +133,7 @@ class SupplyOrderWorkflow
 
         if ($component->supplier_design_approved !== true) {
             throw ValidationException::withMessages([
-                'design' => 'ابتدا تامین‌کننده باید فایل‌های طراحی را تایید کند.',
+                'design' => 'تایید طراحی توسط تامین‌کننده ثبت نشده است.',
             ]);
         }
     }
@@ -139,7 +144,7 @@ class SupplyOrderWorkflow
 
         if (! $order->component?->supplier_approved) {
             throw ValidationException::withMessages([
-                'component' => 'ابتدا امکان خرید کالا باید توسط تامین‌کننده تایید شود.',
+                'component' => 'تایید امکان‌سنجی توسط تامین‌کننده ثبت نشده است.',
             ]);
         }
     }
@@ -152,7 +157,55 @@ class SupplyOrderWorkflow
 
         if ($order->finance_status !== SupplyOrderFinanceStatus::Approved) {
             throw ValidationException::withMessages([
-                'finance' => 'ابتدا باید تایید مالی انجام شود.',
+                'finance' => 'تایید مالی سفارش ثبت نشده است.',
+            ]);
+        }
+    }
+
+    /**
+     * Cash orders: the first payment order must be paid and approved by the
+     * supplier before the buying stage can complete.
+     */
+    public function assertPaymentApproved(SupplyOrder $order): void
+    {
+        if ($order->requires_finance_approval !== true) {
+            return;
+        }
+
+        $paymentOrder = $order->firstPaymentOrder();
+
+        if ($paymentOrder === null) {
+            throw ValidationException::withMessages([
+                'payment_order' => 'دستور پرداخت هنوز ایجاد نشده است.',
+            ]);
+        }
+
+        if ($paymentOrder->status !== SupplyOrderPaymentOrderStatus::Paid) {
+            throw ValidationException::withMessages([
+                'payment_order' => 'دستور پرداخت باید ابتدا پرداخت شده باشد.',
+            ]);
+        }
+
+        if ($paymentOrder->supplier_approved_at === null) {
+            throw ValidationException::withMessages([
+                'payment_order' => 'دستور پرداخت باید توسط تامین‌کننده تایید شده باشد.',
+            ]);
+        }
+    }
+
+    /**
+     * Credit orders: the uploaded invoice must be approved by the supplier
+     * before the invoice upload stage can complete.
+     */
+    public function assertInvoiceApproved(SupplyOrder $order): void
+    {
+        if ($order->settlement_method !== 'credit') {
+            return;
+        }
+
+        if ($order->supplier_invoice_approved_at === null) {
+            throw ValidationException::withMessages([
+                'invoice' => 'فاکتور باید توسط تامین‌کننده تایید شده باشد.',
             ]);
         }
     }

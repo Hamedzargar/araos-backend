@@ -2,12 +2,13 @@
 
 namespace App\Http\Resources;
 
-use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
+use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Enums\SupplyOrderWarehouseStatus;
 use App\Support\JalaliDate;
+use App\Support\SupplyOrderStageState;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -19,6 +20,13 @@ class SupplyOrderResource extends JsonResource
 
         return [
             'id' => $this->id,
+            'parent_supply_order_id' => $this->parent_supply_order_id,
+            'parent_supply_order' => $this->whenLoaded('parent', fn () => $this->parent ? [
+                'id' => $this->parent->id,
+                'status' => $this->parent->status?->value,
+                'status_label' => $this->parent->status?->label(),
+            ] : null),
+            'is_delayed' => (bool) $this->is_delayed,
             'supplier_id' => $this->supplier_id,
             'supplier' => $this->whenLoaded('supplier', fn () => $this->supplier ? [
                 'id' => $this->supplier->id,
@@ -79,16 +87,27 @@ class SupplyOrderResource extends JsonResource
             'decide_after' => JalaliDate::toJalaliDateTime($this->decide_after),
 
             // Workflow stages (checklist)
-            'stages' => $this->whenLoaded('stages', fn () => $this->stages->map(fn ($stage) => [
-                'key' => $stage->key?->value,
-                'label' => $stage->key?->label(),
-                'status' => $stage->status?->value,
-                'status_label' => $stage->status?->label(),
-                'started_at' => JalaliDate::toJalaliDateTime($stage->started_at),
-                'completed_at' => JalaliDate::toJalaliDateTime($stage->completed_at),
-                'rejected_at' => JalaliDate::toJalaliDateTime($stage->rejected_at),
-                'notes' => $stage->notes,
-            ])),
+            'stages' => $this->whenLoaded('stages', fn () => $this->stages->map(function ($stage) {
+                $state = SupplyOrderStageState::for($this->resource, $stage->key);
+
+                return [
+                    'key' => $stage->key?->value,
+                    'label' => $stage->key?->label(),
+                    'status' => $stage->status?->value,
+                    'status_label' => $stage->status?->label(),
+                    'stage_status_label' => $state['state_label'],
+                    'state' => $state['state'],
+                    'state_label' => $state['state_label'],
+                    'next_action' => $state['next_action'],
+                    'next_action_label' => $state['next_action_label'],
+                    'can_act' => $state['can_act'],
+                    'blocked_reason' => $state['blocked_reason'],
+                    'started_at' => JalaliDate::toJalaliDateTime($stage->started_at),
+                    'completed_at' => JalaliDate::toJalaliDateTime($stage->completed_at),
+                    'rejected_at' => JalaliDate::toJalaliDateTime($stage->rejected_at),
+                    'notes' => $stage->notes,
+                ];
+            })),
             'stages_progress' => $this->whenLoaded('stages', fn () => [
                 'done' => $this->stages->where('status', SupplyOrderStageStatus::Done)->count(),
                 'total' => $this->stages->count(),
@@ -162,7 +181,8 @@ class SupplyOrderResource extends JsonResource
         }
 
         $stages = $this->stages->keyBy(fn ($stage) => $stage->key?->value);
-        $isDone = fn (string $key) => $stages->get($key)?->status === SupplyOrderStageStatus::Done;
+        $isDone = fn (string $key) => ($key === 'invoice_upload' && $this->settlement_method === 'cash')
+            || $stages->get($key)?->status === SupplyOrderStageStatus::Done;
         $isRejected = fn (string $key) => $stages->get($key)?->status === SupplyOrderStageStatus::Rejected;
 
         if (! $isDone('buying')) {
@@ -170,15 +190,18 @@ class SupplyOrderResource extends JsonResource
                 return ['buying_rejected', 'رد شده در خرید'];
             }
 
-            if ($this->requires_finance_approval === true) {
-                return match ($this->finance_status) {
-                    SupplyOrderFinanceStatus::Rejected => ['finance_rejected', 'رد مالی'],
-                    SupplyOrderFinanceStatus::Approved => ['buying', 'در حال خرید'],
-                    default => ['awaiting_finance', 'در انتظار تایید مالی'],
-                };
-            }
+            $state = SupplyOrderStageState::for($this->resource, SupplyOrderStageKey::Buying);
 
-            return ['buying', 'در حال خرید'];
+            return match ($state['state']) {
+                'awaiting_design' => ['awaiting_design', 'در انتظار تایید طراحی'],
+                'awaiting_supplier_design' => ['awaiting_supplier_design', 'در انتظار تایید طراحی توسط تامین‌کننده'],
+                'awaiting_feasibility' => ['awaiting_feasibility', 'در انتظار تایید امکان‌سنجی'],
+                'awaiting_payment_request' => ['awaiting_finance', 'در انتظار تایید مالی'],
+                'awaiting_finance_approval' => ['awaiting_finance', 'در انتظار تایید مالی'],
+                'awaiting_payment' => ['awaiting_payment', 'در انتظار پرداخت'],
+                'awaiting_supplier_approval' => ['awaiting_supplier_payment_approval', 'در انتظار تایید پرداخت توسط تامین‌کننده'],
+                default => ['buying', 'در حال خرید'],
+            };
         }
 
         if (! $isDone('warehouse_delivery')) {
@@ -204,10 +227,20 @@ class SupplyOrderResource extends JsonResource
         }
 
         if (! $isDone('invoice_upload')) {
+            if ($this->settlement_method === 'credit' && $this->supplier_invoice_approved_at === null) {
+                return ['awaiting_supplier_invoice_approval', 'در انتظار تایید فاکتور توسط تامین‌کننده'];
+            }
+
             return ['awaiting_invoice_upload', 'در انتظار بارگذاری فاکتور'];
         }
 
-        if (! $isDone('final_settlement')) {
+        $finalState = SupplyOrderStageState::for($this->resource, SupplyOrderStageKey::FinalSettlement);
+
+        if ($finalState['state'] === 'rejected') {
+            return ['final_settlement_rejected', 'رد شده در تسویه نهایی'];
+        }
+
+        if ($finalState['state'] !== 'done') {
             return ['awaiting_final_settlement', 'در انتظار تسویه نهایی'];
         }
 

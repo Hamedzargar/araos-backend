@@ -437,6 +437,38 @@ sale-side `tracking` block:
 - `threshold_percent` = the conversion threshold (default 70).
 - `finance_approved` = the invoice has passed the pre-invoice phase (`is_invoice`).
 
+### 10.0 Detailed stages (`stages[]`)
+
+The detail response carries the same **four** checklist steps the sales page
+already renders (`created`, `sla`, `payment`, `finance`). Each row has `key`,
+`label`, `state`, `state_label`, `next_action`, `next_action_label`, `can_act`,
+`blocked_reason`.
+
+The payment step (`payment`) is percentage-driven by `paid_percent`:
+
+| Condition | `state` | `state_label` | `can_act` |
+|---|---|---|---|
+| no payment added | `pending` | در انتظار پرداخت | true |
+| payment added, 0% paid | `awaiting_receipt_upload` | در انتظار بارگذاری | false |
+| 0% < paid < 70% | `awaiting_upload_completion` | در انتظار تکمیل بارگذاری | true |
+| paid ≥ 70% | `done` | انجام شده | true |
+
+The finance step (`finance`) waits for finance once the paid share reaches the
+threshold:
+
+| Condition | `state` | `state_label` | `can_act` |
+|---|---|---|---|
+| paid < 70% | `pending` | در انتظار پرداخت | false |
+| paid ≥ 70%, not approved | `awaiting_finance_approval` | در انتظار تایید مالی | false |
+| converted to invoice | `done` | انجام شده | true |
+
+- **Frontend gating:** enable the stage button only when `can_act = true`
+  (`pending` or `awaiting_upload_completion`); otherwise disable it.
+- `created` is always done; `sla` is done when `sla_uploaded` (fallback
+  `customer_approved`); `finance` is done when `finance_approved` (fallback
+  `is_invoice`).
+- See `docs/flows/19-pre-invoice-to-invoice.md` §1.1 for the full row shape.
+
 ### 10.1 Control-center list
 
 `GET /admin/pre-invoices?type=&stage=&search=&per_page=15`
@@ -618,7 +650,10 @@ one. These endpoints live under `/admin/finance/pre-invoices`, use the
 | `per_page` | default 15 |
 
 The listing is **payment-centric**: an order with 5 payments appears as 5 rows,
-each carrying its order context.
+each carrying its order context. `coupon` payments are **excluded** from the
+listing and from the detail's `payments[]` array — they are a discount, not a
+finance approval item. The coupon amount is still reported as
+`coupon_discount_amount`.
 
 ```json
 {

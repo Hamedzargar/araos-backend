@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
     'quantity',
     'capacity_minutes',
     'source',
+    'is_delayed',
     'status',
     'production_line',
     'started_at',
@@ -45,6 +46,7 @@ class ProductionBatch extends Model
         'quantity' => 'integer',
         'capacity_minutes' => 'integer',
         'source' => ProductionBatchSource::class,
+        'is_delayed' => 'boolean',
         'status' => ProductionBatchStatus::class,
         'production_line' => ProductionLine::class,
         'started_at' => JalaliDateTime::class,
@@ -83,6 +85,11 @@ class ProductionBatch extends Model
     public function scrapRequests(): HasMany
     {
         return $this->hasMany(ProductionScrapRequest::class);
+    }
+
+    public function operationDecisions(): MorphMany
+    {
+        return $this->morphMany(OperationDecision::class, 'source');
     }
 
     public function stopReason(): BelongsTo
@@ -131,6 +138,10 @@ class ProductionBatch extends Model
      */
     public function isDelayed(): bool
     {
+        if ((bool) $this->is_delayed) {
+            return true;
+        }
+
         $this->loadMissing('invoiceItem.components.supplyOrder.latestDelay');
 
         return $this->invoiceItem?->components

@@ -19,6 +19,13 @@ class CreateSupplyOrderPaymentRequestAction
             ]);
         }
 
+        // Creating a payment request implies the supplier accepted the order;
+        // otherwise the buying stage would stay "pending" and the UI would keep
+        // asking for acceptance even though finance already has work to do.
+        if ($order->supplier_accepted_at === null) {
+            (new AcceptSupplyOrderAction)->execute($order);
+        }
+
         $hasActive = $order->requests()
             ->whereIn('status', [
                 SupplyOrderRequestStatus::Pending->value,

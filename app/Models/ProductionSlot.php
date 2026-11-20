@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Casts\JalaliDate;
+use App\Enums\ProductionBatchSource;
 use App\Enums\ProductionShift;
 use App\Enums\ProductionSlotStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -54,5 +55,21 @@ class ProductionSlot extends Model
     public function manualCeiling(): int
     {
         return $this->total_capacity;
+    }
+
+    /**
+     * Capacity the operation team may use for delayed batches: all remaining
+     * auto capacity plus 30% of the critical reserve. The rest of the critical
+     * reserve stays free for contract/urgent work.
+     */
+    public function operationAvailableCapacity(): int
+    {
+        $autoConsumed = (int) $this->batches()
+            ->where('source', ProductionBatchSource::Auto->value)
+            ->sum('capacity_minutes');
+
+        $remainingAuto = max(0, $this->autoCeiling() - $autoConsumed);
+
+        return $remainingAuto + (int) floor($this->critical_capacity * 0.30);
     }
 }

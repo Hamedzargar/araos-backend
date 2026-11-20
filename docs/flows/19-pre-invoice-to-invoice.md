@@ -72,6 +72,48 @@ The response includes a sale-side `tracking` block:
 - `threshold_percent` = conversion threshold (default `70`).
 - `finance_approved` = the invoice has passed the pre-invoice phase.
 
+### 1.1 Detailed stages (`stages[]`)
+
+The detail response carries the same **four** checklist steps the sales page
+already renders (`created`, `sla`, `payment`, `finance`). Each row adds the
+derived `state`/`state_label` and the single allowed `next_action`:
+
+```json
+"stages": [
+  { "key": "created", "label": "ثبت پیش‌فاکتور", "state": "done", "state_label": "انجام شده", "next_action": "view_document", "next_action_label": "مشاهده", "can_act": true, "blocked_reason": null },
+  { "key": "sla", "label": "بارگذاری SLA توسط مشتری", "state": "pending", "state_label": "در انتظار تایید مشتری", "next_action": "upload_sla", "next_action_label": "بارگذاری SLA", "can_act": true, "blocked_reason": null },
+  { "key": "payment", "label": "ثبت پرداخت", "state": "pending", "state_label": "در انتظار پرداخت", "next_action": "add_payment", "next_action_label": "ثبت پرداخت", "can_act": true, "blocked_reason": null },
+  { "key": "finance", "label": "تایید مالی سفارش", "state": "pending", "state_label": "در انتظار پرداخت", "next_action": "view_document", "next_action_label": "مشاهده", "can_act": false, "blocked_reason": "پرداخت به حد نصاب نرسیده است." }
+],
+"stages_progress": { "done": 1, "total": 4 }
+```
+
+**Payment step (`payment`) is percentage-driven** (`paid_percent`):
+
+| Condition | `state` | `state_label` | `can_act` |
+|---|---|---|---|
+| no payment added | `pending` | در انتظار پرداخت | true |
+| payment added, 0% paid | `awaiting_receipt_upload` | در انتظار بارگذاری | false |
+| 0% < paid < 70% | `awaiting_upload_completion` | در انتظار تکمیل بارگذاری | true |
+| paid ≥ 70% | `done` | انجام شده | true |
+
+**Finance step (`finance`) waits for finance once the paid share reaches the
+threshold:**
+
+| Condition | `state` | `state_label` | `can_act` |
+|---|---|---|---|
+| paid < 70% | `pending` | در انتظار پرداخت | false |
+| paid ≥ 70%, not approved | `awaiting_finance_approval` | در انتظار تایید مالی | false |
+| converted to invoice | `done` | انجام شده | true |
+
+- **Frontend gating:** enable the stage button only when `can_act = true`
+  (i.e. `pending` or `awaiting_upload_completion`); otherwise disable it.
+- `next_action` is the single allowed action for the row; `blocked_reason`
+  explains why a row cannot advance.
+- `created` is always done; `sla` is done when `sla_uploaded` (fallback
+  `customer_approved`); `finance` is done when `finance_approved` (fallback
+  `is_invoice`).
+
 ## 2. Upload the signed SLA (customer approval)
 
 `POST /admin/pre-invoices/{invoice}/sla`
@@ -157,12 +199,16 @@ Payment-centric: one row per payment, with its order context.
 | `invoice_status` | **order status**: `pre_invoice` \| `finance_approved` \| `supply` \| `production` \| `ready_for_delivery` \| `completed` \| `cancelled` |
 | `per_page` | default `15` |
 
-The queue includes all payment sources:
+The queue includes these payment sources:
 - `manual` — cash / bank / check (`pending`, needs finance approval).
-- `coupon` — `paid` immediately (auto-approved).
 - `wallet` — `paid` immediately (auto-approved).
 - `credit` — `paid` on consume (auto-approved; the credit was already approved),
   so it appears here as `paid`.
+
+`coupon` payments are **excluded** from the queue and from the detail's
+`payments[]` array — they are a discount, not a finance approval item. The
+coupon amount is still reported as `coupon_discount_amount` and is already
+reflected in `conversion_base_amount`.
 
 No `invoice_remaining` payment is created on conversion; the remaining amount is
 tracked but not paid yet.

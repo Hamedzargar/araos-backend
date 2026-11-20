@@ -8,14 +8,14 @@ use App\Models\Inquiry;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\UnitOfMeasure;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class InquiryProductScopingTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function makeAdmin(): Admin
     {

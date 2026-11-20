@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Casts\JalaliDate;
 use App\Casts\JalaliDateTime;
 use App\Enums\CreditStatus;
+use App\Enums\DelayCause;
 use App\Enums\DeliveryMethod;
 use App\Enums\DeliveryMode;
 use App\Enums\InvoiceStatus;
@@ -31,6 +33,9 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'customer_approved',
     'supply_done',
     'design_done',
+    'is_delayed',
+    'delayed_delivery_date',
+    'delay_cause',
     'sla_media_id',
     'sla_uploaded_at',
     'rejection_reason_id',
@@ -65,6 +70,9 @@ class Invoice extends Model
         'customer_approved' => 'boolean',
         'supply_done' => 'boolean',
         'design_done' => 'boolean',
+        'is_delayed' => 'boolean',
+        'delayed_delivery_date' => JalaliDate::class,
+        'delay_cause' => DelayCause::class,
         'sla_uploaded_at' => JalaliDateTime::class,
         'delivery_method' => DeliveryMethod::class,
         'delivery_mode' => DeliveryMode::class,
@@ -154,6 +162,11 @@ class Invoice extends Model
         return $this->hasManyThrough(ProductionBatch::class, InvoiceItem::class);
     }
 
+    public function operationDecisions(): HasMany
+    {
+        return $this->hasMany(OperationDecision::class);
+    }
+
     public function customerDelivery(): HasOne
     {
         return $this->hasOne(CustomerDelivery::class);
@@ -225,6 +238,22 @@ class Invoice extends Model
             ->sum('amount');
 
         return $paidPayments + $this->approvedCreditsAmount();
+    }
+
+    /**
+     * The amount uploaded/registered for the conversion threshold: paid and
+     * pending non-coupon, non-credit payments. A pending payment is "uploaded"
+     * but not yet approved by finance.
+     */
+    public function registeredPaymentAmount(): float
+    {
+        $registered = (float) $this->payments()
+            ->whereIn('status', [PaymentStatus::Paid->value, PaymentStatus::Pending->value])
+            ->whereNull('credit_id')
+            ->where('method', '!=', PaymentMethod::Coupon->value)
+            ->sum('amount');
+
+        return $registered + $this->approvedCreditsAmount();
     }
 
     public function remainingPayableAmount(): float

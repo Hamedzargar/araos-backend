@@ -16,7 +16,7 @@ use App\Models\ProductionSlot;
 use App\Models\RejectionReason;
 use App\Models\User;
 use App\Support\JalaliDate;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
@@ -24,7 +24,7 @@ use Tests\TestCase;
 
 class CreditTest extends TestCase
 {
-    use DatabaseTruncation;
+    use RefreshDatabase;
 
     protected function makeAdmin(): Admin
     {

@@ -121,8 +121,8 @@ waiting_for_warehouse_receipt
   `location = warehouse_receipt`.
 - A `production_scrap_request` is created; affected units are marked `scrap`.
 - The batch moves to `waiting_for_production_line`.
-- The replacement batch is created later when the warehouse resolves the scrap
-  request (no auto-split).
+- The delayed batch is split immediately at the control: the replacement batch
+  is created and linked to the scrap request (`replacement_batch_id`).
 
 ### 2.2 Assign production line
 
@@ -211,16 +211,20 @@ Units: `queued → assembled → qc_passed`.
 - Each item starts `pending` with `location = production_line`.
 - Warehouse receipt scraps use `location = warehouse_receipt`.
 
-Warehouse resolves with `POST /admin/production-scrap-requests/{request}/resolve`:
+The delayed batch is already split at the control. Warehouse resolves the supply
+side with `POST /admin/production-scrap-requests/{request}/resolve`:
 
 1. Issue stock **reserved for the invoice** (`stock_movements.type = issue`).
 2. If the reservation is short, create a supply order for the shortage (with a
    `pending` reservation that becomes `reserved` on receipt).
-3. When every item is issued → create a **replacement manual batch** for the
-   affected units and mark the request `completed`.
-4. Otherwise → `awaiting_supply`.
+3. When every item is issued, mark the request `completed`.
+4. Otherwise, set `awaiting_supply`.
 
 Warehouse approval of a linked supply order automatically re-runs `resolve`.
+
+The operation decision for the delayed batch is recorded separately at
+`POST /admin/production-batches/{batch}/operation-decision`. See
+`26-operation-decisions.md`.
 
 Request statuses: `pending`, `awaiting_supply`, `completed`, `cancelled`.
 Item statuses: `pending`, `issued`, `supply_pending`.
@@ -380,8 +384,9 @@ Returns completed batches with `target_quantity`, `healthy_quantity`,
 5. Only started batches appear in monitoring.
 6. QC scan is idempotent and does not auto-complete.
 7. Completion is explicit, requires `started`, and requires all units QC-passed.
-8. Warehouse receipt and production line both create scrap requests; no
-   auto-split. The replacement batch is created on scrap resolution.
+8. Warehouse receipt and production line both create scrap requests. The
+   delayed batch is split immediately at the control; the replacement batch is
+   created and linked to the scrap request.
 9. Scrap/missing records store the detection location.
 10. Only the batch barcode PDF is kept; no barcode report/management.
 11. Batch-level stop is removed; only total production stop remains.

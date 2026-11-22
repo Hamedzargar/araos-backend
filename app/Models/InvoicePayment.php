@@ -27,6 +27,8 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'rejection_reason_id',
     'rejection_reason_title',
     'rejection_notes',
+    'rejected_at',
+    'rejected_by',
     'due_date',
     'paid_at',
     'payment_date',
@@ -51,6 +53,7 @@ class InvoicePayment extends Model
         'amount' => 'decimal:2',
         'due_date' => JalaliDate::class,
         'paid_at' => JalaliDateTime::class,
+        'rejected_at' => JalaliDateTime::class,
         'payment_date' => JalaliDate::class,
         'check_due_date' => JalaliDate::class,
     ];
@@ -63,6 +66,11 @@ class InvoicePayment extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'created_by');
+    }
+
+    public function rejectedBy(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'rejected_by');
     }
 
     public function receipt(): BelongsTo

@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Supply\AcceptSupplyOrderAction;
-use App\Actions\Supply\ApproveSupplyOrderInvoiceAction;
 use App\Actions\Supply\ApproveSupplyOrderPaymentAction;
 use App\Actions\Supply\ApproveSupplyOrderRequestAction;
 use App\Actions\Supply\CreateSupplyOrderAction;
@@ -11,6 +10,7 @@ use App\Actions\Supply\CreateSupplyOrderPaymentRequestAction;
 use App\Actions\Supply\DelaySupplyOrderAction;
 use App\Actions\Supply\RecordSupplyOrderPaymentAction;
 use App\Actions\Supply\RecordWarehouseApprovalAction;
+use App\Actions\Supply\RejectSupplyOrderPaymentOrderAction;
 use App\Actions\Supply\RejectSupplyOrderRequestAction;
 use App\Actions\Supply\RejectSupplyOrderStageAction;
 use App\Actions\Supply\ReSourceSupplyOrderAction;
@@ -18,6 +18,8 @@ use App\Actions\Supply\SetSupplyOrderFinanceRequirementAction;
 use App\Actions\Supply\SetSupplyOrderPromisedDeliveryDateAction;
 use App\Actions\Supply\SplitSupplyOrderAction;
 use App\Actions\Supply\SubmitSupplyOrderRequestAction;
+use App\Actions\Supply\UpdateDelayedSupplyOrderReceiptAction;
+use App\Actions\Supply\UpdateSupplyOrderPaymentRequestFromUploadAction;
 use App\Actions\Supply\UpdateSupplyOrderPaymentRequestReceiptAction;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
@@ -37,6 +39,8 @@ use App\Http\Requests\Production\UpdateSupplyOrderStageRequest;
 use App\Http\Requests\Production\WarehouseApproveSupplyOrderRequest;
 use App\Http\Requests\Supply\SetSupplyOrderFinanceRequirementRequest;
 use App\Http\Requests\Supply\StoreSupplyOrderPaymentRequestRequest;
+use App\Http\Requests\Supply\RejectSupplyOrderPaymentOrderRequest;
+use App\Http\Requests\Supply\UpdateDelayedSupplyOrderReceiptRequest;
 use App\Http\Requests\Supply\UpdateSupplyOrderPaymentRequestReceiptRequest;
 use App\Http\Resources\SupplyOrderRequestResource;
 use App\Http\Resources\SupplyOrderResource;
@@ -63,6 +67,7 @@ class SupplyOrderController extends Controller
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', $request->integer('supplier_id')))
             ->when($request->filled('warehouse_id'), fn ($q) => $q->where('warehouse_id', $request->integer('warehouse_id')))
             ->when($request->filled('invoice_id'), fn ($q) => $q->where('invoice_id', $request->integer('invoice_id')))
+            ->when($request->filled('label'), fn ($q) => $q->ofLabel($request->string('label')->toString()))
             ->when($request->filled('stage'), function ($q) use ($request) {
                 $stage = $request->input('stage');
                 $stageStatus = $request->input('stage_status');
@@ -158,7 +163,8 @@ class SupplyOrderController extends Controller
     public function update(UpdateSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
         $supplyOrder->update($request->validated());
-        $supplyOrder->syncCashInvoiceUploadStage();
+        (new UpdateSupplyOrderPaymentRequestFromUploadAction)->execute($supplyOrder);
+        $supplyOrder->syncInvoiceUploadStage();
         $supplyOrder->syncFinalSettlementStage();
 
         return $this->respond($supplyOrder);
@@ -259,8 +265,6 @@ class SupplyOrderController extends Controller
                 'stage' => 'ابتدا فاکتور خرید باید بارگذاری شود.',
             ]);
         }
-
-        $workflow->assertInvoiceApproved($order);
     }
 
     /**
@@ -322,7 +326,17 @@ class SupplyOrderController extends Controller
     }
 
     /**
-     * The supplier submits the invoice + amount (one action) → waits for finance.
+     * Cash-mode delayed orders: upload a new receipt and replace the total amount.
+     */
+    public function updateDelayedReceipt(UpdateDelayedSupplyOrderReceiptRequest $request, SupplyOrder $supplyOrder): JsonResponse
+    {
+        (new UpdateDelayedSupplyOrderReceiptAction)->execute($supplyOrder, $request->validated());
+
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * The supplier submits the invoice + amount (one action)  waits for finance.
      */
     public function submitRequest(SubmitSupplyOrderRequestRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
@@ -516,12 +530,24 @@ class SupplyOrderController extends Controller
     }
 
     /**
-     * The supplier approves the uploaded invoice (credit flow). This only
-     * proceeds the invoice upload stage; buying/delivery may already be done.
+     * The supplier rejects a paid payment order. The order becomes dead and
+     * finance must create a new payment order.
      */
-    public function approveInvoice(SupplyOrder $supplyOrder): JsonResponse
-    {
-        (new ApproveSupplyOrderInvoiceAction)->execute($supplyOrder, auth('admin-api')->id());
+    public function rejectPaymentOrder(
+        RejectSupplyOrderPaymentOrderRequest $request,
+        SupplyOrder $supplyOrder,
+        SupplyOrderPaymentOrder $paymentOrder,
+    ): JsonResponse {
+        abort_unless($paymentOrder->supply_order_id === $supplyOrder->id, 404);
+
+        $data = $request->validated();
+
+        (new RejectSupplyOrderPaymentOrderAction)->execute(
+            $paymentOrder,
+            (int) $data['rejection_reason_id'],
+            $data['rejection_notes'] ?? null,
+            auth('admin-api')->id(),
+        );
 
         return $this->respond($supplyOrder);
     }

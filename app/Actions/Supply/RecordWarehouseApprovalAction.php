@@ -3,6 +3,7 @@
 namespace App\Actions\Supply;
 
 use App\Actions\Production\DeliverSupplyOrderAction;
+use App\Actions\Production\ReleaseOrderProductionAction;
 use App\Actions\Production\ResolveProductionScrapRequestAction;
 use App\Enums\DelayCause;
 use App\Enums\ScrapLocation;
@@ -165,13 +166,20 @@ class RecordWarehouseApprovalAction
                 ->where('key', SupplyOrderStageKey::WarehouseDelivery->value)
                 ->update(['status' => SupplyOrderStageStatus::Done->value, 'completed_at' => now()]);
 
+            // The warehouse has recorded the receipt. Even with issues the stage
+            // is done; the discrepancy is surfaced as a badge on the order.
             $order->stages()
                 ->where('key', SupplyOrderStageKey::WarehouseApproval->value)
-                ->update($hasIssue
-                    ? ['status' => SupplyOrderStageStatus::InProgress->value, 'started_at' => now()]
-                    : ['status' => SupplyOrderStageStatus::Done->value, 'completed_at' => now()]);
+                ->update(['status' => SupplyOrderStageStatus::Done->value, 'completed_at' => now()]);
 
-            $order->syncCashInvoiceUploadStage();
+            // Release the blocked production units now, at the shortfall, so the
+            // freed capacity is visible before the operation decision. The
+            // delayed batch is reserved again later on the chosen shift.
+            if ($hasIssue && $order->invoice_id !== null) {
+                (new ReleaseOrderProductionAction)->execute($order);
+            }
+
+            $order->syncInvoiceUploadStage();
             $order->syncFinalSettlementStage();
 
             $scrap = Scrap::query()->where('supply_order_id', $order->id)->first();

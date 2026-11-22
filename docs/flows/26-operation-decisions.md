@@ -50,9 +50,12 @@ delays (`supply` → `warehouse` → `production`).
 - `rejected` at control-1 is treated as **all delivered quantity missing**.
 - The delayed quantity defaults to the source's missing + damaged quantity
   (supply order) or the delayed batch quantity / scrap sum (batch).
-- Stock coverage is **systematic**: unreserved warehouse stock is reserved first;
-  only the uncovered quantity becomes a delayed supply order. There is no
-  "no supply" option.
+- Stock coverage depends on the supplier decision:
+  - **same supplier**: unreserved warehouse stock is **ignored**; the whole
+    delayed quantity becomes a complementary supply order.
+  - **new supplier**: unreserved warehouse stock is consumed first; only the
+    uncovered quantity becomes a complementary supply order.
+- There is no "no supply" option.
 - The only decision is the supplier: **same** or **new**.
 - The expected delivery date is **systematic**: it is computed from the chosen
   supplier's systematic lead time, not selected by the client.
@@ -65,6 +68,30 @@ delays (`supply` → `warehouse` → `production`).
   batch's scrap request (`replacement_batch_id`).
 - The invoice badge is recomputed after every decision and after every delayed
   supply order / batch completes.
+
+### Order production release & re-split (control-1)
+
+The production allocation is handled in two separate steps:
+
+1. **At the shortfall (warehouse approval).** As soon as the warehouse records
+   `accepted_with_issues` or `rejected`, the order's **total blocked units** are
+   computed as the largest shortfall across the invoice item's components,
+   expressed in bundle units (`ceil((missing + damaged) / per_unit)`). Those
+   units are released from the original (auto) batches **LIFO: last filled,
+   first released**. The released minutes are returned to their slots. No
+   delayed batch is created yet.
+2. **At the decision.** The operation decision only **reserves** the delayed
+   production on the chosen shift: the previous delayed batch (if any) is
+   discarded when it has not started, and a new delayed batch is created for
+   the total blocked units. It does not reduce the original batches again.
+
+This keeps the order's total production time constant. A second decision for a
+different product **tops up** the first one: only the delta between the new
+total blocked units and the units already released is released from the
+original batches.
+
+Only batches that have not started production are touched. Started batches are
+left untouched: their production is already committed.
 
 ## Schema
 
@@ -179,6 +206,24 @@ suppliers.
   quantity.
 - The backend still validates the chosen supplier and returns `422` if it is not
   systematic or does not have enough available capacity.
+- Pass `?exclude_supplier_id={id}` to exclude the current supplier from the
+  picker. The operation decision uses this endpoint to choose **another**
+  supplier, so the current supplier is meaningless there.
+
+## 1c. Supply order labels
+
+Every supply order carries a `label` used for filtering:
+
+| Label | Meaning |
+|---|---|
+| `normal` | Regular order created by the normal flow. |
+| `delayed` | The original order the admin marked as delayed. |
+| `complementary` | Created by an operation decision to complete a delayed order. |
+
+- `label` and `label_label` are exposed in `SupplyOrderResource`.
+- Filter the list with `GET /admin/supply-orders?label=normal|delayed|complementary`.
+- A complementary order always has `parent_supply_order_id` set and
+  `is_delayed = true`.
 
 ## 2. Control-1 decision (supply order)
 
@@ -203,11 +248,20 @@ suppliers.
   (`max_capacity - used_capacity`) for the delayed quantity. Otherwise `422`.
 - `production_slot_id` is optional; when set, the slot capacity is checked **and**
   the slot date must be on/after the material ready date + buffer
-  (`config('production.buffer_days')`). Otherwise `422`.
+  (`config('production.buffer_days')`). **Exception:** a slot that held one of
+  the order's original (auto) batches is allowed even when it is before the new
+  material ready date; the delayed batch waits for warehouse receipt before it
+  can start. Otherwise `422`.
 - Stock coverage runs first: unreserved stock is reserved, and only the
   uncovered quantity creates a delayed supply order.
 - The expected date is computed from the supplier's lead time.
 - The source supply order is flagged `is_delayed = true`.
+- When `production_slot_id` is set, the decision **reserves** the delayed
+  production on the chosen shift (see "Order production release & re-split"
+  above): the previous delayed batch is discarded if not started and a new
+  delayed batch is created for the total blocked units. The original batches
+  were already reduced **LIFO** at the warehouse shortfall. A second decision
+  for another product tops up the first one instead of adding a second batch.
 - The invoice badge is recomputed.
 
 Response:
@@ -215,6 +269,149 @@ Response:
 ```json
 { "data": { "operation_decision": { "...": "..." } } }
 ```
+
+### Finance handling for delayed orders
+
+When the decision is `new` (another supplier), the finance side depends on the
+parent order's settlement method:
+
+| Mode | Behavior |
+|---|---|
+| `credit` | **Systematic.** The missing part of the delayed order reduces the payment request amount proportionally by quantity. No extra route. |
+| `cash` | **Manual.** Use the dedicated delayed-receipt route below to upload a new receipt and replace the total amount. |
+
+The new complementary order behaves like a normal order when the supplier is
+**new** (amounts are not free). When the supplier is **same**, the complementary
+order is free (zero amounts) and **skips the finance stages entirely**:
+`invoice_upload` and `final_settlement` are auto-marked `done`, and
+`requires_finance_approval = false` so the buying stage completes without a
+payment request. The supplier still fulfils the order (buying → warehouse
+delivery → warehouse approval).
+
+For a **same-supplier** complementary order the `buying` stage is **auto-approved**
+(`done`) on creation: there is nothing to buy, so the order starts at
+`warehouse_delivery`. The frontend should not show a buying action for it.
+
+## 2b. Cash-mode delayed receipt
+
+`POST /admin/supply-orders/{supplyOrder}/delayed-receipt`
+
+Guarded to **delayed** orders only (not complementary, not normal) and only for
+`settlement_method = cash`.
+
+```json
+{
+  "receipt_media_id": 12,
+  "document_amount": 850000,
+  "requested_amount": 850000
+}
+```
+
+- `receipt_media_id`: required, exists in `media`.
+- `document_amount`: required, numeric, min 0.
+- `requested_amount`: nullable, numeric, min 0.
+- Replaces the previous total amount on the delayed order.
+- Returns `422` when the order is not `delayed` or not `cash`.
+
+## 2c. Operation shifts
+
+`GET /admin/supply-orders/{supplyOrder}/operation-shifts?supply_decision=same|new&supplier_id={id}`
+
+`GET /admin/production-batches/{productionBatch}/operation-shifts?supply_decision=same|new&supplier_id={id}`
+
+Returns the shifts that fit the material ready date plus the configured buffer,
+**plus the order's original slots that now hold released capacity**, and the
+total minutes the complementary order needs. The original slots are returned
+even when their date is before the new material ready date because the delayed
+batch stays `waiting_for_warehouse_receipt` until the missing material arrives.
+
+```json
+{
+  "data": {
+    "material_ready_date": "1405/03/10",
+    "earliest_shift_date": "1405/03/11",
+    "total_minutes": 200,
+    "dates": [
+      {
+        "date": "1405/03/11",
+        "shifts": [
+          {
+            "id": 7,
+            "date": "1405/03/11",
+            "shift": "morning",
+            "shift_label": "...",
+            "is_original_slot": false,
+            "total_capacity": 480,
+            "critical_capacity": 144,
+            "auto_ceiling": 336,
+            "manual_ceiling": 480,
+            "auto_consumed_capacity": 336,
+            "manual_consumed_capacity": 0,
+            "auto_remaining_capacity": 0,
+            "remaining_capacity": 144,
+            "operation_available_capacity": 144,
+            "available_capacity": 144,
+            "required_minutes": 80
+          }
+        ]
+      }
+    ],
+    "shifts": [
+      {
+        "id": 7,
+        "date": "1405/03/11",
+        "shift": "morning",
+        "shift_label": "...",
+        "is_original_slot": false,
+        "total_capacity": 480,
+        "critical_capacity": 144,
+        "auto_ceiling": 336,
+        "manual_ceiling": 480,
+        "auto_consumed_capacity": 336,
+        "manual_consumed_capacity": 0,
+        "auto_remaining_capacity": 0,
+        "remaining_capacity": 144,
+        "operation_available_capacity": 144,
+        "available_capacity": 144,
+        "required_minutes": 80
+      }
+    ]
+  }
+}
+```
+
+- All dates are **Jalali** (`Y/m/d`), matching the rest of the admin API.
+- `material_ready_date` = today + the chosen supplier's systematic lead time.
+  The same calculation applies to the current and another supplier.
+- `earliest_shift_date` = `material_ready_date + buffer_days`.
+- `total_minutes` = the order's total blocked bundle units x `assemble_time`.
+  Example: 20 units x 10 min = 200 minutes. The blocked units are the same
+  number that was released from the original batches at the shortfall.
+- Only shifts with `operationAvailableCapacity() >= total_minutes` are returned.
+  `operationAvailableCapacity()` includes the **whole critical (30%) reserve**,
+  so a shift whose auto (sale) portion is full still appears when its safety
+  reserve covers the required minutes. All shifts on a date with enough capacity
+  are returned; a full first shift does not hide the second shift of the same
+  date.
+- For a supply-order source the endpoint first runs the idempotent release of
+  any outstanding shortfall (LIFO), so the selector sees the freed capacity even
+  for shortfalls recorded before the release step existed.
+- Each shift carries `is_original_slot` (it held the order's original auto
+  batch). Original slots are selectable even when their date is before
+  `earliest_shift_date`.
+- Each shift carries the capacity breakdown so the frontend does not need to
+  guess: `total_capacity`, `critical_capacity`, `auto_ceiling`,
+  `manual_ceiling`, `auto_consumed_capacity`, `manual_consumed_capacity`,
+  `auto_remaining_capacity`, `remaining_capacity`,
+  `operation_available_capacity` (alias `available_capacity`), and
+  `required_minutes`.
+- `dates` groups the shifts by date for the modal's **date dropdown first,
+  shift dropdown second** flow. `shifts` is the flat list kept for backward
+  compatibility.
+- **Modal behavior:** render a date dropdown from `dates[].date`. When a date is
+  selected, render the shift dropdown from that date's `shifts`. When no date is
+  selected, the shift dropdown is **empty and disabled**. The backend still
+  validates the chosen slot on submit.
 
 ## 3. Control-2/3 decision (production batch)
 
@@ -233,21 +430,29 @@ Response:
 ```
 
 - `supply_decision`:
-  - `same` - use each component's parent supply order supplier. It must be
+  - `same` - use each product's parent supply order supplier. It must be
     systematic.
-  - `new` - use `suppliers[]` per component. Each supplier must be systematic.
+  - `new` - use `suppliers[]` per product. Each supplier must be systematic.
+- **Product-scoped, not bundle-scoped.** Missing/scrap quantities are grouped by
+  `product_id`, so a bundle with several components sharing the same product
+  produces **one supply order per product**, not one per component. The
+  `suppliers[]` rows still use `component_id` to identify the product, but the
+  backend groups by product.
 - `suppliers[]` is required for `new` when the batch has multiple missing
-  components. Each row needs `component_id` and `supplier_id`.
+  products. Each row needs `component_id` and `supplier_id`.
 - `delayed_quantity` is **systematic** and not sent by the frontend. The backend
   computes it as the delayed batch quantity or the scrap sum.
-- Each chosen supplier must have enough available capacity for its component's
+- Each chosen supplier must have enough available capacity for its product's
   delayed quantity. Otherwise `422`.
 - The delayed batch is scheduled on `production_slot_id` when provided. The slot
-  capacity is checked **and** the slot date must be on/after the latest component
+  capacity is checked **and** the slot date must be on/after the latest product
   material ready date + buffer. Otherwise `422`.
-- Stock coverage runs per component: unreserved stock is reserved first, and only
-  the uncovered quantity creates a delayed supply order.
-- The expected date is computed per component from the supplier's lead time.
+- Stock coverage depends on the supplier decision:
+  - **same supplier**: unreserved warehouse stock is **ignored**; the whole
+    delayed quantity becomes a complementary supply order.
+  - **new supplier**: unreserved warehouse stock is consumed first; only the
+    uncovered quantity becomes a complementary supply order.
+- The expected date is computed per product from the supplier's lead time.
 - The source batch and the delayed batch are flagged `is_delayed = true`.
 - The invoice badge is recomputed.
 
@@ -285,24 +490,31 @@ Action-level checks:
   for the delayed quantity.
 - Slot capacity must be sufficient when a slot is provided.
 - Slot date must be on/after the material ready date + buffer when a slot is
-  provided.
+  provided. A supply-order decision may also use one of the order's original
+  slots (released capacity) even if it is before the material ready date.
 
 ## 5. Capacity for the production shift
 
 `ProductionSlot::operationAvailableCapacity()`:
 
 ```
-autoCeiling        = total_capacity - critical_capacity
-remainingAuto      = autoCeiling - auto_consumed
-operationAvailable = remainingAuto + floor(critical_capacity * 0.30)
+autoConsumed       = Σ capacity_minutes of auto batches on the slot
+manualConsumed     = Σ capacity_minutes of manual (delayed) batches on the slot
+operationAvailable = max(0, total_capacity - autoConsumed - manualConsumed)
 ```
 
-- The auto-filled 70% portion is the "reserved" part.
-- The critical 30% portion is the "not reserved" part.
-- The operation decision may use all remaining auto capacity plus 30% of the
-  critical reserve.
+- `critical_capacity` is the **30% safety reserve** (`total_capacity × 0.30`).
+  The operation decision may use the **whole critical reserve**, not only 30% of
+  it. When the auto (sale) portion is full, the available minutes equal
+  `critical_capacity`.
+- `manual_ceiling` is the whole slot (`total_capacity`).
+- Manual (delayed) batches already placed on the slot consume from the pool, so
+  repeated decisions cannot overfill the same shift.
 - The server rejects the decision when the required minutes exceed the slot's
   available capacity.
+- `consumed_capacity` is kept in sync with the batches on every create / split /
+  release / discard path, so `remainingCapacity()` and
+  `operationAvailableCapacity()` agree.
 
 ## 6. Invoice badge & delivery gating
 
@@ -361,6 +573,18 @@ a message when blocked.
 | Supply order | `is_delayed` only |
 | Production batch | `is_delayed` only |
 
+### Warehouse approval discrepancy badge
+
+When the warehouse records a receipt with `accepted_with_issues` or `rejected`,
+the `warehouse_approval` stage is **marked `done`** (not stuck `in_progress`).
+The discrepancy is surfaced as a badge on the supply order:
+
+- `has_discrepancy = true` on the order.
+- The `warehouse_approval` stage state includes `badge = "مغایرت"`.
+- The frontend should show the "مغایرت" badge on the supply order and its
+  `warehouse_approval` stage, and still allow the operation decision to resolve
+  the delayed quantity.
+
 ## 7. Frontend guidance
 
 ### Where to show the badge
@@ -386,12 +610,25 @@ a message when blocked.
   whose cap is too small.
 - Do not render an expected-date field; the backend computes it from the
   supplier's lead time.
-- Production slot picker: only show slots with
-  `operationAvailableCapacity() > 0` **and** a date on/after the material ready
-  date + buffer. The backend returns `422` if the required minutes exceed the
-  slot capacity or the date is too early.
-- For batch decisions with multiple missing components, render one supplier row
-  per component and send `suppliers[]`.
+- Production slot picker: split it into a **date dropdown first, then a shift
+  dropdown**. Populate the date dropdown from `dates[].date`. When a date is
+  selected, populate the shift dropdown from that date's `shifts`. When no date
+  is selected, the shift dropdown is **empty and disabled**. Show slots with
+  `operation_available_capacity > 0` and either a date on/after the material
+  ready date + buffer **or** `is_original_slot = true` (released capacity). The
+  backend returns `422` if the required minutes exceed the slot capacity, or if
+  the date is too early and the slot is not an original slot.
+- For batch decisions with multiple missing products, render one supplier row
+  per product and send `suppliers[]`. The backend groups by product, so a bundle
+  with several components sharing the same product produces one supply order.
+- Use `GET /admin/supply-orders/{order}/operation-shifts` or
+  `GET /admin/production-batches/{batch}/operation-shifts` to populate the day
+  and shift selectors. Show `total_minutes` so the operator knows the time the
+  complementary order needs.
+- For cash-mode delayed orders, use
+  `POST /admin/supply-orders/{order}/delayed-receipt` to upload the new receipt
+  and replace the total amount. For credit mode, the backend adjusts the payment
+  request automatically.
 
 ### After submit
 
@@ -408,7 +645,7 @@ a message when blocked.
 | 401 | Missing/invalid admin token |
 | 403 | Missing permission |
 | 404 | Source not found |
-| 422 | Source not delayed, invalid supplier, supplier not systematic, supplier capacity insufficient, slot capacity exceeded, slot date before material ready + buffer, delayed quantity <= 0 |
+| 422 | Source not delayed, invalid supplier, supplier not systematic, supplier capacity insufficient, slot capacity exceeded, slot date before material ready + buffer (unless the slot is one of the order's original slots), delayed quantity <= 0 |
 
 ## 9. Current code gaps
 
@@ -430,21 +667,90 @@ a message when blocked.
 4. `rejected` at control-1 records the full delivered quantity as missing.
 5. Production shift capacity: "reserved" is the auto-filled 70% portion;
    "not reserved" is the critical 30% portion. The operation decision may use
-   all remaining auto capacity plus 30% of the critical reserve.
+   the **whole critical reserve** (not only 30% of it), minus manual batches
+   already on the slot.
 6. Delayed delivery date is `max(supply_lead_time, production_shift_date) +
    buffer_days`.
 7. The invoice/order gets the badge and delayed delivery date; the supply order
    and production batch get an `is_delayed` badge only.
 8. One decision per control event.
-9. Control-2/3 decision is per batch, with per-component supply orders.
+9. Control-2/3 decision is per batch, with **per-product** supply orders. A
+   bundle with several components sharing the same product produces one supply
+   order per product.
 10. Delivery is blocked until all delayed supply orders and delayed batches are
     complete.
 11. The delay cause and the source are the same thing; the cause is derived from
     the control/source, not selected separately.
-12. There is no "no supply" option. Unreserved stock is consumed first and a
-    supply order is created for the rest; the only decision is same/new supplier.
+12. There is no "no supply" option. Stock coverage depends on the supplier
+    decision: same supplier ignores unreserved stock; new supplier consumes it
+    first. The only decision is same/new supplier.
 13. The expected delivery date is systematic (computed from the supplier lead
     time), not selectable.
 14. The supplier picker uses
     `GET /admin/products/{product}/systematic-suppliers`; the backend still
     rejects non-systematic suppliers with `422`.
+15. The current supplier is excluded from the systematic-suppliers picker via
+    `?exclude_supplier_id={id}` because the picker is used to choose **another**
+    supplier.
+16. Supply orders carry a `label`: `normal`, `delayed`, or `complementary`.
+    Filter with `GET /admin/supply-orders?label=...`.
+17. A complementary order is free (zero amounts) when the supplier is **same**;
+    when the supplier is **new**, it behaves like a normal order (amounts are not
+    free). Free orders skip the finance stages: `invoice_upload` and
+    `final_settlement` are auto-`done`, and `requires_finance_approval = false`.
+18. Finance handling for delayed orders: **credit** mode adjusts the payment
+    request amount systematically; **cash** mode uses the dedicated
+    `POST /admin/supply-orders/{order}/delayed-receipt` route to upload a new
+    receipt and replace the total amount.
+19. Operation shifts are computed from the material ready date (today + the
+    chosen supplier's lead time) plus the buffer day. The same calculation
+    applies to the current and another supplier. The endpoint also returns
+    `total_minutes` for the complementary order (units × `assemble_time`).
+    The order's original slots are always returned too: their released capacity
+    may be reused even before the new material ready date because the delayed
+    batch waits for warehouse receipt.
+20. Control-1 production is released **at the shortfall** from the original
+    batches **LIFO (last filled first)**, and the decision only reserves the
+    delayed batch on the chosen shift. A second decision for another product
+    tops up the first one instead of releasing the original batches twice. The
+    order's total production time stays constant. Only unstarted batches are
+    touched.
+21. The production shift's `operationAvailableCapacity()` is
+    `total_capacity - auto_consumed - manual_consumed`: the operation team may
+    use the **whole critical (30%) reserve**, not only 30% of it.
+    `consumed_capacity` is kept in sync on every create / split / release /
+    discard path.
+22. A **same-supplier** complementary order auto-approves its `buying` stage
+    (`done`) on creation: there is nothing to buy. The order starts at
+    `warehouse_delivery`.
+23. When the warehouse records a receipt with `accepted_with_issues` or
+    `rejected`, the `warehouse_approval` stage is **marked `done`** (not stuck
+    `in_progress`). The discrepancy is surfaced as `has_discrepancy = true` and
+    a `badge = "مغایرت"` on the `warehouse_approval` stage. The operation
+    decision is still required to resolve the delayed quantity.
+
+## Frontend brief (operation shifts / shortfall)
+
+1. **Capacity labels:** use the backend fields, not a client-side recomputation:
+   `auto_consumed_capacity` (reserved/sale), `auto_remaining_capacity`
+   (remaining), `critical_capacity` (30% safety reserve), `manual_ceiling`
+   (100% manual ceiling), and `operation_available_capacity` (selectable
+   minutes). `available_capacity` is an alias of
+   `operation_available_capacity`. Do not apply an extra 30% to the safety
+   reserve.
+2. **Date dropdown:** render every date returned in `dates[]`, including original
+   slots whose date is before `earliest_shift_date` (`is_original_slot = true`).
+   A full first shift does not remove the date when a second shift on the same
+   date has enough capacity. Only disable/hide a shift when its
+   `operation_available_capacity` is less than `required_minutes`.
+3. **Shift dropdown:** filter by the selected date only; keep the order
+   `shift` (1, 2, 3). Do not auto-select the next free date when the selected
+   date still has a valid shift.
+4. **Release timing:** after warehouse approval with `accepted_with_issues` or
+   `rejected`, production capacity is already released LIFO. The operation
+   decision only reserves the delayed batch on the chosen shift. Do not show a
+   separate "release" action.
+5. **After submit:** refresh the invoice badge, the source supply order/batch
+   `is_delayed`, and the operation decisions list. The delayed batch is created
+   for the order's **total blocked units**, not only the current product's
+   shortfall.

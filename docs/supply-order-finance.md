@@ -19,8 +19,11 @@ supply-order creation step.
 - **Cash:** the first payment order must be **paid** and **supplier-approved**
   before `buying` completes. The supplier sees the order's payment orders and
   approves the paid one.
-- **Credit:** no payment order. After uploading the invoice, the supplier
-  approves it; approval only proceeds `invoice_upload`.
+- **Credit:** the purchase invoice is uploaded at stage 4 (`invoice_upload`).
+  Uploading it auto-completes the stage and starts `final_settlement`. Finance
+  approval is still required and is derived by creating the first payment order.
+  There is no invoice-level supplier approval; supplier approval is per payment
+  order (same as cash).
 
 ### Naming
 
@@ -120,10 +123,12 @@ No finance gate at creation. `buying` stage is pending.
 - `requested_amount` can be from 1 upward, independent of `system_amount`.
 - Request status becomes `pending`; supply order `finance_status = pending_finance`.
 
-Credit/term orders do not create a payment request. They store the same
-`document_amount` on the supply order via `PUT /admin/supply-orders/{order}`.
-The supply-order resource returns `document_amount` from the latest payment
-request when one exists, otherwise from `supply_orders.document_amount`.
+Credit/term orders auto-create a `not_required` payment request. When the
+invoice is uploaded in stage 4, the same request is updated with the real
+`document_amount` / `requested_amount` and moved to `pending`, and the
+`invoice_upload` stage is auto-marked `done`. The supply-order resource returns
+`document_amount` from the latest payment request when one exists, otherwise
+from `supply_orders.document_amount`.
 
 
 ### 4.4 No rejection action
@@ -181,24 +186,43 @@ its first payment order (see 4.5).
 
 Marks the payment order `paid`.
 
-### 4.7 Supplier approves the payment order (cash)
+### 4.7 Supplier approves or rejects the payment order
 
 `POST /admin/supply-orders/{order}/payment-orders/{paymentOrder}/approve`
 
-- The supplier approves the **paid** first payment order.
+- The supplier approves a **paid** payment order.
 - Sets `supplier_approved_at` / `supplier_approved_by` on the payment order.
 - Completes `buying` so the order can proceed to delivery.
 - Rejected with `422` when the order is not `paid`.
 
-### 4.8 Supplier approves the invoice (credit)
+`POST /admin/supply-orders/{order}/payment-orders/{paymentOrder}/reject`
 
-`POST /admin/supply-orders/{order}/invoice/approve`
+```json
+{ "rejection_reason_id": 12, "rejection_notes": "..." }
+```
 
-- The supplier approves the uploaded purchase invoice.
-- Sets `supplier_invoice_approved_at` / `supplier_invoice_approved_by`.
-- Required for `invoice_upload` to become `done` when
-  `settlement_method = credit`.
-- Only proceeds the step; buying/delivery may already be done.
+- Only a **paid** payment order can be rejected, and it must not already be
+  supplier-approved.
+- `rejection_reason_id` must be a `payment` context reason.
+- Sets `status = rejected` and stores `rejection_reason_id`,
+  `rejection_reason_title`, `rejection_notes`, `rejected_at`, `rejected_by`.
+- **The rejected order is dead:** it is excluded from the active totals, the
+  request cap, the cash `buying` gate, and final settlement. It cannot be paid
+  or approved again. Finance must create a **new payment order** on the same
+  request; the rejected row stays for audit.
+- Final settlement is derived from the **sum of supplier-approved payment
+  orders** (rejected/cancelled excluded) reaching the requested amount.
+
+### 4.8 Credit invoice upload updates the payment request
+
+Credit orders auto-create a `not_required` payment request with fallback
+`system_amount`. When the invoice is uploaded in stage 4, the same request is
+updated with the real `document_amount` / `requested_amount` and moved to
+`pending`; the `invoice_upload` stage is auto-marked `done` and
+`final_settlement` starts. Finance approval is still required: creating the
+first payment order approves the request and marks the supply order
+finance-approved. There is no invoice-level supplier approval; supplier approval
+is per payment order (same as cash).
 
 ### 4.9 Late receipt for no-gate request
 
@@ -226,11 +250,16 @@ without reopening finance approval.
 - `buying` completes automatically in the no-gate path. In the gated path it
   completes only after the first payment order is **paid** and **supplier-approved**.
 - Show the order's `payment_orders` in the supplier view. Each order exposes
-  `status`, `paid_at`, `supplier_approved_at`, `is_supplier_approved`.
-- Supplier action for cash: `POST .../payment-orders/{paymentOrder}/approve`
-  (only when `status = paid`).
-- Supplier action for credit: `POST .../invoice/approve` after uploading the
-  invoice.
+  `status`, `paid_at`, `supplier_approved_at`, `is_supplier_approved`,
+  `is_rejected`, `rejection_reason_id`, `rejection_reason_title`,
+  `rejection_notes`, `rejected_at`, `rejected_by`.
+- Supplier action (cash and credit): `POST .../payment-orders/{paymentOrder}/approve`
+  when `status = paid` and not rejected. There is no separate invoice-level
+  approval.
+- Supplier rejection: `POST .../payment-orders/{paymentOrder}/reject` when
+  `status = paid` and not already approved. A rejected order is dead: hide
+  pay/approve actions, show the rejection reason, and prompt finance to create a
+  new payment order. Do not reuse or edit the rejected row.
 
 ### Payment request listing
 
@@ -260,8 +289,8 @@ compatibility, but the new frontend should use the finance routes above.
 | GET | `/admin/finance/supply-order-payment-orders` | treasury payment-order queue |
 | GET | `/admin/finance/supply-order-payment-orders/{paymentOrder}` | payment-order detail |
 | POST | `/admin/finance/supply-order-payment-orders/{paymentOrder}/pay` | mark payment order paid |
-| POST | `/admin/supply-orders/{order}/payment-orders/{paymentOrder}/approve` | supplier approves a paid order (cash) |
-| POST | `/admin/supply-orders/{order}/invoice/approve` | supplier approves the invoice (credit) |
+| POST | `/admin/supply-orders/{order}/payment-orders/{paymentOrder}/approve` | supplier approves a paid order (cash and credit) |
+| POST | `/admin/supply-orders/{order}/payment-orders/{paymentOrder}/reject` | supplier rejects a paid order; finance must create a new one |
 
 `GET /admin/finance/supply-order-payment-orders` filters:
 
@@ -346,7 +375,7 @@ plus `supply_order` product/supplier summary when loaded.
 - `PUT .../{request}/receipt` → `data.payment_request` + `data.supply_order`
 - `POST .../payment-orders/{paymentOrder}/pay` → `data.payment_order`
 - `POST /admin/supply-orders/{order}/payment-orders/{paymentOrder}/approve` → `data.supply_order`
-- `POST /admin/supply-orders/{order}/invoice/approve` → `data.supply_order`
+- `POST /admin/supply-orders/{order}/payment-orders/{paymentOrder}/reject` → `data.supply_order`
 
 ### Payment request resource shape
 
@@ -370,3 +399,5 @@ Payment-order resource additions:
 - `mismatch_type_label`
 - `mismatch_acknowledged` (boolean)
 - `supplier_approved_at`, `supplier_approved_by`, `is_supplier_approved`
+- `is_rejected`, `rejection_reason_id`, `rejection_reason_title`,
+  `rejection_notes`, `rejected_at`, `rejected_by`

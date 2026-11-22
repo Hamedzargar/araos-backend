@@ -3,6 +3,7 @@
 namespace App\Actions\Supply;
 
 use App\Actions\PreInvoice\SyncInvoiceDelayAction;
+use App\Actions\Production\ResplitOrderProductionAction;
 use App\Enums\DelayCause;
 use App\Enums\ScrapLocation;
 use App\Enums\SupplyOrderWarehouseStatus;
@@ -13,6 +14,7 @@ use App\Models\ProductionBatch;
 use App\Models\ProductionSlot;
 use App\Models\SupplyOrder;
 use App\Support\DelayedDeliveryDateCalculator;
+use App\Support\OrderProductionAllocation;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -68,10 +70,17 @@ class CreateOperationDecisionAction
                 $expectedDate = $this->expectedDateFor($source, $supplierId, $delayedQuantity);
 
                 if ($slot !== null) {
-                    $this->assertSlotAfterMaterialReady($expectedDate, $slot);
+                    $source->loadMissing('component.invoiceItem');
+                    $invoiceItem = $source->component?->invoiceItem;
+                    $allowedSlotIds = $invoiceItem !== null
+                        ? OrderProductionAllocation::originalSlotIds($invoiceItem)
+                        : [];
+
+                    $this->assertSlotAfterMaterialReady($expectedDate, $slot, $allowedSlotIds);
                 }
 
                 $result = (new ResolveDelayedSupplyAction)->execute($source, [
+                    'supply_decision' => $supplyDecision,
                     'supplier_id' => $supplierId,
                     'quantity' => $delayedQuantity,
                     'expected_date' => $expectedDate?->toDateString(),
@@ -79,6 +88,19 @@ class CreateOperationDecisionAction
 
                 if ($result['supply_order'] !== null) {
                     $delayedSupplyOrders->push($result['supply_order']);
+                }
+
+                if ($supplyDecision === 'new') {
+                    (new AdjustDelayedSupplyOrderFinanceAction)->execute($source, $delayedQuantity);
+                }
+
+                // Re-split the order's production from scratch: release the
+                // total blocked units from the original batches, discard the
+                // previous delayed batch, and create a new one on the chosen
+                // shift. This keeps the order's total production time constant
+                // when several products are delayed in separate decisions.
+                if ($slot !== null) {
+                    $delayedBatch = (new ResplitOrderProductionAction)->execute($source, $slot, $adminId);
                 }
             } else {
                 $delayedBatch = $this->delayedBatchFor($source);
@@ -356,10 +378,29 @@ class CreateOperationDecisionAction
      * The production shift cannot start before the material is ready plus the
      * configured buffer. Null material date means the date is unknown and the
      * check is skipped.
+     *
+     * Original slots that held the order's released production are allowed even
+     * when their date is before the new material ready date: the delayed batch
+     * stays `waiting_for_warehouse_receipt` until the missing material arrives.
+     *
+     * @param  array<int, int>  $allowedSlotIds
      */
-    protected function assertSlotAfterMaterialReady(?Carbon $materialReadyDate, ProductionSlot $slot): void
-    {
+    protected function assertSlotAfterMaterialReady(
+        ?Carbon $materialReadyDate,
+        ProductionSlot $slot,
+        array $allowedSlotIds = [],
+    ): void {
+        if ($slot->date !== null && $slot->date->lt(now()->startOfDay())) {
+            throw ValidationException::withMessages([
+                'production_slot_id' => 'تاریخ شیفت انتخاب‌شده گذشته است.',
+            ]);
+        }
+
         if ($materialReadyDate === null) {
+            return;
+        }
+
+        if (in_array($slot->id, $allowedSlotIds, true)) {
             return;
         }
 
@@ -460,11 +501,14 @@ class CreateOperationDecisionAction
             ->groupBy('product_id')
             ->map(fn (Collection $rows) => (int) $rows->sum('quantity'));
 
+        // Group by product so a bundle with several components sharing the same
+        // product produces one supply order per product, not one per component.
         return $batch->invoiceItem?->components
             ?->filter(fn (InvoiceItemComponent $component) => $quantities->has($component->product_id))
-            ->map(fn (InvoiceItemComponent $component) => [
-                'component' => $component,
-                'quantity' => (int) $quantities->get($component->product_id),
+            ->groupBy('product_id')
+            ->map(fn (Collection $components, $productId) => [
+                'component' => $components->first(),
+                'quantity' => (int) $quantities->get($productId),
             ])
             ->values() ?? collect();
     }
@@ -499,6 +543,7 @@ class CreateOperationDecisionAction
                 ->supplyDateFor($component->product, $supplierId, $quantity);
 
             $result = (new ResolveDelayedComponentSupplyAction)->execute($component, $parent, [
+                'supply_decision' => $supplyDecision,
                 'supplier_id' => $supplierId,
                 'quantity' => $quantity,
                 'expected_date' => $expectedDate?->toDateString(),
@@ -507,6 +552,10 @@ class CreateOperationDecisionAction
             if ($result['supply_order'] !== null) {
                 $orders->push($result['supply_order']);
             }
+
+            if ($supplyDecision === 'new') {
+                (new AdjustDelayedSupplyOrderFinanceAction)->execute($parent, $quantity);
+            }
         }
 
         return $orders;
@@ -514,7 +563,7 @@ class CreateOperationDecisionAction
 
     protected function assertSupplySlotCapacity(SupplyOrder $order, int $quantity, ProductionSlot $slot): void
     {
-        $order->loadMissing('component.invoiceItem.bundle');
+        $order->loadMissing('component.invoiceItem.bundle', 'component.invoiceItem.components.supplyOrder');
 
         $component = $order->component;
         $invoiceItem = $component?->invoiceItem;
@@ -524,8 +573,9 @@ class CreateOperationDecisionAction
             return;
         }
 
-        $perUnit = max(1, (int) round(($component?->ordered_quantity ?? 0) / max(1, (int) ($invoiceItem?->quantity ?? 0))));
-        $units = (int) ceil($quantity / $perUnit);
+        // The delayed batch is created for the order's total blocked units, not
+        // just this supply order's shortfall. Check the slot against that.
+        $units = OrderProductionAllocation::totalBlockedUnits($invoiceItem);
         $requiredMinutes = $units * $assembleTime;
 
         if ($requiredMinutes > $slot->operationAvailableCapacity()) {

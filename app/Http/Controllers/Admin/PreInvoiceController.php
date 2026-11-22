@@ -10,6 +10,7 @@ use App\Actions\PreInvoice\TransitionInvoiceStatusAction;
 use App\Actions\PreInvoice\UploadInvoiceSlaAction;
 use App\Enums\DeliveryTiming;
 use App\Enums\InvoiceStatus;
+use App\Enums\PaymentStatus;
 use App\Enums\SaleMethod;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\PreInvoice\CancelPreInvoiceRequest;
@@ -54,6 +55,7 @@ class PreInvoiceController extends Controller
         'all',
         'customer_approved',
         'receipt_registered',
+        'payment_rejected',
         'finance_approved',
         'ready_for_operations',
         'supply',
@@ -123,7 +125,7 @@ class PreInvoiceController extends Controller
     protected function stagesFor(?string $type): array
     {
         return match ($type) {
-            'pre_invoice' => ['all', 'customer_approved', 'receipt_registered', 'expired', 'cancelled'],
+            'pre_invoice' => ['all', 'customer_approved', 'receipt_registered', 'payment_rejected', 'expired', 'cancelled'],
             'invoice' => ['all', 'finance_approved', 'supply', 'design', 'production', 'ready_for_delivery', 'completed', 'cancelled'],
             default => self::STAGES,
         };
@@ -144,10 +146,25 @@ class PreInvoiceController extends Controller
 
         return match ($stage) {
             'customer_approved' => $query->where('customer_approved', true),
-            'receipt_registered' => $query->whereRaw(
-                '(SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE invoice_id = invoices.id AND deleted_at IS NULL) < invoices.total * ?',
-                [(float) config('pricing.invoice_conversion_threshold', 0.70)],
-            ),
+            'receipt_registered' => $query
+                ->where(function ($query) {
+                    $query->whereDoesntHave('payments', fn ($payment) => $payment->where('status', PaymentStatus::Rejected->value))
+                        ->orWhereHas('payments', fn ($payment) => $payment->whereIn('status', [
+                            PaymentStatus::Paid->value,
+                            PaymentStatus::Pending->value,
+                        ]));
+                })
+                ->whereRaw(
+                    '(SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE invoice_id = invoices.id AND deleted_at IS NULL AND status != ?) < invoices.total * ?',
+                    [PaymentStatus::Rejected->value, (float) config('pricing.invoice_conversion_threshold', 0.70)],
+                ),
+            'payment_rejected' => $query
+                ->where('status', InvoiceStatus::PreInvoice->value)
+                ->whereHas('payments', fn ($payment) => $payment->where('status', PaymentStatus::Rejected->value))
+                ->whereDoesntHave('payments', fn ($payment) => $payment->whereIn('status', [
+                    PaymentStatus::Paid->value,
+                    PaymentStatus::Pending->value,
+                ])),
             'finance_approved' => $query->where('status', InvoiceStatus::FinanceApproved->value),
             'ready_for_operations' => $query->where('status', InvoiceStatus::Supply->value),
             'supply' => $query->where('status', InvoiceStatus::Supply->value),

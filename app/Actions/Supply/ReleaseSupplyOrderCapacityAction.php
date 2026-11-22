@@ -3,7 +3,7 @@
 namespace App\Actions\Supply;
 
 use App\Models\SupplyOrder;
-use Illuminate\Support\Facades\DB;
+use App\Support\SupplierCapacityLedger;
 
 /**
  * Releases the supplier capacity still held by a supply order (the undelivered
@@ -25,9 +25,10 @@ class ReleaseSupplyOrderCapacityAction
             return;
         }
 
-        DB::table('product_supplier')
-            ->where('product_id', $component->product_id)
-            ->where('supplier_id', $order->supplier_id)
-            ->decrement('used_capacity', $remaining);
+        (new SupplierCapacityLedger)->release(
+            $component->product_id,
+            $order->supplier_id,
+            $remaining,
+        );
     }
 }

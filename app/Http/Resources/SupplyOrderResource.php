@@ -3,12 +3,14 @@
 namespace App\Http\Resources;
 
 use App\Enums\SupplyOrderPaymentOrderStatus;
+use App\Enums\SupplyOrderRequestStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Enums\SupplyOrderWarehouseStatus;
 use App\Support\JalaliDate;
 use App\Support\SupplyOrderStageState;
+use App\Support\SupplyOrderWorkflow;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -16,7 +18,23 @@ class SupplyOrderResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        [$overallStatus, $overallStatusLabel] = $this->overallStatus();
+        $currentStage = $this->currentStage();
+        $currentState = $currentStage !== null
+            ? SupplyOrderStageState::for($this->resource, $currentStage)
+            : null;
+        [$overallStatus, $overallStatusLabel] = $this->overallStatus($currentStage, $currentState);
+
+        $requestedTotal = $this->relationLoaded('requests')
+            ? (float) $this->requests
+                ->reject(fn ($request) => $request->status === SupplyOrderRequestStatus::Rejected)
+                ->sum(fn ($request) => (float) ($request->requested_amount ?? $request->document_amount ?? $request->system_amount ?? 0))
+            : null;
+
+        $paidOrderTotal = $this->relationLoaded('paymentOrders')
+            ? (float) $this->paymentOrders
+                ->filter(fn ($order) => $order->status === SupplyOrderPaymentOrderStatus::Paid)
+                ->sum('amount')
+            : null;
 
         return [
             'id' => $this->id,
@@ -27,6 +45,9 @@ class SupplyOrderResource extends JsonResource
                 'status_label' => $this->parent->status?->label(),
             ] : null),
             'is_delayed' => (bool) $this->is_delayed,
+            'is_free' => $this->isFree(),
+            'label' => $this->label(),
+            'label_label' => $this->labelLabel(),
             'supplier_id' => $this->supplier_id,
             'supplier' => $this->whenLoaded('supplier', fn () => $this->supplier ? [
                 'id' => $this->supplier->id,
@@ -64,6 +85,11 @@ class SupplyOrderResource extends JsonResource
             'status_label' => $this->status?->label(),
             'overall_status' => $overallStatus,
             'overall_status_label' => $overallStatusLabel,
+            'current_stage' => $currentStage?->value,
+            'current_stage_label' => $currentStage?->label(),
+            'current_stage_state' => $currentState['state'] ?? null,
+            'current_stage_state_label' => $currentState['state_label'] ?? null,
+            'current_stage_badge' => $currentState['badge'] ?? null,
             'ordered_at' => JalaliDate::toJalaliDateTime($this->ordered_at),
             'delivered_at' => JalaliDate::toJalaliDateTime($this->delivered_at),
             'supplier_accepted_at' => JalaliDate::toJalaliDateTime($this->supplier_accepted_at),
@@ -75,6 +101,10 @@ class SupplyOrderResource extends JsonResource
             'is_overdue' => (bool) $this->is_overdue,
             'warehouse_status' => $this->warehouse_status?->value,
             'warehouse_status_label' => $this->warehouse_status?->label(),
+            'has_discrepancy' => in_array($this->warehouse_status, [
+                SupplyOrderWarehouseStatus::AcceptedWithIssues,
+                SupplyOrderWarehouseStatus::Rejected,
+            ], true),
             'requires_finance_approval' => $this->requires_finance_approval,
             'finance_status' => $this->finance_status?->value,
             'finance_status_label' => $this->finance_status?->label(),
@@ -102,6 +132,7 @@ class SupplyOrderResource extends JsonResource
                     'next_action_label' => $state['next_action_label'],
                     'can_act' => $state['can_act'],
                     'blocked_reason' => $state['blocked_reason'],
+                    'badge' => $state['badge'],
                     'started_at' => JalaliDate::toJalaliDateTime($stage->started_at),
                     'completed_at' => JalaliDate::toJalaliDateTime($stage->completed_at),
                     'rejected_at' => JalaliDate::toJalaliDateTime($stage->rejected_at),
@@ -135,8 +166,12 @@ class SupplyOrderResource extends JsonResource
             'requests' => SupplyOrderRequestResource::collection($this->whenLoaded('requests')),
             'payments' => SupplyOrderPaymentResource::collection($this->whenLoaded('payments')),
             'payment_orders' => SupplyOrderPaymentOrderResource::collection($this->whenLoaded('paymentOrders')),
-            'paid_order_amount' => $this->whenLoaded('paymentOrders', fn () => (float) $this->paymentOrders
-                ->filter(fn ($order) => $order->status === SupplyOrderPaymentOrderStatus::Paid)
+            'paid_order_amount' => $paidOrderTotal,
+            'total_payable_amount' => $requestedTotal !== null && $paidOrderTotal !== null
+                ? max(0, $requestedTotal - $paidOrderTotal)
+                : null,
+            'unpaid_amount' => $this->whenLoaded('paymentOrders', fn () => (float) $this->paymentOrders
+                ->filter(fn ($order) => $order->status === SupplyOrderPaymentOrderStatus::Pending)
                 ->sum('amount')),
             'rejections' => SupplyOrderRejectionResource::collection($this->whenLoaded('rejections')),
             'delays' => SupplyOrderDelayResource::collection($this->whenLoaded('delays')),
@@ -165,12 +200,35 @@ class SupplyOrderResource extends JsonResource
     }
 
     /**
-     * Human-readable workflow status derived from the stages + finance/warehouse
-     * sub-states. `status` alone is only the order lifecycle (ordered/delivered).
+     * The first stage that is not done. The list and the detail use the same
+     * source so `overall_status` always matches the current stage's `state`.
+     */
+    protected function currentStage(): ?SupplyOrderStageKey
+    {
+        if (! $this->relationLoaded('stages')) {
+            return null;
+        }
+
+        $workflow = new SupplyOrderWorkflow;
+
+        foreach (SupplyOrderWorkflow::ORDER as $key) {
+            if (! $workflow->isDone($this->resource, $key)) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Human-readable workflow status. This is the current stage's derived state,
+     * not a separate mapping, so the list badge and the detail stage row cannot
+     * drift. `current_stage` / `current_stage_label` provide the stage context.
      *
+     * @param  array{state: string, state_label: string, next_action: string|null, next_action_label: string|null, can_act: bool, blocked_reason: string|null, badge: string|null}|null  $currentState
      * @return array{0: string, 1: string}
      */
-    protected function overallStatus(): array
+    protected function overallStatus(?SupplyOrderStageKey $currentStage, ?array $currentState): array
     {
         if ($this->status === SupplyOrderStatus::Cancelled) {
             return ['cancelled', 'لغو شده'];
@@ -180,70 +238,10 @@ class SupplyOrderResource extends JsonResource
             return [$this->status?->value ?? 'unknown', $this->status?->label() ?? 'نامشخص'];
         }
 
-        $stages = $this->stages->keyBy(fn ($stage) => $stage->key?->value);
-        $isDone = fn (string $key) => ($key === 'invoice_upload' && $this->settlement_method === 'cash')
-            || $stages->get($key)?->status === SupplyOrderStageStatus::Done;
-        $isRejected = fn (string $key) => $stages->get($key)?->status === SupplyOrderStageStatus::Rejected;
-
-        if (! $isDone('buying')) {
-            if ($isRejected('buying')) {
-                return ['buying_rejected', 'رد شده در خرید'];
-            }
-
-            $state = SupplyOrderStageState::for($this->resource, SupplyOrderStageKey::Buying);
-
-            return match ($state['state']) {
-                'awaiting_design' => ['awaiting_design', 'در انتظار تایید طراحی'],
-                'awaiting_supplier_design' => ['awaiting_supplier_design', 'در انتظار تایید طراحی توسط تامین‌کننده'],
-                'awaiting_feasibility' => ['awaiting_feasibility', 'در انتظار تایید امکان‌سنجی'],
-                'awaiting_payment_request' => ['awaiting_finance', 'در انتظار تایید مالی'],
-                'awaiting_finance_approval' => ['awaiting_finance', 'در انتظار تایید مالی'],
-                'awaiting_payment' => ['awaiting_payment', 'در انتظار پرداخت'],
-                'awaiting_supplier_approval' => ['awaiting_supplier_payment_approval', 'در انتظار تایید پرداخت توسط تامین‌کننده'],
-                default => ['buying', 'در حال خرید'],
-            };
+        if ($currentStage === null || $currentState === null) {
+            return ['completed', 'تکمیل شده'];
         }
 
-        if (! $isDone('warehouse_delivery')) {
-            if ($isRejected('warehouse_delivery')) {
-                return ['delivery_rejected', 'رد شده در تحویل'];
-            }
-
-            return $this->promised_delivery_date === null
-                ? ['awaiting_delivery_date', 'در انتظار اعلام تاریخ تحویل']
-                : ['awaiting_warehouse_delivery', 'در انتظار تحویل به انبار'];
-        }
-
-        if (! $isDone('warehouse_approval')) {
-            if ($this->warehouse_status === SupplyOrderWarehouseStatus::Rejected) {
-                return ['warehouse_rejected', 'رد شده در انبار'];
-            }
-
-            if ($this->warehouse_status === SupplyOrderWarehouseStatus::AcceptedWithIssues) {
-                return ['warehouse_decision', 'نیاز به تصمیم انبار'];
-            }
-
-            return ['awaiting_warehouse_approval', 'در انتظار تایید انبار'];
-        }
-
-        if (! $isDone('invoice_upload')) {
-            if ($this->settlement_method === 'credit' && $this->supplier_invoice_approved_at === null) {
-                return ['awaiting_supplier_invoice_approval', 'در انتظار تایید فاکتور توسط تامین‌کننده'];
-            }
-
-            return ['awaiting_invoice_upload', 'در انتظار بارگذاری فاکتور'];
-        }
-
-        $finalState = SupplyOrderStageState::for($this->resource, SupplyOrderStageKey::FinalSettlement);
-
-        if ($finalState['state'] === 'rejected') {
-            return ['final_settlement_rejected', 'رد شده در تسویه نهایی'];
-        }
-
-        if ($finalState['state'] !== 'done') {
-            return ['awaiting_final_settlement', 'در انتظار تسویه نهایی'];
-        }
-
-        return ['completed', 'تکمیل شده'];
+        return [$currentState['state'], $currentState['state_label']];
     }
 }

@@ -153,9 +153,9 @@ class DesignProjectResource extends JsonResource
     {
         return match ($status) {
             DesignPartStatus::NotApplicable => ['key' => 'none', 'label' => '—'],
-            DesignPartStatus::NotStarted => ['key' => 'review', 'label' => '?????'],
-            DesignPartStatus::DesignApproved, DesignPartStatus::AwaitingSupplier => ['key' => 'details', 'label' => '??????'],
-            DesignPartStatus::SupplierApproved, DesignPartStatus::SupplierRejected => ['key' => 'view', 'label' => '??????'],
+            DesignPartStatus::NotStarted => ['key' => 'review', 'label' => 'بررسی'],
+            DesignPartStatus::DesignApproved, DesignPartStatus::AwaitingSupplier => ['key' => 'details', 'label' => 'جزئیات'],
+            DesignPartStatus::SupplierApproved, DesignPartStatus::SupplierRejected => ['key' => 'view', 'label' => 'مشاهده'],
         };
     }
 }

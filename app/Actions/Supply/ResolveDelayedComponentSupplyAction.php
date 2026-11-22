@@ -8,12 +8,20 @@ use App\Models\InvoiceItemComponent;
 use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Models\WarehouseStock;
+use App\Support\SupplierCapacityLedger;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Creates the delayed supply order for a single invoice-item component. The
- * part that can be covered by unreserved warehouse stock is reserved first;
- * only the uncovered part becomes a new supply order linked to the parent.
+ * Creates the delayed supply order for a single invoice-item component.
+ *
+ * Stock coverage and finance depend on the supplier decision:
+ * - same supplier: unreserved warehouse stock is ignored and the complementary
+ *   order is free (zero amounts). The supplier completes the delayed order.
+ * - new supplier: unreserved warehouse stock is consumed first; only the
+ *   uncovered part becomes a complementary order that behaves like a normal
+ *   order (amounts are not free).
+ *
+ * The new order is always linked to the parent and labelled `complementary`.
  */
 class ResolveDelayedComponentSupplyAction
 {
@@ -29,12 +37,19 @@ class ResolveDelayedComponentSupplyAction
     ): array {
         return DB::transaction(function () use ($component, $parent, $data, $adminId) {
             $quantity = (int) ($data['quantity'] ?? $component->ordered_quantity);
+            $supplyDecision = $data['supply_decision'] ?? 'same';
+            $supplierId = $data['supplier_id'] ?? $parent->supplier_id;
 
             if ($quantity <= 0) {
                 return ['covered' => 0, 'supply_order' => null, 'uncovered' => 0];
             }
 
-            $covered = $this->coverFromStock($component, $parent, $quantity);
+            // Same supplier: ignore unreserved warehouse stock.
+            // New supplier: consume unreserved warehouse stock first.
+            $covered = $supplyDecision === 'same'
+                ? 0
+                : $this->coverFromStock($component, $parent, $quantity);
+
             $uncovered = max(0, $quantity - $covered);
 
             if ($uncovered <= 0) {
@@ -54,10 +69,12 @@ class ResolveDelayedComponentSupplyAction
                 'snapshots' => $component->snapshots,
             ]);
 
+            $isSameSupplier = $supplyDecision === 'same';
+
             $order = SupplyOrder::create([
                 'parent_supply_order_id' => $parent->id,
                 'is_delayed' => true,
-                'supplier_id' => $data['supplier_id'] ?? null,
+                'supplier_id' => $supplierId,
                 'warehouse_id' => $parent->warehouse_id,
                 'invoice_id' => $parent->invoice_id,
                 'invoice_item_component_id' => $newComponent->id,
@@ -65,6 +82,15 @@ class ResolveDelayedComponentSupplyAction
                 'ordered_at' => now(),
                 'expected_date' => $data['expected_date'] ?? null,
                 'created_by' => $adminId,
+                // Same supplier: the complementary order is free (zero cost) and
+                // skips the finance stages entirely.
+                'settlement_method' => $isSameSupplier ? 'cash' : $parent->settlement_method,
+                'requires_finance_approval' => $isSameSupplier ? false : null,
+                'net_total' => $isSameSupplier ? 0 : null,
+                'tax_amount' => $isSameSupplier ? 0 : null,
+                'final_amount' => $isSameSupplier ? 0 : null,
+                'document_amount' => $isSameSupplier ? 0 : null,
+                'requested_amount' => $isSameSupplier ? 0 : null,
             ]);
 
             $newComponent->update(['supply_order_id' => $order->id]);
@@ -80,6 +106,8 @@ class ResolveDelayedComponentSupplyAction
                     'status' => StockReservationStatus::Pending->value,
                 ]);
             }
+
+            (new SupplierCapacityLedger)->hold($component->product_id, $supplierId, $uncovered);
 
             return ['covered' => $covered, 'supply_order' => $order->fresh(), 'uncovered' => $uncovered];
         });

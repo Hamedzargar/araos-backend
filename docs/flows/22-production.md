@@ -56,8 +56,17 @@ total_capacity    = shift_minutes × headcount
 critical_capacity = round(total_capacity × 0.30)
 auto_ceiling      = total_capacity − critical_capacity   // ≤ 70%
 manual_ceiling    = total_capacity
+operation_available = total_capacity − auto_consumed − manual_consumed
 batch capacity    = assemble_time × batch_quantity
 ```
+
+- Auto (sale) batches fill up to `auto_ceiling`.
+- Operation (delayed) batches may use the **whole** `critical_capacity` safety
+  reserve: `operation_available = total_capacity − auto_consumed −
+  manual_consumed`.
+- At a warehouse shortfall the blocked production units are released from the
+  original auto batches **LIFO (last filled first)**. The operation decision only
+  reserves the delayed batch on the chosen shift.
 
 Scheduling fills open slots in date/shift order:
 
@@ -225,6 +234,11 @@ Warehouse approval of a linked supply order automatically re-runs `resolve`.
 The operation decision for the delayed batch is recorded separately at
 `POST /admin/production-batches/{batch}/operation-decision`. See
 `26-operation-decisions.md`.
+
+Missing/scrap quantities in the operation decision are **product-scoped**, not
+bundle-scoped. A bundle with several components sharing the same product produces
+one supply order per product. Stock coverage depends on the supplier decision:
+same supplier ignores unreserved stock; new supplier consumes it first.
 
 Request statuses: `pending`, `awaiting_supply`, `completed`, `cancelled`.
 Item statuses: `pending`, `issued`, `supply_pending`.

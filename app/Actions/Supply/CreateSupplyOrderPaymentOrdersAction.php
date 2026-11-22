@@ -6,6 +6,7 @@ use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
 use App\Models\SupplyOrderPaymentOrder;
 use App\Models\SupplyOrderRequest;
+use App\Support\SupplyOrderPaymentOrderGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -19,9 +20,12 @@ class CreateSupplyOrderPaymentOrdersAction
     {
         if (! in_array($request->status, [SupplyOrderRequestStatus::Pending, SupplyOrderRequestStatus::Approved], true)) {
             throw ValidationException::withMessages([
-                'payment_request' => 'برای این درخواست پرداخت نمی‌توان دستور پرداخت ایجاد کرد.',
+                'payment_request' => 'وضعیت درخواست برای ثبت دستور پرداخت معتبر نیست.',
             ]);
         }
+
+        // The sum of active payment orders may never exceed the request cap.
+        SupplyOrderPaymentOrderGuard::assert($request, $orders);
 
         return DB::transaction(function () use ($request, $orders, $adminId) {
             $created = [];

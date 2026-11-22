@@ -304,11 +304,26 @@ class Invoice extends Model
 
     public function hasRegisteredPayment(): bool
     {
+        $active = [PaymentStatus::Paid, PaymentStatus::Pending];
+
         if ($this->relationLoaded('payments')) {
-            return $this->payments->isNotEmpty();
+            return $this->payments->contains(fn (InvoicePayment $payment) => in_array($payment->status, $active, true));
         }
 
-        return $this->payments()->exists();
+        return $this->payments()
+            ->whereIn('status', [PaymentStatus::Paid->value, PaymentStatus::Pending->value])
+            ->exists();
+    }
+
+    public function hasRejectedPayment(): bool
+    {
+        if ($this->relationLoaded('payments')) {
+            return $this->payments->contains(fn (InvoicePayment $payment) => $payment->status === PaymentStatus::Rejected);
+        }
+
+        return $this->payments()
+            ->where('status', PaymentStatus::Rejected->value)
+            ->exists();
     }
 
     /**
@@ -337,6 +352,10 @@ class Invoice extends Model
             return 'receipt_registered';
         }
 
+        if ($this->hasRejectedPayment()) {
+            return 'payment_rejected';
+        }
+
         if ($this->customer_approved) {
             return 'customer_approved';
         }
@@ -349,6 +368,7 @@ class Invoice extends Model
         return match ($this->stage()) {
             'customer_approved' => 'تایید مشتری',
             'receipt_registered' => 'ثبت فیش',
+            'payment_rejected' => 'پرداخت رد شده',
             'finance_approved' => 'تایید مالی',
             'supply' => 'تامین',
             'production' => 'تولید',

@@ -10,6 +10,7 @@ use App\Models\ProductionBatch;
 use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Models\WarehouseStock;
+use App\Support\SupplierCapacityLedger;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -68,10 +69,11 @@ class ReleaseInvoiceCapacityAction
                     $remaining = $component->ordered_quantity - $component->delivered_quantity;
 
                     if ($remaining > 0) {
-                        DB::table('product_supplier')
-                            ->where('product_id', $component->product_id)
-                            ->where('supplier_id', $order->supplier_id)
-                            ->decrement('used_capacity', $remaining);
+                        (new SupplierCapacityLedger)->release(
+                            $component->product_id,
+                            $order->supplier_id,
+                            $remaining,
+                        );
                     }
                 }
 

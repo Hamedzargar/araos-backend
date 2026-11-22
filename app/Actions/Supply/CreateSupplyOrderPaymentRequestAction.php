@@ -6,6 +6,7 @@ use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderRequestStatus;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderRequest;
+use App\Support\SupplyOrderAmountGuard;
 use App\Support\SupplyOrderSystemAmount;
 use Illuminate\Validation\ValidationException;
 
@@ -35,9 +36,14 @@ class CreateSupplyOrderPaymentRequestAction
 
         if ($hasActive) {
             throw ValidationException::withMessages([
-                'payment_request' => 'برای این سفارش درخواست پرداخت فعال وجود دارد.',
+                'payment_request' => 'درخواست پرداخت فعالی برای این سفارش وجود دارد.',
             ]);
         }
+
+        SupplyOrderAmountGuard::assertRequestedWithinDocument(
+            isset($data['document_amount']) && $data['document_amount'] !== null ? (float) $data['document_amount'] : null,
+            isset($data['requested_amount']) && $data['requested_amount'] !== null ? (float) $data['requested_amount'] : null,
+        );
 
         $request = $order->requests()->create([
             'invoice_media_id' => $data['receipt_media_id'] ?? null,

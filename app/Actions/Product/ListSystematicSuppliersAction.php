@@ -14,15 +14,17 @@ use Illuminate\Support\Collection;
 class ListSystematicSuppliersAction
 {
     /**
+     * @param  int|null  $excludeSupplierId  The current supplier to exclude from the picker.
      * @return Collection<int, SupplierQuote>
      */
-    public function execute(Product $product): Collection
+    public function execute(Product $product, ?int $excludeSupplierId = null): Collection
     {
         return SupplierQuote::query()
             ->where('product_id', $product->getKey())
             ->where('can_supply', true)
             ->whereNotNull('price_ttl')
             ->where('price_ttl', '>', now())
+            ->when($excludeSupplierId !== null, fn ($query) => $query->where('supplier_id', '!=', $excludeSupplierId))
             ->where(fn ($query) => $query
                 ->whereNotNull('offered_price')
                 ->orWhereNotNull('offered_price_dollar'))

@@ -31,16 +31,26 @@ class SupplyOrderWorkflow
 
     public function stage(SupplyOrder $order, SupplyOrderStageKey $key): ?SupplyOrderStage
     {
+        if ($order->relationLoaded('stages')) {
+            return $order->stages->firstWhere('key', $key);
+        }
+
         return $order->stages()->where('key', $key->value)->first();
     }
 
     public function isDone(SupplyOrder $order, SupplyOrderStageKey $key): bool
     {
-        if ($key === SupplyOrderStageKey::InvoiceUpload && $order->settlement_method === 'cash') {
-            return true;
+        $stage = $this->stage($order, $key);
+
+        if ($stage?->status === SupplyOrderStageStatus::Rejected) {
+            return false;
         }
 
-        return $this->stage($order, $key)?->status === SupplyOrderStageStatus::Done;
+        if ($key === SupplyOrderStageKey::InvoiceUpload) {
+            return $order->settlement_method === 'cash' || $order->invoice_media_id !== null;
+        }
+
+        return $stage?->status === SupplyOrderStageStatus::Done;
     }
 
     public function current(SupplyOrder $order): ?SupplyOrderStageKey
@@ -189,23 +199,6 @@ class SupplyOrderWorkflow
         if ($paymentOrder->supplier_approved_at === null) {
             throw ValidationException::withMessages([
                 'payment_order' => 'دستور پرداخت باید توسط تامین‌کننده تایید شده باشد.',
-            ]);
-        }
-    }
-
-    /**
-     * Credit orders: the uploaded invoice must be approved by the supplier
-     * before the invoice upload stage can complete.
-     */
-    public function assertInvoiceApproved(SupplyOrder $order): void
-    {
-        if ($order->settlement_method !== 'credit') {
-            return;
-        }
-
-        if ($order->supplier_invoice_approved_at === null) {
-            throw ValidationException::withMessages([
-                'invoice' => 'فاکتور باید توسط تامین‌کننده تایید شده باشد.',
             ]);
         }
     }

@@ -4,6 +4,7 @@ namespace App\Http\Requests\Supply;
 
 use App\Models\SupplyOrderRequest;
 use App\Rules\JalaliDate;
+use App\Support\SupplyOrderPaymentOrderGuard;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -34,8 +35,12 @@ class CreateSupplyOrderPaymentOrdersRequest extends FormRequest
         return [
             function (Validator $validator) {
                 $request = $this->route('supplyOrderRequest');
-                $hasMismatch = $request instanceof SupplyOrderRequest
-                    && $request->system_amount !== null
+
+                if (! $request instanceof SupplyOrderRequest) {
+                    return;
+                }
+
+                $hasMismatch = $request->system_amount !== null
                     && $request->document_amount !== null
                     && (float) $request->document_amount !== (float) $request->system_amount;
 
@@ -45,17 +50,23 @@ class CreateSupplyOrderPaymentOrdersRequest extends FormRequest
                     if ($hasMismatch && $type === null) {
                         $validator->errors()->add(
                             "orders.{$index}.mismatch_type",
-                            'انتخاب نوع مغایرت الزامی است.',
+                            'نوع مغایرت الزامی است.',
                         );
                     }
 
                     if (! $hasMismatch && $type !== null) {
                         $validator->errors()->add(
                             "orders.{$index}.mismatch_type",
-                            'نوع مغایرت فقط برای درخواست دارای مغایرت مجاز است.',
+                            'این سفارش مغایرت ندارد؛ نوع مغایرت نباید ثبت شود.',
                         );
                     }
                 }
+
+                SupplyOrderPaymentOrderGuard::validate(
+                    $validator,
+                    $request,
+                    $this->input('orders', []),
+                );
             },
         ];
     }

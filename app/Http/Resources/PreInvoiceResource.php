@@ -110,6 +110,8 @@ class PreInvoiceResource extends JsonResource
                     : 0.0,
                 'threshold_percent' => round((float) config('pricing.invoice_conversion_threshold', 0.70) * 100, 2),
                 'finance_approved' => $this->status?->isInvoice() ?? false,
+                'has_rejected_payment' => $this->hasRejectedPayment(),
+                'has_registered_payment' => $this->hasRegisteredPayment(),
             ],
 
             // Detailed pipeline stages (checklist). Each row carries the derived

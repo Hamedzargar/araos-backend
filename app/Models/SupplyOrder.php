@@ -63,8 +63,6 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'check_due_date',
     'check_description',
     'invoice_media_id',
-    'supplier_invoice_approved_at',
-    'supplier_invoice_approved_by',
 ])]
 class SupplyOrder extends Model
 {
@@ -93,7 +91,6 @@ class SupplyOrder extends Model
         'document_amount' => 'decimal:2',
         'requested_amount' => 'decimal:2',
         'check_due_date' => JalaliDate::class,
-        'supplier_invoice_approved_at' => JalaliDateTime::class,
     ];
 
     protected static function booted(): void
@@ -115,16 +112,41 @@ class SupplyOrder extends Model
             );
         }
 
-        $this->syncCashInvoiceUploadStage();
+        $this->syncInvoiceUploadStage();
+        $this->syncFreeBuyingStage();
+        $this->syncFinalSettlementStage();
     }
 
     /**
-     * Cash orders never upload an invoice, so the invoice_upload stage is
-     * auto-passed. Keep the stored row in sync with the derived state.
+     * Free complementary orders (same supplier) need no purchase: the supplier
+     * completes the delayed order at no cost. The buying stage is auto-passed.
      */
-    public function syncCashInvoiceUploadStage(): void
+    public function syncFreeBuyingStage(): void
     {
-        if ($this->settlement_method !== 'cash') {
+        if (! $this->isFree()) {
+            return;
+        }
+
+        $this->stages()
+            ->where('key', SupplyOrderStageKey::Buying->value)
+            ->where('status', '!=', SupplyOrderStageStatus::Done->value)
+            ->update([
+                'status' => SupplyOrderStageStatus::Done->value,
+                'completed_at' => now(),
+            ]);
+    }
+
+    /**
+     * The invoice-upload stage is derived from the uploaded invoice:
+     * - cash orders never upload an invoice, so the stage is auto-passed;
+     * - credit orders complete it as soon as the invoice media is uploaded.
+     *
+     * There is no manual "complete invoice upload" action. Final settlement
+     * starts immediately after the upload.
+     */
+    public function syncInvoiceUploadStage(): void
+    {
+        if ($this->settlement_method !== 'cash' && $this->invoice_media_id === null) {
             return;
         }
 
@@ -138,27 +160,30 @@ class SupplyOrder extends Model
     }
 
     /**
-     * Final settlement is derived from payment orders: every active order must
-     * be paid and supplier-approved, and the paid total must reach the
-     * requested amount. Finance can add more orders until that is true.
+     * Final settlement is derived from payment orders: the sum of the payment
+     * orders approved by the supplier must reach the requested amount. Rejected
+     * and cancelled orders are dead and do not count. Finance can add more
+     * orders until the approved total reaches the requested amount.
      */
     public function isFinalSettlementReached(): bool
     {
+        // Free complementary orders have nothing to settle.
+        if ($this->isFree()) {
+            return true;
+        }
+
         $this->loadMissing(['latestRequest.paymentOrders']);
 
         $orders = $this->latestRequest?->paymentOrders ?? collect();
 
-        $active = $orders->where('status', '!=', SupplyOrderPaymentOrderStatus::Cancelled);
+        $approved = $orders
+            ->whereNotIn('status', [
+                SupplyOrderPaymentOrderStatus::Rejected,
+                SupplyOrderPaymentOrderStatus::Cancelled,
+            ])
+            ->filter(fn (SupplyOrderPaymentOrder $paymentOrder) => $paymentOrder->supplier_approved_at !== null);
 
-        if ($active->isEmpty()) {
-            return false;
-        }
-
-        if ($active->contains(fn (SupplyOrderPaymentOrder $paymentOrder) => $paymentOrder->status !== SupplyOrderPaymentOrderStatus::Paid)) {
-            return false;
-        }
-
-        if ($active->contains(fn (SupplyOrderPaymentOrder $paymentOrder) => $paymentOrder->supplier_approved_at === null)) {
+        if ($approved->isEmpty()) {
             return false;
         }
 
@@ -168,7 +193,7 @@ class SupplyOrder extends Model
             return true;
         }
 
-        return (float) $active->sum('amount') >= $requested;
+        return (float) $approved->sum('amount') >= $requested;
     }
 
     /**
@@ -195,6 +220,56 @@ class SupplyOrder extends Model
                 'status' => SupplyOrderStageStatus::Done->value,
                 'completed_at' => now(),
             ]);
+    }
+
+    /**
+     * The order's role in the supply flow:
+     * - normal: a regular order created by the normal flow.
+     * - delayed: the original order the admin marked as delayed.
+     * - complementary: an order created by an operation decision to complete a
+     *   delayed order.
+     */
+    public function label(): string
+    {
+        if ($this->parent_supply_order_id !== null) {
+            return 'complementary';
+        }
+
+        return $this->is_delayed ? 'delayed' : 'normal';
+    }
+
+    public function labelLabel(): string
+    {
+        return match ($this->label()) {
+            'delayed' => 'تاخیری',
+            'complementary' => 'تکمیلی',
+            default => 'عادی',
+        };
+    }
+
+    /**
+     * A complementary order created for the same supplier is free: the supplier
+     * completes the delayed order at no cost. Free orders skip the finance
+     * stages (invoice upload and final settlement) entirely.
+     */
+    public function isFree(): bool
+    {
+        if ($this->parent_supply_order_id === null) {
+            return false;
+        }
+
+        $amount = $this->documentAmount() ?? $this->requestedAmount();
+
+        return $amount !== null && (float) $amount <= 0.0;
+    }
+
+    public function scopeOfLabel($query, string $label)
+    {
+        return match ($label) {
+            'delayed' => $query->whereNull('parent_supply_order_id')->where('is_delayed', true),
+            'complementary' => $query->whereNotNull('parent_supply_order_id'),
+            default => $query->whereNull('parent_supply_order_id')->where('is_delayed', false),
+        };
     }
 
     public function parent(): BelongsTo
@@ -305,18 +380,20 @@ class SupplyOrder extends Model
         return $this->belongsTo(Media::class, 'invoice_media_id');
     }
 
-    public function supplierInvoiceApprover(): BelongsTo
-    {
-        return $this->belongsTo(Admin::class, 'supplier_invoice_approved_by');
-    }
-
     /**
-     * The first payment order of the latest request. It is the gate for the
-     * cash buying stage: it must be paid and supplier-approved.
+     * The first active payment order of the latest request. Rejected/cancelled
+     * orders are dead and do not gate the cash buying stage. It must be paid and
+     * supplier-approved.
      */
     public function firstPaymentOrder(): ?SupplyOrderPaymentOrder
     {
-        return $this->latestRequest?->paymentOrders()->orderBy('id')->first();
+        return $this->latestRequest?->paymentOrders()
+            ->whereNotIn('status', [
+                SupplyOrderPaymentOrderStatus::Rejected->value,
+                SupplyOrderPaymentOrderStatus::Cancelled->value,
+            ])
+            ->orderBy('id')
+            ->first();
     }
 
     public function creator(): BelongsTo

@@ -93,6 +93,7 @@ derived `state`/`state_label` and the single allowed `next_action`:
 | Condition | `state` | `state_label` | `can_act` |
 |---|---|---|---|
 | no payment added | `pending` | در انتظار پرداخت | true |
+| only rejected payments (no active) | `payment_rejected` | پرداخت رد شده | true |
 | payment added, 0% paid | `awaiting_receipt_upload` | در انتظار بارگذاری | false |
 | 0% < paid < 70% | `awaiting_upload_completion` | در انتظار تکمیل بارگذاری | true |
 | paid ≥ 70% | `done` | انجام شده | true |
@@ -107,7 +108,8 @@ threshold:**
 | converted to invoice | `done` | انجام شده | true |
 
 - **Frontend gating:** enable the stage button only when `can_act = true`
-  (i.e. `pending` or `awaiting_upload_completion`); otherwise disable it.
+  (i.e. `pending`, `payment_rejected`, or `awaiting_upload_completion`); otherwise
+  disable it.
 - `next_action` is the single allowed action for the row; `blocked_reason`
   explains why a row cannot advance.
 - `created` is always done; `sla` is done when `sla_uploaded` (fallback
@@ -251,7 +253,12 @@ Row shape:
 ```
 
 - `rejection_reason_id` must be a `payment` context reason.
-- Marks the payment `rejected`.
+- Marks the payment `rejected` and stores the reason title, notes,
+  `rejected_at`, and `rejected_by`.
+- **A rejected payment is dead:** it is excluded from registered/paid totals,
+  cannot be approved again, and the invoice stays `pre_invoice`. The sales card
+  moves to `payment_rejected` and the sale must add a **new** payment. The
+  rejected row remains in `payments[]` for audit.
 
 Both return the finance detail shape:
 

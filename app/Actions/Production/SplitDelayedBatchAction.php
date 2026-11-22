@@ -24,7 +24,7 @@ class SplitDelayedBatchAction
         ?int $adminId = null,
         bool $checkCapacity = true,
     ): ProductionBatch {
-        return DB::transaction(function () use ($batch, $delayedUnits, $slot, $adminId, $checkCapacity) {
+        return DB::transaction(function () use ($batch, $delayedUnits, $slot, $checkCapacity) {
             $batch->loadMissing('items', 'invoiceItem.bundle');
 
             $originalQuantity = (int) $batch->quantity;
@@ -57,6 +57,12 @@ class SplitDelayedBatchAction
                 'status' => ProductionBatchStatus::WaitingForWarehouseReceipt->value,
                 'production_line' => $batch->production_line?->value,
             ]);
+
+            // The delayed batch consumes capacity on its new slot; the original
+            // batch releases the same amount on its own slot. Keeping the slot's
+            // consumed_capacity in sync with the batches is what makes repeated
+            // decisions see the real remaining capacity.
+            $slot->increment('consumed_capacity', $requiredMinutes);
 
             foreach ($batch->items as $item) {
                 $perUnit = $item->required_quantity / max(1, $originalQuantity);
@@ -97,6 +103,13 @@ class SplitDelayedBatchAction
             }
 
             $batch->update($attributes);
+
+            // Release the split units' capacity from the original batch's slot.
+            $originalSlot = $batch->slot()->first();
+
+            if ($originalSlot !== null) {
+                $originalSlot->decrement('consumed_capacity', $requiredMinutes);
+            }
 
             return $newBatch->fresh(['items', 'units']);
         });

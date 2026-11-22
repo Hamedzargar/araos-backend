@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Support\LeadTimeCalculator;
+use App\Support\SupplierCapacityLedger;
 use Illuminate\Support\Facades\DB;
 
 class CreateSupplyOrderAction
@@ -59,10 +60,7 @@ class CreateSupplyOrderAction
                 ]);
             }
 
-            DB::table('product_supplier')
-                ->where('product_id', $productId)
-                ->where('supplier_id', $supplierId)
-                ->increment('used_capacity', $quantity);
+            (new SupplierCapacityLedger)->hold($productId, $supplierId, $quantity);
 
             return $order;
         });

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Supply\CreateOperationDecisionAction;
+use App\Actions\Supply\ListOperationShiftsAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Production\StoreOperationDecisionRequest;
 use App\Http\Resources\OperationDecisionResource;
@@ -33,6 +34,28 @@ class OperationDecisionController extends Controller
             ->paginate($request->integer('per_page', 20));
 
         return OperationDecisionResource::collection($decisions);
+    }
+
+    public function shiftsForSupplyOrder(Request $request, SupplyOrder $supplyOrder): JsonResponse
+    {
+        $data = (new ListOperationShiftsAction)->execute(
+            $supplyOrder,
+            $request->string('supply_decision', 'same')->toString(),
+            $request->filled('supplier_id') ? $request->integer('supplier_id') : null,
+        );
+
+        return ApiResponse::success($data);
+    }
+
+    public function shiftsForProductionBatch(Request $request, ProductionBatch $productionBatch): JsonResponse
+    {
+        $data = (new ListOperationShiftsAction)->execute(
+            $productionBatch,
+            $request->string('supply_decision', 'same')->toString(),
+            $request->filled('supplier_id') ? $request->integer('supplier_id') : null,
+        );
+
+        return ApiResponse::success($data);
     }
 
     public function storeForSupplyOrder(

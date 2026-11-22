@@ -18,6 +18,7 @@ class RejectInvoicePaymentAction
         InvoicePayment $payment,
         int $rejectionReasonId,
         ?string $notes = null,
+        ?int $adminId = null,
     ): Invoice {
         if ($payment->invoice_id !== $invoice->id) {
             throw ValidationException::withMessages([
@@ -38,6 +39,8 @@ class RejectInvoicePaymentAction
             'rejection_reason_id' => $rejectionReasonId,
             'rejection_reason_title' => $reason?->title,
             'rejection_notes' => $notes,
+            'rejected_at' => now(),
+            'rejected_by' => $adminId,
         ]);
 
         return $invoice->fresh(['payments']);

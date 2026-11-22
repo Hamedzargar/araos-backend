@@ -61,11 +61,15 @@ class ProductController extends Controller
     /**
      * Systematic suppliers for the operation-decision supplier picker.
      */
-    public function systematicSuppliers(Product $product): AnonymousResourceCollection
+    public function systematicSuppliers(Request $request, Product $product): AnonymousResourceCollection
     {
         $this->authorize('view', $product);
 
-        $quotes = (new ListSystematicSuppliersAction)->execute($product);
+        $excludeSupplierId = $request->filled('exclude_supplier_id')
+            ? $request->integer('exclude_supplier_id')
+            : null;
+
+        $quotes = (new ListSystematicSuppliersAction)->execute($product, $excludeSupplierId);
 
         return SystematicSupplierResource::collection($quotes);
     }

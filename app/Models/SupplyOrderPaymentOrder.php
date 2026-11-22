@@ -22,6 +22,11 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'paid_at',
     'supplier_approved_at',
     'supplier_approved_by',
+    'rejection_reason_id',
+    'rejection_reason_title',
+    'rejection_notes',
+    'rejected_at',
+    'rejected_by',
     'payment_date',
     'reference',
     'bank_snapshot',
@@ -38,6 +43,7 @@ class SupplyOrderPaymentOrder extends Model
         'status' => SupplyOrderPaymentOrderStatus::class,
         'paid_at' => JalaliDateTime::class,
         'supplier_approved_at' => JalaliDateTime::class,
+        'rejected_at' => JalaliDateTime::class,
         'payment_date' => JalaliDate::class,
         'bank_snapshot' => 'array',
         'mismatch_acknowledged' => 'boolean',
@@ -63,9 +69,19 @@ class SupplyOrderPaymentOrder extends Model
         return $this->belongsTo(Admin::class, 'supplier_approved_by');
     }
 
+    public function rejectedBy(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'rejected_by');
+    }
+
     public function isSupplierApproved(): bool
     {
         return $this->supplier_approved_at !== null;
+    }
+
+    public function isRejected(): bool
+    {
+        return $this->status === SupplyOrderPaymentOrderStatus::Rejected;
     }
 
     public function receiptMedia(): BelongsTo

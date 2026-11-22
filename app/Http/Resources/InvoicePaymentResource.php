@@ -33,6 +33,11 @@ class InvoicePaymentResource extends JsonResource
             'transfer_reference' => $this->transfer_reference,
             'receipt_media_id' => $this->receipt_media_id,
             'receipt_url' => $this->receipt?->getUrl(),
+            'rejection_reason_id' => $this->rejection_reason_id,
+            'rejection_reason_title' => $this->rejection_reason_title,
+            'rejection_notes' => $this->rejection_notes,
+            'rejected_at' => JalaliDate::toJalaliDateTime($this->rejected_at),
+            'rejected_by' => $this->rejected_by,
             'notes' => $this->notes,
         ];
     }

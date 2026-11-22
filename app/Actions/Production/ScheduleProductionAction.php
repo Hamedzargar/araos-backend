@@ -21,6 +21,7 @@ use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Support\LeadTimeCalculator;
 use App\Support\SupplierCapacityChecker;
+use App\Support\SupplierCapacityLedger;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -169,10 +170,7 @@ class ScheduleProductionAction
                 'status' => StockReservationStatus::Pending->value,
             ]);
 
-            DB::table('product_supplier')
-                ->where('product_id', $component->product_id)
-                ->where('supplier_id', $supplier->id)
-                ->increment('used_capacity', $ordered);
+            (new SupplierCapacityLedger)->hold($component->product_id, $supplier->id, $ordered);
         }
     }
 

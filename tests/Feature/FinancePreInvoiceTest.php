@@ -12,6 +12,7 @@ use App\Models\Lead;
 use App\Models\RejectionReason;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -226,26 +227,101 @@ class FinancePreInvoiceTest extends TestCase
 
     public function test_rejecting_a_payment_marks_it_rejected_with_reason(): void
     {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin, 'admin-api');
 
         $invoice = $this->makeInvoice();
         $payment = $invoice->payments()->create(['role' => 'settlement', 'method' => 'check', 'amount' => 600, 'status' => 'pending']);
-        $reason = RejectionReason::create(['context' => 'payment', 'title' => 'رسید نامعتبر', 'is_active' => true]);
+        $reason = RejectionReason::create(['context' => 'payment', 'title' => '???? ???????', 'is_active' => true]);
 
-        $this->postJson("/admin/finance/pre-invoices/{$invoice->id}/payments/{$payment->id}/reject", [
+        $response = $this->postJson("/admin/finance/pre-invoices/{$invoice->id}/payments/{$payment->id}/reject", [
             'rejection_reason_id' => $reason->id,
-            'rejection_notes' => 'توضیح',
+            'rejection_notes' => '?????',
         ])
             ->assertOk()
-            ->assertJsonPath('data.invoice.payments.0.status', 'rejected');
+            ->assertJsonPath('data.invoice.payments.0.status', 'rejected')
+            ->assertJsonPath('data.invoice.payments.0.rejection_reason_id', $reason->id)
+            ->assertJsonPath('data.invoice.payments.0.rejection_reason_title', $reason->title)
+            ->assertJsonPath('data.invoice.payments.0.rejected_by', $admin->id);
+
+        $this->assertNotNull($response->json('data.invoice.payments.0.rejected_at'));
 
         $this->assertDatabaseHas('invoice_payments', [
             'id' => $payment->id,
             'status' => 'rejected',
             'rejection_reason_id' => $reason->id,
-            'rejection_reason_title' => 'رسید نامعتبر',
-            'rejection_notes' => 'توضیح',
+            'rejection_reason_title' => '???? ???????',
+            'rejection_notes' => '?????',
+            'rejected_by' => $admin->id,
         ]);
+
+        $this->assertNotNull($payment->fresh()->rejected_at);
+    }
+
+    public function test_rejected_payment_is_dead_and_sales_must_add_a_new_one(): void
+    {
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin, 'admin-api');
+
+        $invoice = $this->makeInvoice();
+        $invoice->update(['customer_approved' => true]);
+
+        $rejected = $invoice->payments()->create([
+            'role' => 'settlement',
+            'method' => 'check',
+            'amount' => 600,
+            'status' => 'pending',
+        ]);
+        $reason = RejectionReason::create(['context' => 'payment', 'title' => 'Rejected receipt', 'is_active' => true]);
+
+        $this->postJson("/admin/finance/pre-invoices/{$invoice->id}/payments/{$rejected->id}/reject", [
+            'rejection_reason_id' => $reason->id,
+            'rejection_notes' => 'Invalid receipt',
+        ])->assertOk();
+
+        // The rejected payment is dead: the sales list and the payment stage
+        // both ask for a new payment.
+        $this->getJson('/admin/pre-invoices')
+            ->assertOk()
+            ->assertJsonPath('data.0.stage', 'payment_rejected')
+            ->assertJsonPath('meta.stages.payment_rejected', 1);
+
+        $this->getJson("/admin/pre-invoices/{$invoice->id}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.stages.2.key', 'payment')
+            ->assertJsonPath('data.invoice.stages.2.state', 'payment_rejected')
+            ->assertJsonPath('data.invoice.stages.2.next_action', 'add_payment')
+            ->assertJsonPath('data.invoice.tracking.has_rejected_payment', true)
+            ->assertJsonPath('data.invoice.tracking.has_registered_payment', false);
+
+        $mediaId = $this->postJson('/admin/media/upload', [
+            'file' => UploadedFile::fake()->create('new-receipt.pdf', 100, 'application/pdf'),
+        ])->assertCreated()->json('media.id');
+
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/payments", [
+            'amount' => 700,
+            'method' => 'cash',
+            'receipt_media_id' => $mediaId,
+        ])->assertOk();
+
+        $newPayment = $invoice->payments()->where('status', 'pending')->firstOrFail();
+
+        // The new payment is active; the old rejected row remains for audit.
+        $this->getJson("/admin/pre-invoices/{$invoice->id}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.stages.2.state', 'awaiting_finance_approval')
+            ->assertJsonPath('data.invoice.tracking.has_rejected_payment', true)
+            ->assertJsonPath('data.invoice.tracking.has_registered_payment', true);
+
+        $this->assertSame(2, $invoice->payments()->count());
+        $this->assertDatabaseHas('invoice_payments', [
+            'id' => $rejected->id,
+            'status' => 'rejected',
+        ]);
+
+        $this->postJson("/admin/finance/pre-invoices/{$invoice->id}/payments/{$newPayment->id}/approve")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.status', 'finance_approved');
     }
 
     public function test_reject_requires_a_payment_context_reason(): void

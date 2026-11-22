@@ -819,7 +819,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/payment-orders/{paymentOrder}/approve', [SupplyOrderController::class, 'approvePaymentOrder'])
             ->middleware('dept.permission:production.supply-orders.manage');
-        Route::post('{supplyOrder}/invoice/approve', [SupplyOrderController::class, 'approveInvoice'])
+        Route::post('{supplyOrder}/payment-orders/{paymentOrder}/reject', [SupplyOrderController::class, 'rejectPaymentOrder'])
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/delivery-date', [SupplyOrderController::class, 'setDeliveryDate'])
             ->middleware('dept.permission:production.supply-orders.manage');
@@ -830,6 +830,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{supplyOrder}/decide-issue', [SupplyOrderController::class, 'decideIssue'])
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/operation-decision', [OperationDecisionController::class, 'storeForSupplyOrder'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::get('{supplyOrder}/operation-shifts', [OperationDecisionController::class, 'shiftsForSupplyOrder'])
+            ->middleware('dept.permission:production.supply-orders.view');
+        Route::post('{supplyOrder}/delayed-receipt', [SupplyOrderController::class, 'updateDelayedReceipt'])
             ->middleware('dept.permission:production.supply-orders.manage');
         // Supplier two-step approval: design review, then the supply line.
         Route::post('{supplyOrder}/components/{component}/design-approve', [SupplyOrderController::class, 'approveDesign'])
@@ -868,6 +872,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:production.batches.manage');
         Route::post('{productionBatch}/operation-decision', [OperationDecisionController::class, 'storeForProductionBatch'])
             ->middleware('dept.permission:production.batches.manage');
+        Route::get('{productionBatch}/operation-shifts', [OperationDecisionController::class, 'shiftsForProductionBatch'])
+            ->middleware('dept.permission:production.batches.view');
         Route::post('{productionBatch}/qc-scan', [ProductionBatchController::class, 'scanQc'])
             ->middleware('dept.permission:production.batches.manage');
         // TEMP: mark all units as QC-passed for testing. Remove before production.

@@ -64,6 +64,7 @@ class FinancePreInvoiceController extends Controller
             $payment,
             (int) $request->validated()['rejection_reason_id'],
             $request->validated()['rejection_notes'] ?? null,
+            auth('admin-api')->id(),
         );
 
         return ApiResponse::success(['invoice' => new FinancePreInvoiceResource($this->loadInvoice($invoice))]);

@@ -175,6 +175,8 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
             'pending_amount' => (float) (clone $base)->where('status', SupplyOrderPaymentOrderStatus::Pending->value)->sum('amount'),
             'paid' => (clone $base)->where('status', SupplyOrderPaymentOrderStatus::Paid->value)->count(),
             'paid_amount' => (float) (clone $base)->where('status', SupplyOrderPaymentOrderStatus::Paid->value)->sum('amount'),
+            'rejected' => (clone $base)->where('status', SupplyOrderPaymentOrderStatus::Rejected->value)->count(),
+            'rejected_amount' => (float) (clone $base)->where('status', SupplyOrderPaymentOrderStatus::Rejected->value)->sum('amount'),
             'cancelled' => (clone $base)->where('status', SupplyOrderPaymentOrderStatus::Cancelled->value)->count(),
             'cancelled_amount' => (float) (clone $base)->where('status', SupplyOrderPaymentOrderStatus::Cancelled->value)->sum('amount'),
             'total' => (clone $base)->count(),

@@ -2,8 +2,11 @@
 
 namespace App\Http\Requests\Production;
 
+use App\Models\SupplyOrder;
+use App\Support\SupplyOrderAmountGuard;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdateSupplyOrderRequest extends FormRequest
 {
@@ -15,7 +18,7 @@ class UpdateSupplyOrderRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // Settlement & credit (تسویه و اعتبار)
+            // Settlement & credit (تسویه و اعتبار).
             'settlement_method' => ['nullable', Rule::in(['cash', 'credit'])],
             'invoice_type' => ['nullable', Rule::in(['official', 'unofficial'])],
             'net_total' => ['nullable', 'numeric', 'min:0'],
@@ -34,6 +37,33 @@ class UpdateSupplyOrderRequest extends FormRequest
 
             // Purchase invoice
             'invoice_media_id' => ['nullable', 'integer', 'exists:media,id'],
+        ];
+    }
+
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                $order = $this->route('supplyOrder');
+
+                if (! $order instanceof SupplyOrder) {
+                    return;
+                }
+
+                $document = $this->has('document_amount')
+                    ? ($this->input('document_amount') !== null ? (float) $this->input('document_amount') : null)
+                    : ($order->documentAmount() !== null ? (float) $order->documentAmount() : null);
+
+                $requested = $this->has('requested_amount')
+                    ? ($this->input('requested_amount') !== null ? (float) $this->input('requested_amount') : null)
+                    : ($order->requestedAmount() !== null ? (float) $order->requestedAmount() : null);
+
+                SupplyOrderAmountGuard::validateRequestedWithinDocument(
+                    $validator,
+                    $document,
+                    $requested,
+                );
+            },
         ];
     }
 }

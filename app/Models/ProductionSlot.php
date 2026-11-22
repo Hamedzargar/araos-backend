@@ -58,18 +58,47 @@ class ProductionSlot extends Model
     }
 
     /**
-     * Capacity the operation team may use for delayed batches: all remaining
-     * auto capacity plus 30% of the critical reserve. The rest of the critical
-     * reserve stays free for contract/urgent work.
+     * Capacity consumed by auto (sale) batches.
+     */
+    public function autoConsumedCapacity(): int
+    {
+        return (int) $this->batches()
+            ->where('source', ProductionBatchSource::Auto->value)
+            ->sum('capacity_minutes');
+    }
+
+    /**
+     * Capacity consumed by manual (delayed) batches.
+     */
+    public function manualConsumedCapacity(): int
+    {
+        return (int) $this->batches()
+            ->where('source', ProductionBatchSource::Manual->value)
+            ->sum('capacity_minutes');
+    }
+
+    /**
+     * Auto capacity still free before the critical reserve.
+     */
+    public function autoRemainingCapacity(): int
+    {
+        return max(0, $this->autoCeiling() - $this->autoConsumedCapacity());
+    }
+
+    /**
+     * Capacity the operation team may use for delayed batches: the remaining
+     * auto capacity plus the whole critical reserve. The critical reserve is
+     * already the configured 30% safety portion of the slot, so the operation
+     * team may use all of it when the auto (sale) portion is full.
+     *
+     * Manual (delayed) batches already placed on the slot consume from this
+     * pool, so repeated decisions cannot overfill the same shift.
      */
     public function operationAvailableCapacity(): int
     {
-        $autoConsumed = (int) $this->batches()
-            ->where('source', ProductionBatchSource::Auto->value)
-            ->sum('capacity_minutes');
-
-        $remainingAuto = max(0, $this->autoCeiling() - $autoConsumed);
-
-        return $remainingAuto + (int) floor($this->critical_capacity * 0.30);
+        return max(
+            0,
+            $this->total_capacity - $this->autoConsumedCapacity() - $this->manualConsumedCapacity(),
+        );
     }
 }

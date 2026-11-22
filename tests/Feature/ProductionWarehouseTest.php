@@ -12,6 +12,7 @@ use App\Enums\ProductionBatchSource;
 use App\Enums\ProductionBatchStatus;
 use App\Enums\ProductionScrapRequestStatus;
 use App\Enums\StockReservationStatus;
+use App\Enums\SupplyOrderRequestStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Models\Admin;
 use App\Models\Bundle;
@@ -1469,6 +1470,61 @@ class ProductionWarehouseTest extends TestCase
         ]);
     }
 
+    public function test_same_supplier_complementary_order_is_free_and_skips_finance(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('FreeComplementary', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        SupplierQuote::where('product_id', $product->id)
+            ->where('supplier_id', $supplier->id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'settlement_method' => 'credit',
+            'document_amount' => 2500000,
+            'requested_amount' => 2500000,
+        ]);
+        $this->attachComponent($order, $product, 25);
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 15,
+            'accepted_quantity' => 15,
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/operation-decision", [
+            'supply_decision' => 'same',
+        ])->assertOk();
+
+        $complementary = SupplyOrder::query()
+            ->where('parent_supply_order_id', $order->id)
+            ->firstOrFail();
+
+        $this->assertSame('complementary', $complementary->label());
+        $this->assertTrue($complementary->isFree());
+        $this->assertSame(0.0, (float) $complementary->document_amount);
+        $this->assertSame(0.0, (float) $complementary->requested_amount);
+        $this->assertFalse((bool) $complementary->requires_finance_approval);
+
+        $this->getJson("/admin/supply-orders/{$complementary->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.label', 'complementary')
+            ->assertJsonPath('data.supply_order.stages.4.state', 'done')
+            ->assertJsonPath('data.supply_order.stages.3.state', 'done');
+    }
+
     public function test_operation_decision_rejects_slot_before_material_ready_date(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
@@ -1671,6 +1727,371 @@ class ProductionWarehouseTest extends TestCase
 
         $this->assertSame(4800, $slot->manualCeiling());
         $this->assertSame(3360, $slot->autoCeiling());
+    }
+
+    public function test_operation_can_use_the_full_critical_reserve(): void
+    {
+        $bundle = $this->makeBundle();
+        $invoice = $this->makeInvoice($bundle, 25);
+        $item = $invoice->items()->firstOrFail();
+
+        $first = ProductionSlot::create([
+            'date' => now()->toDateString(),
+            'shift' => 1,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 480,
+            'critical_capacity' => 144,
+            'consumed_capacity' => 336,
+        ]);
+
+        ProductionBatch::create([
+            'production_slot_id' => $first->id,
+            'invoice_item_id' => $item->id,
+            'quantity' => 21,
+            'capacity_minutes' => 336,
+            'source' => ProductionBatchSource::Auto->value,
+            'status' => ProductionBatchStatus::WaitingForWarehouseReceipt->value,
+        ]);
+
+        $this->assertSame(144, $first->operationAvailableCapacity());
+
+        $second = ProductionSlot::create([
+            'date' => now()->toDateString(),
+            'shift' => 2,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 480,
+            'critical_capacity' => 144,
+            'consumed_capacity' => 64,
+        ]);
+
+        ProductionBatch::create([
+            'production_slot_id' => $second->id,
+            'invoice_item_id' => $item->id,
+            'quantity' => 4,
+            'capacity_minutes' => 64,
+            'source' => ProductionBatchSource::Auto->value,
+            'status' => ProductionBatchStatus::WaitingForWarehouseReceipt->value,
+        ]);
+
+        $this->assertSame(416, $second->operationAvailableCapacity());
+    }
+
+    public function test_operation_shifts_include_the_second_shift_and_safety_reserve_on_the_same_date(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('ShiftList', 1.0);
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Shift List Bundle',
+            'bundle_type' => 'odm',
+            'minimum_order_quantity' => 1,
+            'bom' => [
+                ['product_id' => $product->id, 'quantity' => 1],
+            ],
+        ]);
+        $bundle->update(['assemble_time' => 16]);
+
+        $invoice = $this->makeInvoice($bundle, 25);
+        $item = $invoice->items()->firstOrFail();
+        $component = $item->components()->firstOrFail();
+        $supplier = $component->product->primarySupplier()->firstOrFail();
+
+        SupplierQuote::where('product_id', $component->product_id)
+            ->where('supplier_id', $supplier->id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => Warehouse::first()->id,
+            'invoice_id' => $invoice->id,
+            'invoice_item_component_id' => $component->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+        $component->update(['supply_order_id' => $order->id]);
+
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 20,
+            'accepted_quantity' => 20,
+        ])->assertOk();
+
+        $date = now()->addDays(6)->toDateString();
+        $first = ProductionSlot::create([
+            'date' => $date,
+            'shift' => 1,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 480,
+            'critical_capacity' => 144,
+            'consumed_capacity' => 336,
+        ]);
+        $second = ProductionSlot::create([
+            'date' => $date,
+            'shift' => 2,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 480,
+            'critical_capacity' => 144,
+            'consumed_capacity' => 64,
+        ]);
+
+        foreach ([[$first, 21, 336], [$second, 4, 64]] as [$slot, $quantity, $minutes]) {
+            ProductionBatch::create([
+                'production_slot_id' => $slot->id,
+                'invoice_item_id' => $item->id,
+                'quantity' => $quantity,
+                'capacity_minutes' => $minutes,
+                'source' => ProductionBatchSource::Auto->value,
+                'status' => ProductionBatchStatus::WaitingForWarehouseReceipt->value,
+            ]);
+        }
+
+        $response = $this->getJson("/admin/supply-orders/{$order->id}/operation-shifts?supply_decision=same")
+            ->assertOk();
+
+        $row = collect($response->json('data.dates'))
+            ->firstWhere('date', JalaliDate::toJalaliDate(now()->addDays(6)));
+
+        $this->assertNotNull($row);
+        $this->assertCount(2, $row['shifts']);
+        $this->assertSame(144, $row['shifts'][0]['available_capacity']);
+        $this->assertSame(416, $row['shifts'][1]['available_capacity']);
+    }
+
+    public function test_operation_shifts_release_outstanding_shortfall_and_expose_operation_capacity(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('LegacyRelease', 1.0);
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Legacy Release Bundle',
+            'bundle_type' => 'odm',
+            'minimum_order_quantity' => 1,
+            'bom' => [
+                ['product_id' => $product->id, 'quantity' => 1],
+            ],
+        ]);
+        $bundle->update(['assemble_time' => 16]);
+
+        $invoice = $this->makeInvoice($bundle, 25);
+        $item = $invoice->items()->firstOrFail();
+        $component = $item->components()->firstOrFail();
+        $supplier = $component->product->primarySupplier()->firstOrFail();
+
+        SupplierQuote::where('product_id', $component->product_id)
+            ->where('supplier_id', $supplier->id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => Warehouse::first()->id,
+            'invoice_id' => $invoice->id,
+            'invoice_item_component_id' => $component->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'warehouse_status' => 'accepted_with_issues',
+            'accepted_quantity' => 20,
+            'missing_quantity' => 5,
+            'damaged_quantity' => 0,
+        ]);
+        $component->update([
+            'supply_order_id' => $order->id,
+            'ordered_quantity' => 25,
+            'delivered_quantity' => 20,
+        ]);
+        $this->completeBuying($order);
+
+        $date = now()->addDays(6)->toDateString();
+        $first = ProductionSlot::create([
+            'date' => $date,
+            'shift' => 1,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 480,
+            'critical_capacity' => 144,
+            'consumed_capacity' => 336,
+        ]);
+        $second = ProductionSlot::create([
+            'date' => $date,
+            'shift' => 2,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 480,
+            'critical_capacity' => 144,
+            'consumed_capacity' => 64,
+        ]);
+
+        foreach ([[$first, 21, 336], [$second, 4, 64]] as [$slot, $quantity, $minutes]) {
+            ProductionBatch::create([
+                'production_slot_id' => $slot->id,
+                'invoice_item_id' => $item->id,
+                'quantity' => $quantity,
+                'capacity_minutes' => $minutes,
+                'source' => ProductionBatchSource::Auto->value,
+                'status' => ProductionBatchStatus::WaitingForWarehouseReceipt->value,
+            ]);
+        }
+
+        $response = $this->getJson("/admin/supply-orders/{$order->id}/operation-shifts?supply_decision=same")
+            ->assertOk();
+
+        $row = collect($response->json('data.dates'))
+            ->firstWhere('date', JalaliDate::toJalaliDate(now()->addDays(6)));
+
+        $this->assertNotNull($row);
+        $this->assertCount(2, $row['shifts']);
+        $this->assertSame(320, $row['shifts'][0]['auto_consumed_capacity']);
+        $this->assertSame(160, $row['shifts'][0]['operation_available_capacity']);
+        $this->assertSame(0, $row['shifts'][1]['auto_consumed_capacity']);
+        $this->assertSame(480, $row['shifts'][1]['operation_available_capacity']);
+    }
+
+    public function test_operation_decision_can_use_a_released_original_slot_before_material_ready(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('OriginalSlot', 1.0);
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Original Slot Bundle',
+            'bundle_type' => 'odm',
+            'minimum_order_quantity' => 1,
+            'bom' => [
+                ['product_id' => $product->id, 'quantity' => 1],
+            ],
+        ]);
+        $bundle->update(['assemble_time' => 16]);
+        $this->makeProductionSlots(days: 10, headcount: 1);
+
+        $invoice = $this->makeInvoice($bundle, 25);
+        (new ScheduleProductionAction)->execute($invoice);
+
+        $invoice->load('items.components.supplyOrder');
+        $component = $invoice->items->first()->components->first();
+        $order = $component->supplyOrder;
+
+        SupplierQuote::where('product_id', $component->product_id)
+            ->where('supplier_id', $order->supplier_id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $originalSecondSlot = ProductionSlot::where('date', now()->toDateString())
+            ->where('shift', 2)
+            ->firstOrFail();
+
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 20,
+            'accepted_quantity' => 20,
+        ])->assertOk();
+
+        // The original date is before material ready + buffer, but its released
+        // slots are still returned for the operation team.
+        $response = $this->getJson("/admin/supply-orders/{$order->id}/operation-shifts?supply_decision=same")
+            ->assertOk();
+
+        $row = collect($response->json('data.dates'))
+            ->firstWhere('date', JalaliDate::toJalaliDate(now()));
+
+        $this->assertNotNull($row);
+        $this->assertTrue(collect($row['shifts'])->contains('is_original_slot', true));
+
+        $this->postJson("/admin/supply-orders/{$order->id}/operation-decision", [
+            'supply_decision' => 'same',
+            'production_slot_id' => $originalSecondSlot->id,
+        ])->assertOk();
+
+        $delayed = $invoice->productionBatches()->where('is_delayed', true)->firstOrFail();
+        $this->assertSame(5, (int) $delayed->quantity);
+        $this->assertSame($originalSecondSlot->id, (int) $delayed->production_slot_id);
+    }
+
+    public function test_warehouse_shortfall_releases_production_capacity_lifo(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('Shortfall', 1.0);
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Shortfall Bundle',
+            'bundle_type' => 'odm',
+            'minimum_order_quantity' => 1,
+            'bom' => [
+                ['product_id' => $product->id, 'quantity' => 1],
+            ],
+        ]);
+        $bundle->update(['assemble_time' => 16]);
+        $this->makeProductionSlots(days: 10, headcount: 1);
+
+        $invoice = $this->makeInvoice($bundle, 25);
+        (new ScheduleProductionAction)->execute($invoice);
+
+        $invoice->load('items.components.supplyOrder');
+        $component = $invoice->items->first()->components->first();
+        $order = $component->supplyOrder;
+
+        SupplierQuote::where('product_id', $component->product_id)
+            ->where('supplier_id', $order->supplier_id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $batches = $invoice->productionBatches()
+            ->where('source', ProductionBatchSource::Auto->value)
+            ->orderBy('id')
+            ->get();
+        $this->assertCount(2, $batches);
+        $this->assertSame(21, (int) $batches[0]->quantity);
+        $this->assertSame(4, (int) $batches[1]->quantity);
+
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+
+        // 20/25 received: 5 missing -> release 5 units LIFO (4 + 1).
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 20,
+            'accepted_quantity' => 20,
+        ])->assertOk();
+
+        $batches = $invoice->productionBatches()
+            ->where('source', ProductionBatchSource::Auto->value)
+            ->orderBy('id')
+            ->get();
+
+        $this->assertSame(20, (int) $batches[0]->quantity);
+        $this->assertSame(0, (int) $batches[1]->quantity);
+        $this->assertSame(ProductionBatchStatus::Stopped, $batches[1]->status);
+        $this->assertSame(320, (int) $batches[0]->slot->consumed_capacity);
+        $this->assertSame(0, (int) $batches[1]->slot->consumed_capacity);
+
+        // The decision only reserves the released units on the chosen shift.
+        $slot = ProductionSlot::where('date', '>=', now()->addDays(6)->toDateString())->firstOrFail();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/operation-decision", [
+            'supply_decision' => 'same',
+            'production_slot_id' => $slot->id,
+        ])->assertOk();
+
+        $delayed = $invoice->productionBatches()->where('is_delayed', true)->firstOrFail();
+        $this->assertSame(5, (int) $delayed->quantity);
+        $this->assertSame($slot->id, (int) $delayed->production_slot_id);
+        $this->assertSame(80, (int) $delayed->capacity_minutes);
     }
 
     public function test_warehouse_approves_batch_items_and_creates_scrap_request(): void
@@ -2767,8 +3188,15 @@ class ProductionWarehouseTest extends TestCase
 
         $this->getJson('/admin/supply-orders')
             ->assertOk()
-            ->assertJsonPath('data.0.overall_status', 'buying')
-            ->assertJsonPath('data.0.overall_status_label', 'در حال خرید');
+            ->assertJsonPath('data.0.overall_status', 'awaiting_finance_requirement')
+            ->assertJsonPath('data.0.overall_status_label', 'در انتظار تعیین نیاز مالی');
+
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.overall_status', 'awaiting_finance_requirement')
+            ->assertJsonPath('data.supply_order.current_stage', 'buying')
+            ->assertJsonPath('data.supply_order.current_stage_state', 'awaiting_finance_requirement')
+            ->assertJsonPath('data.supply_order.stages.0.state', 'awaiting_finance_requirement');
 
         $this->patchJson("/admin/supply-orders/{$order->id}/payment-requirement", [
             'requires_finance_approval' => true,
@@ -2776,8 +3204,13 @@ class ProductionWarehouseTest extends TestCase
 
         $this->getJson('/admin/supply-orders')
             ->assertOk()
-            ->assertJsonPath('data.0.overall_status', 'awaiting_finance')
-            ->assertJsonPath('data.0.overall_status_label', 'در انتظار تایید مالی');
+            ->assertJsonPath('data.0.overall_status', 'awaiting_payment_request')
+            ->assertJsonPath('data.0.overall_status_label', 'در انتظار درخواست پرداخت');
+
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.overall_status', 'awaiting_payment_request')
+            ->assertJsonPath('data.supply_order.stages.0.state', 'awaiting_payment_request');
 
         $this->patchJson("/admin/supply-orders/{$order->id}/payment-requirement", [
             'requires_finance_approval' => false,
@@ -2787,6 +3220,12 @@ class ProductionWarehouseTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.overall_status', 'awaiting_delivery_date')
             ->assertJsonPath('data.0.overall_status_label', 'در انتظار اعلام تاریخ تحویل');
+
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.overall_status', 'awaiting_delivery_date')
+            ->assertJsonPath('data.supply_order.current_stage', 'warehouse_delivery')
+            ->assertJsonPath('data.supply_order.stages.1.state', 'awaiting_delivery_date');
     }
 
     public function test_supply_order_without_finance_gate_is_auto_approved_with_payment_request(): void
@@ -3191,6 +3630,93 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.supply_order.stages.3.state', 'done');
     }
 
+    public function test_supplier_rejection_kills_paid_payment_order_and_requires_new_one(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $order = $this->makeFinanceSupplyOrder();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/accept")->assertOk();
+
+        $this->patchJson("/admin/supply-orders/{$order->id}/payment-requirement", [
+            'requires_finance_approval' => true,
+        ])->assertOk();
+
+        $paymentRequest = $this->postJson("/admin/supply-orders/{$order->id}/payment-requests", [
+            'receipt_media_id' => $this->uploadReceipt(),
+            'document_amount' => 1200,
+            'requested_amount' => 1000,
+        ])->assertOk()->json('data.payment_request');
+
+        $firstOrder = $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/payment-orders", [
+            'orders' => [
+                ['amount' => 1000, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash', 'mismatch_type' => 'WE'],
+            ],
+        ])->assertOk()->json('data.payment_orders.0');
+
+        $this->postJson("/admin/finance/supply-order-payment-orders/{$firstOrder['id']}/pay", [
+            'method' => 'bank_transfer',
+            'payment_date' => JalaliDate::toJalaliDate(now()),
+        ])->assertOk();
+
+        $reason = RejectionReason::create(['context' => 'payment', 'title' => 'Rejected payment', 'is_active' => true]);
+
+        $this->postJson("/admin/supply-orders/{$order->id}/payment-orders/{$firstOrder['id']}/reject", [
+            'rejection_reason_id' => $reason->id,
+            'rejection_notes' => 'Supplier rejected the transfer',
+        ])->assertOk()
+            ->assertJsonPath('data.supply_order.payment_orders.0.status', 'rejected')
+            ->assertJsonPath('data.supply_order.payment_orders.0.rejection_reason_id', $reason->id)
+            ->assertJsonPath('data.supply_order.payment_orders.0.rejection_reason_title', $reason->title)
+            ->assertJsonPath('data.supply_order.payment_orders.0.is_rejected', true);
+
+        $this->assertDatabaseHas('supply_order_payment_orders', [
+            'id' => $firstOrder['id'],
+            'status' => 'rejected',
+            'rejection_reason_id' => $reason->id,
+        ]);
+
+        // The rejected order is dead: buying asks finance for a new payment
+        // order and final settlement no longer counts the rejected row.
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.stages.0.state', 'awaiting_finance_approval')
+            ->assertJsonPath('data.supply_order.stages.0.next_action', 'create_payment_order')
+            ->assertJsonPath('data.supply_order.stages.4.state', 'awaiting_payment_order')
+            ->assertJsonPath('data.supply_order.stages.4.can_act', false);
+
+        // Finance can create a replacement order on the same request; the cap
+        // no longer includes the rejected amount.
+        $replacement = $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/payment-orders", [
+            'orders' => [
+                ['amount' => 1000, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash', 'mismatch_type' => 'WE'],
+            ],
+        ])->assertOk()->json('data.payment_orders.0');
+
+        $this->postJson("/admin/finance/supply-order-payment-orders/{$replacement['id']}/pay", [
+            'method' => 'bank_transfer',
+            'payment_date' => JalaliDate::toJalaliDate(now()),
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/payment-orders/{$replacement['id']}/approve")
+            ->assertOk();
+
+        $this->assertDatabaseHas('supply_order_stages', [
+            'supply_order_id' => $order->id,
+            'key' => 'buying',
+            'status' => 'done',
+        ]);
+        $this->assertDatabaseHas('supply_order_stages', [
+            'supply_order_id' => $order->id,
+            'key' => 'final_settlement',
+            'status' => 'done',
+        ]);
+        $this->assertDatabaseHas('supply_order_payment_orders', [
+            'id' => $firstOrder['id'],
+            'status' => 'rejected',
+        ]);
+    }
+
     public function test_final_settlement_is_derived_when_all_payment_orders_paid_and_approved(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
@@ -3250,6 +3776,55 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.supply_order.overall_status', 'completed');
     }
 
+    public function test_final_settlement_uses_supplier_approved_total_not_all_active_orders(): void
+    {
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin, 'admin-api');
+
+        $order = $this->makeFinanceSupplyOrder();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/accept")->assertOk();
+        $this->patchJson("/admin/supply-orders/{$order->id}/payment-requirement", [
+            'requires_finance_approval' => true,
+        ])->assertOk();
+
+        $paymentRequest = $this->postJson("/admin/supply-orders/{$order->id}/payment-requests", [
+            'receipt_media_id' => $this->uploadReceipt(),
+            'document_amount' => 1200,
+            'requested_amount' => 1000,
+        ])->assertOk()->json('data.payment_request');
+
+        $request = SupplyOrderRequest::findOrFail($paymentRequest['id']);
+
+        // Approved total already reaches the requested amount; an extra pending
+        // order must not block final settlement.
+        $request->paymentOrders()->create([
+            'supply_order_id' => $order->id,
+            'amount' => 1000,
+            'status' => 'paid',
+            'paid_at' => now(),
+            'supplier_approved_at' => now(),
+            'supplier_approved_by' => $admin->id,
+        ]);
+        $request->paymentOrders()->create([
+            'supply_order_id' => $order->id,
+            'amount' => 100,
+            'status' => 'pending',
+        ]);
+
+        $order->syncFinalSettlementStage();
+
+        $this->assertDatabaseHas('supply_order_stages', [
+            'supply_order_id' => $order->id,
+            'key' => 'final_settlement',
+            'status' => 'done',
+        ]);
+
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.stages.4.state', 'done');
+    }
+
     public function test_final_settlement_waits_for_more_payment_orders_when_amount_is_short(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
@@ -3292,7 +3867,8 @@ class ProductionWarehouseTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.supply_order.stages.4.key', 'final_settlement')
             ->assertJsonPath('data.supply_order.stages.4.state', 'awaiting_payment_order')
-            ->assertJsonPath('data.supply_order.stages.4.next_action', 'add_payment_order');
+            ->assertJsonPath('data.supply_order.stages.4.next_action', null)
+            ->assertJsonPath('data.supply_order.stages.4.can_act', false);
     }
 
     public function test_final_settlement_cannot_be_completed_manually(): void
@@ -3317,5 +3893,499 @@ class ProductionWarehouseTest extends TestCase
 
         $this->postJson("/admin/supply-orders/{$order->id}/stages/final_settlement", ['status' => 'done'])
             ->assertStatus(422);
+    }
+
+    public function test_operation_shifts_groups_by_date_for_the_modal(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 10);
+        $item = $invoice->items()->first();
+        $component = $item->components()->first();
+        $component->update(['ordered_quantity' => 25]);
+        $supplier = $component->product->primarySupplier()->first();
+
+        SupplierQuote::where('product_id', $component->product_id)
+            ->where('supplier_id', $supplier->id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => Warehouse::first()->id,
+            'invoice_id' => $invoice->id,
+            'invoice_item_component_id' => $component->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+        $component->update(['supply_order_id' => $order->id]);
+
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 15,
+            'accepted_quantity' => 15,
+        ])->assertOk();
+
+        $response = $this->getJson("/admin/supply-orders/{$order->id}/operation-shifts?supply_decision=same")
+            ->assertOk()
+            ->assertJsonStructure([
+                'data' => [
+                    'material_ready_date',
+                    'earliest_shift_date',
+                    'total_minutes',
+                    'dates' => [['date', 'shifts']],
+                    'shifts',
+                ],
+            ]);
+
+        $dates = $response->json('data.dates');
+        $this->assertNotEmpty($dates);
+        $this->assertSame($dates[0]['date'], $dates[0]['shifts'][0]['date']);
+        $this->assertSame(
+            count($response->json('data.shifts')),
+            collect($dates)->sum(fn ($row) => count($row['shifts'])),
+        );
+
+        // Dates are Jalali on the wire (Y/m/d), not Gregorian.
+        $this->assertMatchesRegularExpression('/^1[34]\d{2}\/\d{2}\/\d{2}$/', $dates[0]['date']);
+        $this->assertMatchesRegularExpression('/^1[34]\d{2}\/\d{2}\/\d{2}$/', $response->json('data.material_ready_date'));
+        $this->assertMatchesRegularExpression('/^1[34]\d{2}\/\d{2}\/\d{2}$/', $response->json('data.earliest_shift_date'));
+    }
+
+    public function test_operation_decision_resplits_order_production_when_second_product_is_delayed(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 25);
+
+        (new ScheduleProductionAction)->execute($invoice);
+
+        $invoice->load('items.components.supplyOrder', 'productionBatches');
+
+        $item = $invoice->items->first();
+        $componentA = $item->components->firstWhere('product_id', $bundle->bomItems->first()->product_id);
+        $componentB = $item->components->firstWhere('product_id', $bundle->bomItems->last()->product_id);
+
+        $orderA = $componentA->supplyOrder;
+        $orderB = $componentB->supplyOrder;
+
+        // Make both suppliers systematic so the operation decision accepts them.
+        SupplierQuote::where('product_id', $componentA->product_id)
+            ->where('supplier_id', $orderA->supplier_id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+        SupplierQuote::where('product_id', $componentB->product_id)
+            ->where('supplier_id', $orderB->supplier_id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $originalTotal = (int) $invoice->productionBatches()->where('source', 'auto')->sum('production_batches.quantity');
+        $originalMinutes = (int) $invoice->productionBatches()->sum('production_batches.capacity_minutes');
+
+        // A arrives short: 40/50 (missing 10 -> 5 bundle units).
+        $this->completeBuying($orderA);
+        $this->postJson("/admin/supply-orders/{$orderA->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+        $this->postJson("/admin/supply-orders/{$orderA->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 40,
+            'accepted_quantity' => 40,
+        ])->assertOk();
+
+        $slotA = ProductionSlot::where('date', '>=', now()->addDays(6)->toDateString())->firstOrFail();
+
+        $this->postJson("/admin/supply-orders/{$orderA->id}/operation-decision", [
+            'supply_decision' => 'same',
+            'production_slot_id' => $slotA->id,
+        ])->assertOk();
+
+        $delayedAfterA = $invoice->productionBatches()->where('is_delayed', true)->get();
+        $this->assertCount(1, $delayedAfterA);
+        $this->assertSame(5, (int) $delayedAfterA->first()->quantity);
+        $this->assertSame($slotA->id, (int) $delayedAfterA->first()->production_slot_id);
+
+        $reducedTotal = (int) $invoice->productionBatches()->where('source', 'auto')->sum('production_batches.quantity');
+        $this->assertSame($originalTotal - 5, $reducedTotal);
+
+        // B arrives short: 20/25 (missing 5 -> 5 bundle units).
+        $this->completeBuying($orderB);
+        $this->postJson("/admin/supply-orders/{$orderB->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+        $this->postJson("/admin/supply-orders/{$orderB->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 20,
+            'accepted_quantity' => 20,
+        ])->assertOk();
+
+        $slotB = ProductionSlot::where('date', '>=', now()->addDays(6)->toDateString())
+            ->whereKeyNot($slotA->id)
+            ->firstOrFail();
+
+        $this->postJson("/admin/supply-orders/{$orderB->id}/operation-decision", [
+            'supply_decision' => 'same',
+            'production_slot_id' => $slotB->id,
+        ])->assertOk();
+
+        // The delayed batch is replaced, not added: still one delayed batch.
+        $delayedAfterB = $invoice->productionBatches()->where('is_delayed', true)->get();
+        $this->assertCount(1, $delayedAfterB);
+        $this->assertSame(5, (int) $delayedAfterB->first()->quantity);
+        $this->assertSame($slotB->id, (int) $delayedAfterB->first()->production_slot_id);
+
+        // The original batches are not reduced twice.
+        $reducedTotalAfterB = (int) $invoice->productionBatches()->where('source', 'auto')->sum('production_batches.quantity');
+        $this->assertSame($originalTotal - 5, $reducedTotalAfterB);
+
+        // Total production time is preserved: original + delayed = original total.
+        $totalMinutes = (int) $invoice->productionBatches()->sum('production_batches.capacity_minutes');
+        $this->assertSame($originalMinutes, $totalMinutes);
+    }
+
+    public function test_same_supplier_complementary_order_auto_approves_buying_stage(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('AutoBuying', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        SupplierQuote::where('product_id', $product->id)
+            ->where('supplier_id', $supplier->id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'settlement_method' => 'credit',
+            'document_amount' => 2500000,
+            'requested_amount' => 2500000,
+        ]);
+        $this->attachComponent($order, $product, 25);
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 15,
+            'accepted_quantity' => 15,
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/operation-decision", [
+            'supply_decision' => 'same',
+        ])->assertOk();
+
+        $complementary = SupplyOrder::query()
+            ->where('parent_supply_order_id', $order->id)
+            ->firstOrFail();
+
+        // The buying stage is auto-approved for free complementary orders.
+        $this->getJson("/admin/supply-orders/{$complementary->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.stages.0.key', 'buying')
+            ->assertJsonPath('data.supply_order.stages.0.status', 'done')
+            ->assertJsonPath('data.supply_order.stages.0.state', 'done');
+    }
+
+    public function test_warehouse_approval_with_issues_marks_stage_done_with_discrepancy_badge(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('Badge', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+        $this->attachComponent($order, $product, 25);
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 15,
+            'accepted_quantity' => 15,
+        ])->assertOk();
+
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.has_discrepancy', true)
+            ->assertJsonPath('data.supply_order.stages.2.key', 'warehouse_approval')
+            ->assertJsonPath('data.supply_order.stages.2.status', 'done')
+            ->assertJsonPath('data.supply_order.stages.2.state', 'done')
+            ->assertJsonPath('data.supply_order.stages.2.badge', 'مغایرت');
+    }
+
+    public function test_credit_order_without_uploaded_invoice_shows_awaiting_invoice_upload(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('CreditUpload', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'settlement_method' => 'credit',
+            'document_amount' => 1000,
+            'requested_amount' => 1000,
+        ]);
+        $this->attachComponent($order, $product, 25);
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted',
+            'delivered_quantity' => 25,
+            'accepted_quantity' => 25,
+        ])->assertOk();
+
+        // Nothing uploaded yet: the summary must ask for the upload, not for
+        // supplier approval. The supplier cannot approve a missing invoice.
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.overall_status', 'awaiting_invoice_upload')
+            ->assertJsonPath('data.supply_order.stages.3.key', 'invoice_upload')
+            ->assertJsonPath('data.supply_order.stages.3.state', 'awaiting_invoice_upload')
+            ->assertJsonPath('data.supply_order.stages.3.next_action', 'upload_invoice');
+
+        // After the upload the stage completes automatically and final
+        // settlement starts. There is no manual "complete invoice upload"
+        // action; supplier approval is per payment order in the payment table.
+        $mediaId = $this->uploadReceipt('invoice.pdf');
+        $this->putJson("/admin/supply-orders/{$order->id}", [
+            'invoice_media_id' => $mediaId,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('supply_order_stages', [
+            'supply_order_id' => $order->id,
+            'key' => 'invoice_upload',
+            'status' => 'done',
+        ]);
+
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.overall_status', 'awaiting_payment_order')
+            ->assertJsonPath('data.supply_order.current_stage', 'final_settlement')
+            ->assertJsonPath('data.supply_order.current_stage_state', 'awaiting_payment_order')
+            ->assertJsonPath('data.supply_order.stages.3.state', 'done')
+            ->assertJsonPath('data.supply_order.stages.3.next_action', null)
+            ->assertJsonPath('data.supply_order.stages.3.can_act', false)
+            ->assertJsonPath('data.supply_order.stages.4.key', 'final_settlement')
+            ->assertJsonPath('data.supply_order.stages.4.state', 'awaiting_payment_order')
+            ->assertJsonPath('data.supply_order.stages.4.next_action', null)
+            ->assertJsonPath('data.supply_order.stages.4.can_act', false);
+    }
+
+    public function test_credit_invoice_upload_updates_the_auto_created_payment_request(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('CreditUploadUpdate', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'settlement_method' => 'credit',
+            'final_amount' => 1000,
+        ]);
+        $this->attachComponent($order, $product, 25);
+        $this->completeBuying($order);
+
+        // The auto-created request starts as not_required with the system amount.
+        $request = $order->requests()->create([
+            'document_amount' => null,
+            'requested_amount' => null,
+            'system_amount' => 1000,
+            'approval_mode' => 'automatic',
+            'status' => SupplyOrderRequestStatus::NotRequired->value,
+            'approved_at' => now(),
+        ]);
+        $this->assertSame(SupplyOrderRequestStatus::NotRequired, $request->status);
+        $this->assertSame(1000.0, (float) $request->system_amount);
+
+        $mediaId = $this->uploadReceipt('invoice.pdf');
+        $this->putJson("/admin/supply-orders/{$order->id}", [
+            'invoice_media_id' => $mediaId,
+            'document_amount' => 1200,
+            'requested_amount' => 1100,
+        ])->assertOk();
+
+        $request->refresh();
+        $this->assertSame(SupplyOrderRequestStatus::Pending, $request->status);
+        $this->assertSame(1200.0, (float) $request->document_amount);
+        $this->assertSame(1100.0, (float) $request->requested_amount);
+        $this->assertSame($mediaId, $request->invoice_media_id);
+    }
+
+    public function test_requested_amount_cannot_exceed_document_amount_on_supply_order_update(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $order = $this->makeFinanceSupplyOrder();
+
+        $this->putJson("/admin/supply-orders/{$order->id}", [
+            'document_amount' => 1000,
+            'requested_amount' => 1200,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['requested_amount']);
+    }
+
+    public function test_requested_amount_cannot_exceed_document_amount_on_payment_request(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $order = $this->makeFinanceSupplyOrder();
+        $this->postJson("/admin/supply-orders/{$order->id}/accept")->assertOk();
+        $this->patchJson("/admin/supply-orders/{$order->id}/payment-requirement", [
+            'requires_finance_approval' => true,
+        ])->assertOk();
+
+        $mediaId = $this->uploadReceipt();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/payment-requests", [
+            'receipt_media_id' => $mediaId,
+            'document_amount' => 1000,
+            'requested_amount' => 1200,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['requested_amount']);
+    }
+
+    public function test_payment_orders_cannot_exceed_requested_amount(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $order = $this->makeFinanceSupplyOrder();
+        $this->postJson("/admin/supply-orders/{$order->id}/accept")->assertOk();
+        $this->patchJson("/admin/supply-orders/{$order->id}/payment-requirement", [
+            'requires_finance_approval' => true,
+        ])->assertOk();
+
+        $mediaId = $this->uploadReceipt();
+        $paymentRequest = $this->postJson("/admin/supply-orders/{$order->id}/payment-requests", [
+            'receipt_media_id' => $mediaId,
+            'document_amount' => 1200,
+            'requested_amount' => 1000,
+        ])->assertOk()->json('data.payment_request');
+
+        // First batch fills the cap.
+        $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/payment-orders", [
+            'orders' => [
+                ['amount' => 600, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash', 'mismatch_type' => 'WE'],
+                ['amount' => 400, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash', 'mismatch_type' => 'WE'],
+            ],
+        ])->assertOk();
+
+        // A second batch would exceed the requested amount.
+        $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/payment-orders", [
+            'orders' => [
+                ['amount' => 1, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash', 'mismatch_type' => 'WE'],
+            ],
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['orders']);
+    }
+
+    public function test_supply_order_resource_exposes_total_payable_and_unpaid_amounts(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $order = $this->makeFinanceSupplyOrder();
+        $this->postJson("/admin/supply-orders/{$order->id}/accept")->assertOk();
+        $this->patchJson("/admin/supply-orders/{$order->id}/payment-requirement", [
+            'requires_finance_approval' => true,
+        ])->assertOk();
+
+        $mediaId = $this->uploadReceipt();
+        $paymentRequest = $this->postJson("/admin/supply-orders/{$order->id}/payment-requests", [
+            'receipt_media_id' => $mediaId,
+            'document_amount' => 1200,
+            'requested_amount' => 1000,
+        ])->assertOk()->json('data.payment_request');
+
+        $orders = $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/payment-orders", [
+            'orders' => [
+                ['amount' => 400, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash', 'mismatch_type' => 'WE'],
+                ['amount' => 600, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash', 'mismatch_type' => 'WE'],
+            ],
+        ])->assertOk()->json('data.payment_orders');
+
+        $this->postJson("/admin/finance/supply-order-payment-orders/{$orders[0]['id']}/pay", [
+            'paid_at' => JalaliDate::toJalaliDate(now()),
+        ])->assertOk();
+
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.total_payable_amount', 600)
+            ->assertJsonPath('data.supply_order.paid_order_amount', 400)
+            ->assertJsonPath('data.supply_order.unpaid_amount', 600);
+    }
+
+    public function test_total_payable_is_requested_amount_minus_paid_orders_even_without_pending_orders(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $order = $this->makeFinanceSupplyOrder();
+        $this->postJson("/admin/supply-orders/{$order->id}/accept")->assertOk();
+        $this->patchJson("/admin/supply-orders/{$order->id}/payment-requirement", [
+            'requires_finance_approval' => true,
+        ])->assertOk();
+
+        $paymentRequest = $this->postJson("/admin/supply-orders/{$order->id}/payment-requests", [
+            'receipt_media_id' => $this->uploadReceipt(),
+            'document_amount' => 1200,
+            'requested_amount' => 1000,
+        ])->assertOk()->json('data.payment_request');
+
+        $orders = $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/payment-orders", [
+            'orders' => [
+                ['amount' => 400, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash', 'mismatch_type' => 'WE'],
+            ],
+        ])->assertOk()->json('data.payment_orders');
+
+        $this->postJson("/admin/finance/supply-order-payment-orders/{$orders[0]['id']}/pay", [
+            'paid_at' => JalaliDate::toJalaliDate(now()),
+        ])->assertOk();
+
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.total_payable_amount', 600)
+            ->assertJsonPath('data.supply_order.paid_order_amount', 400)
+            ->assertJsonPath('data.supply_order.unpaid_amount', 0);
     }
 }

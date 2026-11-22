@@ -7,6 +7,7 @@ use App\Actions\PreInvoice\SyncInvoiceStageAction;
 use App\Enums\SupplyOrderStatus;
 use App\Models\Invoice;
 use App\Models\SupplyOrder;
+use App\Support\SupplierCapacityLedger;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -37,10 +38,11 @@ class DeliverSupplyOrderAction
                     $component->update(['delivered_quantity' => $target]);
 
                     // The supplier supplied it → release the held capacity.
-                    DB::table('product_supplier')
-                        ->where('product_id', $component->product_id)
-                        ->where('supplier_id', $order->supplier_id)
-                        ->decrement('used_capacity', $quantity);
+                    (new SupplierCapacityLedger)->release(
+                        $component->product_id,
+                        $order->supplier_id,
+                        $quantity,
+                    );
                 }
             }
 

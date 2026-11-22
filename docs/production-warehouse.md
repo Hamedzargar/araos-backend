@@ -405,9 +405,13 @@ Response `{ "data": { "slot": { ... } } }`.
 | Field | Meaning |
 |---|---|
 | `total_capacity` | employee-minutes available in the shift |
-| `critical_capacity` | reserved 30% (display only) |
+| `critical_capacity` | reserved 30% safety portion |
 | `auto_ceiling` | 70% auto (system) batches may consume |
 | `manual_ceiling` | capacity manual (admin) batches may consume (`= total_capacity`) |
+| `auto_consumed_capacity` | Σ auto batch minutes (reserved/sale) |
+| `manual_consumed_capacity` | Σ manual (delayed) batch minutes |
+| `auto_remaining_capacity` | `auto_ceiling − auto_consumed_capacity` (remaining sale capacity) |
+| `operation_available_capacity` | `total_capacity − auto_consumed_capacity − manual_consumed_capacity` (selectable for operation decisions; alias `available_capacity`) |
 | `consumed_capacity` | Σ of the slot's batches' `capacity_minutes` |
 | `remaining_capacity` | `total_capacity − consumed_capacity` |
 | `batches_count` | number of batches in the slot |
@@ -1049,8 +1053,13 @@ list of orders whose supplier announced a delivery date and that are not yet app
   "invoice_id": 88,
   "status": "ordered",
   "status_label": "سفارش شده",
-  "overall_status": "awaiting_finance",
-  "overall_status_label": "در انتظار تایید مالی",
+  "overall_status": "awaiting_finance_requirement",
+  "overall_status_label": "در انتظار تعیین نیاز مالی",
+  "current_stage": "buying",
+  "current_stage_label": "خریداری کالا",
+  "current_stage_state": "awaiting_finance_requirement",
+  "current_stage_state_label": "در انتظار تعیین نیاز مالی",
+  "current_stage_badge": null,
   "ordered_at": "1405/07/28 13:05",
   "delivered_at": null,
   "component": {
@@ -1070,11 +1079,15 @@ list of orders whose supplier announced a delivery date and that are not yet app
 - A supply order is **per product**, so it carries a single `component`
   (see `InvoiceItemComponentResource`).
 - `status` is only the order lifecycle (`ordered` | `delivered` | `cancelled`).
-  Use **`overall_status` / `overall_status_label`** for the workflow badge:
-  `awaiting_finance`, `buying`, `finance_rejected`, `buying_rejected`,
-  `awaiting_delivery_date`, `awaiting_warehouse_delivery`, `delivery_rejected`,
-  `awaiting_warehouse_approval`, `warehouse_decision`, `warehouse_rejected`,
-  `awaiting_invoice_upload`, `awaiting_final_settlement`, `completed`, `cancelled`.
+  Use **`overall_status` / `overall_status_label`** for the workflow badge. It is
+  **exactly the current stage's `state` / `state_label`**, so the list and the
+  detail cannot drift. `current_stage` / `current_stage_label` give the stage
+  key/label, and `current_stage_state` / `current_stage_state_label` repeat the
+  same values explicitly. The possible values are the per-stage states in
+  `flows/21-supply-orders.md` (for example `awaiting_finance_requirement`,
+  `awaiting_payment_request`, `awaiting_delivery_date`,
+  `awaiting_warehouse_receipt`, `awaiting_invoice_upload`,
+  `awaiting_payment_order`, `completed`).
 
 ### 16.4b Cartable metrics & specs grid
 
@@ -1173,11 +1186,14 @@ The mockup header «۴ از ۷» is stale — use `stages_progress.total` (5).
 
 `warehouse_delivery` is started by `delivery-date` (§16.3) and completed by
 `warehouse-approve` (§16.11); `warehouse_approval` is advanced by
-`warehouse-approve`. `invoice_upload` advances with the generic stages endpoint
-(cash auto-passes). `final_settlement` is **derived** from payment orders: it
-completes automatically when every active payment order is paid and
-supplier-approved and the paid total reaches the requested amount. The generic
-stages endpoint rejects manual `final_settlement` completion.
+`warehouse-approve`. `invoice_upload` is **derived**: cash auto-passes it, and a
+credit order completes it as soon as `invoice_media_id` is uploaded. There is no
+manual `complete_invoice_upload` action. `final_settlement` is **derived** from
+payment orders: it completes automatically when the sum of payment orders
+**approved by the supplier** (rejected/cancelled excluded) reaches the requested
+amount. Every `final_settlement` stage state has `next_action = null` /
+`can_act = false`; finance and supplier actions live in the payment table. The
+generic stages endpoint rejects manual `final_settlement` completion.
 
 `POST /admin/supply-orders/{supplyOrder}/stages/{stage}` - body
 `{ "status": "done", "notes": null }`. `{stage}` is a stage key. Returns the
@@ -1231,9 +1247,11 @@ The show/list payload includes:
   `config('pricing.pre_invoice_tax_rate')`), else `0`.
 - `final_amount` = `net_total` + `tax_amount`.
 - `requested_amount` — an input for `cash` / `bank_transfer` / `check`; for `credit`
-  it equals `final_amount` (read-only).
-- **`credit`** settlement has **no** `payment_execution` / invoice upload — only the
-  settlement fields + requested amount.
+  it equals `final_amount` (read-only) until the purchase invoice is uploaded.
+- **`credit`** settlement uploads the purchase invoice at stage 4
+  (`invoice_upload`). Uploading it auto-completes the stage and starts
+  `final_settlement`. Finance approval is still required and is derived by
+  creating the first payment order; there is no invoice-level supplier approval.
 
 Returns `{ "data": { "supply_order": { ... } } }`.
 
@@ -1389,6 +1407,13 @@ actual receipt here - **stock enters at approval, not at the promise date**.
   and its `stock_reservations` row becomes `reserved`. The stock is not available to
   other orders. Manual orders (no `invoice_id`) are not reserved.
 
+**Production release on shortfall:** when `accepted_with_issues` or `rejected`
+is recorded for an invoice-linked order, the blocked production units
+(`missing + damaged`, in bundle units) are released immediately from the
+original (auto) batches **LIFO (last filled first)**. The released minutes are
+returned to their slots. The operation decision later reserves the delayed
+batch on the chosen shift; it does not release the original batches again.
+
 **`decide_after`** = the buffer deadline (`now + warehouse_buffer_days`). The frontend
 may show the decide form as soon as `warehouse_status !== "accepted"` and
 `decide_after` is set — the deadline is informational (not hard-enforced), so it is
@@ -1431,6 +1456,13 @@ the warehouse and where it was detected.
 
 - Auto (system) batches: `auto_ceiling = total − critical` (≤ 70%).
 - Manual (admin) batches: `manual_ceiling = total_capacity` (the **whole slot**).
+- Operation (delayed) batches: `operation_available = total − auto_consumed −
+  manual_consumed`. The whole `critical_capacity` (30% safety reserve) is
+  available to the operation team, not only 30% of it.
+- At a warehouse shortfall (`accepted_with_issues` / `rejected`) the blocked
+  production units are released from the original auto batches **LIFO (last
+  filled first)**. The operation decision only reserves the delayed batch on the
+  chosen shift.
 
 
 

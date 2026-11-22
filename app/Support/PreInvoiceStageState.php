@@ -80,6 +80,16 @@ class PreInvoiceStageState
         }
 
         if (! $invoice->hasRegisteredPayment()) {
+            if ($invoice->hasRejectedPayment()) {
+                return self::state(
+                    'payment_rejected',
+                    'پرداخت رد شده',
+                    'add_payment',
+                    'ثبت پرداخت جدید',
+                    blocked: 'پرداخت قبلی توسط مالی رد شده است؛ باید پرداخت جدید ثبت شود.',
+                );
+            }
+
             return self::state('pending', 'در انتظار پرداخت', 'add_payment', 'ثبت پرداخت');
         }
 

@@ -449,6 +449,7 @@ The payment step (`payment`) is percentage-driven by `paid_percent`:
 | Condition | `state` | `state_label` | `can_act` |
 |---|---|---|---|
 | no payment added | `pending` | در انتظار پرداخت | true |
+| only rejected payments (no active) | `payment_rejected` | پرداخت رد شده | true |
 | payment added, 0% paid | `awaiting_receipt_upload` | در انتظار بارگذاری | false |
 | 0% < paid < 70% | `awaiting_upload_completion` | در انتظار تکمیل بارگذاری | true |
 | paid ≥ 70% | `done` | انجام شده | true |
@@ -463,7 +464,8 @@ threshold:
 | converted to invoice | `done` | انجام شده | true |
 
 - **Frontend gating:** enable the stage button only when `can_act = true`
-  (`pending` or `awaiting_upload_completion`); otherwise disable it.
+  (`pending`, `payment_rejected`, or `awaiting_upload_completion`); otherwise
+  disable it.
 - `created` is always done; `sla` is done when `sla_uploaded` (fallback
   `customer_approved`); `finance` is done when `finance_approved` (fallback
   `is_invoice`).
@@ -478,7 +480,7 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
 | Query | Notes |
 |---|---|
 | `type` | `pre_invoice` \| `invoice` \| omitted = all |
-| `stage` | `all` \| `customer_approved` \| `receipt_registered` \| `finance_approved` \| `ready_for_operations` \| `expired` (default `all`) |
+| `stage` | `all` \| `customer_approved` \| `receipt_registered` \| `payment_rejected` \| `finance_approved` \| `ready_for_operations` \| `expired` (default `all`) |
 | `search` | `pre_invoice_code` / customer `legal_name` |
 | `per_page` | default 15 |
 
@@ -486,7 +488,7 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
 
 | `type` | Scope | Stage pills |
 |---|---|---|
-| `pre_invoice` | `status = pre_invoice` | `all`, `customer_approved`, `receipt_registered`, `expired`, `cancelled` |
+| `pre_invoice` | `status = pre_invoice` | `all`, `customer_approved`, `receipt_registered`, `payment_rejected`, `expired`, `cancelled` |
 | `invoice` | `status ∈ finance_approved, supply, production, ready_for_delivery, completed` | `all`, `finance_approved`, `supply`, `design`, `production`, `ready_for_delivery`, `completed`, `cancelled` |
 | omitted | everything | the full list (below) |
 
@@ -516,7 +518,7 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
   "links": { "...": "..." },
   "meta": { "current_page": 1, "last_page": 1, "per_page": 15, "total": 5, "from": 1, "to": 5,
             "stages": { "all": 5, "customer_approved": 1, "receipt_registered": 1,
-                        "finance_approved": 2, "ready_for_operations": 1, "expired": 3 } }
+                        "payment_rejected": 0, "finance_approved": 2, "ready_for_operations": 1, "expired": 3 } }
 }
 ```
 
@@ -526,7 +528,8 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
 |---|---|---|
 | همه | `all` | every non-cancelled invoice |
 | تایید مشتری | `customer_approved` | `customer_approved = true` |
-| ثبت فیش | `receipt_registered` | Σ(all payments) < `total × threshold` (70%) |
+| ثبت فیش | `receipt_registered` | Σ(non-rejected payments) < `total × threshold` (70%), excluding orders whose only payments are rejected |
+| پرداخت رد شده | `payment_rejected` | has a `rejected` payment and no `paid`/`pending` payment |
 | تایید مالی | `finance_approved` | `status = finance_approved` |
 | آماده عملیات | `ready_for_operations` | `status = supply` |
 | تامین | `supply` | `status = supply` |
@@ -538,10 +541,11 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
 | مقضی شده | `expired` | `valid_until < now`, not completed/cancelled |
 
 - **Card header pill** = `stage` / `stage_label` (server-derived, the furthest stage
-  reached): `pre_invoice` → `customer_approved` (SLA) → `receipt_registered` (a payment
-  exists) → `finance_approved` → `supply` → `production` → `ready_for_delivery` →
-  `completed`. It is **not** `status_label` (a `pre_invoice` with an SLA shows
-  `customer_approved`).
+  reached): `pre_invoice` → `customer_approved` (SLA) → `receipt_registered` (an
+  active payment exists) → `payment_rejected` (only rejected payments remain; the
+  sale must add a new payment) → `finance_approved` → `supply` → `production` →
+  `ready_for_delivery` → `completed`. It is **not** `status_label` (a `pre_invoice`
+  with an SLA shows `customer_approved`).
 - `supply_done` / `design_done` are the operations-phase flags (parallel); the status
   advances `supply → production` when both are set, and `production → ready_for_delivery`
   when all production batches complete (see §10.2).
@@ -645,7 +649,7 @@ one. These endpoints live under `/admin/finance/pre-invoices`, use the
 
 | Query | Notes |
 |---|---|
-| `status` | **payment** status: `pending` \| `paid` \| `bounced` \| `overdue` |
+| `status` | **payment** status: `pending` \| `paid` \| `rejected` \| `bounced` \| `overdue` |
 | `invoice_status` | **invoice** status: `pre_invoice` \| `finance_approved` \| `supply` \| ... |
 | `per_page` | default 15 |
 
@@ -707,6 +711,7 @@ Returns the standard pre-invoice shape (§10) **plus** the finance extras:
 | `current_payment` | amount of the pending payment awaiting approval, else `null` |
 | `payments[].receipt_url` | URL of the payment's receipt file, else `null` |
 | `payments[].rejection_reason_id` / `rejection_reason_title` / `rejection_notes` | rejection details (set on reject) |
+| `payments[].rejected_at` / `rejected_by` | rejection timestamp and admin id |
 
 > `remaining_amount` here is **conversion_base_amount - conversion_paid_amount** (the finance meaning). The sales
 > show/create endpoints keep their own `remaining_amount`, which is `0` because
@@ -734,7 +739,15 @@ that belongs to the invoice.
 - `rejection_reason_id` — **required**; must be a `rejection_reasons` row with
   `context = "payment"` (fetch them from `GET /admin/rejection-reasons?context=payment`).
 - `rejection_notes` — optional.
-- Marks the payment `rejected` and stores the reason title + notes.
+- Marks the payment `rejected` and stores the reason title, notes, `rejected_at`,
+  and `rejected_by`.
+- **A rejected payment is dead:** it no longer counts as a registered payment,
+  does not count toward the conversion threshold, and cannot be approved again.
+  The invoice stays `pre_invoice`.
+- The sales card moves to the `payment_rejected` stage and the payment checklist
+  step exposes `next_action = add_payment`; the sale must register a **new**
+  payment. The rejected row stays in `payments[]` for audit (status `rejected`
+  plus the reason fields).
 
 Both return `{ "data": { "invoice": { ... } } }` (the §15.2 shape).
 

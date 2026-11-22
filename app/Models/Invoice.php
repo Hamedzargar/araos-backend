@@ -306,13 +306,17 @@ class Invoice extends Model
     {
         $active = [PaymentStatus::Paid, PaymentStatus::Pending];
 
-        if ($this->relationLoaded('payments')) {
-            return $this->payments->contains(fn (InvoicePayment $payment) => in_array($payment->status, $active, true));
-        }
+        $hasPayment = $this->relationLoaded('payments')
+            ? $this->payments->contains(fn (InvoicePayment $payment) => in_array($payment->status, $active, true)
+                && $payment->method !== PaymentMethod::Coupon
+                && $payment->credit_id === null)
+            : $this->payments()
+                ->whereIn('status', [PaymentStatus::Paid->value, PaymentStatus::Pending->value])
+                ->where('method', '!=', PaymentMethod::Coupon->value)
+                ->whereNull('credit_id')
+                ->exists();
 
-        return $this->payments()
-            ->whereIn('status', [PaymentStatus::Paid->value, PaymentStatus::Pending->value])
-            ->exists();
+        return $hasPayment || $this->approvedCreditsAmount() > 0;
     }
 
     public function hasRejectedPayment(): bool

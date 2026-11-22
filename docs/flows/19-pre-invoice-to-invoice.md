@@ -98,6 +98,10 @@ derived `state`/`state_label` and the single allowed `next_action`:
 | 0% < paid < 70% | `awaiting_upload_completion` | در انتظار تکمیل بارگذاری | true |
 | paid ≥ 70% | `done` | انجام شده | true |
 
+Coupon payments are a discount, not a registered payment: they are excluded from
+`has_registered_payment` and from the conversion paid amount. A coupon-only
+order stays at `pending` / `add_payment` until a real payment is registered.
+
 **Finance step (`finance`) waits for finance once the paid share reaches the
 threshold:**
 

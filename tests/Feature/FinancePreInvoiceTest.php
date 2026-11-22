@@ -324,6 +324,29 @@ class FinancePreInvoiceTest extends TestCase
             ->assertJsonPath('data.invoice.status', 'finance_approved');
     }
 
+    public function test_coupon_payment_does_not_count_as_registered_payment(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makeInvoice();
+        $invoice->payments()->create([
+            'role' => 'settlement',
+            'method' => 'coupon',
+            'amount' => 200,
+            'status' => 'paid',
+            'paid_at' => now(),
+            'source' => 'coupon',
+        ]);
+
+        $this->getJson("/admin/pre-invoices/{$invoice->id}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.stages.2.key', 'payment')
+            ->assertJsonPath('data.invoice.stages.2.state', 'pending')
+            ->assertJsonPath('data.invoice.stages.2.next_action', 'add_payment')
+            ->assertJsonPath('data.invoice.stages.2.can_act', true)
+            ->assertJsonPath('data.invoice.tracking.has_registered_payment', false);
+    }
+
     public function test_reject_requires_a_payment_context_reason(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

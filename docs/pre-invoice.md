@@ -454,6 +454,11 @@ The payment step (`payment`) is percentage-driven by `paid_percent`:
 | 0% < paid < 70% | `awaiting_upload_completion` | در انتظار تکمیل بارگذاری | true |
 | paid ≥ 70% | `done` | انجام شده | true |
 
+Coupon payments are a discount, not a registered payment: they are excluded from
+`has_registered_payment` and from the conversion paid amount. A coupon-only
+order therefore stays at `pending` / `add_payment` until a real payment is
+registered.
+
 The finance step (`finance`) waits for finance once the paid share reaches the
 threshold:
 

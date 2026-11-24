@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Actions\Supply\AcceptSupplyOrderAction;
 use App\Actions\Supply\ApproveSupplyOrderPaymentAction;
 use App\Actions\Supply\ApproveSupplyOrderRequestAction;
+use App\Actions\Supply\CancelSupplyOrderAction;
 use App\Actions\Supply\CreateSupplyOrderAction;
 use App\Actions\Supply\CreateSupplyOrderPaymentRequestAction;
 use App\Actions\Supply\DelaySupplyOrderAction;
@@ -371,6 +372,7 @@ class SupplyOrderController extends Controller
             $supplyOrderRequest,
             (int) $data['rejection_reason_id'],
             $data['rejection_notes'] ?? null,
+            auth('admin-api')->id(),
         );
 
         return $this->respond($supplyOrder);
@@ -548,6 +550,17 @@ class SupplyOrderController extends Controller
             $data['rejection_notes'] ?? null,
             auth('admin-api')->id(),
         );
+
+        return $this->respond($supplyOrder);
+    }
+
+    /**
+     * Cancel a supply order flagged by the cancelled parent invoice. Only
+     * allowed after the supplier confirms and before the warehouse receives items.
+     */
+    public function cancel(SupplyOrder $supplyOrder): JsonResponse
+    {
+        (new CancelSupplyOrderAction)->execute($supplyOrder, true);
 
         return $this->respond($supplyOrder);
     }

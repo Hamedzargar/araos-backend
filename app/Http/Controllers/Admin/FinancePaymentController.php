@@ -2,10 +2,16 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Finance\ExtendInvoicePaymentDueDateAction;
+use App\Actions\Finance\MarkInvoicePaymentBouncedAction;
+use App\Actions\Finance\MarkInvoicePaymentOverdueAction;
+use App\Actions\Finance\MarkInvoicePaymentPaidAction;
 use App\Actions\Finance\PayInvoicePaymentAction;
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentSource;
 use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Finance\ExtendInvoicePaymentRequest;
 use App\Http\Requests\Finance\PayInvoicePaymentRequest;
 use App\Http\Resources\FinanceDuePaymentResource;
 use App\Models\InvoicePayment;
@@ -27,6 +33,7 @@ class FinancePaymentController extends Controller
                 PaymentSource::Credit->value,
             ])],
             'status' => ['nullable', Rule::enum(PaymentStatus::class)],
+            'decision_required' => ['nullable', 'boolean'],
             'due_from' => ['nullable', new JalaliDateRule],
             'due_to' => ['nullable', new JalaliDateRule],
             'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
@@ -36,10 +43,28 @@ class FinancePaymentController extends Controller
         ]);
 
         $base = InvoicePayment::query()
-            ->whereIn('source', [
-                PaymentSource::InvoiceRemaining->value,
-                PaymentSource::Credit->value,
-            ])
+            ->where(function ($query) {
+                $query->whereIn('source', [
+                    PaymentSource::InvoiceRemaining->value,
+                    PaymentSource::Credit->value,
+                ])->orWhere(fn ($query) => $query
+                    ->where('source', PaymentSource::Manual->value)
+                    ->where('method', PaymentMethod::Check->value));
+            })
+            ->when($request->boolean('decision_required'), function ($query) {
+                $today = now()->toDateString();
+
+                $query->where(function ($query) use ($today) {
+                    $query->where(fn ($query) => $query
+                        ->where('method', PaymentMethod::Check->value)
+                        ->where('status', PaymentStatus::Pending->value)
+                        ->whereRaw('COALESCE(check_due_date, due_date) <= ?', [$today]))
+                        ->orWhere(fn ($query) => $query
+                            ->where('method', PaymentMethod::Credit->value)
+                            ->where('status', PaymentStatus::Paid->value)
+                            ->whereDate('due_date', '<=', $today));
+                });
+            })
             ->when(isset($data['source']), fn ($q) => $q->where('source', $data['source']))
             ->when(isset($data['status']), fn ($q) => $q->where('status', $data['status']))
             ->when(isset($data['due_from']), fn ($q) => $q->where(
@@ -73,8 +98,20 @@ class FinancePaymentController extends Controller
         $pending = (clone $base)->where('status', PaymentStatus::Pending->value);
         $paid = (clone $base)->where('status', PaymentStatus::Paid->value);
         $overdue = (clone $base)->where('status', PaymentStatus::Overdue->value);
+        $bounced = (clone $base)->where('status', PaymentStatus::Bounced->value);
         $invoiceRemaining = (clone $base)->where('source', PaymentSource::InvoiceRemaining->value);
         $credit = (clone $base)->where('source', PaymentSource::Credit->value);
+        $today = now()->toDateString();
+        $decisionRequired = (clone $base)->where(function ($query) use ($today) {
+            $query->where(fn ($query) => $query
+                ->where('method', PaymentMethod::Check->value)
+                ->where('status', PaymentStatus::Pending->value)
+                ->whereRaw('COALESCE(check_due_date, due_date) <= ?', [$today]))
+                ->orWhere(fn ($query) => $query
+                    ->where('method', PaymentMethod::Credit->value)
+                    ->where('status', PaymentStatus::Paid->value)
+                    ->whereDate('due_date', '<=', $today));
+        });
 
         $metrics = [
             'pending' => (clone $pending)->count(),
@@ -83,6 +120,10 @@ class FinancePaymentController extends Controller
             'paid_amount' => (float) (clone $paid)->sum('amount'),
             'overdue' => (clone $overdue)->count(),
             'overdue_amount' => (float) (clone $overdue)->sum('amount'),
+            'bounced' => (clone $bounced)->count(),
+            'bounced_amount' => (float) (clone $bounced)->sum('amount'),
+            'decision_required' => (clone $decisionRequired)->count(),
+            'decision_required_amount' => (float) (clone $decisionRequired)->sum('amount'),
             'total' => (clone $base)->count(),
             'total_amount' => (float) (clone $base)->sum('amount'),
             'invoice_remaining_count' => (clone $invoiceRemaining)->count(),
@@ -106,6 +147,45 @@ class FinancePaymentController extends Controller
 
         return ApiResponse::success([
             'payment' => new FinanceDuePaymentResource($payment->load(['invoice.customer', 'invoice.items', 'invoice.payments', 'credit'])),
+        ]);
+    }
+
+    public function markPaid(InvoicePayment $payment): JsonResponse
+    {
+        $payment = (new MarkInvoicePaymentPaidAction)->execute($payment);
+
+        return ApiResponse::success([
+            'payment' => new FinanceDuePaymentResource($payment),
+        ]);
+    }
+
+    public function markBounced(InvoicePayment $payment): JsonResponse
+    {
+        $payment = (new MarkInvoicePaymentBouncedAction)->execute($payment);
+
+        return ApiResponse::success([
+            'payment' => new FinanceDuePaymentResource($payment),
+        ]);
+    }
+
+    public function markOverdue(InvoicePayment $payment): JsonResponse
+    {
+        $payment = (new MarkInvoicePaymentOverdueAction)->execute($payment);
+
+        return ApiResponse::success([
+            'payment' => new FinanceDuePaymentResource($payment),
+        ]);
+    }
+
+    public function extend(ExtendInvoicePaymentRequest $request, InvoicePayment $payment): JsonResponse
+    {
+        $payment = (new ExtendInvoicePaymentDueDateAction)->execute(
+            $payment,
+            (string) $request->validated()['due_date'],
+        );
+
+        return ApiResponse::success([
+            'payment' => new FinanceDuePaymentResource($payment),
         ]);
     }
 }

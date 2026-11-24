@@ -4,8 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Coupon\ResolveCouponCodesAction;
 use App\Actions\PreInvoice\AddInvoicePaymentAction;
-use App\Actions\PreInvoice\CancelPreInvoiceAction;
 use App\Actions\PreInvoice\CreatePreInvoiceAction;
+use App\Actions\PreInvoice\RequestInvoiceCancellationAction;
 use App\Actions\PreInvoice\TransitionInvoiceStatusAction;
 use App\Actions\PreInvoice\UploadInvoiceSlaAction;
 use App\Enums\DeliveryTiming;
@@ -22,6 +22,7 @@ use App\Http\Requests\PreInvoice\TransitionInvoiceStatusRequest;
 use App\Http\Requests\PreInvoice\UploadInvoiceSlaRequest;
 use App\Http\Resources\CustomerResource;
 use App\Http\Resources\CustomerUserResource;
+use App\Http\Resources\InvoiceCancellationRequestResource;
 use App\Http\Resources\PreInvoiceCardResource;
 use App\Http\Resources\PreInvoiceResource;
 use App\Models\Bundle;
@@ -34,6 +35,7 @@ use App\Support\ApiResponse;
 use App\Support\BankAccount;
 use App\Support\BundleMaterialExplosion;
 use App\Support\BundleSelectionResolver;
+use App\Support\InvoicePdf;
 use App\Support\JalaliDate;
 use App\Support\LeadTimeCalculator;
 use App\Support\PreInvoicePdf;
@@ -47,6 +49,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
 
 class PreInvoiceController extends Controller
 {
@@ -85,7 +88,7 @@ class PreInvoiceController extends Controller
             }));
 
         $invoices = $this->applyStage(clone $base, $request->input('stage', 'all'))
-            ->with(['customer', 'items.bundle.media', 'payments', 'latestCredit'])
+            ->with(['customer', 'items.bundle.media', 'payments', 'latestCredit', 'latestCancellationRequest'])
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
@@ -250,7 +253,7 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons', 'latestCancellationRequest',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -265,7 +268,7 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons', 'latestCancellationRequest',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -286,12 +289,27 @@ class PreInvoiceController extends Controller
     }
 
     /**
-     * Sales cancels a pre-invoice with a reason; the paid amount is refunded to
-     * the customer's wallet.
+     * Download the pre-invoice/invoice as a printable PDF. The title is derived
+     * from the conversion state (پیش فاکتور vs فاکتور فروش).
+     */
+    public function invoicePdf(Invoice $invoice): Response
+    {
+        $pdf = (new InvoicePdf)->render($invoice);
+        $prefix = $invoice->status?->isInvoice() ? 'invoice' : 'pre-invoice';
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$prefix.'-'.$invoice->pre_invoice_code.'.pdf"',
+        ]);
+    }
+
+    /**
+     * Sales requests cancellation of a pre-invoice. Finance must approve it
+     * before the invoice is actually cancelled and the wallet is refunded.
      */
     public function cancel(CancelPreInvoiceRequest $request, Invoice $invoice): JsonResponse
     {
-        $invoice = (new CancelPreInvoiceAction)->execute(
+        $cancellationRequest = (new RequestInvoiceCancellationAction)->execute(
             $invoice,
             (int) $request->validated()['rejection_reason_id'],
             $request->validated()['rejection_notes'] ?? null,
@@ -300,17 +318,20 @@ class PreInvoiceController extends Controller
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons', 'latestCancellationRequest',
         ]);
 
-        return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
+        return ApiResponse::success([
+            'cancellation_request' => new InvoiceCancellationRequestResource($cancellationRequest->load(['requester', 'decider'])),
+            'invoice' => new PreInvoiceResource($invoice),
+        ]);
     }
 
     public function show(Invoice $invoice): JsonResponse
     {
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons', 'latestCancellationRequest',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);
@@ -322,15 +343,23 @@ class PreInvoiceController extends Controller
      */
     public function transitionStatus(TransitionInvoiceStatusRequest $request, Invoice $invoice): JsonResponse
     {
+        $target = InvoiceStatus::from($request->validated()['status']);
+
+        if ($target === InvoiceStatus::Cancelled) {
+            throw ValidationException::withMessages([
+                'status' => 'برای لغو سفارش باید درخواست لغو ثبت شود و مالی آن را تایید کند.',
+            ]);
+        }
+
         $invoice = (new TransitionInvoiceStatusAction)->execute(
             $invoice,
-            InvoiceStatus::from($request->validated()['status']),
+            $target,
             auth('admin-api')->id(),
         );
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
-            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons',
+            'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons', 'latestCancellationRequest',
         ]);
 
         return ApiResponse::success(['invoice' => new PreInvoiceResource($invoice)]);

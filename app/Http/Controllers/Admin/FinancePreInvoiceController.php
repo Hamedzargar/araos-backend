@@ -6,18 +6,25 @@ use App\Actions\Finance\ApproveInvoicePaymentAction;
 use App\Actions\Finance\ApprovePreInvoiceAction;
 use App\Actions\Finance\RejectInvoicePaymentAction;
 use App\Actions\Finance\RejectPreInvoiceAction;
+use App\Actions\PreInvoice\ApproveInvoiceCancellationAction;
+use App\Actions\PreInvoice\RejectInvoiceCancellationAction;
+use App\Enums\InvoiceCancellationRequestStatus;
 use App\Enums\PaymentSource;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Finance\ApproveInvoiceCancellationRequest;
 use App\Http\Requests\Finance\RejectInvoicePaymentRequest;
 use App\Http\Requests\Finance\RejectPreInvoiceRequest;
 use App\Http\Resources\FinancePaymentResource;
 use App\Http\Resources\FinancePreInvoiceResource;
+use App\Http\Resources\InvoiceCancellationRequestResource;
 use App\Models\Invoice;
+use App\Models\InvoiceCancellationRequest;
 use App\Models\InvoicePayment;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Validation\Rule;
 
 /**
  * Finance approval queue for pre-invoices. The listing is payment-centric: one
@@ -95,12 +102,65 @@ class FinancePreInvoiceController extends Controller
         return ApiResponse::success(['invoice' => new FinancePreInvoiceResource($this->loadInvoice($invoice))]);
     }
 
+    public function cancellationRequests(Request $request): AnonymousResourceCollection
+    {
+        $data = $request->validate([
+            'status' => ['nullable', Rule::enum(InvoiceCancellationRequestStatus::class)],
+            'invoice_id' => ['nullable', 'integer', 'exists:invoices,id'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        $requests = InvoiceCancellationRequest::query()
+            ->with(['invoice.customer', 'requester', 'decider'])
+            ->when(isset($data['status']), fn ($q) => $q->where('status', $data['status']))
+            ->when(isset($data['invoice_id']), fn ($q) => $q->where('invoice_id', (int) $data['invoice_id']))
+            ->orderByDesc('id')
+            ->paginate((int) ($data['per_page'] ?? 20));
+
+        return InvoiceCancellationRequestResource::collection($requests);
+    }
+
+    public function approveCancellation(
+        ApproveInvoiceCancellationRequest $request,
+        InvoiceCancellationRequest $cancellationRequest,
+    ): JsonResponse {
+        $cancellationRequest = (new ApproveInvoiceCancellationAction)->execute(
+            $cancellationRequest,
+            (float) $request->validated()['cancellation_penalty'],
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success([
+            'cancellation_request' => new InvoiceCancellationRequestResource($cancellationRequest),
+            'invoice' => new FinancePreInvoiceResource($this->loadInvoice($cancellationRequest->invoice)),
+        ]);
+    }
+
+    public function rejectCancellation(
+        RejectPreInvoiceRequest $request,
+        InvoiceCancellationRequest $cancellationRequest,
+    ): JsonResponse {
+        $data = $request->validated();
+
+        $cancellationRequest = (new RejectInvoiceCancellationAction)->execute(
+            $cancellationRequest,
+            (int) $data['rejection_reason_id'],
+            $data['rejection_notes'] ?? null,
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success([
+            'cancellation_request' => new InvoiceCancellationRequestResource($cancellationRequest),
+            'invoice' => new FinancePreInvoiceResource($this->loadInvoice($cancellationRequest->invoice)),
+        ]);
+    }
+
     protected function loadInvoice(Invoice $invoice): Invoice
     {
         return $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
             'creator', 'items.bundle', 'items.components.product.parent',
-            'payments.receipt',
+            'payments.receipt', 'latestCancellationRequest',
         ]);
     }
 }

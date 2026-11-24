@@ -3,7 +3,8 @@
 <head>
     <meta charset="utf-8">
     <style>
-        body { font-family: vazirmatn; font-size: 9pt; color: #111; }
+        html, body, div, p, span, table, th, td { font-family: yekanbakh; }
+        body { font-size: 9pt; color: #111; }
         table.cards { width: 100%; border-collapse: collapse; }
         td.card {
             width: 33.33%;

@@ -189,8 +189,13 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 - Creating a payment request **auto-accepts the order** if it was not accepted
   yet (`supplier_accepted_at` set, `buying` stage → `in_progress`), so the
   stage reflects the finance work instead of staying "در انتظار پذیرش".
-- There is **no reject action** for payment requests. Finance either creates the
-  first payment order (which approves the request) or leaves it pending.
+- Finance can reject the request with
+  `POST /admin/finance/supply-order-payment-requests/{request}/reject`
+  (reason context `supply_order`). The rejected request is dead: its uploaded
+  receipt and stated/requested amounts no longer count, and the supplier must
+  upload a new receipt. For cash this returns `buying` to
+  `awaiting_payment_request`; for credit it reopens `invoice_upload`.
+  Rejection is blocked when the request already has an active payment order.
 
 `POST /admin/supply-orders/{order}/payments`
 
@@ -203,7 +208,19 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 ### 3.4b Finance payment requests & mismatch
 
 - Finance lists requests at `GET /admin/finance/supply-order-payment-requests`.
-- There is **no reject action** for payment requests.
+- Finance can reject a pending request with
+  `POST /admin/finance/supply-order-payment-requests/{request}/reject`:
+  ```json
+  { "rejection_reason_id": 12, "rejection_notes": "..." }
+  ```
+  - Only a `pending` request with **no active payment order** can be rejected.
+  - The request becomes `rejected`; its receipt/document/requested amounts are
+    dead and excluded from the order amounts.
+  - **Cash:** `finance_status = pending_payment_request`; the supplier creates a
+    new payment request (new receipt).
+  - **Credit:** the order's `invoice_media_id` / `document_amount` /
+    `requested_amount` are cleared, `invoice_upload` is reopened, and a fresh
+    `not_required` request is prepared for the next upload.
 - Payment orders: `POST .../{request}/payment-orders` with `orders[]`.
   Creating the first order approves the request and marks the order
   finance-approved, but **does not complete `buying`**.
@@ -473,6 +490,26 @@ Every supply order carries a `label` for filtering:
 `label` and `label_label` are exposed in `SupplyOrderResource`. Filter with
 `GET /admin/supply-orders?label=normal|delayed|complementary`.
 
+### 5.1c2 Cancellation flag
+
+When the parent invoice is cancelled, open supply orders are handled by stage:
+
+- before `promised_delivery_date` is set → automatically cancelled;
+- after `promised_delivery_date` is set, before warehouse receipt →
+  `can_be_cancelled = true` and `cancellation_requested_at` is set;
+- after warehouse receipt → cannot be cancelled.
+
+Admin cancels a flagged order after supplier confirmation:
+
+`POST /admin/supply-orders/{order}/cancel`
+
+- Requires `can_be_cancelled = true`.
+- Rejects with `422` after warehouse receipt.
+- Releases remaining supplier capacity and stock reservations.
+- Sets `status = cancelled` and `can_be_cancelled = false`.
+
+See [`27-invoice-cancellation.md`](27-invoice-cancellation.md).
+
 ### 5.1d Cash-mode delayed receipt
 
 `POST /admin/supply-orders/{order}/delayed-receipt`
@@ -589,6 +626,7 @@ payment table. The stage only reflects the derived result.
 | `delivery-date` | `buying = done`; date ∈ `[today, expected_date]` |
 | `delay` | `buying = done` (stage stays `in_progress`) |
 | `warehouse-approve` | `buying = done` + `promised_delivery_date` set |
+| `cancel` | `can_be_cancelled = true` and warehouse has not received items |
 | `decide-issue` | `warehouse_status != accepted` + missing/damaged > 0 (`split`) |
 | `invoice_upload` done | derived: cash auto-passes; credit is done as soon as `invoice_media_id` is set (requires `warehouse_approval = done`) |
 | `final_settlement` done | derived: sum of supplier-approved payment orders (rejected/cancelled excluded) ≥ requested amount |
@@ -597,6 +635,7 @@ payment table. The stage only reflects the derived result.
 | `approve` (feasibility) | supplier design approved (if needed) |
 | `payment-requirement` | feasibility done |
 | `payment-requests` | finance gate + feasibility done |
+| `payment-requests/{request}/reject` | request `pending` + no active payment order |
 | `payments` | `finance_status = approved` |
 
 ## Statuses
@@ -788,3 +827,10 @@ None.
    hide approve/pay actions, show its rejection reason/notes/`rejected_at`, and
    prompt finance to create a **new payment order** on the same request. Do not
    reuse or edit the rejected row.
+8. Finance can reject the uploaded receipt/amounts with
+   `POST /admin/finance/supply-order-payment-requests/{request}/reject` when
+   `can_reject = true` (request `pending`, no active payment order). The request
+   becomes `rejected`; hide its payment-order actions. Cash returns to
+   `awaiting_payment_request` / `create_payment_request`; credit returns to
+   `awaiting_invoice_upload` / `upload_invoice`. The supplier must upload a new
+   receipt.

@@ -914,6 +914,43 @@ class ProductionWarehouseTest extends TestCase
         $this->assertSame(InvoiceStatus::ReadyForDelivery, $invoice->fresh()->status);
     }
 
+    public function test_cancellation_auto_cancels_supply_orders_before_delivery_date_and_flags_later_ones(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'finance_approved');
+        (new ScheduleProductionAction)->execute($invoice);
+
+        $orders = SupplyOrder::where('invoice_id', $invoice->id)->orderBy('id')->get();
+        $this->assertCount(2, $orders);
+
+        $flagged = $orders->first();
+        $autoCancelled = $orders->last();
+        $flagged->update(['promised_delivery_date' => now()->toDateString()]);
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+        $cancellationRequest = $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertOk()->json('data.cancellation_request');
+
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$cancellationRequest['id']}/approve", [
+            'cancellation_penalty' => 0,
+        ])->assertOk();
+
+        $this->assertSame(SupplyOrderStatus::Cancelled, $autoCancelled->fresh()->status);
+        $this->assertTrue((bool) $flagged->fresh()->can_be_cancelled);
+        $this->assertSame(SupplyOrderStatus::Ordered, $flagged->fresh()->status);
+
+        $this->postJson("/admin/supply-orders/{$flagged->id}/cancel")->assertOk();
+
+        $this->assertSame(SupplyOrderStatus::Cancelled, $flagged->fresh()->status);
+        $this->assertFalse((bool) $flagged->fresh()->can_be_cancelled);
+    }
+
     public function test_cancel_releases_production_capacity(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
@@ -929,7 +966,13 @@ class ProductionWarehouseTest extends TestCase
         $slot = ProductionSlot::orderBy('date')->orderBy('shift')->firstOrFail();
         $this->assertSame(1500, $slot->consumed_capacity);
 
-        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'cancelled'])->assertOk();
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+        $cancellationRequest = $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertOk()->json('data.cancellation_request');
+
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$cancellationRequest['id']}/approve", ['cancellation_penalty' => 0])
+            ->assertOk();
 
         $this->assertSame(0, $slot->fresh()->consumed_capacity);
         $this->assertSame(ProductionBatchStatus::Cancelled, ProductionBatch::first()->status);
@@ -4252,6 +4295,126 @@ class ProductionWarehouseTest extends TestCase
         $this->assertSame(1200.0, (float) $request->document_amount);
         $this->assertSame(1100.0, (float) $request->requested_amount);
         $this->assertSame($mediaId, $request->invoice_media_id);
+    }
+
+    public function test_finance_can_reject_cash_payment_request_and_supplier_uploads_again(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $order = $this->makeFinanceSupplyOrder();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/accept")->assertOk();
+        $this->patchJson("/admin/supply-orders/{$order->id}/payment-requirement", [
+            'requires_finance_approval' => true,
+        ])->assertOk();
+
+        $paymentRequest = $this->postJson("/admin/supply-orders/{$order->id}/payment-requests", [
+            'receipt_media_id' => $this->uploadReceipt(),
+            'document_amount' => 1200,
+            'requested_amount' => 1000,
+        ])->assertOk()->json('data.payment_request');
+
+        $reason = RejectionReason::create(['context' => 'supply_order', 'title' => 'Invalid receipt', 'is_active' => true]);
+
+        $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/reject", [
+            'rejection_reason_id' => $reason->id,
+            'rejection_notes' => 'Receipt is not valid',
+        ])->assertOk()
+            ->assertJsonPath('data.payment_request.status', 'rejected')
+            ->assertJsonPath('data.payment_request.can_reject', false)
+            ->assertJsonPath('data.supply_order.finance_status', 'pending_payment_request')
+            ->assertJsonPath('data.supply_order.document_amount', null)
+            ->assertJsonPath('data.supply_order.requested_amount', null)
+            ->assertJsonPath('data.supply_order.stages.0.state', 'awaiting_payment_request')
+            ->assertJsonPath('data.supply_order.stages.0.next_action', 'create_payment_request');
+
+        $this->assertDatabaseHas('supply_order_requests', [
+            'id' => $paymentRequest['id'],
+            'status' => 'rejected',
+            'rejection_reason_id' => $reason->id,
+        ]);
+
+        // The supplier can upload a new receipt by creating a new request.
+        $newRequest = $this->postJson("/admin/supply-orders/{$order->id}/payment-requests", [
+            'receipt_media_id' => $this->uploadReceipt('new-receipt.pdf'),
+            'document_amount' => 1200,
+            'requested_amount' => 1000,
+        ])->assertOk()->json('data.payment_request');
+
+        $this->assertSame('pending', $newRequest['status']);
+        $this->assertSame(2, $order->requests()->count());
+    }
+
+    public function test_finance_can_reject_credit_invoice_upload_and_supplier_uploads_again(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('CreditRejectUpload', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'settlement_method' => 'credit',
+            'final_amount' => 1000,
+        ]);
+        $this->attachComponent($order, $product, 25);
+        $this->completeBuying($order);
+
+        $order->requests()->create([
+            'document_amount' => null,
+            'requested_amount' => null,
+            'system_amount' => 1000,
+            'approval_mode' => 'automatic',
+            'status' => SupplyOrderRequestStatus::NotRequired->value,
+            'approved_at' => now(),
+        ]);
+
+        $this->putJson("/admin/supply-orders/{$order->id}", [
+            'invoice_media_id' => $this->uploadReceipt('invoice.pdf'),
+            'document_amount' => 1200,
+            'requested_amount' => 1100,
+        ])->assertOk();
+
+        $request = $order->fresh()->latestRequest;
+        $this->assertSame(SupplyOrderRequestStatus::Pending, $request->status);
+
+        $reason = RejectionReason::create(['context' => 'supply_order', 'title' => 'Invalid invoice', 'is_active' => true]);
+
+        $this->postJson("/admin/finance/supply-order-payment-requests/{$request->id}/reject", [
+            'rejection_reason_id' => $reason->id,
+            'rejection_notes' => 'Invoice amount is wrong',
+        ])->assertOk()
+            ->assertJsonPath('data.payment_request.status', 'rejected')
+            ->assertJsonPath('data.supply_order.document_amount', null)
+            ->assertJsonPath('data.supply_order.requested_amount', null)
+            ->assertJsonPath('data.supply_order.stages.3.state', 'awaiting_invoice_upload')
+            ->assertJsonPath('data.supply_order.stages.3.next_action', 'upload_invoice');
+
+        $this->assertDatabaseHas('supply_order_stages', [
+            'supply_order_id' => $order->id,
+            'key' => 'invoice_upload',
+            'status' => 'pending',
+        ]);
+
+        // A fresh not_required request is prepared for the next upload.
+        $this->assertSame(SupplyOrderRequestStatus::NotRequired, $order->fresh()->latestRequest->status);
+
+        $this->putJson("/admin/supply-orders/{$order->id}", [
+            'invoice_media_id' => $this->uploadReceipt('new-invoice.pdf'),
+            'document_amount' => 1300,
+            'requested_amount' => 1200,
+        ])->assertOk();
+
+        $this->assertSame(SupplyOrderRequestStatus::Pending, $order->fresh()->latestRequest->status);
+        $this->assertDatabaseHas('supply_order_stages', [
+            'supply_order_id' => $order->id,
+            'key' => 'invoice_upload',
+            'status' => 'done',
+        ]);
     }
 
     public function test_requested_amount_cannot_exceed_document_amount_on_supply_order_update(): void

@@ -27,6 +27,16 @@ class PreInvoiceCardResource extends JsonResource
             'is_invoice' => $isInvoice,
             'stage' => $this->stage(),
             'stage_label' => $this->stageLabel(),
+            'cancellation_status' => $this->whenLoaded('latestCancellationRequest', fn () => $this->latestCancellationRequest?->status?->value),
+            'cancellation_status_label' => $this->whenLoaded('latestCancellationRequest', fn () => $this->latestCancellationRequest?->status?->label()),
+            'cancellation_pending' => $this->whenLoaded('latestCancellationRequest', fn () => $this->latestCancellationRequest?->status?->value === 'pending'),
+            'can_request_cancellation' => in_array($this->status, [
+                InvoiceStatus::PreInvoice,
+                InvoiceStatus::FinanceApproved,
+                InvoiceStatus::Supply,
+            ], true)
+                && ! $this->hasPendingPayment()
+                && ! $this->hasPendingCancellationRequest(),
             'customer_approved' => (bool) $this->customer_approved,
             'supply_done' => (bool) $this->supply_done,
             'design_done' => (bool) $this->design_done,

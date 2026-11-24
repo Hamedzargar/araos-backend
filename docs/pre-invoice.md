@@ -47,8 +47,9 @@ one-time `pre_invoice_code`. That is the **only** way to create a pre-invoice.
 | POST | `/admin/pre-invoices` | Create the pre-invoice |
 | POST | `/admin/pre-invoices/{invoice}/payments` | Add a payment to an order |
 | GET | `/admin/pre-invoices/{invoice}/commitment-form` | Commitment form PDF (print) |
+| GET | `/admin/pre-invoices/{invoice}/pdf` | Download pre-invoice/invoice PDF |
 | POST | `/admin/pre-invoices/{invoice}/sla` | Upload the signed SLA file |
-| POST | `/admin/pre-invoices/{invoice}/cancel` | Cancel (refunds paid to the wallet) |
+| POST | `/admin/pre-invoices/{invoice}/cancel` | Request cancellation (finance approval required) |
 | GET | `/admin/pre-invoices/{invoice}` | Show a pre-invoice |
 
 All responses use the envelope: `{ "data": ... }` on success,
@@ -364,13 +365,42 @@ Response: `{ "data": { "invoice": { ... } } }` (the §10 shape).
 - `rejection_reason_id` — **required**; a `rejection_reasons` row with
   `context = "pre_invoice"` (fetch from `GET /admin/rejection-reasons?context=pre_invoice`).
 - `rejection_notes` — optional.
-- Sets `status = cancelled`, stores the reason, releases production/supplier capacity,
-  and **credits the customer's wallet** with the paid amount.
-- Response: `{ "data": { "invoice": { ... } } }`.
+- Creates a **pending cancellation request**; it does **not** cancel the invoice
+  immediately.
+- Allowed only in `pre_invoice`, `finance_approved`, `supply`.
+- Blocked with `422` when:
+  - a payment is still `pending`,
+  - a payment has `decision_required = true` (cheque/credit past due),
+  - another cancellation request is already pending, or
+  - the invoice is `production`, `ready_for_delivery`, `completed`, or `cancelled`.
+- Response: `{ "data": { "cancellation_request": { ... }, "invoice": { ... } } }`.
+- The invoice resource exposes:
+  - `cancellation` — latest request object
+  - `cancellation_status` / `cancellation_status_label`
+  - `cancellation_pending` — true while finance has not decided
+  - `can_request_cancellation` — false while pending/blocked
 
-> **Wallet:** the refund is a `credit` on the customer's wallet — a stored balance
-> (`customer_wallets.balance`) plus a ledger row (`wallet_transactions`) that
-> references the cancelled invoice. Balance and ledger are written together.
+Finance decides the request:
+
+- `POST /admin/finance/pre-invoices/cancellation-requests/{request}/approve`
+  - requires `cancellation_penalty` (numeric, `>= 0`)
+  - cancels the invoice, releases capacity, and credits the refund to the wallet
+- `POST /admin/finance/pre-invoices/cancellation-requests/{request}/reject`
+  - marks the request `rejected`; the invoice stays unchanged and sales can
+    submit a new cancellation request.
+
+Refund rule:
+
+```text
+refundable_paid = paid, non-coupon, non-credit payments
+refund = max(0, refundable_paid - cancellation_penalty)
+```
+
+If `payable < cancellation_penalty`, no wallet refund is created and
+`cancellation_penalty - refundable_paid` becomes the customer's cancellation debt.
+
+Full policy and all side effects are documented in
+[`flows/27-invoice-cancellation.md`](flows/27-invoice-cancellation.md).
 
 ### 9.4 Commitment form (PDF)
 
@@ -381,7 +411,22 @@ Returns the «فرم تعهد سفارش» as a printable **PDF** (`Content-Type
 signed copy via §9.2.
 
 The form contains: company specs, order items, payment terms, and totals. It is
-generated server-side (mPDF + the Vazirmatn font, so Persian/RTL renders correctly).
+generated server-side (mPDF + the YekanBakh font, so Persian/RTL renders correctly).
+
+### 9.4b Pre-invoice / invoice PDF
+
+`GET /admin/pre-invoices/{invoice}/pdf`
+
+Returns a downloadable **PDF** (`Content-Type: application/pdf`,
+`Content-Disposition: attachment`).
+
+- Title is derived from the conversion state:
+  - `pre_invoice` → **پیش فاکتور**
+  - converted invoice → **فاکتور فروش**
+- Contains customer/order info, item table, totals, payments, notes, and
+  signature area.
+- Uses the shared YekanBakh font configuration (Persian/RTL uses the Fanum
+  family; English/LTR uses the non-Fanum family).
 
 ### 9.5 Company bank accounts
 

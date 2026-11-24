@@ -736,6 +736,23 @@ class PreInvoiceTest extends TestCase
         $this->assertStringStartsWith('%PDF', $response->getContent());
     }
 
+    public function test_invoice_pdf_returns_a_pdf(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $response = $this->get("/admin/pre-invoices/{$invoiceId}/pdf")
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+
+        $this->assertStringStartsWith('%PDF', $response->getContent());
+        $this->assertStringContainsString('attachment', $response->headers->get('Content-Disposition'));
+    }
+
     public function test_upload_sla_sets_customer_approved(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
@@ -777,12 +794,19 @@ class PreInvoiceTest extends TestCase
         $invoice = Invoice::findOrFail($invoiceId);
         $invoice->payments()->update(['status' => 'paid', 'paid_at' => now()]);
         $invoice = $invoice->fresh();
-        $paid = $invoice->totalPaid();
+        $paid = $invoice->refundablePaidAmount();
 
-        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'انصراف مشتری', 'is_active' => true]);
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => '?????? ?????', 'is_active' => true]);
 
-        $this->postJson("/admin/pre-invoices/{$invoiceId}/cancel", ['rejection_reason_id' => $reason->id])
+        $cancellationRequest = $this->postJson("/admin/pre-invoices/{$invoiceId}/cancel", ['rejection_reason_id' => $reason->id])
             ->assertOk()
+            ->assertJsonPath('data.cancellation_request.status', 'pending')
+            ->assertJsonPath('data.invoice.status', 'pre_invoice')
+            ->json('data.cancellation_request');
+
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$cancellationRequest['id']}/approve", ['cancellation_penalty' => 0])
+            ->assertOk()
+            ->assertJsonPath('data.cancellation_request.status', 'approved')
             ->assertJsonPath('data.invoice.status', 'cancelled');
 
         $this->assertDatabaseHas('invoices', [
@@ -800,6 +824,74 @@ class PreInvoiceTest extends TestCase
             'reference_type' => Invoice::class,
             'reference_id' => $invoiceId,
         ]);
+    }
+
+    public function test_cancellation_is_blocked_while_a_payment_is_pending(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 1000000,
+            'method' => 'cash',
+            'receipt_media_id' => $this->makeMedia(),
+        ])->assertOk();
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => '?????? ?????', 'is_active' => true]);
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/cancel", ['rejection_reason_id' => $reason->id])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
+    }
+
+    public function test_finance_can_reject_cancellation_and_sale_can_request_again(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => '?????? ?????', 'is_active' => true]);
+        $financeReason = RejectionReason::create(['context' => 'pre_invoice', 'title' => '??? ??????', 'is_active' => true]);
+
+        $first = $this->postJson("/admin/pre-invoices/{$invoiceId}/cancel", ['rejection_reason_id' => $reason->id])
+            ->assertOk()
+            ->json('data.cancellation_request');
+
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$first['id']}/reject", [
+            'rejection_reason_id' => $financeReason->id,
+            'rejection_notes' => 'Not allowed',
+        ])->assertOk()
+            ->assertJsonPath('data.cancellation_request.status', 'rejected')
+            ->assertJsonPath('data.invoice.status', 'pre_invoice');
+
+        $this->assertDatabaseHas('invoices', ['id' => $invoiceId, 'status' => 'pre_invoice']);
+
+        $second = $this->postJson("/admin/pre-invoices/{$invoiceId}/cancel", ['rejection_reason_id' => $reason->id])
+            ->assertOk()
+            ->assertJsonPath('data.cancellation_request.status', 'pending')
+            ->json('data.cancellation_request');
+
+        $this->assertNotSame($first['id'], $second['id']);
+    }
+
+    public function test_customer_show_exposes_wallet_balance(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $lead = $this->makeLead();
+        $customer = $lead->customer;
+        $customer->wallet()->create(['balance' => 123456]);
+
+        $this->getJson("/admin/customers/{$customer->id}")
+            ->assertOk()
+            ->assertJsonPath('data.wallet.balance', 123456);
     }
 
     public function test_bank_accounts_endpoint_lists_config(): void

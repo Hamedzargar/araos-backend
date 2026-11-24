@@ -17,6 +17,17 @@ class SupplyOrderRequestResource extends JsonResource
         $component = $order?->component;
         $product = $component?->product;
         $paymentOrders = $this->relationLoaded('paymentOrders') ? $this->paymentOrders : collect();
+        $hasActivePaymentOrders = $this->relationLoaded('paymentOrders')
+            ? $paymentOrders->contains(fn ($order) => ! in_array($order->status, [
+                SupplyOrderPaymentOrderStatus::Rejected,
+                SupplyOrderPaymentOrderStatus::Cancelled,
+            ], true))
+            : $this->paymentOrders()
+                ->whereNotIn('status', [
+                    SupplyOrderPaymentOrderStatus::Rejected->value,
+                    SupplyOrderPaymentOrderStatus::Cancelled->value,
+                ])
+                ->exists();
         $paymentOrdersTotal = (float) $paymentOrders->sum('amount');
         $paidAmount = (float) $paymentOrders
             ->filter(fn ($order) => $order->status === SupplyOrderPaymentOrderStatus::Paid)
@@ -47,6 +58,8 @@ class SupplyOrderRequestResource extends JsonResource
                 SupplyOrderRequestStatus::Pending,
                 SupplyOrderRequestStatus::Approved,
             ], true),
+            'can_reject' => $this->status === SupplyOrderRequestStatus::Pending
+                && ! $hasActivePaymentOrders,
             'approval_mode' => $this->approval_mode,
             'created_by' => $this->created_by,
             'bank_snapshot' => $this->bank_snapshot,

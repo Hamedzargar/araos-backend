@@ -39,8 +39,9 @@ paid share reaches the conversion threshold, the pre-invoice becomes an
   - the lead stage becomes `invoiced`.
 - Status pipeline: `pre_invoice → finance_approved → supply → production →
   ready_for_delivery → completed` (+ `cancelled`).
-- Cancelling refunds the paid amount to the customer's wallet and releases
-  production/supplier capacity.
+- Cancellation is a **finance-approved request**: sales requests it, finance
+  approves/rejects. On approval the invoice is cancelled, capacity is released,
+  and finance-verified paid payments are refunded to the wallet.
 
 ## 1. Read the pre-invoice
 
@@ -134,6 +135,10 @@ threshold:**
 
 The printable commitment form is available at
 `GET /admin/pre-invoices/{invoice}/commitment-form` (PDF).
+
+The downloadable pre-invoice/invoice PDF is available at
+`GET /admin/pre-invoices/{invoice}/pdf`. Its title is **پیش فاکتور** while the
+status is `pre_invoice` and **فاکتور فروش** after conversion.
 
 ## 3. Add a payment
 
@@ -352,8 +357,20 @@ delivery.
 ```
 
 - `rejection_reason_id` must be a `pre_invoice` context reason.
-- Sets `status = cancelled`, records the reason, releases production/supplier
-  capacity, and credits the paid amount to the customer's wallet.
+- Creates a **pending cancellation request**; the invoice is not cancelled yet.
+- Allowed only in `pre_invoice`, `finance_approved`, `supply`.
+- Blocked with `422` while a payment is `pending`, a payment has
+  `decision_required = true`, or another cancellation request is pending.
+- Finance decides:
+  - `POST /admin/finance/pre-invoices/cancellation-requests/{request}/approve`
+    with `{ "cancellation_penalty": 300000 }` → cancels the invoice, releases
+    capacity, and credits `max(0, refundable_paid - cancellation_penalty)` to
+    the wallet.
+  - `POST /admin/finance/pre-invoices/cancellation-requests/{request}/reject`
+    → request becomes `rejected`; invoice stays unchanged and sales can request
+    again.
+- Only paid, non-coupon, non-credit payments are refunded to the wallet.
+- Full policy: [`27-invoice-cancellation.md`](27-invoice-cancellation.md).
 
 ## Conversion math
 
@@ -407,4 +424,6 @@ None.
    credits; approved-only credits do not count.
 4. Conversion schedules production, creates design projects, and moves the lead
    to `invoiced`. No `invoice_remaining` payment is created on conversion.
-5. Cancelling refunds the paid amount to the wallet and releases capacity.
+5. Cancellation requires finance approval. On approval, finance-verified paid
+   payments are refunded to the wallet and capacity is released. A rejected
+   cancellation request is dead; sales can request again.

@@ -1,0 +1,248 @@
+# 27 — Invoice cancellation
+
+- Flow ID: `sales.invoice-cancellation`
+- Status: canonical
+- Audience: Admin frontend (Sales + Finance + Supply/Operations)
+- Base paths: `/admin/pre-invoices`, `/admin/finance/pre-invoices`, `/admin/supply-orders`
+- Auth: `auth:admin-api`
+- Permissions:
+  - `sales.pre-invoices.manage` (request cancellation)
+  - `finance.pre-invoices.view` / `finance.pre-invoices.approve` (finance decision)
+  - `production.supply-orders.manage` (cancel a flagged supply order)
+
+## Purpose
+
+Cancellation is a **finance-approved request**, not an immediate status change.
+Sales requests it, finance approves or rejects it, and only approval actually
+cancels the invoice and releases the affected resources.
+
+## 1. Cancellation window
+
+Allowed only while the invoice is in:
+
+| Status | Allowed |
+|---|---|
+| `pre_invoice` | ✅ |
+| `finance_approved` | ✅ |
+| `supply` | ✅ |
+| `production` | ❌ |
+| `ready_for_delivery` | ❌ |
+| `completed` | ❌ |
+| `cancelled` | ❌ |
+
+Direct `POST /admin/pre-invoices/{invoice}/status` with `cancelled` is blocked.
+
+## 2. Guards
+
+Cancellation request and approval are blocked with `422` when:
+
+- any invoice payment is `pending` (finance has not approved/rejected it)
+- any payment has `decision_required = true` (cheque past due / credit past due)
+- another cancellation request is already `pending`
+- the invoice is already `production`, `ready_for_delivery`, `completed`, or `cancelled`
+
+## 3. Sales requests cancellation
+
+`POST /admin/pre-invoices/{invoice}/cancel`
+
+```json
+{ "rejection_reason_id": 12, "rejection_notes": "..." }
+```
+
+- `rejection_reason_id` must be a `pre_invoice` context reason.
+- Creates an `invoice_cancellation_requests` row with `status = pending`.
+- The invoice is **not** cancelled yet.
+- Response:
+
+```json
+{
+  "data": {
+    "cancellation_request": { "id": 1, "status": "pending", "...": "..." },
+    "invoice": { "id": 31, "status": "pre_invoice", "...": "..." }
+  }
+}
+```
+
+## 4. Finance decision
+
+### List pending requests
+
+`GET /admin/finance/pre-invoices/cancellation-requests?status=pending`
+
+Filters: `status`, `invoice_id`, `per_page`.
+
+### Approve
+
+`POST /admin/finance/pre-invoices/cancellation-requests/{request}/approve`
+
+```json
+{ "cancellation_penalty": 300000 }
+```
+
+- `cancellation_penalty` is required, numeric, `>= 0`.
+- On approval the invoice is cancelled and the effects below are applied.
+- Stores `cancellation_penalty` on the cancellation request.
+
+### Reject
+
+`POST /admin/finance/pre-invoices/cancellation-requests/{request}/reject`
+
+```json
+{ "rejection_reason_id": 12, "rejection_notes": "..." }
+```
+
+- `rejection_reason_id` must be a `pre_invoice` context reason.
+- Request becomes `rejected`; the invoice stays unchanged.
+- The request is dead. Sales can submit a new cancellation request.
+
+## 5. Wallet refund and cancellation penalty
+
+The refund base is the **finance-verified paid amount**:
+
+```text
+refundable_paid = Σ paid, non-coupon, non-credit payments
+refund          = max(0, refundable_paid - cancellation_penalty)
+```
+
+- Only `status = paid`, `credit_id = null`, `method != coupon` payments count.
+- Bounced / overdue / rejected payments do not count.
+- Coupons and credits do not count.
+- If `refund > 0`, a wallet `credit` is created.
+- If `refundable_paid < cancellation_penalty`, no wallet refund is created and
+  the remaining amount is the customer's cancellation debt:
+  `cancellation_penalty - refundable_paid`.
+
+After cancellation, the customer debt base is `cancellation_penalty` instead of
+the order total.
+
+## 6. Effects on cancellation approval
+
+| Entity | Effect |
+|---|---|
+| Invoice | `status = cancelled`; stores cancellation reason/notes |
+| Lead | `stage = cancelled` |
+| Wallet | Credit `refund` (if positive) with an invoice reference |
+| Credits | All non-cancelled/non-rejected credits become `cancelled` |
+| Coupons | Used coupons return to `unused`; invoice/customer/used_at cleared |
+| Design projects | `status = cancelled` |
+| Production batches | Cancelled; slot `consumed_capacity` released |
+| Stock reservations | Released; `warehouse_stock.reserved` decremented; `on_hand` stays |
+| Supply orders | See §7 |
+
+## 7. Supply order cancellation rules
+
+On invoice cancellation, each open supply order is handled by its stage:
+
+1. **Before `promised_delivery_date` is set**  
+   → automatically cancelled with the invoice.
+   - Supplier capacity for the undelivered quantity is released.
+   - Stock reservations for the order are released.
+   - The order status becomes `cancelled`.
+
+2. **After `promised_delivery_date` is set, but warehouse has not received items**  
+   → flagged with `can_be_cancelled = true` and
+   `cancellation_requested_at = now()`.
+   - The order stays `ordered`.
+   - Supplier capacity is **not** released yet.
+   - Admin sees a warning in the supply order:
+     > «سفارش مادر لغو شده است. با تامین‌کننده تماس بگیرید و در صورت تایید، این سفارش تامین را لغو کنید.»
+   - Admin cancels it after supplier confirmation:
+     `POST /admin/supply-orders/{order}/cancel`
+   - This is the **only** admin cancellation path for a supply order.
+
+3. **After warehouse receives items** (`warehouse_status` is set)  
+   → no cancellation. Stock stays in the warehouse as unreserved `on_hand`.
+
+Delivered orders are never cancelled.
+
+## 8. Payment decision prerequisite
+
+Some payments need a finance decision before cancellation can be requested:
+
+- **Cheque** past `check_due_date` while `pending`:
+  - `decision_required = true`
+  - actions: `mark_paid`, `mark_bounced`
+- **Bounced cheque**:
+  - `decision_required = false`
+  - optional action: `mark_paid`
+- **Credit** past `due_date` while `paid`:
+  - `decision_required = true`
+  - actions: `extend`, `mark_overdue`
+- **Credit overdue**:
+  - dead, no actions; sale can add a new payment.
+
+`bounced` and `overdue` payments are excluded from all paid totals.
+
+Decision endpoints:
+
+- `GET /admin/finance/payments?decision_required=1`
+- `POST /admin/finance/payments/{payment}/mark-paid`
+- `POST /admin/finance/payments/{payment}/mark-bounced`
+- `POST /admin/finance/payments/{payment}/mark-overdue`
+- `POST /admin/finance/payments/{payment}/extend` `{ "due_date": "..." }`
+
+## 9. Customer debt listing
+
+Customer-scoped debt listing:
+
+- `GET /admin/finance/customer-debts`
+  - one row per customer: `total_debt`, `overdue_debt`,
+    `decision_required_count`, `next_due_date`, `last_payment_date`,
+    `wallet_balance`
+- `GET /admin/finance/customer-debts/{customer}`
+  - customer detail with wallet, invoices, payments, debt amounts and
+    cancellation penalties.
+
+Debt calculation:
+
+```text
+active invoice:    debt = max(0, conversion_base_amount - refundable_paid)
+cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
+```
+
+## 10. Frontend brief
+
+- Cancellation button is enabled only when `can_request_cancellation = true`.
+- Persist the pending state with:
+  - `cancellation_status` / `cancellation_status_label`
+  - `cancellation_pending` (boolean)
+  - `cancellation` (latest request object, including `id`, `status`, reason, notes)
+- When `cancellation_pending = true`, show **«در انتظار تایید مالی»** and hide
+  the request-cancellation button.
+- Request cancellation with reason + notes.
+- Finance list: `cancellation-requests?status=pending`.
+- Finance approve modal must include **cancellation_penalty** (>= 0).
+- Finance reject modal uses a `pre_invoice` reason; after rejection sales can
+  request again.
+- Supply order flagged with `can_be_cancelled = true` shows the warning box and
+  a confirmation modal; call the supplier before cancelling.
+- Do not show the supply-order cancel action once `warehouse_status` is set.
+- Payment decisions:
+  - show `decision_required` / `decision_type` / `allowed_actions`
+  - cheque: mark paid / mark bounced; bounced can still be marked paid
+  - credit: extend due date / mark overdue
+- Customer debt screens use `finance/customer-debts`.
+
+## 11. Errors
+
+| HTTP | When |
+|---|---|
+| 401 | Missing/invalid admin token |
+| 403 | Missing permission |
+| 404 | Invoice / cancellation request / supply order not found |
+| 422 | Cancellation not allowed in status, pending payment, decision required, pending request, invalid reason, negative penalty, supply order not flagged, supply order already received |
+
+## 12. Confirmed decisions
+
+1. Cancellation is allowed only in `pre_invoice`, `finance_approved`, `supply`.
+2. Pending payments and payments needing a decision block cancellation.
+3. Finance approves/rejects cancellation requests; rejection is dead and sale can re-request.
+4. Finance must enter `cancellation_penalty` on approval.
+5. Refund = `max(0, refundable_paid - cancellation_penalty)` to wallet.
+6. Consumed/active credits are cancelled; no wallet credit for credits.
+7. Used coupons return to `unused`.
+8. Lead → `cancelled`; design projects → `cancelled`.
+9. Production batches cancelled; stock reservations released.
+10. Supply orders before promised date auto-cancel; after promised date are flagged for admin cancellation; after warehouse receipt cannot be cancelled.
+11. Bounced / overdue payments are excluded from paid sums.
+12. Customer debt listing is customer-scoped.

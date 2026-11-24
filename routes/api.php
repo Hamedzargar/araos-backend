@@ -22,6 +22,7 @@ use App\Http\Controllers\Admin\DeliveryController;
 use App\Http\Controllers\Admin\DepartmentController;
 use App\Http\Controllers\Admin\DesignProjectController;
 use App\Http\Controllers\Admin\FinanceCouponBudgetController;
+use App\Http\Controllers\Admin\FinanceCustomerDebtController;
 use App\Http\Controllers\Admin\FinanceCreditController;
 use App\Http\Controllers\Admin\FinancePaymentController;
 use App\Http\Controllers\Admin\FinancePreInvoiceController;
@@ -608,6 +609,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:sales.credits.manage');
         Route::get('{invoice}/commitment-form', [PreInvoiceController::class, 'commitmentForm'])
             ->middleware('dept.permission:sales.pre-invoices.manage');
+        Route::get('{invoice}/pdf', [PreInvoiceController::class, 'invoicePdf'])
+            ->middleware('dept.permission:sales.pre-invoices.manage');
         Route::post('{invoice}/sla', [PreInvoiceController::class, 'uploadSla'])
             ->middleware('dept.permission:sales.pre-invoices.manage');
         Route::post('{invoice}/cancel', [PreInvoiceController::class, 'cancel'])
@@ -633,6 +636,12 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::prefix('finance/pre-invoices')->group(function () {
         Route::get('/', [FinancePreInvoiceController::class, 'index'])
             ->middleware('dept.permission:finance.pre-invoices.view');
+        Route::get('cancellation-requests', [FinancePreInvoiceController::class, 'cancellationRequests'])
+            ->middleware('dept.permission:finance.pre-invoices.view');
+        Route::post('cancellation-requests/{cancellationRequest}/approve', [FinancePreInvoiceController::class, 'approveCancellation'])
+            ->middleware('dept.permission:finance.pre-invoices.approve');
+        Route::post('cancellation-requests/{cancellationRequest}/reject', [FinancePreInvoiceController::class, 'rejectCancellation'])
+            ->middleware('dept.permission:finance.pre-invoices.approve');
         Route::get('{invoice}', [FinancePreInvoiceController::class, 'show'])
             ->middleware('dept.permission:finance.pre-invoices.view');
         Route::post('{invoice}/payments/{payment}/approve', [FinancePreInvoiceController::class, 'approve'])
@@ -644,6 +653,13 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:finance.pre-invoices.approve');
         Route::post('{invoice}/reject', [FinancePreInvoiceController::class, 'rejectInvoice'])
             ->middleware('dept.permission:finance.pre-invoices.approve');
+    });
+
+    Route::prefix('finance/customer-debts')->group(function () {
+        Route::get('/', [FinanceCustomerDebtController::class, 'index'])
+            ->middleware('dept.permission:finance.payments.view');
+        Route::get('{customer}', [FinanceCustomerDebtController::class, 'show'])
+            ->middleware('dept.permission:finance.payments.view');
     });
 
     Route::prefix('finance/coupon-budgets')->group(function () {
@@ -683,6 +699,14 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:finance.payments.view');
         Route::post('{payment}/pay', [FinancePaymentController::class, 'pay'])
             ->middleware('dept.permission:finance.payments.pay');
+        Route::post('{payment}/mark-paid', [FinancePaymentController::class, 'markPaid'])
+            ->middleware('dept.permission:finance.payments.pay');
+        Route::post('{payment}/mark-bounced', [FinancePaymentController::class, 'markBounced'])
+            ->middleware('dept.permission:finance.payments.pay');
+        Route::post('{payment}/mark-overdue', [FinancePaymentController::class, 'markOverdue'])
+            ->middleware('dept.permission:finance.payments.pay');
+        Route::post('{payment}/extend', [FinancePaymentController::class, 'extend'])
+            ->middleware('dept.permission:finance.payments.pay');
     });
 
     Route::prefix('finance/supply-order-payment-requests')->group(function () {
@@ -693,6 +717,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('{supplyOrderRequest}', [FinanceSupplyOrderPaymentRequestController::class, 'show'])
             ->middleware('dept.permission:finance.supply-orders.view');
         Route::post('{supplyOrderRequest}/payment-orders', [FinanceSupplyOrderPaymentRequestController::class, 'paymentOrders'])
+            ->middleware('dept.permission:finance.supply-orders.approve');
+        Route::post('{supplyOrderRequest}/reject', [FinanceSupplyOrderPaymentRequestController::class, 'reject'])
             ->middleware('dept.permission:finance.supply-orders.approve');
     });
 
@@ -820,6 +846,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{supplyOrder}/payment-orders/{paymentOrder}/approve', [SupplyOrderController::class, 'approvePaymentOrder'])
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/payment-orders/{paymentOrder}/reject', [SupplyOrderController::class, 'rejectPaymentOrder'])
+            ->middleware('dept.permission:production.supply-orders.manage');
+        Route::post('{supplyOrder}/cancel', [SupplyOrderController::class, 'cancel'])
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/delivery-date', [SupplyOrderController::class, 'setDeliveryDate'])
             ->middleware('dept.permission:production.supply-orders.manage');

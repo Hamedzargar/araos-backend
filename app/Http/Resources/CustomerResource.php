@@ -27,6 +27,9 @@ class CustomerResource extends JsonResource
             'rejection_notes' => $this->rejection_notes,
             'addresses' => CustomerAddressResource::collection($this->whenLoaded('addresses')),
             'relations' => CustomerUserResource::collection($this->whenLoaded('customerUsers')),
+            'wallet' => $this->whenLoaded('wallet', fn () => [
+                'balance' => (float) ($this->wallet?->balance ?? 0),
+            ]),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];

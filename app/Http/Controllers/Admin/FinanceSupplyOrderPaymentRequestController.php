@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Supply\CreateSupplyOrderPaymentOrdersAction;
 use App\Actions\Supply\PaySupplyOrderPaymentOrderAction;
+use App\Actions\Supply\RejectSupplyOrderRequestAction;
 use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Production\RejectSupplyOrderRequestRequest;
 use App\Http\Requests\Supply\CreateSupplyOrderPaymentOrdersRequest;
 use App\Http\Requests\Supply\PaySupplyOrderPaymentOrderRequest;
 use App\Http\Resources\SupplyOrderPaymentOrderResource;
@@ -118,6 +120,21 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
                 $supplyOrderRequest->fresh($this->relations()),
             ),
         ]);
+    }
+
+    public function reject(RejectSupplyOrderRequestRequest $request, SupplyOrderRequest $supplyOrderRequest): JsonResponse
+    {
+        $data = $request->validated();
+
+        (new RejectSupplyOrderRequestAction)->execute(
+            $supplyOrderRequest->supplyOrder,
+            $supplyOrderRequest,
+            (int) $data['rejection_reason_id'],
+            $data['rejection_notes'] ?? null,
+            auth('admin-api')->id(),
+        );
+
+        return $this->respond($supplyOrderRequest->fresh($this->relations()));
     }
 
     public function payOrder(PaySupplyOrderPaymentOrderRequest $request, SupplyOrderPaymentOrder $paymentOrder): JsonResponse

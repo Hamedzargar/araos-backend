@@ -44,7 +44,7 @@ class CustomerController extends Controller
 
     public function show(Customer $customer): JsonResponse
     {
-        $customer->load(['addresses.state', 'addresses.city', 'customerUsers.user']);
+        $customer->load(['addresses.state', 'addresses.city', 'customerUsers.user', 'wallet']);
 
         return ApiResponse::success(new CustomerResource($customer));
     }

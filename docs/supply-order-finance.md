@@ -131,11 +131,25 @@ invoice is uploaded in stage 4, the same request is updated with the real
 from `supply_orders.document_amount`.
 
 
-### 4.4 No rejection action
+### 4.4 Reject a payment request
 
-There is **no reject endpoint** for supply-order payment requests. Finance
-either creates payment orders (which approves the request) or leaves the
-request `pending`. The `rejected` status is legacy only.
+`POST /admin/finance/supply-order-payment-requests/{request}/reject`
+
+```json
+{ "rejection_reason_id": 12, "rejection_notes": "..." }
+```
+
+- Only a `pending` request with **no active payment order** can be rejected.
+- `rejection_reason_id` must be a `supply_order` context reason.
+- Marks the request `rejected` and stores the reason/title/notes.
+- The uploaded receipt and stated/requested amounts are dead and excluded from
+  the order amounts.
+- **Cash:** `finance_status = pending_payment_request`; the supplier creates a
+  new payment request with a new receipt.
+- **Credit:** the order's `invoice_media_id` / `document_amount` /
+  `requested_amount` are cleared, `invoice_upload` is reopened, and a fresh
+  `not_required` request is prepared for the next upload.
+- The request resource exposes `can_reject` so the frontend can gate the action.
 
 `GET /admin/finance/supply-order-payment-requests`
 
@@ -145,7 +159,7 @@ Response includes `meta.metrics` with counts and amounts:
 
 - `pending`, `pending_amount`
 - `approved`, `approved_amount`
-- `rejected`, `rejected_amount` (legacy)
+- `rejected`, `rejected_amount`
 - `not_required`, `not_required_amount`
 - `total`, `total_system_amount`, `total_requested_amount`
 
@@ -271,6 +285,12 @@ Use the finance-supply-order payment-request endpoints, not the old
   supply order, and payment-order totals.
 - Pending request actions: reject or add payment orders. There is no approve
   button; adding the first payment order approves the request.
+- Show the reject action only when `can_reject = true` (pending request, no
+  active payment order). Rejecting kills the uploaded receipt/amounts:
+  - cash → `buying` returns to `awaiting_payment_request`; supplier creates a
+    new payment request.
+  - credit → `invoice_upload` returns to `awaiting_invoice_upload`; supplier
+    uploads the invoice again.
 - Approved request: show “add payment orders” and existing orders.
 - `not_required` request: show auto-approved badge and the late-receipt action.
 
@@ -286,6 +306,7 @@ compatibility, but the new frontend should use the finance routes above.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/admin/finance/supply-order-payment-requests/{request}` | payment-request detail |
+| POST | `/admin/finance/supply-order-payment-requests/{request}/reject` | finance rejects the uploaded receipt/amounts; supplier uploads again |
 | GET | `/admin/finance/supply-order-payment-orders` | treasury payment-order queue |
 | GET | `/admin/finance/supply-order-payment-orders/{paymentOrder}` | payment-order detail |
 | POST | `/admin/finance/supply-order-payment-orders/{paymentOrder}/pay` | mark payment order paid |
@@ -376,6 +397,7 @@ plus `supply_order` product/supplier summary when loaded.
 - `POST .../payment-orders/{paymentOrder}/pay` → `data.payment_order`
 - `POST /admin/supply-orders/{order}/payment-orders/{paymentOrder}/approve` → `data.supply_order`
 - `POST /admin/supply-orders/{order}/payment-orders/{paymentOrder}/reject` → `data.supply_order`
+- `POST /admin/finance/supply-order-payment-requests/{request}/reject` → `data.payment_request` + `data.supply_order`
 
 ### Payment request resource shape
 
@@ -390,7 +412,8 @@ plus `supply_order` product/supplier summary when loaded.
 - `has_mismatch` (boolean)
 - `mismatch_types[] { value, label }` — only when `has_mismatch = true`
 - `can_create_payment_orders` (boolean) — `pending` or `approved`
-- `rejection_reason_title`, `rejection_notes` (legacy)
+- `can_reject` (boolean) — request `pending` and no active payment order
+- `rejection_reason_id`, `rejection_reason_title`, `rejection_notes`
 - `invoice_media { id, url, file_name }` for the uploaded receipt
 
 Payment-order resource additions:

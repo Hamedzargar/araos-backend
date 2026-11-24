@@ -5,12 +5,17 @@ namespace Tests\Feature;
 use App\Actions\PreInvoice\ConvertPreInvoiceIfEligibleAction;
 use App\Models\Admin;
 use App\Models\Bundle;
+use App\Models\Coupon;
+use App\Models\CouponBudget;
+use App\Models\Credit;
 use App\Models\Customer;
 use App\Models\CustomerUser;
+use App\Models\CustomerWallet;
 use App\Models\Invoice;
 use App\Models\Lead;
 use App\Models\RejectionReason;
 use App\Models\User;
+use App\Support\JalaliDate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
@@ -422,5 +427,202 @@ class FinancePreInvoiceTest extends TestCase
 
         $this->assertSame(560.0, $invoice->fresh()->conversionPaidAmount());
         $this->assertNotNull((new ConvertPreInvoiceIfEligibleAction)->execute($invoice->fresh()));
+    }
+
+    public function test_cheque_past_due_requires_finance_decision(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makeInvoice();
+        $payment = $invoice->payments()->create([
+            'role' => 'settlement',
+            'method' => 'check',
+            'amount' => 600,
+            'status' => 'pending',
+            'check_due_date' => now()->subDay()->toDateString(),
+        ]);
+
+        $this->getJson('/admin/finance/payments?decision_required=1')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $payment->id)
+            ->assertJsonPath('data.0.decision_required', true)
+            ->assertJsonPath('data.0.allowed_actions', ['mark_paid', 'mark_bounced']);
+
+        $this->postJson("/admin/finance/payments/{$payment->id}/mark-bounced")
+            ->assertOk()
+            ->assertJsonPath('data.payment.status', 'bounced')
+            ->assertJsonPath('data.payment.decision_required', false)
+            ->assertJsonPath('data.payment.allowed_actions', ['mark_paid']);
+
+        $this->postJson("/admin/finance/payments/{$payment->id}/mark-paid")
+            ->assertOk()
+            ->assertJsonPath('data.payment.status', 'paid');
+    }
+
+    public function test_credit_past_due_requires_finance_decision(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makeInvoice();
+        $payment = $invoice->payments()->create([
+            'role' => 'settlement',
+            'method' => 'credit',
+            'amount' => 600,
+            'status' => 'paid',
+            'source' => 'credit',
+            'due_date' => now()->subDay()->toDateString(),
+        ]);
+
+        $this->getJson('/admin/finance/payments?decision_required=1')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $payment->id)
+            ->assertJsonPath('data.0.decision_required', true)
+            ->assertJsonPath('data.0.allowed_actions', ['extend', 'mark_overdue']);
+
+        $this->postJson("/admin/finance/payments/{$payment->id}/extend", [
+            'due_date' => JalaliDate::toJalaliDate(now()->addDays(5)),
+        ])->assertOk()
+            ->assertJsonPath('data.payment.decision_required', false);
+
+        $payment->update(['due_date' => now()->subDay()->toDateString()]);
+
+        $this->postJson("/admin/finance/payments/{$payment->id}/mark-overdue")
+            ->assertOk()
+            ->assertJsonPath('data.payment.status', 'overdue')
+            ->assertJsonPath('data.payment.decision_required', false)
+            ->assertJsonPath('data.payment.allowed_actions', []);
+    }
+
+    public function test_customer_debt_listing_is_customer_scoped(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makeInvoice();
+        $invoice->payments()->create([
+            'role' => 'settlement',
+            'method' => 'cash',
+            'amount' => 400,
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+
+        $this->getJson('/admin/finance/customer-debts')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $invoice->customer_id)
+            ->assertJsonPath('data.0.total_debt', 600);
+
+        $this->getJson("/admin/finance/customer-debts/{$invoice->customer_id}")
+            ->assertOk()
+            ->assertJsonPath('data.customer.total_debt', 600)
+            ->assertJsonPath('data.customer.invoices.0.debt_amount', 600);
+    }
+
+    public function test_cancellation_is_blocked_after_production_starts(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makeInvoice('production');
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
+    }
+
+    public function test_cancellation_is_blocked_when_a_payment_needs_decision(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makeInvoice();
+        $invoice->payments()->create([
+            'role' => 'settlement',
+            'method' => 'check',
+            'amount' => 600,
+            'status' => 'pending',
+            'check_due_date' => now()->subDay()->toDateString(),
+        ]);
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
+    }
+
+    public function test_cancellation_returns_used_coupon_to_unused_and_cancels_credit(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makeInvoice();
+
+        $budget = CouponBudget::create([
+            'year' => 1405,
+            'quarter' => 1,
+            'amount' => 1000,
+            'status' => 'active',
+        ]);
+
+        $coupon = Coupon::create([
+            'code' => 'CP-CANCEL',
+            'amount' => 100,
+            'status' => 'used',
+            'coupon_budget_id' => $budget->id,
+            'invoice_id' => $invoice->id,
+            'customer_id' => $invoice->customer_id,
+            'used_at' => now(),
+        ]);
+
+        $credit = Credit::create([
+            'invoice_id' => $invoice->id,
+            'requested_amount' => 600,
+            'approved_amount' => 600,
+            'due_date' => now()->addDays(5)->toDateString(),
+            'status' => 'paid',
+            'consumed_at' => now(),
+            'paid_at' => now(),
+        ]);
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+        $cancellationRequest = $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertOk()->json('data.cancellation_request');
+
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$cancellationRequest['id']}/approve", [
+            'cancellation_penalty' => 0,
+        ])->assertOk();
+
+        $this->assertSame('unused', $coupon->fresh()->status->value);
+        $this->assertNull($coupon->fresh()->invoice_id);
+        $this->assertSame('cancelled', $credit->fresh()->status->value);
+        $this->assertNotNull($credit->fresh()->cancelled_at);
+    }
+
+    public function test_cancellation_penalty_reduces_wallet_refund(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makeInvoice();
+        $invoice->payments()->create([
+            'role' => 'settlement',
+            'method' => 'cash',
+            'amount' => 500,
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+        $cancellationRequest = $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertOk()->json('data.cancellation_request');
+
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$cancellationRequest['id']}/approve", [
+            'cancellation_penalty' => 300,
+        ])->assertOk()
+            ->assertJsonPath('data.cancellation_request.cancellation_penalty', 300);
+
+        $wallet = CustomerWallet::where('customer_id', $invoice->customer_id)->firstOrFail();
+        $this->assertSame(200.0, (float) $wallet->balance);
     }
 }

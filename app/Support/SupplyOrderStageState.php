@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Enums\SupplyOrderPaymentOrderStatus;
+use App\Enums\SupplyOrderRequestStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderWarehouseStatus;
@@ -85,7 +86,7 @@ class SupplyOrderStageState
 
         $request = $order->latestRequest;
 
-        if ($request === null) {
+        if ($request === null || $request->status === SupplyOrderRequestStatus::Rejected) {
             return self::state('awaiting_payment_request', 'در انتظار درخواست پرداخت', 'create_payment_request', 'ایجاد درخواست پرداخت');
         }
 

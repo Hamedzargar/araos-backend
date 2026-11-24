@@ -222,3 +222,6 @@ None.
    appears in the finance queue as `paid`.
 5. Consumed credits count toward the conversion threshold; approved-only credits
    do not.
+6. When the invoice is cancelled, every non-cancelled/non-rejected credit is
+   cancelled. The credit payment is not refunded to the wallet
+   (see `27-invoice-cancellation.md`).

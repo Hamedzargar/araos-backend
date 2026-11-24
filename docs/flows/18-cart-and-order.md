@@ -410,8 +410,9 @@ Payments and the signed SLA are added to the created order:
 | POST | `/admin/pre-invoices/{invoice}/payments` | Add a payment (starts `pending`) |
 | POST | `/admin/coupons/{coupon}/use` | Apply a coupon to the order |
 | GET | `/admin/pre-invoices/{invoice}/commitment-form` | Commitment form PDF (print) |
+| GET | `/admin/pre-invoices/{invoice}/pdf` | Download pre-invoice/invoice PDF |
 | POST | `/admin/pre-invoices/{invoice}/sla` | Upload the signed SLA (`customer_approved = true`) |
-| POST | `/admin/pre-invoices/{invoice}/cancel` | Cancel (refunds paid amount to the wallet) |
+| POST | `/admin/pre-invoices/{invoice}/cancel` | Request cancellation (finance approval required) |
 | GET | `/admin/pre-invoices/{invoice}` | Show the order |
 | GET | `/admin/pre-invoices` | Control-center list |
 

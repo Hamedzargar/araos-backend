@@ -3,14 +3,15 @@
 <head>
     <meta charset="utf-8">
     <style>
-        body { font-family: vazirmatn, sans-serif; font-size: 12px; color: #111; }
-        h1 { font-size: 18px; text-align: center; margin: 0 0 4px; }
+        html, body, div, p, span, table, th, td { font-family: yekanbakh, sans-serif; }
+        body { font-size: 12px; color: #111; }
+        h1 { font-family: yekanbakh_semibold, sans-serif; font-size: 18px; text-align: center; margin: 0 0 4px; }
         .muted { color: #666; font-size: 11px; }
         .header { text-align: center; margin-bottom: 16px; }
         table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
         th, td { border: 1px solid #999; padding: 5px 6px; text-align: right; vertical-align: top; }
-        th { background: #f0f0f0; }
-        .section-title { font-weight: bold; margin: 12px 0 6px; }
+        th { background: #f0f0f0; font-family: yekanbakh_semibold, sans-serif; }
+        .section-title { font-family: yekanbakh_semibold, sans-serif; font-weight: bold; margin: 12px 0 6px; }
         .totals td { border: none; padding: 2px 6px; }
         .sign { margin-top: 40px; }
         .sign td { border: none; padding-top: 30px; text-align: center; }
@@ -20,7 +21,7 @@
     <div class="header">
         <h1>فرم تعهد سفارش</h1>
         <div class="muted">کد پیش‌فاکتور: {{ $invoice->pre_invoice_code }}</div>
-        <div class="muted">تاریخ ثبت: {{ \App\Support\JalaliDate::toJalaliDateTime($invoice->issued_at) }}</div>
+        <div class="muted">تاریخ ثبت: {{ \App\Support\JalaliDate::toJalaliDateTimeValue($invoice->issued_at) }}</div>
     </div>
 
     <div class="section-title">مشخصات شرکت</div>

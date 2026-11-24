@@ -14,6 +14,7 @@ enum LeadStage: string
     case Invoiced = 'invoiced';
     case ColdPool = 'cold_pool';
     case DeathPool = 'death_pool';
+    case Cancelled = 'cancelled';
 
     public function label(): string
     {
@@ -28,6 +29,7 @@ enum LeadStage: string
             self::Invoiced => 'فاکتور شده',
             self::ColdPool => 'استخر سرد',
             self::DeathPool => 'استخر مرگ',
+            self::Cancelled => 'لغو شده',
         };
     }
 
@@ -45,7 +47,7 @@ enum LeadStage: string
             self::SaleManager => 70,
             self::PreInvoice => 90,
             self::Invoiced => 100,
-            self::ColdPool, self::DeathPool => 0,
+            self::ColdPool, self::DeathPool, self::Cancelled => 0,
         };
     }
 
@@ -64,7 +66,7 @@ enum LeadStage: string
             self::ReachedToSale => self::SaleAssigned,
             self::SaleAssigned => self::PreInvoice,
             self::SaleManager => self::PreInvoice,
-            self::PreInvoice, self::Invoiced, self::ColdPool, self::DeathPool => null,
+            self::PreInvoice, self::Invoiced, self::ColdPool, self::DeathPool, self::Cancelled => null,
         };
     }
 

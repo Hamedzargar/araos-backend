@@ -127,6 +127,16 @@ class Invoice extends Model
         return $this->hasMany(InvoicePayment::class);
     }
 
+    public function cancellationRequests(): HasMany
+    {
+        return $this->hasMany(InvoiceCancellationRequest::class)->orderByDesc('id');
+    }
+
+    public function latestCancellationRequest(): HasOne
+    {
+        return $this->hasOne(InvoiceCancellationRequest::class)->latestOfMany();
+    }
+
     public function credits(): HasMany
     {
         return $this->hasMany(Credit::class);
@@ -195,6 +205,77 @@ class Invoice extends Model
 
         return (float) $this->payments()
             ->where('status', PaymentStatus::Paid->value)
+            ->sum('amount');
+    }
+
+    public function hasPendingPayment(): bool
+    {
+        if ($this->relationLoaded('payments')) {
+            return $this->payments->contains(fn (InvoicePayment $payment) => $payment->status === PaymentStatus::Pending);
+        }
+
+        return $this->payments()
+            ->where('status', PaymentStatus::Pending->value)
+            ->exists();
+    }
+
+    public function hasPendingCancellationRequest(): bool
+    {
+        if ($this->relationLoaded('latestCancellationRequest')) {
+            return $this->latestCancellationRequest?->status === \App\Enums\InvoiceCancellationRequestStatus::Pending;
+        }
+
+        return $this->cancellationRequests()
+            ->where('status', \App\Enums\InvoiceCancellationRequestStatus::Pending->value)
+            ->exists();
+    }
+
+    public function hasPaymentDecisionRequired(): bool
+    {
+        $this->loadMissing('payments');
+
+        return $this->payments->contains(fn (InvoicePayment $payment) => $payment->decisionRequired());
+    }
+
+    /**
+     * The amount that can be refunded to the wallet on cancellation: paid
+     * payments that are real money (not coupons and not credit payments).
+     */
+    public function refundablePaidAmount(): float
+    {
+        return (float) $this->payments()
+            ->where('status', PaymentStatus::Paid->value)
+            ->whereNull('credit_id')
+            ->where('method', '!=', PaymentMethod::Coupon->value)
+            ->sum('amount');
+    }
+
+    public function cancellationPenaltyAmount(): float
+    {
+        $this->loadMissing('latestCancellationRequest');
+
+        return $this->latestCancellationRequest?->cancellation_penalty !== null
+            ? (float) $this->latestCancellationRequest->cancellation_penalty
+            : 0.0;
+    }
+
+    /**
+     * Customer debt for this invoice. Active invoices use the conversion base;
+     * cancelled invoices use the finance-approved cancellation penalty.
+     */
+    public function customerDebtAmount(): float
+    {
+        $base = $this->status === InvoiceStatus::Cancelled
+            ? $this->cancellationPenaltyAmount()
+            : $this->conversionBaseAmount();
+
+        return max(0, $base - $this->refundablePaidAmount());
+    }
+
+    public function overdueDebtAmount(): float
+    {
+        return (float) $this->payments()
+            ->whereIn('status', [PaymentStatus::Bounced->value, PaymentStatus::Overdue->value])
             ->sum('amount');
     }
 

@@ -3,14 +3,15 @@
 <head>
     <meta charset="utf-8">
     <style>
-        body { font-family: vazirmatn; font-size: 8pt; color: #111; }
-        h1 { font-size: 13pt; margin: 0 0 2mm; }
+        html, body, div, p, span, table, th, td { font-family: yekanbakh; }
+        body { font-size: 8pt; color: #111; }
+        h1 { font-family: yekanbakh_semibold; font-size: 13pt; margin: 0 0 2mm; }
         .meta { font-size: 8pt; color: #555; margin-bottom: 3mm; }
         table.metrics { width: 100%; border-collapse: collapse; margin-bottom: 3mm; }
         table.metrics td { border: 1px solid #ccc; padding: 2mm; text-align: center; width: 25%; }
         table.report { width: 100%; border-collapse: collapse; }
         table.report th, table.report td { border: 1px solid #ccc; padding: 1.6mm; text-align: center; }
-        table.report th { background: #f3f4f6; font-weight: bold; }
+        table.report th { background: #f3f4f6; font-family: yekanbakh_semibold; font-weight: bold; }
         .barcode { font-family: monospace; direction: ltr; }
         .scanned { color: #15803d; }
         .unscanned { color: #b91c1c; }
@@ -56,7 +57,7 @@
                     <td class="{{ $unit->status?->value === 'qc_passed' ? 'scanned' : 'unscanned' }}">
                         {{ $unit->status?->value === 'qc_passed' ? 'اسکن‌شده' : 'اسکن‌نشده' }}
                     </td>
-                    <td>{{ $unit->qc_passed_at ? \App\Support\JalaliDate::toJalaliDateTime($unit->qc_passed_at) : '-' }}</td>
+                    <td>{{ $unit->qc_passed_at ? \App\Support\JalaliDate::toJalaliDateTimeValue($unit->qc_passed_at) : '-' }}</td>
                     <td>
                         @php($operator = $unit->qcPassedBy ?? $unit->assembledBy)
                         {{ $operator ? trim($operator->first_name.' '.$operator->last_name) : '-' }}

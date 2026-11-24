@@ -40,6 +40,7 @@ Canonical, frontend-readable flow documentation for the AraOS API.
 | 24 | Order qualification | `production.order-qualification` | draft |
 | 25 | Price inquiries | `sales.price-inquiries` | draft |
 | 26 | Operation decisions & delays | `production.operation-decisions` | draft |
+| 27 | Invoice cancellation | `sales.invoice-cancellation` | canonical |
 
 ## Conventions
 

@@ -82,4 +82,81 @@ class InvoicePayment extends Model
     {
         return $this->belongsTo(Credit::class);
     }
+
+    public function decisionDate(): ?\Carbon\Carbon
+    {
+        if ($this->method === PaymentMethod::Check) {
+            return $this->check_due_date ?? $this->due_date;
+        }
+
+        if ($this->method === PaymentMethod::Credit) {
+            return $this->due_date;
+        }
+
+        return null;
+    }
+
+    public function decisionRequired(): bool
+    {
+        $date = $this->decisionDate();
+
+        if ($date === null || $date->gt(today())) {
+            return false;
+        }
+
+        if ($this->method === PaymentMethod::Check) {
+            return $this->status === PaymentStatus::Pending;
+        }
+
+        if ($this->method === PaymentMethod::Credit) {
+            return $this->status === PaymentStatus::Paid;
+        }
+
+        return false;
+    }
+
+    public function decisionType(): ?string
+    {
+        if ($this->method === PaymentMethod::Check) {
+            return match ($this->status) {
+                PaymentStatus::Pending => 'check_due',
+                PaymentStatus::Bounced => 'bounced_check',
+                default => null,
+            };
+        }
+
+        if ($this->method === PaymentMethod::Credit) {
+            return match ($this->status) {
+                PaymentStatus::Paid => 'credit_due',
+                PaymentStatus::Overdue => 'credit_overdue',
+                default => null,
+            };
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function allowedDecisionActions(): array
+    {
+        if ($this->method === PaymentMethod::Check) {
+            if ($this->status === PaymentStatus::Pending && $this->decisionRequired()) {
+                return ['mark_paid', 'mark_bounced'];
+            }
+
+            if ($this->status === PaymentStatus::Bounced) {
+                return ['mark_paid'];
+            }
+
+            return [];
+        }
+
+        if ($this->method === PaymentMethod::Credit && $this->decisionRequired()) {
+            return ['extend', 'mark_overdue'];
+        }
+
+        return [];
+    }
 }

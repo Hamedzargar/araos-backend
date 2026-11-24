@@ -52,7 +52,21 @@ Response `200`:
 
 `GET /admin/customers/{customer}`
 
-Response `200`: customer with `addresses.state`, `addresses.city`, `customerUsers.user`, `leads`.
+Response `200`: customer with `addresses.state`, `addresses.city`,
+`customerUsers.user`, and `wallet`.
+
+```json
+{
+  "data": {
+    "id": 1,
+    "legal_name": "شرکت نمونه",
+    "wallet": { "balance": 123456 }
+  }
+}
+```
+
+`wallet.balance` is the customer's current wallet balance (0 when no wallet row
+exists).
 
 ## 3. Create a customer
 

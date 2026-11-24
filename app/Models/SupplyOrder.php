@@ -6,6 +6,7 @@ use App\Casts\JalaliDate;
 use App\Casts\JalaliDateTime;
 use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
+use App\Enums\SupplyOrderRequestStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
@@ -21,6 +22,8 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 #[Fillable([
     'parent_supply_order_id',
     'is_delayed',
+    'can_be_cancelled',
+    'cancellation_requested_at',
     'supplier_id',
     'warehouse_id',
     'invoice_id',
@@ -68,6 +71,8 @@ class SupplyOrder extends Model
 {
     protected $casts = [
         'is_delayed' => 'boolean',
+        'can_be_cancelled' => 'boolean',
+        'cancellation_requested_at' => JalaliDateTime::class,
         'status' => SupplyOrderStatus::class,
         'ordered_at' => JalaliDateTime::class,
         'delivered_at' => JalaliDateTime::class,
@@ -421,7 +426,13 @@ class SupplyOrder extends Model
      */
     public function documentAmount(): ?float
     {
-        $amount = $this->latestRequest?->document_amount ?? $this->document_amount;
+        $request = $this->latestRequest;
+
+        if ($request?->status === SupplyOrderRequestStatus::Rejected) {
+            $request = null;
+        }
+
+        $amount = $request?->document_amount ?? $this->document_amount;
 
         return $amount !== null ? (float) $amount : null;
     }
@@ -431,7 +442,13 @@ class SupplyOrder extends Model
      */
     public function requestedAmount(): ?float
     {
-        $amount = $this->latestRequest?->requested_amount;
+        $request = $this->latestRequest;
+
+        if ($request?->status === SupplyOrderRequestStatus::Rejected) {
+            $request = null;
+        }
+
+        $amount = $request?->requested_amount;
 
         return $amount !== null ? (float) $amount : null;
     }

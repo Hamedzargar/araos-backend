@@ -2,6 +2,7 @@
 
 namespace App\Actions\PreInvoice;
 
+use App\Actions\Supply\CancelSupplyOrderAction;
 use App\Enums\ProductionBatchStatus;
 use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStatus;
@@ -10,7 +11,6 @@ use App\Models\ProductionBatch;
 use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Models\WarehouseStock;
-use App\Support\SupplierCapacityLedger;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -58,26 +58,27 @@ class ReleaseInvoiceCapacityAction
 
             $orders = SupplyOrder::query()
                 ->where('invoice_id', $invoice->id)
-                ->where('status', SupplyOrderStatus::Ordered->value)
-                ->with('component')
+                ->whereNotIn('status', [
+                    SupplyOrderStatus::Cancelled->value,
+                    SupplyOrderStatus::Delivered->value,
+                ])
                 ->get();
 
             foreach ($orders as $order) {
-                $component = $order->component;
-
-                if ($component) {
-                    $remaining = $component->ordered_quantity - $component->delivered_quantity;
-
-                    if ($remaining > 0) {
-                        (new SupplierCapacityLedger)->release(
-                            $component->product_id,
-                            $order->supplier_id,
-                            $remaining,
-                        );
-                    }
+                if ($order->warehouse_status !== null) {
+                    continue;
                 }
 
-                $order->update(['status' => SupplyOrderStatus::Cancelled->value]);
+                if ($order->promised_delivery_date === null) {
+                    (new CancelSupplyOrderAction)->execute($order);
+
+                    continue;
+                }
+
+                $order->update([
+                    'can_be_cancelled' => true,
+                    'cancellation_requested_at' => now(),
+                ]);
             }
         });
     }

@@ -369,3 +369,5 @@ None.
 3. Coupons can be applied at checkout or after the order exists (see
    `docs/flows/18-cart-and-order.md` §5.1).
 4. Multiple coupons may be applied to one order.
+5. When the invoice is cancelled, used coupons return to `unused` (invoice,
+   customer, and used_at cleared). No wallet refund is created for coupons.

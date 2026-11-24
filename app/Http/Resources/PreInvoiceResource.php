@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\InvoiceStatus;
 use App\Enums\PreInvoiceStageKey;
 use App\Support\JalaliDate;
 use App\Support\PreInvoiceStageState;
@@ -113,6 +114,20 @@ class PreInvoiceResource extends JsonResource
                 'has_rejected_payment' => $this->hasRejectedPayment(),
                 'has_registered_payment' => $this->hasRegisteredPayment(),
             ],
+
+            'cancellation' => $this->whenLoaded('latestCancellationRequest', fn () => $this->latestCancellationRequest
+                ? new InvoiceCancellationRequestResource($this->latestCancellationRequest)
+                : null),
+            'cancellation_status' => $this->whenLoaded('latestCancellationRequest', fn () => $this->latestCancellationRequest?->status?->value),
+            'cancellation_status_label' => $this->whenLoaded('latestCancellationRequest', fn () => $this->latestCancellationRequest?->status?->label()),
+            'cancellation_pending' => $this->whenLoaded('latestCancellationRequest', fn () => $this->latestCancellationRequest?->status?->value === 'pending'),
+            'can_request_cancellation' => in_array($this->status, [
+                InvoiceStatus::PreInvoice,
+                InvoiceStatus::FinanceApproved,
+                InvoiceStatus::Supply,
+            ], true)
+                && ! $this->hasPendingPayment()
+                && ! $this->hasPendingCancellationRequest(),
 
             // Detailed pipeline stages (checklist). Each row carries the derived
             // state so the frontend can render the label and gate its button.

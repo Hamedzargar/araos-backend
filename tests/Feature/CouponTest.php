@@ -91,7 +91,6 @@ class CouponTest extends TestCase
         $budget = $this->createBudget();
 
         $this->postJson('/admin/coupons', [
-            'code' => 'CP-1',
             'amount' => 200000,
             'coupon_budget_id' => $budget['id'],
         ])->assertOk()
@@ -105,7 +104,6 @@ class CouponTest extends TestCase
             ->assertJsonPath('data.summary.available_budget', 800000);
 
         $this->postJson('/admin/coupons', [
-            'code' => 'CP-2',
             'amount' => 900000,
             'coupon_budget_id' => $budget['id'],
         ])->assertStatus(422)->assertJsonValidationErrors('amount');
@@ -118,7 +116,6 @@ class CouponTest extends TestCase
         $budget = $this->createBudget();
 
         $coupon = $this->postJson('/admin/coupons', [
-            'code' => 'CP-1',
             'amount' => 200000,
             'coupon_budget_id' => $budget['id'],
         ])->assertOk()->json('data.coupon');
@@ -133,11 +130,12 @@ class CouponTest extends TestCase
             ->assertJsonPath('data.summary.returned_amount', 200000)
             ->assertJsonPath('data.summary.available_budget', 1000000);
 
-        $this->postJson('/admin/coupons', [
-            'code' => 'CP-1',
+        $recreated = $this->postJson('/admin/coupons', [
             'amount' => 200000,
             'coupon_budget_id' => $budget['id'],
-        ])->assertOk()->assertJsonPath('data.coupon.code', 'CP-1');
+        ])->assertOk()->json('data.coupon');
+
+        $this->assertMatchesRegularExpression('/^[a-z]{2}-[0-9]{5}$/', $recreated['code']);
     }
 
     public function test_coupon_use_consumes_budget_and_supports_multiple_per_order(): void
@@ -148,13 +146,11 @@ class CouponTest extends TestCase
         $invoice = $this->makeInvoice();
 
         $first = $this->postJson('/admin/coupons', [
-            'code' => 'CP-1',
             'amount' => 200000,
             'coupon_budget_id' => $budget['id'],
         ])->assertOk()->json('data.coupon');
 
         $second = $this->postJson('/admin/coupons', [
-            'code' => 'CP-2',
             'amount' => 100000,
             'coupon_budget_id' => $budget['id'],
         ])->assertOk()->json('data.coupon');
@@ -189,7 +185,6 @@ class CouponTest extends TestCase
         $invoice = $this->makeInvoice(500000000);
 
         $coupon = $this->postJson('/admin/coupons', [
-            'code' => 'CP-1',
             'amount' => 200000,
             'coupon_budget_id' => $budget['id'],
         ])->assertOk()->json('data.coupon');
@@ -198,7 +193,7 @@ class CouponTest extends TestCase
 
         $this->getJson('/admin/finance/coupon-budgets/ledger?year=1405&quarter=1')
             ->assertOk()
-            ->assertJsonPath('data.0.code', 'CP-1')
+            ->assertJsonPath('data.0.code', $coupon['code'])
             ->assertJsonPath('data.0.order.id', $invoice->id)
             ->assertJsonPath('data.0.order_amount', 500000000)
             ->assertJsonPath('data.0.discount_amount', 200000)

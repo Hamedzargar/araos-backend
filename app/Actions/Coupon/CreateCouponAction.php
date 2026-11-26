@@ -8,6 +8,7 @@ use App\Enums\CouponStatus;
 use App\Models\Coupon;
 use App\Models\CouponBudget;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CreateCouponAction
@@ -32,23 +33,23 @@ class CreateCouponAction
                 ]);
             }
 
-            if (Coupon::query()
-                ->where('code', $data['code'])
-                ->where('status', '!=', CouponStatus::Returned->value)
-                ->exists()) {
-                throw ValidationException::withMessages([
-                    'code' => 'این کد کوپن قبلاً استفاده شده است.',
-                ]);
-            }
-
             return Coupon::create([
-                'code' => $data['code'],
+                'code' => $this->generateCode(),
                 'amount' => $amount,
                 'status' => CouponStatus::Unused->value,
                 'coupon_budget_id' => $budget->id,
                 'created_by' => $adminId,
             ]);
         });
+    }
+
+    protected function generateCode(): string
+    {
+        do {
+            $code = strtolower(Str::random(2)).'-'.str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
+        } while (Coupon::query()->where('code', $code)->exists());
+
+        return $code;
     }
 
     protected function budget(array $data): CouponBudget

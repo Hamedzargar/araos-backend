@@ -21,7 +21,7 @@ class StoreOperationDecisionRequest extends FormRequest
             'suppliers.*.component_id' => ['required_with:suppliers', 'integer', 'exists:invoice_item_components,id'],
             'suppliers.*.supplier_id' => ['required_with:suppliers', 'integer', 'exists:suppliers,id'],
             'suppliers.*.quantity' => ['nullable', 'integer', 'min:1'],
-            'production_slot_id' => ['nullable', 'integer', 'exists:production_slots,id'],
+            'production_slot_id' => ['required', 'integer', 'exists:production_slots,id'],
             'notes' => ['nullable', 'string'],
         ];
     }

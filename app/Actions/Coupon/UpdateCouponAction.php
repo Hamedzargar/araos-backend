@@ -18,18 +18,7 @@ class UpdateCouponAction
         }
 
         return DB::transaction(function () use ($coupon, $data) {
-            $code = $data['code'] ?? $coupon->code;
             $amount = isset($data['amount']) ? (float) $data['amount'] : (float) $coupon->amount;
-
-            if (Coupon::query()
-                ->where('code', $code)
-                ->where('id', '!=', $coupon->id)
-                ->where('status', '!=', CouponStatus::Returned->value)
-                ->exists()) {
-                throw ValidationException::withMessages([
-                    'code' => 'این کد کوپن قبلاً استفاده شده است.',
-                ]);
-            }
 
             $budget = $coupon->budget()->lockForUpdate()->first();
 
@@ -40,7 +29,6 @@ class UpdateCouponAction
             }
 
             $coupon->update([
-                'code' => $code,
                 'amount' => $amount,
             ]);
 

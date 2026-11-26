@@ -2,6 +2,7 @@
 
 namespace App\Actions\Supply;
 
+use App\Actions\SupplierAccounting\CreateSupplierCreditAction;
 use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
@@ -43,7 +44,7 @@ class CancelSupplyOrderAction
             $component = $order->component;
 
             if ($component) {
-                $remaining = $component->ordered_quantity - $component->delivered_quantity;
+                $remaining = (int) ($component->ordered_quantity ?: $component->quantity ?: 0) - $component->delivered_quantity;
 
                 if ($remaining > 0) {
                     (new SupplierCapacityLedger)->release(
@@ -79,6 +80,8 @@ class CancelSupplyOrderAction
                 'status' => SupplyOrderStatus::Cancelled->value,
                 'can_be_cancelled' => false,
             ]);
+
+            (new CreateSupplierCreditAction)->execute($order, auth('admin-api')->id());
 
             $order->stages()
                 ->whereIn('key', [

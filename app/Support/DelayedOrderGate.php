@@ -21,7 +21,10 @@ class DelayedOrderGate
 
         return $invoice->supplyOrders
             ->where('is_delayed', true)
-            ->contains(fn (SupplyOrder $order) => $order->status !== SupplyOrderStatus::Delivered)
+            ->contains(fn (SupplyOrder $order) => ! in_array($order->status, [
+                SupplyOrderStatus::Delivered,
+                SupplyOrderStatus::Cancelled,
+            ], true))
             || $invoice->productionBatches
                 ->where('is_delayed', true)
                 ->contains(fn (ProductionBatch $batch) => ! in_array($batch->status, [

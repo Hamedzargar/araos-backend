@@ -246,7 +246,7 @@ Every supply order carries a `label` used for filtering:
   for a rejected order).
 - The chosen supplier must have enough available capacity
   (`max_capacity - used_capacity`) for the delayed quantity. Otherwise `422`.
-- `production_slot_id` is optional; when set, the slot capacity is checked **and**
+- `production_slot_id` is **required**. The slot capacity is checked **and**
   the slot date must be on/after the material ready date + buffer
   (`config('production.buffer_days')`). **Exception:** a slot that held one of
   the order's original (auto) batches is allowed even when it is before the new
@@ -256,12 +256,12 @@ Every supply order carries a `label` used for filtering:
   uncovered quantity creates a delayed supply order.
 - The expected date is computed from the supplier's lead time.
 - The source supply order is flagged `is_delayed = true`.
-- When `production_slot_id` is set, the decision **reserves** the delayed
-  production on the chosen shift (see "Order production release & re-split"
-  above): the previous delayed batch is discarded if not started and a new
-  delayed batch is created for the total blocked units. The original batches
-  were already reduced **LIFO** at the warehouse shortfall. A second decision
-  for another product tops up the first one instead of adding a second batch.
+- The decision **reserves** the delayed production on the chosen shift (see
+  "Order production release & re-split" above): the previous delayed batch is
+  discarded if not started and a new delayed batch is created for the total
+  blocked units. The original batches were already reduced **LIFO** at the
+  warehouse shortfall. A second decision for another product tops up the first
+  one instead of adding a second batch.
 - The invoice badge is recomputed.
 
 Response:

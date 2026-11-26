@@ -24,12 +24,18 @@ class DeliveryOrderResource extends JsonResource
         $completed = $batches->every(fn ($batch) => $batch->status === ProductionBatchStatus::Completed);
         $handedToDelivery = $batches->every(fn ($batch) => $batch->delivered_to_delivery_at !== null);
         $quantityMatches = $orderQuantity === $productionQuantity;
+        $remainingAmount = $invoice->remainingPayableAmount();
+        $fullyPaid = $remainingAmount <= 0;
+
+        $readyBatches = $batches->filter(fn ($batch) => $batch->status === ProductionBatchStatus::Completed
+            && $batch->delivered_to_delivery_at !== null);
 
         $canDeliver = $invoice->status === InvoiceStatus::ReadyForDelivery
             && $batches->isNotEmpty()
             && $completed
             && $handedToDelivery
-            && $quantityMatches;
+            && $quantityMatches
+            && $fullyPaid;
 
         return [
             'id' => $invoice->id,
@@ -42,17 +48,31 @@ class DeliveryOrderResource extends JsonResource
             ] : null,
             'order_quantity' => $orderQuantity,
             'production_quantity' => $productionQuantity,
+            'delivered_quantity' => $invoice->customerDelivery ? (int) $invoice->customerDelivery->quantity : 0,
+            'remaining_quantity' => $invoice->customerDelivery ? 0 : $orderQuantity,
             'batches_count' => $batches->count(),
             'completed_batches_count' => $batches->where('status', ProductionBatchStatus::Completed)->count(),
             'delivered_to_delivery_count' => $batches->whereNotNull('delivered_to_delivery_at')->count(),
+            'progress' => $batches->count() > 0
+                ? $batches->whereNotNull('delivered_to_delivery_at')->count().'/'.$batches->count()
+                : '0/0',
             'can_deliver' => $canDeliver,
+            'fully_paid' => $fullyPaid,
+            'remaining_amount' => $remainingAmount,
             'blocked_reason' => $this->blockedReason(
                 $invoice,
                 $batches,
                 $completed,
                 $handedToDelivery,
                 $quantityMatches,
+                $fullyPaid,
             ),
+            'ready_batches' => $readyBatches->map(fn ($batch) => [
+                'id' => $batch->id,
+                'quantity' => (int) $batch->quantity,
+                'completed_at' => JalaliDate::toJalaliDateTime($batch->completed_at),
+                'delivered_to_delivery_at' => JalaliDate::toJalaliDateTime($batch->delivered_to_delivery_at),
+            ])->values(),
             'delivery' => $invoice->customerDelivery
                 ? new CustomerDeliveryResource($invoice->customerDelivery)
                 : null,
@@ -70,25 +90,18 @@ class DeliveryOrderResource extends JsonResource
         bool $completed,
         bool $handedToDelivery,
         bool $quantityMatches,
+        bool $fullyPaid,
     ): ?string {
         if ($invoice->customerDelivery) {
             return null;
         }
 
-        if ($invoice->status === InvoiceStatus::FinanceApproved) {
-            return 'این سفارش هنوز وارد مرحله تامین نشده است.';
+        if ($invoice->status === InvoiceStatus::Cancelled) {
+            return 'سفارش لغو شده است.';
         }
 
-        if ($invoice->status === InvoiceStatus::Supply) {
-            return 'ابتدا تامین باید تکمیل شود.';
-        }
-
-        if ($invoice->status === InvoiceStatus::Production) {
-            return 'این سفارش هنوز آماده تحویل نشده است.';
-        }
-
-        if ($invoice->status !== InvoiceStatus::ReadyForDelivery) {
-            return 'این سفارش در وضعیت آماده تحویل نیست.';
+        if (! $fullyPaid) {
+            return 'تحویل سفارش تنها پس از پرداخت ۱۰۰٪ مبلغ سفارش امکان‌پذیر است.';
         }
 
         if ($batches->isEmpty()) {
@@ -96,11 +109,15 @@ class DeliveryOrderResource extends JsonResource
         }
 
         if (! $completed) {
-            return 'همه بچ‌های تولید باید تکمیل شده باشند.';
+            $completedCount = $batches->where('status', ProductionBatchStatus::Completed)->count();
+
+            return "{$completedCount}/{$batches->count()} بچ تکمیل شده است.";
         }
 
         if (! $handedToDelivery) {
-            return 'همه بچ‌ها باید به واحد تحویل ارسال شده باشند.';
+            $handedCount = $batches->whereNotNull('delivered_to_delivery_at')->count();
+
+            return "{$handedCount}/{$batches->count()} بچ به واحد تحویل ارسال شده است.";
         }
 
         if (! $quantityMatches) {

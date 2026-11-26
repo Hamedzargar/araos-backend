@@ -13,9 +13,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Delivers a completed order to the customer. Requires every production batch
- * to be completed and handed to the delivery unit, and the produced quantity to
- * match the ordered quantity.
+ * Delivers the whole order to the customer. The order is shown in the delivery
+ * listing as soon as some batches are ready, but the final delivery requires
+ * every batch to be completed and handed to the delivery unit, and the order to
+ * be 100% paid.
  */
 class DeliverOrderToCustomerAction
 {
@@ -28,13 +29,12 @@ class DeliverOrderToCustomerAction
             return $existing;
         }
 
-        // Advance production → ready_for_delivery when all batches are completed.
         (new SyncInvoiceStageAction)->execute($invoice);
         $invoice = $invoice->fresh();
 
-        if ($invoice->status !== InvoiceStatus::ReadyForDelivery) {
+        if ($invoice->status === InvoiceStatus::Cancelled) {
             throw ValidationException::withMessages([
-                'invoice' => 'سفارش در وضعیت آماده تحویل نیست.',
+                'invoice' => 'سفارش لغو شده است.',
             ]);
         }
 
@@ -66,6 +66,12 @@ class DeliverOrderToCustomerAction
         if ($orderQuantity !== $productionQuantity) {
             throw ValidationException::withMessages([
                 'invoice' => 'تعداد تولید با تعداد سفارش مطابقت ندارد.',
+            ]);
+        }
+
+        if (! $invoice->isFullyPaid()) {
+            throw ValidationException::withMessages([
+                'invoice' => 'تحویل سفارش تنها پس از پرداخت ۱۰۰٪ مبلغ سفارش امکان‌پذیر است.',
             ]);
         }
 

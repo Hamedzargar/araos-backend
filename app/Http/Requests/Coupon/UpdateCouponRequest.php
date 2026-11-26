@@ -14,7 +14,6 @@ class UpdateCouponRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'code' => ['sometimes', 'string', 'max:100'],
             'amount' => ['sometimes', 'numeric', 'min:1'],
         ];
     }

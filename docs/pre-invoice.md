@@ -479,7 +479,7 @@ sale-side `tracking` block:
 
 - `sla_uploaded` = an SLA file is attached; `customer_approved` = the flag is set.
 - `paid_amount` / `paid_percent` = total paid payments and its share of `conversion_base_amount` (total - coupons).
-- `threshold_percent` = the conversion threshold (default 70).
+- `threshold_percent` = the conversion threshold (default 70). Conversion uses the rounded `paid_percent`, so exactly `70.00%` converts.
 - `finance_approved` = the invoice has passed the pre-invoice phase (`is_invoice`).
 
 ### 10.0 Detailed stages (`stages[]`)
@@ -538,8 +538,8 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
 
 | `type` | Scope | Stage pills |
 |---|---|---|
-| `pre_invoice` | `status = pre_invoice` | `all`, `customer_approved`, `receipt_registered`, `payment_rejected`, `expired`, `cancelled` |
-| `invoice` | `status ∈ finance_approved, supply, production, ready_for_delivery, completed` | `all`, `finance_approved`, `supply`, `design`, `production`, `ready_for_delivery`, `completed`, `cancelled` |
+| `pre_invoice` | `status = pre_invoice` **or** cancelled before finance approval (no production/design/supply records) | `all`, `customer_approved`, `receipt_registered`, `payment_rejected`, `expired`, `cancelled` |
+| `invoice` | `status ∈ finance_approved, supply, production, ready_for_delivery, completed` **or** cancelled after finance approval (has production/design/supply records) | `all`, `finance_approved`, `supply`, `design`, `production`, `ready_for_delivery`, `completed`, `cancelled` |
 | omitted | everything | the full list (below) |
 
 `meta.type` echoes the filter and `meta.stages` is scoped to it.
@@ -551,6 +551,8 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
       "id": 31, "order_number": 31, "pre_invoice_code": "12345",
       "status": "pre_invoice", "status_label": "پیش‌فاکتور", "is_invoice": false,
       "stage": "customer_approved", "stage_label": "تایید مشتری",
+      "cancellation_status": null, "cancellation_status_label": null, "cancellation_pending": false,
+      "rejection_reason_id": null, "rejection_reason_title": null, "rejection_notes": null,
       "customer_approved": true,
       "paid_amount": 50000000, "total": 167860000, "expired": false,
       "valid_until": "1405/08/01 13:05",
@@ -572,11 +574,11 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
 }
 ```
 
-**Stage filters** (all exclude `cancelled` except the `cancelled` key):
+**Stage filters** (all exclude `cancelled` except `all` and `cancelled`):
 
 | Pill | Key | Condition |
 |---|---|---|
-| همه | `all` | every non-cancelled invoice |
+| همه | `all` | every order in the `type` scope (including cancelled) |
 | تایید مشتری | `customer_approved` | `customer_approved = true` |
 | ثبت فیش | `receipt_registered` | Σ(non-rejected payments) < `total × threshold` (70%), excluding orders whose only payments are rejected |
 | پرداخت رد شده | `payment_rejected` | has a `rejected` payment and no `paid`/`pending` payment |

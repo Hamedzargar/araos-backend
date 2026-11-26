@@ -424,3 +424,16 @@ Payment-order resource additions:
 - `supplier_approved_at`, `supplier_approved_by`, `is_supplier_approved`
 - `is_rejected`, `rejection_reason_id`, `rejection_reason_title`,
   `rejection_notes`, `rejected_at`, `rejected_by`
+
+## 8. Supplier credit on cancellation
+
+When a supply order is cancelled after stage 1 and it already has paid payment
+orders, the paid money becomes a supplier credit. Pending payment orders are
+cancelled. The credit is managed by the supply module
+(`/admin/supplier-accounting`, flow 28) and can be applied to the next supply
+order as a `paid` + auto-approved payment order with `method = supplier_credit`.
+
+Stage-1/stage-2 "couldn't supply" rejection is a shortfall, not a cancellation:
+it creates a pending operation decision (flow 21 §4.2) and does not create a
+supplier credit.
+

@@ -163,6 +163,7 @@ class CreditTest extends TestCase
 
         $this->assertSame(CreditStatus::Approved, $credit->status);
         $this->assertNotNull($credit->credit_code);
+        $this->assertMatchesRegularExpression('/^CR-[0-9]{4}-[0-9]{5}$/', $credit->credit_code);
         $this->assertSame('pre_invoice', $invoice->status->value);
         $this->assertDatabaseMissing('invoice_payments', [
             'invoice_id' => $invoice->id,

@@ -455,15 +455,15 @@ and leaves `invoices.total` unchanged.
    `POST /admin/coupons`
 
    ```json
-   { "code": "CP-1", "amount": 200000, "coupon_budget_id": 1 }
+   { "amount": 200000, "coupon_budget_id": 1 }
    ```
 
-   - `code` required, unique among non-returned coupons.
+   - `code` is **system-generated** in the format `[a-z]{2}-[0-9]{5}` (e.g. `ab-12345`). It is not sent by the client.
    - `amount` required, `>= 1`; reserved from the seasonal budget.
    - `coupon_budget_id` optional; defaults to the active budget for the current
      Jalali season.
 
-2. Apply at checkout: send `coupon_codes: ["CP-1"]` on preview/create. The
+2. Apply at checkout: send the generated `coupon_codes: ["ab-12345"]` on preview/create. The
    preview validates the codes; creation marks them `used` and links them to the
    invoice.
 
@@ -519,7 +519,8 @@ After creation, use the add-payment endpoint:
   amount decreases.
 
 The customer's current balance is returned by the resolve-lead endpoint
-(`data.wallet.balance`).
+(`data.wallet.balance`). The full wallet ledger is available at
+`GET /admin/customers/{customer}/wallet/transactions` (flow 14 §8).
 
 See `docs/flows/19-pre-invoice-to-invoice.md` for the full lifecycle (SLA,
 payments, finance approval, conversion, status transitions).

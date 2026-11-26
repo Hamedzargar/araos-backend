@@ -13,6 +13,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
 #[Fillable([
     'supply_order_id',
     'supply_order_request_id',
+    'supplier_credit_id',
     'amount',
     'due_date',
     'method',
@@ -57,6 +58,11 @@ class SupplyOrderPaymentOrder extends Model
     public function request(): BelongsTo
     {
         return $this->belongsTo(SupplyOrderRequest::class, 'supply_order_request_id');
+    }
+
+    public function supplierCredit(): BelongsTo
+    {
+        return $this->belongsTo(SupplierCredit::class);
     }
 
     public function creator(): BelongsTo

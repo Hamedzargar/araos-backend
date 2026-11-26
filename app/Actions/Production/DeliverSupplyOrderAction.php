@@ -73,9 +73,15 @@ class DeliverSupplyOrderAction
             return;
         }
 
-        $allDelivered = ! $invoice->supplyOrders()
-            ->where('status', '!=', SupplyOrderStatus::Delivered->value)
-            ->exists();
+        $allDelivered = $invoice->supplyOrders()
+            ->where('status', SupplyOrderStatus::Delivered->value)
+            ->exists()
+            && ! $invoice->supplyOrders()
+                ->whereNotIn('status', [
+                    SupplyOrderStatus::Delivered->value,
+                    SupplyOrderStatus::Cancelled->value,
+                ])
+                ->exists();
 
         if ($allDelivered && ! $invoice->supply_done) {
             $invoice->update(['supply_done' => true]);

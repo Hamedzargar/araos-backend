@@ -79,13 +79,16 @@ class PreInvoiceController extends Controller
     {
         $type = $request->input('type');
 
-        $base = Invoice::query()
-            ->when($type === 'pre_invoice', fn ($q) => $q->where('status', InvoiceStatus::PreInvoice->value))
-            ->when($type === 'invoice', fn ($q) => $q->whereIn('status', $this->invoiceStatuses()))
-            ->when($request->filled('search'), fn ($q) => $q->where(function ($q) use ($request) {
-                $q->where('pre_invoice_code', 'like', "%{$request->search}%")
-                    ->orWhereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"));
-            }));
+        $base = match ($type) {
+            'pre_invoice' => $this->preInvoiceBaseQuery(),
+            'invoice' => $this->invoiceBaseQuery(),
+            default => Invoice::query(),
+        };
+
+        $base = $base->when($request->filled('search'), fn ($q) => $q->where(function ($q) use ($request) {
+            $q->where('pre_invoice_code', 'like', "%{$request->search}%")
+                ->orWhereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"));
+        }));
 
         $invoices = $this->applyStage(clone $base, $request->input('stage', 'all'))
             ->with(['customer', 'items.bundle.media', 'payments', 'latestCredit', 'latestCancellationRequest'])
@@ -121,6 +124,42 @@ class PreInvoiceController extends Controller
     }
 
     /**
+     * Pre-invoice page: current pre-invoices plus orders cancelled before they
+     * reached finance approval (no production/design/supply records).
+     */
+    protected function preInvoiceBaseQuery(): Builder
+    {
+        return Invoice::query()->where(function ($q) {
+            $q->where('status', InvoiceStatus::PreInvoice->value)
+                ->orWhere(function ($q) {
+                    $q->where('status', InvoiceStatus::Cancelled->value)
+                        ->whereDoesntHave('productionBatches')
+                        ->whereDoesntHave('designProjects')
+                        ->whereDoesntHave('supplyOrders');
+                });
+        });
+    }
+
+    /**
+     * Invoice page: real invoices plus orders cancelled after finance approval
+     * (they already have production/design/supply records).
+     */
+    protected function invoiceBaseQuery(): Builder
+    {
+        return Invoice::query()->where(function ($q) {
+            $q->whereIn('status', $this->invoiceStatuses())
+                ->orWhere(function ($q) {
+                    $q->where('status', InvoiceStatus::Cancelled->value)
+                        ->where(function ($q) {
+                            $q->whereHas('productionBatches')
+                                ->orWhereHas('designProjects')
+                                ->orWhereHas('supplyOrders');
+                        });
+                });
+        });
+    }
+
+    /**
      * The stage pills available for a given `type`.
      *
      * @return array<int, string>
@@ -142,6 +181,10 @@ class PreInvoiceController extends Controller
     {
         if ($stage === 'cancelled') {
             return $query->where('status', InvoiceStatus::Cancelled->value);
+        }
+
+        if ($stage === 'all') {
+            return $query;
         }
 
         // Every other stage excludes cancelled orders.

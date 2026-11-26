@@ -8,6 +8,7 @@ use App\Enums\CreditStatus;
 use App\Enums\DelayCause;
 use App\Enums\DeliveryMethod;
 use App\Enums\DeliveryMode;
+use App\Enums\InvoiceCancellationRequestStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentMode;
@@ -222,11 +223,11 @@ class Invoice extends Model
     public function hasPendingCancellationRequest(): bool
     {
         if ($this->relationLoaded('latestCancellationRequest')) {
-            return $this->latestCancellationRequest?->status === \App\Enums\InvoiceCancellationRequestStatus::Pending;
+            return $this->latestCancellationRequest?->status === InvoiceCancellationRequestStatus::Pending;
         }
 
         return $this->cancellationRequests()
-            ->where('status', \App\Enums\InvoiceCancellationRequestStatus::Pending->value)
+            ->where('status', InvoiceCancellationRequestStatus::Pending->value)
             ->exists();
     }
 
@@ -322,6 +323,27 @@ class Invoice extends Model
     }
 
     /**
+     * Paid share of the conversion base, rounded to 2 decimals (0-100).
+     */
+    public function conversionPaidPercent(): float
+    {
+        $base = $this->conversionBaseAmount();
+
+        return $base > 0 ? round($this->conversionPaidAmount() / $base * 100, 2) : 0.0;
+    }
+
+    /**
+     * True when the paid share reaches the configured conversion threshold.
+     * Uses the same rounded percentage the API exposes, so exactly 70% converts.
+     */
+    public function hasReachedConversionThreshold(): bool
+    {
+        $threshold = round((float) config('pricing.invoice_conversion_threshold', 0.70) * 100, 2);
+
+        return $this->conversionPaidPercent() >= $threshold;
+    }
+
+    /**
      * The amount uploaded/registered for the conversion threshold: paid and
      * pending non-coupon, non-credit payments. A pending payment is "uploaded"
      * but not yet approved by finance.
@@ -340,6 +362,16 @@ class Invoice extends Model
     public function remainingPayableAmount(): float
     {
         return max(0, $this->conversionBaseAmount() - $this->conversionPaidAmount());
+    }
+
+    /**
+     * True when the customer has paid the full amount due (100%). Uses the same
+     * paid definition as the conversion threshold: coupons reduce the base and
+     * consumed/paid credits count as paid.
+     */
+    public function isFullyPaid(): bool
+    {
+        return $this->remainingPayableAmount() <= 0;
     }
 
     /**

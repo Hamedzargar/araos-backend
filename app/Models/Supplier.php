@@ -100,6 +100,16 @@ class Supplier extends Model implements Approvable, HasMedia
         return $this->hasMany(SupplierQuote::class);
     }
 
+    public function supplyOrders(): HasMany
+    {
+        return $this->hasMany(SupplyOrder::class);
+    }
+
+    public function credits(): HasMany
+    {
+        return $this->hasMany(SupplierCredit::class);
+    }
+
     public function connectedGoods(): BelongsToMany
     {
         return $this->belongsToMany(Product::class, 'product_supplier', 'supplier_id', 'product_id')

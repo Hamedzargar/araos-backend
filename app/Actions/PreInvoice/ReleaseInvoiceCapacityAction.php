@@ -5,12 +5,14 @@ namespace App\Actions\PreInvoice;
 use App\Actions\Supply\CancelSupplyOrderAction;
 use App\Enums\ProductionBatchStatus;
 use App\Enums\StockReservationStatus;
+use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStatus;
 use App\Models\Invoice;
 use App\Models\ProductionBatch;
 use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Models\WarehouseStock;
+use App\Support\SupplyOrderWorkflow;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -64,12 +66,14 @@ class ReleaseInvoiceCapacityAction
                 ])
                 ->get();
 
+            $workflow = new SupplyOrderWorkflow;
+
             foreach ($orders as $order) {
                 if ($order->warehouse_status !== null) {
                     continue;
                 }
 
-                if ($order->promised_delivery_date === null) {
+                if (! $workflow->isDone($order, SupplyOrderStageKey::Buying)) {
                     (new CancelSupplyOrderAction)->execute($order);
 
                     continue;

@@ -18,12 +18,13 @@ use App\Http\Controllers\Admin\CrmQualificationQuestionController;
 use App\Http\Controllers\Admin\CrmSlaStageController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\CustomerRejectionReasonController;
+use App\Http\Controllers\Admin\CustomerWalletController;
 use App\Http\Controllers\Admin\DeliveryController;
 use App\Http\Controllers\Admin\DepartmentController;
 use App\Http\Controllers\Admin\DesignProjectController;
 use App\Http\Controllers\Admin\FinanceCouponBudgetController;
-use App\Http\Controllers\Admin\FinanceCustomerDebtController;
 use App\Http\Controllers\Admin\FinanceCreditController;
+use App\Http\Controllers\Admin\FinanceCustomerDebtController;
 use App\Http\Controllers\Admin\FinancePaymentController;
 use App\Http\Controllers\Admin\FinancePreInvoiceController;
 use App\Http\Controllers\Admin\FinanceSupplyOrderPaymentRequestController;
@@ -57,6 +58,7 @@ use App\Http\Controllers\Admin\SalesMeetingController;
 use App\Http\Controllers\Admin\ShowroomScheduleController;
 use App\Http\Controllers\Admin\ShowroomSlotController;
 use App\Http\Controllers\Admin\StateController;
+use App\Http\Controllers\Admin\SupplierAccountingController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\SupplierWorkAreaController;
 use App\Http\Controllers\Admin\SupplyOrderController;
@@ -463,6 +465,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:crm.customers.delete');
         Route::post('{customer}/reject', [CustomerController::class, 'reject'])
             ->middleware('dept.permission:crm.customers.edit');
+        Route::get('{customer}/wallet', [CustomerWalletController::class, 'show'])
+            ->middleware('dept.permission:crm.customers.view');
+        Route::get('{customer}/wallet/transactions', [CustomerWalletController::class, 'transactions'])
+            ->middleware('dept.permission:crm.customers.view');
     });
 
     // =====================================================================
@@ -868,6 +874,19 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:production.supply-orders.manage');
         Route::post('{supplyOrder}/components/{component}/approve', [SupplyOrderController::class, 'approve'])
             ->middleware('dept.permission:production.supply-orders.manage');
+    });
+
+    Route::prefix('supplier-accounting')->group(function () {
+        Route::get('/', [SupplierAccountingController::class, 'index'])
+            ->middleware('dept.permission:supplier-accounting.view');
+        Route::post('credits/{credit}/apply', [SupplierAccountingController::class, 'applyCredit'])
+            ->middleware('dept.permission:supplier-accounting.manage');
+        Route::get('{supplier}', [SupplierAccountingController::class, 'show'])
+            ->middleware('dept.permission:supplier-accounting.view');
+        Route::get('{supplier}/orders/{order}', [SupplierAccountingController::class, 'order'])
+            ->middleware('dept.permission:supplier-accounting.view');
+        Route::get('{supplier}/credits', [SupplierAccountingController::class, 'credits'])
+            ->middleware('dept.permission:supplier-accounting.view');
     });
 
     Route::prefix('production-slots')->group(function () {

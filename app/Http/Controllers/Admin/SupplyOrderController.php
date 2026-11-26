@@ -38,9 +38,9 @@ use App\Http\Requests\Production\SubmitSupplyOrderRequestRequest;
 use App\Http\Requests\Production\UpdateSupplyOrderRequest;
 use App\Http\Requests\Production\UpdateSupplyOrderStageRequest;
 use App\Http\Requests\Production\WarehouseApproveSupplyOrderRequest;
+use App\Http\Requests\Supply\RejectSupplyOrderPaymentOrderRequest;
 use App\Http\Requests\Supply\SetSupplyOrderFinanceRequirementRequest;
 use App\Http\Requests\Supply\StoreSupplyOrderPaymentRequestRequest;
-use App\Http\Requests\Supply\RejectSupplyOrderPaymentOrderRequest;
 use App\Http\Requests\Supply\UpdateDelayedSupplyOrderReceiptRequest;
 use App\Http\Requests\Supply\UpdateSupplyOrderPaymentRequestReceiptRequest;
 use App\Http\Resources\SupplyOrderRequestResource;
@@ -181,6 +181,20 @@ class SupplyOrderController extends Controller
 
         $data = $request->validated();
         $status = SupplyOrderStageStatus::from($data['status']);
+
+        if ($status === SupplyOrderStageStatus::Rejected) {
+            throw ValidationException::withMessages([
+                'status' => 'برای رد مرحله از endpoint اختصاصی reject استفاده کنید.',
+            ]);
+        }
+
+        $existingRow = $supplyOrder->stages()->where('key', $key->value)->first();
+
+        if ($existingRow?->status === SupplyOrderStageStatus::Rejected) {
+            throw ValidationException::withMessages([
+                'stage' => 'مرحله رد شده قابل تغییر نیست.',
+            ]);
+        }
 
         $workflow = new SupplyOrderWorkflow;
         $workflow->assertCurrent($supplyOrder, $key);
@@ -439,6 +453,16 @@ class SupplyOrderController extends Controller
     public function warehouseApprove(WarehouseApproveSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
         (new SupplyOrderWorkflow)->assertBuyingComplete($supplyOrder);
+
+        $deliveryStage = $supplyOrder->stages()
+            ->where('key', SupplyOrderStageKey::WarehouseDelivery->value)
+            ->first();
+
+        if ($deliveryStage?->status === SupplyOrderStageStatus::Rejected) {
+            throw ValidationException::withMessages([
+                'stage' => 'مرحله تحویل به انبار رد شده است.',
+            ]);
+        }
 
         if ($supplyOrder->promised_delivery_date === null) {
             throw ValidationException::withMessages([

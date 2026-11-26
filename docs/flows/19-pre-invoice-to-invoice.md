@@ -28,11 +28,16 @@ paid share reaches the conversion threshold, the pre-invoice becomes an
   1. `customer_approved = true`, and
   2. `conversionPaidAmount / conversionBaseAmount >= config('pricing.invoice_conversion_threshold')`
      (default `0.70`).
+  The comparison uses the rounded `paid_percent` (2 decimals), so exactly
+  `70.00%` converts.
 - `conversionBaseAmount` = `total - couponDiscountAmount`. Coupons are a discount,
   so they reduce the base and are **not** counted as paid.
 - `conversionPaidAmount` = paid non-credit, non-coupon payments + consumed/paid
   credits (`consumed`, `paid`). An `approved` but not-yet-consumed credit does
   **not** count.
+- The 70% threshold is only for conversion. Delivery to the customer is the
+  **only** step that requires **100% payment** (`remaining_amount = 0`); see
+  `23-delivery.md`.
 - On conversion to `finance_approved`:
   - production is scheduled (capacity + supply orders),
   - design projects are created,

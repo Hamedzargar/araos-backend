@@ -74,6 +74,10 @@ class PermissionSeeder extends Seeder
         'suppliers.edit',
         'suppliers.delete',
 
+        // Supplier accounting (supply-scoped purchases, payments, credits)
+        'supplier-accounting.view',
+        'supplier-accounting.manage',
+
         // Approvals
         'approvals.view',
         'approvals.reasons.manage',
@@ -88,11 +92,11 @@ class PermissionSeeder extends Seeder
 
         // Sale-side pricing
         'sale-pricing.view',
-            'price-inquiries.view',
+        'price-inquiries.view',
         'sale-pricing.edit',
-            'price-inquiries.view',
-            'price-inquiries.request',
-            'price-inquiries.manage',
+        'price-inquiries.view',
+        'price-inquiries.request',
+        'price-inquiries.manage',
 
         // Operations
         'operations.view',
@@ -223,6 +227,8 @@ class PermissionSeeder extends Seeder
             'suppliers.create',
             'suppliers.edit',
             'suppliers.delete',
+            'supplier-accounting.view',
+            'supplier-accounting.manage',
             'approvals.view',
             'approvals.reasons.manage',
             'inquiries.view',
@@ -320,6 +326,8 @@ class PermissionSeeder extends Seeder
             'suppliers.view',
             'suppliers.create',
             'suppliers.edit',
+            'supplier-accounting.view',
+            'supplier-accounting.manage',
             'inquiries.view',
             'inquiries.create',
             'inquiries.submit',
@@ -388,6 +396,7 @@ class PermissionSeeder extends Seeder
             'tags.view',
             'badges.view',
             'suppliers.view',
+            'supplier-accounting.view',
             'approvals.view',
             'inquiries.view',
             'sale-pricing.view',

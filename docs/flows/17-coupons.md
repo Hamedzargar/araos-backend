@@ -207,7 +207,6 @@ Multiple coupons on one order appear as multiple ledger rows.
 
 ```json
 {
-  "code": "CP-1",
   "amount": 200000,
   "coupon_budget_id": 1
 }
@@ -217,12 +216,12 @@ Validation:
 
 | Field | Rules |
 |---|---|
-| `code` | required, string, max 100, unique among non-returned coupons |
 | `amount` | required, numeric, `>= 1` |
 | `coupon_budget_id` | nullable, exists `coupon_budgets.id` |
 
 Rules:
 
+- `code` is **system-generated** in the format `[a-z]{2}-[0-9]{5}` (e.g. `ab-12345`). It is not sent by the client.
 - If `coupon_budget_id` is omitted, the active budget for the current Jalali
   year/quarter is used.
 - The budget must be `active`.
@@ -264,18 +263,18 @@ Response `200`:
 |---|---|---|
 | GET | `/admin/coupons?status=&invoice_id=&customer_id=&search=&per_page=20` | Paginated list |
 | GET | `/admin/coupons/{coupon}` | Show |
-| PUT | `/admin/coupons/{coupon}` | Update `code` / `amount` (unused only) |
+| PUT | `/admin/coupons/{coupon}` | Update `amount` (unused only) |
 | DELETE | `/admin/coupons/{coupon}` | Return an unused coupon |
 
 Update payload:
 
 ```json
-{ "code": "CP-1A", "amount": 250000 }
+{ "amount": 250000 }
 ```
 
 - Only `unused` coupons can be updated.
 - Increasing `amount` is validated against the budget's `available_amount`.
-- `code` stays unique among non-returned coupons.
+- `code` is immutable and system-generated.
 
 Delete/return:
 

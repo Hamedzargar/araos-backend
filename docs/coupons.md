@@ -287,13 +287,12 @@ Response: paginated `CouponResource`.
 
 ```json
 {
-  "code": "CP-1",
   "amount": 200000,
   "coupon_budget_id": 1
 }
 ```
 
-- `code` — required, max 100, unique among non-returned coupons.
+- `code` — **system-generated** in the format `[a-z]{2}-[0-9]{5}` (e.g. `ab-12345`). It is not sent by the client.
 - `amount` — required, numeric, `>= 1`.
 - `coupon_budget_id` — optional. If omitted, the active budget for the current
   Jalali year/quarter is used.
@@ -301,7 +300,6 @@ Response: paginated `CouponResource`.
 Validation errors:
 - `422 coupon_budget_id` — no active budget for the season, or budget closed.
 - `422 amount` — amount exceeds available seasonal budget.
-- `422 code` — code already exists on an active coupon.
 
 Response: `{ "data": { "coupon": { ... } } }` with `status = "unused"`.
 

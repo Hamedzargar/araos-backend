@@ -429,6 +429,46 @@ class FinancePreInvoiceTest extends TestCase
         $this->assertNotNull((new ConvertPreInvoiceIfEligibleAction)->execute($invoice->fresh()));
     }
 
+    public function test_exactly_seventy_percent_converts(): void
+    {
+        $invoice = $this->makeInvoice();
+        $invoice->update(['customer_approved' => true]);
+
+        $invoice->payments()->create([
+            'role' => 'settlement',
+            'method' => 'cash',
+            'amount' => 700,
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+
+        $invoice = $invoice->fresh();
+
+        $this->assertSame(70.0, $invoice->conversionPaidPercent());
+        $this->assertTrue($invoice->hasReachedConversionThreshold());
+        $this->assertNotNull((new ConvertPreInvoiceIfEligibleAction)->execute($invoice));
+        $this->assertSame('finance_approved', $invoice->fresh()->status->value);
+    }
+
+    public function test_invoice_level_approve_at_exactly_seventy_percent(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makeInvoice();
+        $invoice->update(['customer_approved' => true]);
+        $invoice->payments()->create([
+            'role' => 'settlement',
+            'method' => 'cash',
+            'amount' => 700,
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+
+        $this->postJson("/admin/finance/pre-invoices/{$invoice->id}/approve")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.status', 'finance_approved');
+    }
+
     public function test_cheque_past_due_requires_finance_decision(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

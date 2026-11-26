@@ -15,10 +15,14 @@ class SupplyOrderPaymentOrderResource extends JsonResource
             'id' => $this->id,
             'supply_order_id' => $this->supply_order_id,
             'supply_order_request_id' => $this->supply_order_request_id,
+            'supplier_credit_id' => $this->supplier_credit_id,
+            'is_supplier_credit' => $this->supplier_credit_id !== null,
             'amount' => (float) $this->amount,
             'due_date' => JalaliDate::toJalaliDate($this->due_date),
             'method' => $this->method,
-            'method_label' => $this->method ? (PaymentMethod::tryFrom($this->method)?->label()) : null,
+            'method_label' => $this->method === 'supplier_credit'
+                ? 'اعتبار تامین‌کننده'
+                : ($this->method ? (PaymentMethod::tryFrom($this->method)?->label()) : null),
             'receipt_media_id' => $this->receipt_media_id,
             'receipt_url' => $this->whenLoaded('receiptMedia', fn () => $this->receiptMedia?->getUrl()),
             'cheque_media_id' => $this->cheque_media_id,

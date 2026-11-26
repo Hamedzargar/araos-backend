@@ -454,6 +454,54 @@ class SupplyOrder extends Model
     }
 
     /**
+     * Requested amount excluding the shortfall that was re-sourced to a
+     * different supplier in cash mode. Credit mode is already adjusted by
+     * AdjustDelayedSupplyOrderFinanceAction.
+     */
+    public function effectiveRequestedAmount(): float
+    {
+        return $this->effectiveAmount(
+            $this->requestedAmount() ?? $this->documentAmount() ?? $this->systemAmount() ?? 0,
+        );
+    }
+
+    /**
+     * Invoice amount excluding the shortfall that was re-sourced to a
+     * different supplier in cash mode.
+     */
+    public function effectiveInvoiceAmount(): float
+    {
+        return $this->effectiveAmount(
+            $this->documentAmount() ?? $this->requestedAmount() ?? $this->systemAmount() ?? 0,
+        );
+    }
+
+    protected function effectiveAmount(float $base): float
+    {
+        $shortfall = (int) $this->missing_quantity + (int) $this->damaged_quantity;
+
+        if ($shortfall <= 0 || $this->settlement_method !== 'cash') {
+            return $base;
+        }
+
+        $hasNewSupplierChild = $this->relationLoaded('delayedChildren')
+            ? $this->delayedChildren->contains(fn (SupplyOrder $child) => $child->supplier_id !== $this->supplier_id)
+            : $this->delayedChildren()->where('supplier_id', '!=', $this->supplier_id)->exists();
+
+        if (! $hasNewSupplierChild) {
+            return $base;
+        }
+
+        $ordered = (int) ($this->component?->ordered_quantity ?: $this->component?->quantity ?: 0);
+
+        if ($ordered <= 0) {
+            return $base;
+        }
+
+        return max(0, $base - ($base * $shortfall / $ordered));
+    }
+
+    /**
      * Σ finance payments to the supplier.
      */
     public function paidAmount(): float

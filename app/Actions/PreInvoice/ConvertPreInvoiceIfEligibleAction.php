@@ -17,15 +17,7 @@ class ConvertPreInvoiceIfEligibleAction
             return null;
         }
 
-        $base = $invoice->conversionBaseAmount();
-
-        if ($base <= 0) {
-            return null;
-        }
-
-        $threshold = (float) config('pricing.invoice_conversion_threshold', 0.70);
-
-        if (($invoice->conversionPaidAmount() / $base) < $threshold) {
+        if (! $invoice->hasReachedConversionThreshold()) {
             return null;
         }
 

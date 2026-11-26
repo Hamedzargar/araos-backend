@@ -125,9 +125,7 @@ class PreInvoiceStageState
 
     private static function paidPercent(Invoice $invoice): float
     {
-        $base = $invoice->conversionBaseAmount();
-
-        return $base > 0 ? round($invoice->conversionPaidAmount() / $base * 100, 2) : 0.0;
+        return $invoice->conversionPaidPercent();
     }
 
     private static function registeredPercent(Invoice $invoice): float

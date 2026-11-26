@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Production\DeliverOrderToCustomerAction;
 use App\Enums\InvoiceStatus;
+use App\Enums\ProductionBatchStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Production\DeliverOrderRequest;
 use App\Http\Resources\CustomerDeliveryResource;
@@ -26,19 +27,20 @@ class DeliveryController extends Controller
         ]);
 
         $invoices = Invoice::query()
-            ->whereIn('status', [
-                InvoiceStatus::ReadyForDelivery->value,
-                InvoiceStatus::Completed->value,
-            ])
+            ->where(function ($q) {
+                $q->whereHas('productionBatches', fn ($batch) => $batch
+                    ->where('status', ProductionBatchStatus::Completed->value)
+                    ->whereNotNull('delivered_to_delivery_at'))
+                    ->orWhereHas('customerDelivery');
+            })
             ->with(['customer', 'items', 'productionBatches', 'customerDelivery.creator'])
-            ->when(($data['status'] ?? null) === 'pending', fn ($q) => $q->where(
-                'status',
-                InvoiceStatus::ReadyForDelivery->value,
-            ))
-            ->when(($data['status'] ?? null) === 'delivered', fn ($q) => $q->where(
-                'status',
-                InvoiceStatus::Completed->value,
-            ))
+            ->when(($data['status'] ?? null) === 'pending', fn ($q) => $q
+                ->where('status', '!=', InvoiceStatus::Completed->value)
+                ->whereHas('productionBatches', fn ($batch) => $batch
+                    ->where('status', ProductionBatchStatus::Completed->value)
+                    ->whereNotNull('delivered_to_delivery_at')))
+            ->when(($data['status'] ?? null) === 'delivered', fn ($q) => $q
+                ->where('status', InvoiceStatus::Completed->value))
             ->when(isset($data['search']), fn ($q) => $q->where(
                 fn ($search) => $search
                     ->where('pre_invoice_code', 'like', "%{$data['search']}%")

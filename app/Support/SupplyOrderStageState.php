@@ -45,7 +45,7 @@ class SupplyOrderStageState
         $stage = self::stage($order, SupplyOrderStageKey::Buying);
 
         if ($stage?->status === SupplyOrderStageStatus::Rejected) {
-            return self::state('rejected', 'رد شده', blocked: 'سفارش در مرحله خرید رد شده است.');
+            return self::state('rejected', 'رد شده', blocked: 'سفارش در مرحله خرید رد شده است؛ تصمیم عملیات لازم است.');
         }
 
         if ($stage?->status === SupplyOrderStageStatus::Done) {
@@ -86,8 +86,18 @@ class SupplyOrderStageState
 
         $request = $order->latestRequest;
 
-        if ($request === null || $request->status === SupplyOrderRequestStatus::Rejected) {
+        if ($request === null) {
             return self::state('awaiting_payment_request', 'در انتظار درخواست پرداخت', 'create_payment_request', 'ایجاد درخواست پرداخت');
+        }
+
+        if ($request->status === SupplyOrderRequestStatus::Rejected) {
+            return self::state(
+                'payment_request_rejected',
+                'درخواست پرداخت رد شده',
+                'create_payment_request',
+                'ثبت درخواست پرداخت جدید',
+                blocked: 'درخواست پرداخت توسط مالی رد شده است؛ درخواست جدید ثبت کنید.',
+            );
         }
 
         $firstPaymentOrder = $order->firstPaymentOrder();
@@ -116,7 +126,7 @@ class SupplyOrderStageState
         $stage = self::stage($order, SupplyOrderStageKey::WarehouseDelivery);
 
         if ($stage?->status === SupplyOrderStageStatus::Rejected) {
-            return self::state('rejected', 'رد شده', blocked: 'سفارش در مرحله تحویل رد شده است.');
+            return self::state('rejected', 'رد شده', blocked: 'سفارش در مرحله تحویل رد شده است؛ تصمیم عملیات لازم است.');
         }
 
         if ($stage?->status === SupplyOrderStageStatus::Done) {
@@ -148,6 +158,15 @@ class SupplyOrderStageState
             ], true);
 
             return self::state('done', 'انجام شده', badge: $hasDiscrepancy ? 'مغایرت' : null);
+        }
+
+        if ($order->promised_delivery_date === null) {
+            return self::state(
+                'awaiting_delivery_date',
+                'در انتظار اعلام تاریخ تحویل',
+                blocked: 'ابتدا تاریخ تحویل توسط تامین‌کننده اعلام شود.',
+                canAct: false,
+            );
         }
 
         if ($order->warehouse_status === null) {

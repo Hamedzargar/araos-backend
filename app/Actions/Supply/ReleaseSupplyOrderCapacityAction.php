@@ -19,7 +19,7 @@ class ReleaseSupplyOrderCapacityAction
             return;
         }
 
-        $remaining = $component->ordered_quantity - $component->delivered_quantity;
+        $remaining = (int) ($component->ordered_quantity ?: $component->quantity ?: 0) - $component->delivered_quantity;
 
         if ($remaining <= 0) {
             return;

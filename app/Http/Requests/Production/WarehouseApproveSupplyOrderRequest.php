@@ -20,7 +20,11 @@ class WarehouseApproveSupplyOrderRequest extends FormRequest
             'accepted_quantity' => ['nullable', 'integer', 'min:0'],
             'missing_quantity' => ['nullable', 'integer', 'min:0'],
             'damaged_quantity' => ['nullable', 'integer', 'min:0'],
-            'rejection_reason_id' => ['nullable', 'integer', 'exists:rejection_reasons,id'],
+            'rejection_reason_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('rejection_reasons', 'id')->where('context', 'supply_order'),
+            ],
             'notes' => ['nullable', 'string'],
         ];
     }

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Supply;
 
+use App\Actions\PreInvoice\SyncInvoiceDelayAction;
 use App\Actions\Production\DeliverSupplyOrderAction;
 use App\Actions\Production\ReleaseOrderProductionAction;
 use App\Actions\Production\ResolveProductionScrapRequestAction;
@@ -12,6 +13,7 @@ use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderWarehouseStatus;
 use App\Enums\WarehouseStockMovementType;
+use App\Models\RejectionReason;
 use App\Models\Scrap;
 use App\Models\StockMovement;
 use App\Models\StockReservation;
@@ -27,8 +29,9 @@ use Illuminate\Validation\ValidationException;
  * - accepted: full delivered quantity receipted; stage done.
  * - accepted_with_issues: only the accepted quantity receipted; the missing /
  *   damaged are recorded as scraps; the order waits for a decision (buffer).
- * - rejected: nothing receipted; the full delivered quantity is recorded as
- *   missing and the order waits for a decision (buffer).
+ * - rejected: nothing receipted; the full ordered quantity is recorded as
+ *   missing, the order is NOT marked delivered, and the order waits for a
+ *   decision (buffer).
  */
 class RecordWarehouseApprovalAction
 {
@@ -42,30 +45,46 @@ class RecordWarehouseApprovalAction
         return DB::transaction(function () use ($order, $data, $adminId, $status) {
             $order->loadMissing('component');
             $component = $order->component;
-            $delivered = (int) ($data['delivered_quantity'] ?? $component?->ordered_quantity ?? 0);
+            $ordered = (int) ($component?->ordered_quantity ?: $component?->quantity ?: 0);
 
-            if ($component) {
+            $delivered = $status === SupplyOrderWarehouseStatus::Rejected
+                ? 0
+                : (int) ($data['delivered_quantity'] ?? $ordered);
+
+            if ($status === SupplyOrderWarehouseStatus::Rejected) {
+                (new ReleaseSupplyOrderCapacityAction)->execute($order);
+            } elseif ($component) {
                 (new DeliverSupplyOrderAction)->execute($order, [$component->id => $delivered], $adminId);
                 $order->load('component');
                 $component = $order->component;
             }
 
-            $accepted = $status === SupplyOrderWarehouseStatus::Rejected
-                ? 0
-                : (int) ($data['accepted_quantity'] ?? $delivered);
+            $accepted = match ($status) {
+                SupplyOrderWarehouseStatus::Rejected => 0,
+                SupplyOrderWarehouseStatus::Accepted => $delivered,
+                default => (int) ($data['accepted_quantity'] ?? $delivered),
+            };
 
-            $damaged = $status === SupplyOrderWarehouseStatus::Accepted ? 0 : (int) ($data['damaged_quantity'] ?? 0);
-            $ordered = (int) ($component?->ordered_quantity ?? $delivered);
+            $damaged = $status === SupplyOrderWarehouseStatus::Accepted
+                ? 0
+                : (int) ($data['damaged_quantity'] ?? 0);
 
             $missing = match ($status) {
                 SupplyOrderWarehouseStatus::Accepted => 0,
-                SupplyOrderWarehouseStatus::Rejected => $delivered,
+                SupplyOrderWarehouseStatus::Rejected => $ordered,
                 default => (int) ($data['missing_quantity'] ?? max(0, $ordered - $accepted - $damaged)),
             };
 
             if ($status === SupplyOrderWarehouseStatus::Accepted && $accepted < $ordered) {
                 throw ValidationException::withMessages([
-                    'status' => 'برای تحویل ناقص، وضعیت را accepted_with_issues انتخاب کنید.',
+                    'status' => 'در وضعیت تایید کامل، مقدار تاییدشده باید برابر مقدار سفارش باشد.',
+                ]);
+            }
+
+            if ($status === SupplyOrderWarehouseStatus::AcceptedWithIssues
+                && $accepted + $missing + $damaged !== $ordered) {
+                throw ValidationException::withMessages([
+                    'missing_quantity' => 'جمع مقدار تاییدشده، کسری و آسیب باید برابر مقدار سفارش باشد.',
                 ]);
             }
 
@@ -160,7 +179,21 @@ class RecordWarehouseApprovalAction
                 'decide_after' => $hasIssue
                     ? now()->addDays((int) config('production.warehouse_buffer_days', 1))
                     : null,
+                'is_delayed' => $hasIssue ? true : $order->is_delayed,
             ]);
+
+            if ($status === SupplyOrderWarehouseStatus::Rejected) {
+                $reason = RejectionReason::find($data['rejection_reason_id'] ?? null);
+
+                $order->rejections()->create([
+                    'stage_key' => SupplyOrderStageKey::WarehouseApproval->value,
+                    'stage_status' => SupplyOrderStageStatus::InProgress->value,
+                    'rejection_reason_id' => $data['rejection_reason_id'] ?? null,
+                    'rejection_reason_title' => $reason?->title,
+                    'notes' => $data['notes'] ?? null,
+                    'rejected_by' => $adminId,
+                ]);
+            }
 
             $order->stages()
                 ->where('key', SupplyOrderStageKey::WarehouseDelivery->value)
@@ -181,6 +214,10 @@ class RecordWarehouseApprovalAction
 
             $order->syncInvoiceUploadStage();
             $order->syncFinalSettlementStage();
+
+            if ($status === SupplyOrderWarehouseStatus::Rejected && $order->invoice_id !== null) {
+                (new SyncInvoiceDelayAction)->execute($order->invoice);
+            }
 
             $scrap = Scrap::query()->where('supply_order_id', $order->id)->first();
 

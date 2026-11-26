@@ -193,8 +193,9 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
   `POST /admin/finance/supply-order-payment-requests/{request}/reject`
   (reason context `supply_order`). The rejected request is dead: its uploaded
   receipt and stated/requested amounts no longer count, and the supplier must
-  upload a new receipt. For cash this returns `buying` to
-  `awaiting_payment_request`; for credit it reopens `invoice_upload`.
+  upload a new receipt. For cash the `buying` stage state becomes
+  `payment_request_rejected` (label «درخواست پرداخت رد شده») with
+  `next_action = create_payment_request`; for credit it reopens `invoice_upload`.
   Rejection is blocked when the request already has an active payment order.
 
 `POST /admin/supply-orders/{order}/payments`
@@ -216,8 +217,9 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
   - Only a `pending` request with **no active payment order** can be rejected.
   - The request becomes `rejected`; its receipt/document/requested amounts are
     dead and excluded from the order amounts.
-  - **Cash:** `finance_status = pending_payment_request`; the supplier creates a
-    new payment request (new receipt).
+  - **Cash:** `finance_status = pending_payment_request`; the `buying` stage
+    state becomes `payment_request_rejected` (label «درخواست پرداخت رد شده»)
+    and the supplier creates a new payment request (new receipt).
   - **Credit:** the order's `invoice_media_id` / `document_amount` /
     `requested_amount` are cleared, `invoice_upload` is reopened, and a fresh
     `not_required` request is prepared for the next upload.
@@ -355,15 +357,34 @@ warehouse can be ready. It is not the actual delivery.
 
 ### 4.2 Couldn't supply
 
-`POST /admin/supply-orders/{order}/stages/warehouse_delivery/reject`
+`POST /admin/supply-orders/{order}/stages/{buying|warehouse_delivery}/reject`
 
 ```json
-{ "rejection_reason_id": 12, "notes": "..." }
+{
+  "rejection_reason_id": 12,
+  "notes": "..."
+}
 ```
 
-- `rejection_reason_id` — context `supply_order`.
+- Only `buying` and `warehouse_delivery` can be rejected this way, and only
+  while that stage is the **current** stage.
+- `rejection_reason_id` - context `supply_order`.
 - Releases the supplier capacity; stage → `rejected`.
 - Logged in `supply_order_rejections` with the stage's previous status.
+- Uses the **same pattern as the warehouse missing/scrap flow**:
+  - the full ordered quantity is recorded as a `missing` scrap
+    (`location = warehouse_delivery`),
+  - `warehouse_status = rejected`, `accepted_quantity = 0`,
+    `missing_quantity = ordered_quantity`, `is_delayed = true`,
+  - a **pending operation decision** is created (`delay_cause = supply`,
+    `delayed_quantity = ordered_quantity`),
+  - production units are released and the invoice delay badge is synced,
+  - `warehouse_approval` is marked `done` with the discrepancy badge.
+- The order is **not** cancelled. The operations team completes the pending
+  decision via `POST /admin/supply-orders/{order}/operation-decision`
+  (same / new supplier), which creates the complementary supply order.
+- The generic `POST .../stages/{stage}` endpoint cannot set `rejected`; use this
+  endpoint.
 
 ### 4.3 Delay
 
@@ -386,6 +407,9 @@ The payload carries `expected_date`, `promised_delivery_date`, `deliverer_name`,
 
 Requires `buying = done` and a `promised_delivery_date`. The warehouse records the
 actual receipt here — **stock enters at approval, not at the promise date**.
+Until the promised date is set, the `warehouse_approval` stage state is
+`awaiting_delivery_date` with `can_act = false` (the action belongs to
+`warehouse_delivery`).
 
 `POST /admin/supply-orders/{order}/warehouse-approve`
 
@@ -402,16 +426,21 @@ actual receipt here — **stock enters at approval, not at the promise date**.
 ```
 
 - `delivered_quantity` — the quantity actually received (defaults to the ordered
-  quantity).
+  quantity; forced to `0` for `rejected`).
 - `status` — `accepted` | `accepted_with_issues` | `rejected`.
 - `accepted` → the full delivered quantity is receipted; stage done.
 - `accepted_with_issues` → only `accepted_quantity` is receipted;
   `missing_quantity` / `damaged_quantity` are recorded as `scraps`
   (`missing` / `scrap`); `decide_after = now + warehouse_buffer_days`.
-- `rejected` → nothing receipted; the full delivered quantity is recorded as missing;
-  `decide_after` set.
+  `accepted_quantity + missing_quantity + damaged_quantity` must equal the
+  ordered quantity.
+- `rejected` → nothing receipted; `accepted_quantity = 0`,
+  `missing_quantity = ordered_quantity`; the order is **not** marked `delivered`
+  and `invoice.supply_done` stays false; `is_delayed = true`; the rejection
+  reason is logged in `supply_order_rejections`; `decide_after` set.
 - Completes `warehouse_delivery` and advances `warehouse_approval`.
-- Releases the supplier capacity for the received quantity.
+- Releases the supplier capacity for the received quantity (for `rejected`, the
+  full ordered quantity).
 - **`warehouse_approval` is always marked `done`** when the warehouse records the
   receipt, even for `accepted_with_issues` / `rejected`. The discrepancy is not a
   stuck stage: the order carries `has_discrepancy = true` and the
@@ -494,9 +523,9 @@ Every supply order carries a `label` for filtering:
 
 When the parent invoice is cancelled, open supply orders are handled by stage:
 
-- before `promised_delivery_date` is set → automatically cancelled;
-- after `promised_delivery_date` is set, before warehouse receipt →
-  `can_be_cancelled = true` and `cancellation_requested_at` is set;
+- stage 1 (`buying`) is not done → automatically cancelled;
+- stage 1 is done, before warehouse receipt → `can_be_cancelled = true` and
+  `cancellation_requested_at` is set;
 - after warehouse receipt → cannot be cancelled.
 
 Admin cancels a flagged order after supplier confirmation:
@@ -507,6 +536,8 @@ Admin cancels a flagged order after supplier confirmation:
 - Rejects with `422` after warehouse receipt.
 - Releases remaining supplier capacity and stock reservations.
 - Sets `status = cancelled` and `can_be_cancelled = false`.
+- Cancels `pending` payment orders and turns the paid money into a supplier
+  credit (flow 28 §6).
 
 See [`27-invoice-cancellation.md`](27-invoice-cancellation.md).
 

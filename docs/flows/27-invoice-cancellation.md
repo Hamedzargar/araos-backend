@@ -115,6 +115,9 @@ refund          = max(0, refundable_paid - cancellation_penalty)
 After cancellation, the customer debt base is `cancellation_penalty` instead of
 the order total.
 
+The resulting wallet ledger rows are visible at
+`GET /admin/customers/{customer}/wallet/transactions` (flow 14 §8).
+
 ## 6. Effects on cancellation approval
 
 | Entity | Effect |
@@ -133,13 +136,13 @@ the order total.
 
 On invoice cancellation, each open supply order is handled by its stage:
 
-1. **Before `promised_delivery_date` is set**  
+1. **Stage 1 (`buying`) is not done**  
    → automatically cancelled with the invoice.
    - Supplier capacity for the undelivered quantity is released.
    - Stock reservations for the order are released.
    - The order status becomes `cancelled`.
 
-2. **After `promised_delivery_date` is set, but warehouse has not received items**  
+2. **Stage 1 (`buying`) is done, but warehouse has not received items**  
    → flagged with `can_be_cancelled = true` and
    `cancellation_requested_at = now()`.
    - The order stays `ordered`.
@@ -149,6 +152,8 @@ On invoice cancellation, each open supply order is handled by its stage:
    - Admin cancels it after supplier confirmation:
      `POST /admin/supply-orders/{order}/cancel`
    - This is the **only** admin cancellation path for a supply order.
+   - On cancellation, pending payment orders are cancelled and the paid money
+     becomes a supplier credit (flow 28 §6).
 
 3. **After warehouse receives items** (`warehouse_status` is set)  
    → no cancellation. Stock stays in the warehouse as unreserved `on_hand`.
@@ -243,6 +248,6 @@ cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
 7. Used coupons return to `unused`.
 8. Lead → `cancelled`; design projects → `cancelled`.
 9. Production batches cancelled; stock reservations released.
-10. Supply orders before promised date auto-cancel; after promised date are flagged for admin cancellation; after warehouse receipt cannot be cancelled.
+10. Supply orders auto-cancel while stage 1 (`buying`) is not done; after stage 1 they are flagged for admin cancellation; after warehouse receipt they cannot be cancelled.
 11. Bounced / overdue payments are excluded from paid sums.
 12. Customer debt listing is customer-scoped.

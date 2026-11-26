@@ -2,7 +2,9 @@
 
 namespace App\Http\Resources;
 
+use App\Models\SupplierQuoteHistory;
 use App\Support\JalaliDate;
+use App\Support\Price;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -29,6 +31,11 @@ class InquiryResource extends JsonResource
             'submitted_at' => JalaliDate::toJalaliDateTime($this->submitted_at),
             'inquiry_suppliers' => $this->whenLoaded('product', fn () => $this->derivedSuppliers()),
             'checklist' => $this->whenLoaded('product', fn () => $this->checklist()),
+            'last_activity' => $this->whenLoaded('lastActivity', fn () => $this->lastActivity ? [
+                'code' => $this->lastActivity->type?->value,
+                'message' => $this->lastActivity->type?->label(),
+                'at' => JalaliDate::toJalaliDateTime($this->lastActivity->created_at),
+            ] : null),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];
     }
@@ -48,9 +55,27 @@ class InquiryResource extends JsonResource
 
         $quotes = $product->latestQuotes()->keyBy('supplier_id');
 
-        return $product->suppliers->map(function ($supplier) use ($quotes) {
+        $histories = SupplierQuoteHistory::query()
+            ->where('product_id', $product->getKey())
+            ->whereIn('supplier_id', $product->suppliers->pluck('id'))
+            ->whereNotNull('offered_price')
+            ->orderByDesc('id')
+            ->get(['id', 'supplier_id', 'offered_price'])
+            ->groupBy('supplier_id');
+
+        return $product->suppliers->map(function ($supplier) use ($quotes, $histories) {
             $quote = $quotes->get($supplier->id);
             $isPrimary = (bool) $supplier->pivot->is_primary;
+
+            $pricing = $quote ? (new SupplierQuoteResource($quote))->resolve() : null;
+
+            if ($pricing !== null) {
+                $history = $histories->get($supplier->id, collect());
+                $currentIsPriced = $quote->can_supply && $quote->offered_price !== null;
+                $previous = $currentIsPriced ? $history->skip(1)->first() : $history->first();
+
+                $pricing['previous_price'] = $previous ? Price::format($previous->offered_price) : null;
+            }
 
             return [
                 'id' => $supplier->id,
@@ -62,7 +87,7 @@ class InquiryResource extends JsonResource
                 'inquiries_enabled' => (bool) $supplier->pivot->inquiries_enabled,
                 'rating' => $supplier->rating(),
                 'specialist' => $this->specialist($supplier),
-                'pricing' => $quote ? (new SupplierQuoteResource($quote))->resolve() : null,
+                'pricing' => $pricing,
                 'rejection_reason_id' => $this->rejection_reason_id,
                 'rejection_reason_title' => $this->rejection_reason_title,
                 'rejection_notes' => $this->rejection_notes,

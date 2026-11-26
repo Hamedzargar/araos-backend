@@ -150,7 +150,7 @@ class PreInvoiceResource extends JsonResource
         return collect(PreInvoiceStageState::ORDER)->map(function (PreInvoiceStageKey $key) {
             $state = PreInvoiceStageState::for($this->resource, $key);
 
-            return [
+            $stage = [
                 'key' => $key->value,
                 'label' => $key->label(),
                 'state' => $state['state'],
@@ -160,6 +160,12 @@ class PreInvoiceResource extends JsonResource
                 'can_act' => $state['can_act'],
                 'blocked_reason' => $state['blocked_reason'],
             ];
+
+            if ($key === PreInvoiceStageKey::Payment) {
+                $stage['payments_count'] = $this->resource->activePaymentCount();
+            }
+
+            return $stage;
         })->values()->all();
     }
 }

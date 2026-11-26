@@ -3,14 +3,17 @@
 namespace App\Actions\Inquiry;
 
 use App\Actions\Bundle\RecalculateBundlePriceAction;
+use App\Enums\InquiryActivityType;
 use App\Enums\InquiryStatus;
 use App\Enums\PriceHistorySource;
 use App\Models\Bundle;
 use App\Models\Inquiry;
+use App\Models\InquiryActivity;
 use App\Models\Product;
 use App\Models\ProductPriceHistory;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
+use App\Models\SupplierQuoteHistory;
 use App\Support\BundleProductUsage;
 use App\Support\ExchangeRate;
 use Illuminate\Support\Facades\DB;
@@ -78,6 +81,34 @@ class SaveSupplierQuoteAction
                     'vip_days' => $range['vip_days'],
                 ]);
             }
+
+            InquiryActivity::create([
+                'inquiry_id' => $inquiry->id,
+                'type' => ($previous ? InquiryActivityType::QuoteUpdated : InquiryActivityType::QuoteSubmitted)->value,
+                'supplier_id' => $supplier->getKey(),
+                'actor_id' => auth('admin-api')->id(),
+                'metadata' => [
+                    'supplier_name' => $supplier->name,
+                    'can_supply' => $canSupply,
+                    'offered_price' => $canSupply ? ($data['offered_price'] ?? null) : null,
+                ],
+            ]);
+
+            SupplierQuoteHistory::create([
+                'inquiry_id' => $inquiry->id,
+                'product_id' => $inquiry->product_id,
+                'supplier_id' => $supplier->getKey(),
+                'can_supply' => $quote->can_supply,
+                'offered_price' => $quote->offered_price,
+                'offered_price_dollar' => $quote->offered_price_dollar,
+                'unit_of_measure_id' => $quote->unit_of_measure_id,
+                'price_ttl' => $quote->price_ttl,
+                'notes' => $quote->notes,
+                'not_suppliable_reason' => $quote->not_suppliable_reason,
+                'lead_time_ranges' => $newLeadTimes,
+                'submitted_at' => $quote->submitted_at,
+                'created_by' => auth('admin-api')->id(),
+            ]);
 
             if ($canSupply && ($data['offered_price'] ?? null) !== null) {
                 $this->reflectQuote($product, $supplier, (float) $data['offered_price']);

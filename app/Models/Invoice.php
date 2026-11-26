@@ -220,6 +220,19 @@ class Invoice extends Model
             ->exists();
     }
 
+    /**
+     * Number of active (pending or paid) payments that are neither coupons nor
+     * credits. Used for the payment-stage badge in the pre-invoice checklist.
+     */
+    public function activePaymentCount(): int
+    {
+        return $this->payments()
+            ->whereIn('status', [PaymentStatus::Pending->value, PaymentStatus::Paid->value])
+            ->whereNull('credit_id')
+            ->whereNotIn('method', [PaymentMethod::Coupon->value, PaymentMethod::Credit->value])
+            ->count();
+    }
+
     public function hasPendingCancellationRequest(): bool
     {
         if ($this->relationLoaded('latestCancellationRequest')) {
@@ -362,6 +375,16 @@ class Invoice extends Model
     public function remainingPayableAmount(): float
     {
         return max(0, $this->conversionBaseAmount() - $this->conversionPaidAmount());
+    }
+
+    /**
+     * Remaining amount after coupons, every registered (paid or pending)
+     * non-coupon payment, and approved credits. Credit requests are capped
+     * against this so the invoice total can never be exceeded.
+     */
+    public function remainingRegisteredAmount(): float
+    {
+        return max(0, $this->conversionBaseAmount() - $this->registeredPaymentAmount());
     }
 
     /**

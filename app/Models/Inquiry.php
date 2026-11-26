@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Str;
 
@@ -55,6 +56,16 @@ class Inquiry extends Model
     public function supplierQuotes(): HasMany
     {
         return $this->hasMany(SupplierQuote::class, 'product_id', 'product_id');
+    }
+
+    public function activities(): HasMany
+    {
+        return $this->hasMany(InquiryActivity::class);
+    }
+
+    public function lastActivity(): HasOne
+    {
+        return $this->hasOne(InquiryActivity::class)->latestOfMany();
     }
 
     /**

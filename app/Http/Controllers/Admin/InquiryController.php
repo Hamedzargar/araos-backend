@@ -19,7 +19,6 @@ use App\Http\Resources\SupplierBankResource;
 use App\Http\Resources\SupplierQuoteResource;
 use App\Models\BundleBomItem;
 use App\Models\Inquiry;
-use App\Models\Product;
 use App\Models\Supplier;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -40,6 +39,7 @@ class InquiryController extends Controller
                 'product.unitOfMeasure',
                 'product.variations',
                 'product.suppliers.marketer',
+                'lastActivity',
             ])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
             ->when($request->filled('product_id'), fn ($q) => $q->where('product_id', $request->product_id))
@@ -69,6 +69,7 @@ class InquiryController extends Controller
             'product.variations',
             'product.suppliers.marketer',
             'requestedBy',
+            'lastActivity',
         ]);
 
         return new InquiryResource($inquiry);
@@ -80,7 +81,7 @@ class InquiryController extends Controller
 
         $inquiry->update(['status' => InquiryStatus::Cancelled->value]);
 
-        return ApiResponse::success(new InquiryResource($inquiry->fresh()));
+        return ApiResponse::success(new InquiryResource($inquiry->fresh()->load('lastActivity')));
     }
 
     // ------------------------------------------------------------------
@@ -110,6 +111,7 @@ class InquiryController extends Controller
         $this->authorize('assignSuppliers', $inquiry);
 
         $inquiry = (new AssignInquirySuppliersAction)->execute($inquiry, $request->validated()['supplier_ids']);
+        $inquiry->load('lastActivity');
 
         return ApiResponse::success(new InquiryResource($inquiry));
     }
@@ -123,7 +125,7 @@ class InquiryController extends Controller
 
         $quote = (new SaveSupplierQuoteAction)->execute($inquiry, $supplier, $request->validated());
 
-        $inquiry = $inquiry->fresh()->load('product.suppliers.marketer');
+        $inquiry = $inquiry->fresh()->load('product.suppliers.marketer', 'lastActivity');
         $inquiryData = (new InquiryResource($inquiry))->resolve();
 
         // Backward-compatible per-supplier entry (same key/scope the UI already reads).
@@ -143,6 +145,7 @@ class InquiryController extends Controller
         $this->authorize('finalizePricing', $inquiry);
 
         $inquiry = (new FinalizeInquiryPricingAction)->execute($inquiry);
+        $inquiry->load('lastActivity');
 
         return ApiResponse::success(new InquiryResource($inquiry));
     }
@@ -152,6 +155,7 @@ class InquiryController extends Controller
         $this->authorize('approve', $inquiry);
 
         $inquiry = (new ApproveInquiryAction)->execute($inquiry, $request->integer('supplier_id'));
+        $inquiry->load('lastActivity');
 
         return ApiResponse::success(new InquiryResource($inquiry));
     }
@@ -165,6 +169,7 @@ class InquiryController extends Controller
             $request->integer('rejection_reason_id'),
             $request->input('rejection_notes')
         );
+        $inquiry->load('lastActivity');
 
         return ApiResponse::success(new InquiryResource($inquiry));
     }

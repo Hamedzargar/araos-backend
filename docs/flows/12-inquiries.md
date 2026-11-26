@@ -93,6 +93,11 @@ Response `200`:
           { "key": "pricing", "done": true, "status": "done" },
           { "key": "approval", "done": false, "status": "current" }
         ]
+      },
+      "last_activity": {
+        "code": "quote_submitted",
+        "message": "پاسخ جدید",
+        "at": "1405/09/05 10:30"
       }
     }
   ],
@@ -148,7 +153,8 @@ Response `200`:
           ],
           "price_ttl": "1405/09/15",
           "notes": null,
-          "not_suppliable_reason": null
+          "not_suppliable_reason": null,
+          "previous_price": 1100000
         }
       }
     ],
@@ -160,10 +166,39 @@ Response `200`:
         { "key": "pricing", "done": true, "status": "done" },
         { "key": "approval", "done": false, "status": "current" }
       ]
+    },
+    "last_activity": {
+      "code": "quote_submitted",
+      "message": "پاسخ جدید",
+      "at": "1405/09/05 10:30"
     }
   }
 }
 ```
+
+## 2.1 Activity message (`last_activity`)
+
+Both the list and detail responses carry `last_activity`: the latest stage 1/2
+event for the inquiry, or `null` when nothing has happened yet.
+
+```json
+{
+  "code": "quote_submitted",
+  "message": "پاسخ جدید",
+  "at": "1405/09/05 10:30"
+}
+```
+
+| `code` | `message` | Trigger |
+|---|---|---|
+| `supplier_added` | تامین کننده جدید | a supplier is added to the inquiry (stage 1) |
+| `quote_submitted` | پاسخ جدید | a supplier submits a quote for the first time (stage 2) |
+| `quote_updated` | تغییر پاسخ | an existing quote is saved again, chosen or not (stage 2) |
+
+- The latest event wins; the field is inquiry-scoped.
+- `at` is a Jalali datetime.
+- Activities are append-only (`inquiry_activities`); the API exposes only the
+  latest one.
 
 ## 3. Manual inquiries
 
@@ -260,6 +295,20 @@ Response `200`:
   }
 }
 ```
+
+## 5.1 Quote history
+
+Every supplier quote save is snapshotted into `supplier_quote_histories`
+(append-only): `can_supply`, `offered_price`, `offered_price_dollar`,
+`unit_of_measure_id`, `lead_time_ranges`, `price_ttl`, `notes`,
+`not_suppliable_reason`, `submitted_at`, `created_by`.
+
+- In `GET /admin/inquiries/{inquiry}`, each `inquiry_suppliers[].pricing` now
+  carries `previous_price`: the supplier's last quoted price **before** the
+  current quote (`null` when there is no earlier quote).
+- Full history for one supplier + product:
+  `GET /admin/suppliers/{supplier}/products/{product}` (see
+  [`11-suppliers.md`](11-suppliers.md) §7.1).
 
 ## 6. Finalize pricing
 

@@ -250,6 +250,54 @@ Success: `204 No Content`.
 - `POST /admin/suppliers/{supplier}/goods` → `{ "goods_ids": [10, 11] }`
 - `DELETE /admin/suppliers/{supplier}/goods/{product}` → `{ "reason": "...", "notes": "..." }` (optional / unused by FE)
 
+### 7.1 Product quote history
+
+`GET /admin/suppliers/{supplier}/products/{product}?per_page=30`
+
+Returns the full `supplier_quote_histories` snapshots for that supplier + product,
+newest first. The product must be connected to the supplier (`404` otherwise).
+
+Response `200`:
+
+```json
+{
+  "data": [
+    {
+      "id": 12,
+      "inquiry_id": 16,
+      "inquiry": { "id": 16, "request_code": "INQ-20260926103045-Ab3xYz" },
+      "product_id": 5,
+      "supplier_id": 7,
+      "supplier": { "id": 7, "name": "شرکت چاپ و بسته‌بندی آرین" },
+      "can_supply": true,
+      "offered_price": 1200000,
+      "offered_price_dollar": 0.43,
+      "unit_of_measure_id": 1,
+      "unit_of_measure": { "id": 1, "name": "تعداد", "symbol": "عدد" },
+      "lead_time_ranges": [
+        { "max_quantity": 100, "normal_days": 7, "vip_days": 3 }
+      ],
+      "price_ttl": "1405/09/15",
+      "notes": null,
+      "not_suppliable_reason": null,
+      "submitted_at": "1405/09/05 10:30",
+      "created_by": { "id": 2, "name": "تستر ادمین" },
+      "created_at": "1405/09/05 10:30"
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "last_page": 1,
+    "per_page": 30,
+    "total": 1,
+    "from": 1,
+    "to": 1,
+    "supplier": { "id": 7, "name": "شرکت چاپ و بسته‌بندی آرین" },
+    "product": { "id": 5, "name": "ماگ سرامیکی" }
+  }
+}
+```
+
 ## 8. Approval requests
 
 - `GET /admin/approval-requests?status=pending&context=supplier`

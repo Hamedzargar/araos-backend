@@ -2,9 +2,11 @@
 
 namespace App\Actions\Inquiry;
 
+use App\Enums\InquiryActivityType;
 use App\Enums\InquiryStatus;
 use App\Enums\SupplierStatus;
 use App\Models\Inquiry;
+use App\Models\InquiryActivity;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use Illuminate\Support\Facades\DB;
@@ -53,6 +55,20 @@ class AssignInquirySuppliersAction
                 $product->suppliers()->syncWithoutDetaching([
                     $supplierId => ['inquiries_enabled' => true, 'is_primary' => false],
                 ]);
+            }
+
+            if (! empty($toAdd)) {
+                $addedSuppliers = Supplier::whereIn('id', $toAdd)->pluck('name', 'id');
+
+                foreach ($toAdd as $supplierId) {
+                    InquiryActivity::create([
+                        'inquiry_id' => $inquiry->id,
+                        'type' => InquiryActivityType::SupplierAdded->value,
+                        'supplier_id' => $supplierId,
+                        'actor_id' => auth('admin-api')->id(),
+                        'metadata' => ['supplier_name' => $addedSuppliers[$supplierId] ?? null],
+                    ]);
+                }
             }
 
             // Only losing the chosen supplier invalidates the approval.

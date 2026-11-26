@@ -183,6 +183,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::delete('suppliers/{supplier}/goods/{product}', [SupplierController::class, 'detachGood'])
         ->middleware('dept.permission:suppliers.edit');
 
+    // Full quote history of one connected product for this supplier.
+    Route::get('suppliers/{supplier}/products/{product}', [SupplierController::class, 'productQuoteHistory'])
+        ->middleware('dept.permission:suppliers.view');
+
     // Media (general upload — returns media id for later attachment)
     Route::post('media/upload', [MediaController::class, 'upload'])
         ->middleware('can:media.upload');

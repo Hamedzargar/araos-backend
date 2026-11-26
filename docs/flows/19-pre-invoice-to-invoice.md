@@ -88,7 +88,7 @@ derived `state`/`state_label` and the single allowed `next_action`:
 "stages": [
   { "key": "created", "label": "ثبت پیش‌فاکتور", "state": "done", "state_label": "انجام شده", "next_action": "view_document", "next_action_label": "مشاهده", "can_act": true, "blocked_reason": null },
   { "key": "sla", "label": "بارگذاری SLA توسط مشتری", "state": "pending", "state_label": "در انتظار تایید مشتری", "next_action": "upload_sla", "next_action_label": "بارگذاری SLA", "can_act": true, "blocked_reason": null },
-  { "key": "payment", "label": "ثبت پرداخت", "state": "pending", "state_label": "در انتظار پرداخت", "next_action": "add_payment", "next_action_label": "ثبت پرداخت", "can_act": true, "blocked_reason": null },
+  { "key": "payment", "label": "ثبت پرداخت", "state": "pending", "state_label": "در انتظار پرداخت", "next_action": "add_payment", "next_action_label": "ثبت پرداخت", "can_act": true, "blocked_reason": null, "payments_count": 0 },
   { "key": "finance", "label": "تایید مالی سفارش", "state": "pending", "state_label": "در انتظار پرداخت", "next_action": "view_document", "next_action_label": "مشاهده", "can_act": false, "blocked_reason": "پرداخت به حد نصاب نرسیده است." }
 ],
 "stages_progress": { "done": 1, "total": 4 }
@@ -107,6 +107,10 @@ derived `state`/`state_label` and the single allowed `next_action`:
 Coupon payments are a discount, not a registered payment: they are excluded from
 `has_registered_payment` and from the conversion paid amount. A coupon-only
 order stays at `pending` / `add_payment` until a real payment is registered.
+
+The `payment` stage also exposes `payments_count`: the number of **active**
+(`pending` or `paid`) payments that are neither coupons nor credits. Use it for
+the stage badge (e.g. `1 payment`, `2 payments`).
 
 **Finance step (`finance`) waits for finance once the paid share reaches the
 threshold:**

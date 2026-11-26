@@ -24,6 +24,10 @@ needed). The credit payment then appears in the pre-invoice finance queue as
   `requested → customer_confirmed → signed_document_uploaded → approved →
   paid` (+ `rejected`, `cancelled`). Consume sets `paid` directly.
 - Finance may approve more or less than `requested_amount`.
+- `requested_amount` and `approved_amount` are capped by the invoice's
+  **remaining amount**: `conversionBaseAmount - registeredPaymentAmount`
+  (invoice total minus coupon discount, minus paid/pending non-coupon payments
+  and approved credits). Exceeding it returns `422`.
 - `due_date` is the date the **customer** will pay; it does not gate consumption.
 - Consumed credits count toward the pre-invoice → invoice conversion threshold
   (`consumed`, `paid`). An `approved` but not-yet-consumed credit does **not**
@@ -54,6 +58,8 @@ Validation:
 | `requested_amount` | required, numeric, `>= 1` |
 | `due_date` | required, Jalali date |
 | `sale_note` | nullable, string, max 2000 |
+
+`requested_amount` must be `<=` the invoice's remaining amount (see Rules).
 
 Rules:
 
@@ -96,6 +102,7 @@ Response `200`: `{ "data": { "credit": { ... } } }` with `status = requested`.
 ```
 
 - Only `signed_document_uploaded`.
+- `approved_amount` must be `<=` the invoice's remaining amount (see Rules).
 - Generates `credit_code = CR-{jalaliYear}-{id}`.
 - Status: `approved`.
 - If the invoice is eligible, it may convert to `finance_approved` (flow 19).

@@ -275,4 +275,53 @@ class CreditTest extends TestCase
             'rejection_reason_id' => $reason->id,
         ]);
     }
+
+    public function test_credit_request_cannot_exceed_remaining_amount(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makePreInvoice();
+
+        InvoicePayment::create([
+            'invoice_id' => $invoice->id,
+            'role' => 'settlement',
+            'method' => 'bank_transfer',
+            'amount' => 400000,
+            'status' => 'pending',
+            'source' => 'manual',
+        ]);
+
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/credits", [
+            'requested_amount' => 700000,
+            'due_date' => JalaliDate::toJalaliDate(now()),
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('requested_amount');
+
+        $this->assertDatabaseCount('credits', 0);
+    }
+
+    public function test_credit_approval_cannot_exceed_remaining_amount(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makePreInvoice();
+        $credit = $this->createCredit($invoice);
+        $this->confirmAndUpload($credit);
+
+        InvoicePayment::create([
+            'invoice_id' => $invoice->id,
+            'role' => 'settlement',
+            'method' => 'bank_transfer',
+            'amount' => 400000,
+            'status' => 'pending',
+            'source' => 'manual',
+        ]);
+
+        $this->postJson("/admin/finance/credits/{$credit->id}/approve", [
+            'approved_amount' => 700000,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('approved_amount');
+
+        $this->assertSame(CreditStatus::SignedDocumentUploaded, $credit->fresh()->status);
+    }
 }

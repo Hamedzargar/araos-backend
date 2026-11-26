@@ -11,9 +11,11 @@ use App\Http\Requests\Supplier\DetachSupplierGoodsRequest;
 use App\Http\Requests\Supplier\StoreSupplierRequest;
 use App\Http\Requests\Supplier\UpdateSupplierRequest;
 use App\Http\Resources\ProductResource;
+use App\Http\Resources\SupplierQuoteHistoryResource;
 use App\Http\Resources\SupplierResource;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Models\SupplierQuoteHistory;
 use App\Support\ApiResponse;
 use App\Support\AuditContext;
 use Illuminate\Http\JsonResponse;
@@ -97,6 +99,33 @@ class SupplierController extends Controller
             ->paginate($request->integer('per_page', 15));
 
         return ProductResource::collection($goods);
+    }
+
+    public function productQuoteHistory(Request $request, Supplier $supplier, Product $product): AnonymousResourceCollection
+    {
+        $this->authorize('view', $supplier);
+
+        abort_unless(
+            $supplier->connectedGoods()->whereKey($product->getKey())->exists(),
+            404,
+        );
+
+        $history = SupplierQuoteHistory::query()
+            ->where('supplier_id', $supplier->getKey())
+            ->where('product_id', $product->getKey())
+            ->with(['inquiry', 'supplier', 'unitOfMeasure', 'creator'])
+            ->orderByDesc('id')
+            ->paginate($request->integer('per_page', 30));
+
+        return SupplierQuoteHistoryResource::collection($history)->additional([
+            'meta' => array_merge(
+                ApiResponse::paginationMeta($history),
+                [
+                    'supplier' => ['id' => $supplier->id, 'name' => $supplier->name],
+                    'product' => ['id' => $product->id, 'name' => $product->displayName()],
+                ],
+            ),
+        ]);
     }
 
     public function attachGoods(AttachSupplierGoodsRequest $request, Supplier $supplier): JsonResponse

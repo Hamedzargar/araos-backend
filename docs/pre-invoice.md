@@ -487,7 +487,7 @@ sale-side `tracking` block:
 The detail response carries the same **four** checklist steps the sales page
 already renders (`created`, `sla`, `payment`, `finance`). Each row has `key`,
 `label`, `state`, `state_label`, `next_action`, `next_action_label`, `can_act`,
-`blocked_reason`.
+`blocked_reason`. The `payment` row additionally has `payments_count`.
 
 The payment step (`payment`) is percentage-driven by `paid_percent`:
 
@@ -503,6 +503,9 @@ Coupon payments are a discount, not a registered payment: they are excluded from
 `has_registered_payment` and from the conversion paid amount. A coupon-only
 order therefore stays at `pending` / `add_payment` until a real payment is
 registered.
+
+`payments_count` (payment row only) = active (`pending` or `paid`) payments that
+are neither coupons nor credits. Use it for the stage badge.
 
 The finance step (`finance`) waits for finance once the paid share reaches the
 threshold:
@@ -531,6 +534,7 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
 |---|---|
 | `type` | `pre_invoice` \| `invoice` \| omitted = all |
 | `stage` | `all` \| `customer_approved` \| `receipt_registered` \| `payment_rejected` \| `finance_approved` \| `ready_for_operations` \| `expired` (default `all`) |
+| `settlement_status` | `all` \| `pending` \| `settled` (default `all`). `settled` = `remaining_amount = 0`; `pending` = `remaining_amount > 0`. ANDed with `type`, `stage`, `search`. |
 | `search` | `pre_invoice_code` / customer `legal_name` |
 | `per_page` | default 15 |
 
@@ -542,7 +546,9 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
 | `invoice` | `status ∈ finance_approved, supply, production, ready_for_delivery, completed` **or** cancelled after finance approval (has production/design/supply records) | `all`, `finance_approved`, `supply`, `design`, `production`, `ready_for_delivery`, `completed`, `cancelled` |
 | omitted | everything | the full list (below) |
 
-`meta.type` echoes the filter and `meta.stages` is scoped to it.
+`meta.type` echoes the filter and `meta.stages` is scoped to it. `meta.stages`
+also respects `search` and `settlement_status`, so the stage pills match the
+filtered list.
 
 ```json
 {
@@ -554,7 +560,7 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
       "cancellation_status": null, "cancellation_status_label": null, "cancellation_pending": false,
       "rejection_reason_id": null, "rejection_reason_title": null, "rejection_notes": null,
       "customer_approved": true,
-      "paid_amount": 50000000, "total": 167860000, "expired": false,
+      "paid_amount": 50000000, "total": 167860000, "remaining_amount": 117860000, "expired": false,
       "valid_until": "1405/08/01 13:05",
       "issued_at": "1405/07/28 13:05",
       "customer": { "id": 4, "legal_name": "شرکت درجی کالا" },
@@ -601,8 +607,13 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
 - `supply_done` / `design_done` are the operations-phase flags (parallel); the status
   advances `supply → production` when both are set, and `production → ready_for_delivery`
   when all production batches complete (see §10.2).
-- `customer_approved`, `paid_amount` (Σ paid), `total`, and `expired` are included so
-  the frontend can render the pill/progress without extra calls.
+- `customer_approved`, `paid_amount` (Σ paid), `total`, `remaining_amount`, and
+  `expired` are included so the frontend can render the pill/progress without
+  extra calls.
+- `remaining_amount` (integer, Rial) = `conversion_base_amount - conversion_paid_amount`
+  = `total - coupon_discount_amount - conversion_paid_amount` (same as the payment
+  page). It is computed per card; it is not the stored `invoices.remaining_amount`
+  column (which stays `0`).
 - `type` on an item is derived from the parent: `invoice` when `is_invoice`, else `pre_invoice`.
 - `valid_until` = `issued_at + pre_invoice_validity_hours` (default 72h, `config/pricing.php`).
 

@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\RejectionReason;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
+use App\Models\SupplierQuoteHistory;
 use App\Models\UnitOfMeasure;
 use App\Support\JalaliDate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -602,5 +603,150 @@ class InquiryFlowTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('data.status', 'pricing')
             ->assertJsonCount(2, 'data.inquiry_suppliers');
+    }
+
+    public function test_assign_suppliers_records_supplier_added_activity(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('تأمین‌کننده جدید');
+        $inquiry = $this->makeInquiry($product);
+
+        $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
+            'supplier_ids' => [$supplier->id],
+        ])->assertOk()
+            ->assertJsonPath('data.last_activity.code', 'supplier_added')
+            ->assertJsonPath('data.last_activity.message', 'تامین کننده جدید');
+
+        $this->assertDatabaseHas('inquiry_activities', [
+            'inquiry_id' => $inquiry->id,
+            'type' => 'supplier_added',
+            'supplier_id' => $supplier->id,
+        ]);
+    }
+
+    public function test_save_pricing_records_new_and_updated_quote_activities(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('تأمین‌کننده');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 150000))
+            ->assertOk()
+            ->assertJsonPath('data.inquiry.last_activity.code', 'quote_submitted')
+            ->assertJsonPath('data.inquiry.last_activity.message', 'پاسخ جدید');
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 160000))
+            ->assertOk()
+            ->assertJsonPath('data.inquiry.last_activity.code', 'quote_updated')
+            ->assertJsonPath('data.inquiry.last_activity.message', 'تغییر پاسخ');
+
+        $this->assertDatabaseHas('inquiry_activities', [
+            'inquiry_id' => $inquiry->id,
+            'type' => 'quote_submitted',
+            'supplier_id' => $supplier->id,
+        ]);
+        $this->assertDatabaseHas('inquiry_activities', [
+            'inquiry_id' => $inquiry->id,
+            'type' => 'quote_updated',
+            'supplier_id' => $supplier->id,
+        ]);
+    }
+
+    public function test_inquiry_list_and_detail_expose_last_activity(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('تأمین‌کننده');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom))->assertOk();
+
+        $this->getJson('/admin/inquiries')
+            ->assertOk()
+            ->assertJsonPath('data.0.last_activity.code', 'quote_submitted')
+            ->assertJsonPath('data.0.last_activity.message', 'پاسخ جدید');
+
+        $this->getJson("/admin/inquiries/{$inquiry->id}")
+            ->assertOk()
+            ->assertJsonPath('data.last_activity.code', 'quote_submitted')
+            ->assertJsonPath('data.last_activity.message', 'پاسخ جدید');
+    }
+
+    public function test_save_pricing_records_full_quote_history(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('تأمین‌کننده');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 150000))->assertOk();
+
+        $this->assertDatabaseHas('supplier_quote_histories', [
+            'inquiry_id' => $inquiry->id,
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'can_supply' => true,
+            'offered_price' => 150000,
+            'unit_of_measure_id' => $uom->id,
+        ]);
+
+        $history = SupplierQuoteHistory::where('inquiry_id', $inquiry->id)->firstOrFail();
+
+        $this->assertSame(100, $history->lead_time_ranges[0]['max_quantity']);
+        $this->assertSame(7, $history->lead_time_ranges[0]['normal_days']);
+        $this->assertSame(3, $history->lead_time_ranges[0]['vip_days']);
+    }
+
+    public function test_inquiry_supplier_pricing_exposes_previous_price(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('تأمین‌کننده');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 150000))->assertOk();
+
+        $this->getJson("/admin/inquiries/{$inquiry->id}")
+            ->assertOk()
+            ->assertJsonPath('data.inquiry_suppliers.0.pricing.previous_price', null);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 160000))->assertOk();
+
+        $this->getJson("/admin/inquiries/{$inquiry->id}")
+            ->assertOk()
+            ->assertJsonPath('data.inquiry_suppliers.0.pricing.offered_price', 160000)
+            ->assertJsonPath('data.inquiry_suppliers.0.pricing.previous_price', 150000);
+    }
+
+    public function test_supplier_product_quote_history_route(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('تأمین‌کننده');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 150000))->assertOk();
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom, 160000))->assertOk();
+
+        $this->getJson("/admin/suppliers/{$supplier->id}/products/{$product->id}")
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.offered_price', 160000)
+            ->assertJsonPath('data.1.offered_price', 150000)
+            ->assertJsonPath('meta.supplier.id', $supplier->id)
+            ->assertJsonPath('meta.product.id', $product->id);
     }
 }

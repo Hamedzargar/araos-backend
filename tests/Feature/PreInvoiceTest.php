@@ -13,6 +13,7 @@ use App\Models\CustomerWallet;
 use App\Models\Inquiry;
 use App\Models\Invoice;
 use App\Models\InvoiceItemComponent;
+use App\Models\InvoicePayment;
 use App\Models\Lead;
 use App\Models\Product;
 use App\Models\ProductionSlot;
@@ -634,12 +635,46 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.0.customer_approved', false)
             ->assertJsonPath('data.0.paid_amount', 0)
             ->assertJsonPath('data.0.total', 800800000)
+            ->assertJsonPath('data.0.remaining_amount', 800800000)
             ->assertJsonPath('data.0.expired', false)
             ->assertJsonPath('meta.stages.all', 1)
             ->assertJsonPath('meta.stages.receipt_registered', 1)
             ->assertJsonPath('meta.stages.expired', 0);
 
         $this->assertNotNull($this->getJson('/admin/pre-invoices')->json('data.0.valid_until'));
+    }
+
+    public function test_list_card_remaining_amount_excludes_coupons_and_paid_payments(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $id = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+        $invoice = Invoice::findOrFail($id);
+
+        InvoicePayment::create([
+            'invoice_id' => $invoice->id,
+            'role' => 'settlement',
+            'method' => 'coupon',
+            'amount' => 1000000,
+            'status' => 'paid',
+            'source' => 'coupon',
+        ]);
+
+        InvoicePayment::create([
+            'invoice_id' => $invoice->id,
+            'role' => 'settlement',
+            'method' => 'bank_transfer',
+            'amount' => 50000000,
+            'status' => 'paid',
+            'source' => 'manual',
+        ]);
+
+        $this->getJson('/admin/pre-invoices')
+            ->assertOk()
+            ->assertJsonPath('data.0.remaining_amount', 800800000 - 1000000 - 50000000);
     }
 
     public function test_card_stage_customer_approved_with_sla_and_no_payment(): void
@@ -718,6 +753,70 @@ class PreInvoiceTest extends TestCase
         $this->getJson('/admin/pre-invoices')
             ->assertOk()
             ->assertJsonCount(2, 'data');
+    }
+
+    public function test_list_settlement_status_filter_and_stage_counts(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+
+        $this->makeLead('12345');
+        $pendingId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $this->makeLead('54321');
+        $settledId = $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], ['pre_invoice_code' => '54321']))->json('data.invoice.id');
+        $settled = Invoice::findOrFail($settledId);
+        InvoicePayment::create([
+            'invoice_id' => $settled->id,
+            'role' => 'settlement',
+            'method' => 'bank_transfer',
+            'amount' => $settled->total,
+            'status' => 'paid',
+            'source' => 'manual',
+        ]);
+
+        $this->makeLead('99999');
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], ['pre_invoice_code' => '99999']))->json('data.invoice.id');
+        $invoice = Invoice::findOrFail($invoiceId);
+        $invoice->update(['status' => 'finance_approved']);
+        InvoicePayment::create([
+            'invoice_id' => $invoice->id,
+            'role' => 'settlement',
+            'method' => 'bank_transfer',
+            'amount' => $invoice->total,
+            'status' => 'paid',
+            'source' => 'manual',
+        ]);
+
+        $this->getJson('/admin/pre-invoices?settlement_status=pending')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $pendingId)
+            ->assertJsonPath('meta.stages.all', 1);
+
+        $this->getJson('/admin/pre-invoices?settlement_status=settled')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('meta.stages.all', 2);
+
+        $this->getJson('/admin/pre-invoices?type=pre_invoice&settlement_status=settled')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $settledId);
+
+        $this->getJson('/admin/pre-invoices?type=invoice&settlement_status=settled')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $invoiceId);
+
+        $this->getJson('/admin/pre-invoices?type=invoice&settlement_status=pending')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        $this->getJson('/admin/pre-invoices?settlement_status=all')
+            ->assertOk()
+            ->assertJsonCount(3, 'data');
     }
 
     public function test_commitment_form_returns_a_pdf(): void
@@ -1075,6 +1174,35 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.invoice.stages.2.state', 'awaiting_upload_completion')
             ->assertJsonPath('data.invoice.stages.2.state_label', 'در انتظار تکمیل بارگذاری')
             ->assertJsonPath('data.invoice.stages.2.can_act', true);
+    }
+
+    public function test_payment_stage_counts_only_active_non_coupon_non_credit_payments(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $id = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $invoice = Invoice::findOrFail($id);
+
+        $base = [
+            'invoice_id' => $invoice->id,
+            'role' => 'settlement',
+            'amount' => 1000000,
+            'source' => 'manual',
+        ];
+
+        InvoicePayment::create(array_merge($base, ['method' => 'bank_transfer', 'status' => 'pending']));
+        InvoicePayment::create(array_merge($base, ['method' => 'cash', 'status' => 'paid']));
+        InvoicePayment::create(array_merge($base, ['method' => 'coupon', 'status' => 'paid', 'source' => 'coupon']));
+        InvoicePayment::create(array_merge($base, ['method' => 'credit', 'status' => 'paid', 'source' => 'credit']));
+        InvoicePayment::create(array_merge($base, ['method' => 'bank_transfer', 'status' => 'rejected']));
+
+        $this->getJson("/admin/pre-invoices/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.stages.2.payments_count', 2);
     }
 
     public function test_finance_stage_waits_for_finance_after_threshold(): void

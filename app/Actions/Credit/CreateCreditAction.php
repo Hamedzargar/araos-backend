@@ -32,6 +32,12 @@ class CreateCreditAction
             ]);
         }
 
+        if (round((float) $data['requested_amount'], 2) > $invoice->remainingRegisteredAmount()) {
+            throw ValidationException::withMessages([
+                'requested_amount' => 'مبلغ درخواست اعتبار نمی‌تواند از مانده پیش‌فاکتور بیشتر باشد.',
+            ]);
+        }
+
         return Credit::create([
             'invoice_id' => $invoice->id,
             'requested_amount' => $data['requested_amount'],

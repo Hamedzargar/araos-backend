@@ -46,6 +46,7 @@ class PreInvoiceCardResource extends JsonResource
             'paid_amount' => $this->totalPaid(),
             'discount_amount' => (float) $this->discount_amount,
             'total' => (float) $this->total,
+            'remaining_amount' => (int) $this->remainingPayableAmount(),
             'credit' => $isInvoice ? null : ($this->relationLoaded('latestCredit')
                 ? ($this->latestCredit ? [
                     'id' => $this->latestCredit->id,

@@ -25,6 +25,12 @@ class ApproveCreditAction
             ]);
         }
 
+        if (round((float) $data['approved_amount'], 2) > $credit->invoice->remainingRegisteredAmount()) {
+            throw ValidationException::withMessages([
+                'approved_amount' => 'مبلغ تایید اعتبار نمی‌تواند از مانده پیش‌فاکتور بیشتر باشد.',
+            ]);
+        }
+
         return DB::transaction(function () use ($credit, $data, $adminId) {
             $credit->update([
                 'approved_amount' => $data['approved_amount'],

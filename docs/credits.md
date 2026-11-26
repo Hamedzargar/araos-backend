@@ -41,6 +41,10 @@ Credits can only be requested while the invoice is still a `pre_invoice`.
 
 Response: `{ "data": { "credit": { ... } } }` with `status = "requested"`.
 
+`requested_amount` must not exceed the invoice's remaining amount: invoice total
+minus coupon discount, minus paid/pending non-coupon payments and approved
+credits. Otherwise `422` with `errors.requested_amount`.
+
 ### 2.2 Customer confirmation
 
 `POST /admin/credits/{credit}/customer`
@@ -124,6 +128,8 @@ Response: paginated `CreditResource` plus `meta.metrics`:
 ```
 
 - Finance may approve more or less than `requested_amount`.
+- `approved_amount` must not exceed the invoice's remaining amount (same rule as
+  the request). Otherwise `422` with `errors.approved_amount`.
 - Generates a unique `credit_code` (`CR-{jalaliYear}-{id}`).
 - Status becomes `approved`.
 - Approved credits count toward the pre-invoice → invoice conversion threshold.

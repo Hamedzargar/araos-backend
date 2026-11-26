@@ -8,8 +8,10 @@ use App\Actions\PreInvoice\CreatePreInvoiceAction;
 use App\Actions\PreInvoice\RequestInvoiceCancellationAction;
 use App\Actions\PreInvoice\TransitionInvoiceStatusAction;
 use App\Actions\PreInvoice\UploadInvoiceSlaAction;
+use App\Enums\CreditStatus;
 use App\Enums\DeliveryTiming;
 use App\Enums\InvoiceStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SaleMethod;
 use App\Http\Controllers\Controller;
@@ -89,6 +91,13 @@ class PreInvoiceController extends Controller
             $q->where('pre_invoice_code', 'like', "%{$request->search}%")
                 ->orWhereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"));
         }));
+
+        $settlementStatus = $request->input('settlement_status', 'all');
+        $settlementStatus = in_array($settlementStatus, ['all', 'pending', 'settled'], true)
+            ? $settlementStatus
+            : 'all';
+
+        $base = $this->applySettlementStatus($base, $settlementStatus);
 
         $invoices = $this->applyStage(clone $base, $request->input('stage', 'all'))
             ->with(['customer', 'items.bundle.media', 'payments', 'latestCredit', 'latestCancellationRequest'])
@@ -171,6 +180,39 @@ class PreInvoiceController extends Controller
             'invoice' => ['all', 'finance_approved', 'supply', 'design', 'production', 'ready_for_delivery', 'completed', 'cancelled'],
             default => self::STAGES,
         };
+    }
+
+    /**
+     * Apply the settlement filter. `remaining_amount` is derived, not stored:
+     *   remaining = max(0, total - paid coupons)
+     *             - (paid non-coupon/non-credit payments + approved credits)
+     * `settled` = remaining <= 0, `pending` = remaining > 0.
+     */
+    protected function applySettlementStatus(Builder $query, string $status): Builder
+    {
+        if ($status === 'all') {
+            return $query;
+        }
+
+        $paidPayments = '(SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE invoice_id = invoices.id AND deleted_at IS NULL AND status = ? AND credit_id IS NULL AND method != ?)';
+        $approvedCredits = '(SELECT COALESCE(SUM(approved_amount), 0) FROM credits WHERE invoice_id = invoices.id AND status IN (?, ?))';
+        $couponDiscount = '(SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE invoice_id = invoices.id AND deleted_at IS NULL AND status = ? AND method = ?)';
+
+        $paid = "($paidPayments + $approvedCredits)";
+        $base = "GREATEST(0, invoices.total - $couponDiscount)";
+
+        $bindings = [
+            PaymentStatus::Paid->value,
+            PaymentMethod::Coupon->value,
+            CreditStatus::Consumed->value,
+            CreditStatus::Paid->value,
+            PaymentStatus::Paid->value,
+            PaymentMethod::Coupon->value,
+        ];
+
+        return $status === 'settled'
+            ? $query->whereRaw("$paid >= $base", $bindings)
+            : $query->whereRaw("$paid < $base", $bindings);
     }
 
     /**

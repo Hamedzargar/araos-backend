@@ -21,7 +21,7 @@ class FinanceDuePaymentResource extends JsonResource
             'invoice' => $invoice ? [
                 'id' => $invoice->id,
                 'pre_invoice_code' => $invoice->pre_invoice_code,
-                'number' => $invoice->pre_invoice_code ?: (string) $invoice->id,
+                'number' => (string) $invoice->id,
                 'total' => (float) $invoice->total,
                 'delivery_date' => JalaliDate::toJalaliDate($latestDelivery),
             ] : null,

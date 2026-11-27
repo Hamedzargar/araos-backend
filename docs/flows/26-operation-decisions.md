@@ -66,6 +66,13 @@ delays (`supply` → `warehouse` → `production`).
   flagged `is_delayed = true`.
 - The delayed batch is flagged `is_delayed = true` and linked to the original
   batch's scrap request (`replacement_batch_id`).
+- **Auto-split:** the chosen `production_slot_id` is the **starting shift**. The
+  server fills that shift to 100% of its `operation_available_capacity`
+  (including the critical reserve), then continues with the following eligible
+  shifts (date, then shift) until the whole delayed quantity is covered. One
+  delayed batch is created per shift. If the total capacity of the starting
+  shift and the following eligible shifts is insufficient, the decision returns
+  `422` with a `production_slot_id` error.
 - The invoice badge is recomputed after every decision and after every delayed
   supply order / batch completes.
 
@@ -80,10 +87,12 @@ The production allocation is handled in two separate steps:
    units are released from the original (auto) batches **LIFO: last filled,
    first released**. The released minutes are returned to their slots. No
    delayed batch is created yet.
-2. **At the decision.** The operation decision only **reserves** the delayed
-   production on the chosen shift: the previous delayed batch (if any) is
-   discarded when it has not started, and a new delayed batch is created for
-   the total blocked units. It does not reduce the original batches again.
+2. **At the decision.** The operation decision **reserves** the delayed
+   production on the chosen shift and the following eligible shifts: the
+   previous delayed batches (if any) are discarded when they have not started,
+   and new delayed batches are created for the total blocked units, filling each
+   shift to 100% of its `operation_available_capacity` before moving to the next
+   one. It does not reduce the original batches again.
 
 This keeps the order's total production time constant. A second decision for a
 different product **tops up** the first one: only the delta between the new
@@ -246,8 +255,8 @@ Every supply order carries a `label` used for filtering:
   for a rejected order).
 - The chosen supplier must have enough available capacity
   (`max_capacity - used_capacity`) for the delayed quantity. Otherwise `422`.
-- `production_slot_id` is **required**. The slot capacity is checked **and**
-  the slot date must be on/after the material ready date + buffer
+- `production_slot_id` is **required** and is the **starting shift**. The slot
+  date must be on/after the material ready date + buffer
   (`config('production.buffer_days')`). **Exception:** a slot that held one of
   the order's original (auto) batches is allowed even when it is before the new
   material ready date; the delayed batch waits for warehouse receipt before it
@@ -256,12 +265,15 @@ Every supply order carries a `label` used for filtering:
   uncovered quantity creates a delayed supply order.
 - The expected date is computed from the supplier's lead time.
 - The source supply order is flagged `is_delayed = true`.
-- The decision **reserves** the delayed production on the chosen shift (see
-  "Order production release & re-split" above): the previous delayed batch is
-  discarded if not started and a new delayed batch is created for the total
-  blocked units. The original batches were already reduced **LIFO** at the
-  warehouse shortfall. A second decision for another product tops up the first
-  one instead of adding a second batch.
+- The decision **reserves** the delayed production starting at the chosen shift
+  (see "Order production release & re-split" above): the previous delayed
+  batches are discarded if not started, and new delayed batches are created for
+  the total blocked units. Each shift is filled to 100% of its
+  `operation_available_capacity` (including the critical reserve) before the next
+  eligible shift is used. If the total capacity is insufficient, `422`. The
+  original batches were already reduced **LIFO** at the warehouse shortfall. A
+  second decision for another product tops up the first one instead of adding
+  duplicate batches.
 - The invoice badge is recomputed.
 
 Response:
@@ -387,12 +399,12 @@ batch stays `waiting_for_warehouse_receipt` until the missing material arrives.
 - `total_minutes` = the order's total blocked bundle units x `assemble_time`.
   Example: 20 units x 10 min = 200 minutes. The blocked units are the same
   number that was released from the original batches at the shortfall.
-- Only shifts with `operationAvailableCapacity() >= total_minutes` are returned.
-  `operationAvailableCapacity()` includes the **whole critical (30%) reserve**,
-  so a shift whose auto (sale) portion is full still appears when its safety
-  reserve covers the required minutes. All shifts on a date with enough capacity
-  are returned; a full first shift does not hide the second shift of the same
-  date.
+- All shifts with `operationAvailableCapacity() > 0` are returned. The chosen
+  shift is the **starting shift**; the server auto-splits the delayed quantity
+  across it and the following eligible shifts. `operationAvailableCapacity()`
+  includes the **whole critical (30%) reserve**, so a shift whose auto (sale)
+  portion is full still appears. All shifts on a date with free capacity are
+  returned; a full first shift does not hide the second shift of the same date.
 - For a supply-order source the endpoint first runs the idempotent release of
   any outstanding shortfall (LIFO), so the selector sees the freed capacity even
   for shortfalls recorded before the release step existed.
@@ -510,8 +522,11 @@ operationAvailable = max(0, total_capacity - autoConsumed - manualConsumed)
 - `manual_ceiling` is the whole slot (`total_capacity`).
 - Manual (delayed) batches already placed on the slot consume from the pool, so
   repeated decisions cannot overfill the same shift.
-- The server rejects the decision when the required minutes exceed the slot's
-  available capacity.
+- **Auto-split:** the server fills the starting shift to 100% of
+  `operationAvailableCapacity()`, then continues with the following eligible
+  shifts until the whole delayed quantity is covered. It rejects the decision
+  with `422` when the total capacity of the starting shift and the following
+  eligible shifts is insufficient.
 - `consumed_capacity` is kept in sync with the batches on every create / split /
   release / discard path, so `remainingCapacity()` and
   `operationAvailableCapacity()` agree.
@@ -616,8 +631,13 @@ The discrepancy is surfaced as a badge on the supply order:
   is selected, the shift dropdown is **empty and disabled**. Show slots with
   `operation_available_capacity > 0` and either a date on/after the material
   ready date + buffer **or** `is_original_slot = true` (released capacity). The
-  backend returns `422` if the required minutes exceed the slot capacity, or if
-  the date is too early and the slot is not an original slot.
+  chosen shift is the **starting shift**; the backend auto-splits the delayed
+  quantity across it and the following eligible shifts. The backend returns
+  `422` if the total capacity is insufficient, or if the date is too early and
+  the slot is not an original slot.
+- The decision response exposes `delayed_batches[]` (one per shift). Show the
+  split result after submit so the operator sees where the delayed production
+  landed.
 - For batch decisions with multiple missing products, render one supplier row
   per product and send `suppliers[]`. The backend groups by product, so a bundle
   with several components sharing the same product produces one supply order.
@@ -728,6 +748,12 @@ The discrepancy is surfaced as a badge on the supply order:
     `in_progress`). The discrepancy is surfaced as `has_discrepancy = true` and
     a `badge = "مغایرت"` on the `warehouse_approval` stage. The operation
     decision is still required to resolve the delayed quantity.
+24. The chosen `production_slot_id` is the **starting shift**. The server
+    auto-splits the delayed quantity across it and the following eligible
+    shifts, filling each shift to 100% of `operation_available_capacity`
+    (including the critical reserve). One delayed batch is created per shift and
+    exposed as `delayed_batches[]`; `delayed_batch_id` remains the first batch.
+    If the total capacity is insufficient, the decision returns `422`.
 
 ## Frontend brief (operation shifts / shortfall)
 
@@ -741,16 +767,18 @@ The discrepancy is surfaced as a badge on the supply order:
 2. **Date dropdown:** render every date returned in `dates[]`, including original
    slots whose date is before `earliest_shift_date` (`is_original_slot = true`).
    A full first shift does not remove the date when a second shift on the same
-   date has enough capacity. Only disable/hide a shift when its
-   `operation_available_capacity` is less than `required_minutes`.
+   date has free capacity. Do not disable a shift just because its
+   `operation_available_capacity` is less than `required_minutes`: the backend
+   auto-splits across the following shifts.
 3. **Shift dropdown:** filter by the selected date only; keep the order
-   `shift` (1, 2, 3). Do not auto-select the next free date when the selected
-   date still has a valid shift.
+   `shift` (1, 2, 3). The selected shift is the **starting shift** for the
+   auto-split. Do not auto-select the next free date when the selected date still
+   has a valid shift.
 4. **Release timing:** after warehouse approval with `accepted_with_issues` or
    `rejected`, production capacity is already released LIFO. The operation
-   decision only reserves the delayed batch on the chosen shift. Do not show a
-   separate "release" action.
+   decision only reserves the delayed batches starting at the chosen shift. Do
+   not show a separate "release" action.
 5. **After submit:** refresh the invoice badge, the source supply order/batch
-   `is_delayed`, and the operation decisions list. The delayed batch is created
-   for the order's **total blocked units**, not only the current product's
-   shortfall.
+   `is_delayed`, and the operation decisions list. The delayed batches are
+   created for the order's **total blocked units**, not only the current
+   product's shortfall. Show `delayed_batches[]` so the operator sees the split.

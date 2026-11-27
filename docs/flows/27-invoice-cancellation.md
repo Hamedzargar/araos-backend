@@ -12,9 +12,9 @@
 
 ## Purpose
 
-Cancellation is a **finance-approved request**, not an immediate status change.
-Sales requests it, finance approves or rejects it, and only approval actually
-cancels the invoice and releases the affected resources.
+Cancellation is a **finance-approved request** for invoices that have already
+been converted (`finance_approved` / `supply`). A **pre-invoice** (not yet
+converted) is cancelled immediately without finance approval.
 
 ## 1. Cancellation window
 
@@ -22,9 +22,9 @@ Allowed only while the invoice is in:
 
 | Status | Allowed |
 |---|---|
-| `pre_invoice` | ✅ |
-| `finance_approved` | ✅ |
-| `supply` | ✅ |
+| `pre_invoice` | ✅ **auto-cancel** (no finance approval) |
+| `finance_approved` | ✅ finance-approved request |
+| `supply` | ✅ finance-approved request |
 | `production` | ❌ |
 | `ready_for_delivery` | ❌ |
 | `completed` | ❌ |
@@ -50,9 +50,14 @@ Cancellation request and approval are blocked with `422` when:
 ```
 
 - `rejection_reason_id` must be a `pre_invoice` context reason.
-- Creates an `invoice_cancellation_requests` row with `status = pending`.
-- The invoice is **not** cancelled yet.
-- Response:
+- **`pre_invoice`:** the invoice is cancelled immediately. The cancellation is
+  recorded as an already-approved request (`status = approved`,
+  `cancellation_penalty = 0`, `decided_by = requester`, `decided_at = now()`).
+  Response: `data.cancellation_request.status = approved` and
+  `data.invoice.status = cancelled`.
+- **`finance_approved` / `supply`:** creates an `invoice_cancellation_requests`
+  row with `status = pending`. The invoice is **not** cancelled yet.
+- Response (pending):
 
 ```json
 {
@@ -107,6 +112,8 @@ refund          = max(0, refundable_paid - cancellation_penalty)
 - Only `status = paid`, `credit_id = null`, `method != coupon` payments count.
 - Bounced / overdue / rejected payments do not count.
 - Coupons and credits do not count.
+- **Auto-cancel (`pre_invoice`)** uses `cancellation_penalty = 0`, so the full
+  refundable paid amount is returned to the wallet.
 - If `refund > 0`, a wallet `credit` is created.
 - If `refundable_paid < cancellation_penalty`, no wallet refund is created and
   the remaining amount is the customer's cancellation debt:
@@ -208,6 +215,11 @@ cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
 ## 10. Frontend brief
 
 - Cancellation button is enabled only when `can_request_cancellation = true`.
+- **`pre_invoice`:** the cancel call returns an **approved** request and the
+  invoice is already `cancelled`. Refresh the invoice, wallet, coupons and
+  credits immediately; do not wait for finance.
+- **`finance_approved` / `supply`:** the request stays `pending` until finance
+  decides.
 - Persist the pending state with:
   - `cancellation_status` / `cancellation_status_label`
   - `cancellation_pending` (boolean)
@@ -251,3 +263,6 @@ cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
 10. Supply orders auto-cancel while stage 1 (`buying`) is not done; after stage 1 they are flagged for admin cancellation; after warehouse receipt they cannot be cancelled.
 11. Bounced / overdue payments are excluded from paid sums.
 12. Customer debt listing is customer-scoped.
+13. A `pre_invoice` is auto-cancelled without finance approval; the request is
+    recorded as approved with a zero penalty. Converted invoices
+    (`finance_approved` / `supply`) still require finance approval.

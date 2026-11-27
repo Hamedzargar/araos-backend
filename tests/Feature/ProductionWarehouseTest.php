@@ -2080,6 +2080,149 @@ class ProductionWarehouseTest extends TestCase
         $this->assertSame($originalSecondSlot->id, (int) $delayed->production_slot_id);
     }
 
+    public function test_operation_decision_auto_splits_across_shifts_when_one_shift_cannot_fit(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('AutoSplit', 1.0);
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Auto Split Bundle',
+            'bundle_type' => 'odm',
+            'minimum_order_quantity' => 1,
+            'bom' => [
+                ['product_id' => $product->id, 'quantity' => 1],
+            ],
+        ]);
+        $bundle->update(['assemble_time' => 16]);
+        $this->makeProductionSlots(days: 10, headcount: 1);
+
+        $invoice = $this->makeInvoice($bundle, 25);
+        (new ScheduleProductionAction)->execute($invoice);
+
+        $invoice->load('items.components.supplyOrder');
+        $component = $invoice->items->first()->components->first();
+        $order = $component->supplyOrder;
+
+        SupplierQuote::where('product_id', $component->product_id)
+            ->where('supplier_id', $order->supplier_id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $date = now()->addDays(20)->toDateString();
+        $first = ProductionSlot::create([
+            'date' => $date,
+            'shift' => 1,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 160,
+            'critical_capacity' => 48,
+            'consumed_capacity' => 0,
+        ]);
+        $second = ProductionSlot::create([
+            'date' => $date,
+            'shift' => 2,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 480,
+            'critical_capacity' => 144,
+            'consumed_capacity' => 0,
+        ]);
+
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 5,
+            'accepted_quantity' => 5,
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/operation-decision", [
+            'supply_decision' => 'same',
+            'production_slot_id' => $first->id,
+        ])->assertOk()
+            ->assertJsonCount(2, 'data.operation_decision.delayed_batches');
+
+        $batches = $invoice->productionBatches()
+            ->where('is_delayed', true)
+            ->orderBy('id')
+            ->get();
+
+        $this->assertCount(2, $batches);
+        $this->assertSame(10, (int) $batches[0]->quantity);
+        $this->assertSame($first->id, (int) $batches[0]->production_slot_id);
+        $this->assertSame(10, (int) $batches[1]->quantity);
+        $this->assertSame($second->id, (int) $batches[1]->production_slot_id);
+    }
+
+    public function test_operation_decision_auto_split_fails_when_total_capacity_is_insufficient(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('AutoSplitFail', 1.0);
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Auto Split Fail Bundle',
+            'bundle_type' => 'odm',
+            'minimum_order_quantity' => 1,
+            'bom' => [
+                ['product_id' => $product->id, 'quantity' => 1],
+            ],
+        ]);
+        $bundle->update(['assemble_time' => 16]);
+        $this->makeProductionSlots(days: 10, headcount: 1);
+
+        $invoice = $this->makeInvoice($bundle, 25);
+        (new ScheduleProductionAction)->execute($invoice);
+
+        $invoice->load('items.components.supplyOrder');
+        $component = $invoice->items->first()->components->first();
+        $order = $component->supplyOrder;
+
+        SupplierQuote::where('product_id', $component->product_id)
+            ->where('supplier_id', $order->supplier_id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $date = now()->addDays(20)->toDateString();
+        $first = ProductionSlot::create([
+            'date' => $date,
+            'shift' => 1,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 160,
+            'critical_capacity' => 48,
+            'consumed_capacity' => 0,
+        ]);
+        ProductionSlot::create([
+            'date' => $date,
+            'shift' => 2,
+            'headcount' => 1,
+            'status' => 'open',
+            'total_capacity' => 160,
+            'critical_capacity' => 48,
+            'consumed_capacity' => 0,
+        ]);
+
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'rejected',
+            'delivered_quantity' => 0,
+            'accepted_quantity' => 0,
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/operation-decision", [
+            'supply_decision' => 'same',
+            'production_slot_id' => $first->id,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors('production_slot_id');
+    }
+
     public function test_warehouse_shortfall_releases_production_capacity_lifo(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
@@ -4880,5 +5023,51 @@ class ProductionWarehouseTest extends TestCase
             'delayed_quantity' => 10,
             'decided_at' => null,
         ]);
+    }
+
+    public function test_warehouse_incoming_supply_orders_route_metrics_and_filter(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $supplier = Supplier::create(['name' => 'Warehouse Supplier', 'status' => 'approved', 'is_active' => true]);
+
+        $base = [
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'promised_delivery_date' => now()->toDateString(),
+        ];
+
+        SupplyOrder::create($base + ['warehouse_status' => null]);
+        SupplyOrder::create($base + ['warehouse_status' => 'accepted']);
+        SupplyOrder::create($base + ['warehouse_status' => 'accepted_with_issues']);
+        SupplyOrder::create($base + ['warehouse_status' => 'rejected']);
+
+        // No promised delivery date -> excluded from the warehouse queue.
+        SupplyOrder::create(array_merge($base, [
+            'promised_delivery_date' => null,
+            'warehouse_status' => 'accepted',
+        ]));
+
+        $this->getJson('/admin/warehouse/supply-orders')
+            ->assertOk()
+            ->assertJsonCount(4, 'data')
+            ->assertJsonPath('meta.metrics.all', 4)
+            ->assertJsonPath('meta.metrics.incoming', 1)
+            ->assertJsonPath('meta.metrics.accepted', 1)
+            ->assertJsonPath('meta.metrics.accepted_with_issues', 1)
+            ->assertJsonPath('meta.metrics.rejected', 1);
+
+        $this->getJson('/admin/warehouse/supply-orders?warehouse_status=incoming')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.warehouse_status', null);
+
+        $this->getJson('/admin/warehouse/supply-orders?warehouse_status=accepted_with_issues')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.warehouse_status', 'accepted_with_issues');
     }
 }

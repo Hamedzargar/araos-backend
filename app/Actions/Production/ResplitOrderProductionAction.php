@@ -11,6 +11,7 @@ use App\Models\ProductionBatch;
 use App\Models\ProductionSlot;
 use App\Models\SupplyOrder;
 use App\Support\OrderProductionAllocation;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -18,25 +19,30 @@ use Illuminate\Support\Facades\DB;
  *
  * The blocked units were already released from the original (auto) batches at
  * the warehouse shortfall (LIFO). This action only discards the previous
- * delayed batch (if not started) and creates a new delayed batch on the chosen
- * shift. This keeps the order's total production time constant and prevents
- * double-counting when several products are delayed in separate decisions.
+ * delayed batches (if not started) and creates new delayed batches for the
+ * allocations produced by AllocateProductionSlotsAction. This keeps the order's
+ * total production time constant and prevents double-counting when several
+ * products are delayed in separate decisions.
  */
 class ResplitOrderProductionAction
 {
+    /**
+     * @param  array<int, array{slot: ProductionSlot, units: int, minutes: int}>  $allocations
+     * @return Collection<int, ProductionBatch>
+     */
     public function execute(
         SupplyOrder $source,
-        ProductionSlot $slot,
+        array $allocations,
         ?int $adminId = null,
-    ): ?ProductionBatch {
-        return DB::transaction(function () use ($source, $slot, $adminId) {
+    ): Collection {
+        return DB::transaction(function () use ($source, $allocations, $adminId) {
             $source->loadMissing('component.invoiceItem.components.supplyOrder', 'invoice');
 
             $invoice = $source->invoice;
             $invoiceItem = $source->component?->invoiceItem;
 
             if ($invoice === null || $invoiceItem === null) {
-                return null;
+                return collect();
             }
 
             // Idempotent safety net: if the shortfall was recorded before this
@@ -47,12 +53,18 @@ class ResplitOrderProductionAction
             $totalBlocked = OrderProductionAllocation::totalBlockedUnits($invoiceItem);
 
             if ($totalBlocked <= 0) {
-                return null;
+                return collect();
             }
 
             $this->discardDelayedBatches($invoice);
 
-            return $this->createDelayedBatch($invoiceItem, $slot, $totalBlocked, $adminId);
+            return collect($allocations)->map(fn (array $allocation) => $this->createDelayedBatch(
+                $invoiceItem,
+                $allocation['slot'],
+                (int) $allocation['units'],
+                (int) $allocation['minutes'],
+                $adminId,
+            ));
         });
     }
 
@@ -77,22 +89,20 @@ class ResplitOrderProductionAction
     }
 
     /**
-     * Create the delayed batch on the chosen shift for the total blocked units.
+     * Create one delayed batch for a portion of the blocked units on a shift.
      */
     protected function createDelayedBatch(
         InvoiceItem $invoiceItem,
         ProductionSlot $slot,
-        int $totalBlocked,
+        int $units,
+        int $minutes,
         ?int $adminId,
     ): ProductionBatch {
-        $assembleTime = (int) ($invoiceItem->bundle?->assemble_time ?? 0);
-        $requiredMinutes = $totalBlocked * $assembleTime;
-
         $batch = ProductionBatch::create([
             'production_slot_id' => $slot->id,
             'invoice_item_id' => $invoiceItem->id,
-            'quantity' => $totalBlocked,
-            'capacity_minutes' => $requiredMinutes,
+            'quantity' => $units,
+            'capacity_minutes' => $minutes,
             'source' => ProductionBatchSource::Manual->value,
             'is_delayed' => true,
             'status' => ProductionBatchStatus::WaitingForWarehouseReceipt->value,
@@ -102,18 +112,18 @@ class ResplitOrderProductionAction
             $perUnit = (float) $component->quantity / max(1, (int) $invoiceItem->quantity);
             $batch->items()->create([
                 'product_id' => $component->product_id,
-                'required_quantity' => (int) round($perUnit * $totalBlocked),
+                'required_quantity' => (int) round($perUnit * $units),
             ]);
         }
 
-        for ($i = 1; $i <= $totalBlocked; $i++) {
+        for ($i = 1; $i <= $units; $i++) {
             $batch->units()->create([
                 'assemble_barcode' => $batch->id.'-'.str_pad((string) $i, 4, '0', STR_PAD_LEFT),
                 'status' => ProductionUnitStatus::Queued->value,
             ]);
         }
 
-        $slot->increment('consumed_capacity', $requiredMinutes);
+        $slot->increment('consumed_capacity', $minutes);
 
         return $batch->fresh(['items', 'units']);
     }

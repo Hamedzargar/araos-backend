@@ -595,7 +595,7 @@ class FinancePreInvoiceTest extends TestCase
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $invoice = $this->makeInvoice();
+        $invoice = $this->makeInvoice('finance_approved');
 
         $budget = CouponBudget::create([
             'year' => 1405,
@@ -643,7 +643,7 @@ class FinancePreInvoiceTest extends TestCase
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $invoice = $this->makeInvoice();
+        $invoice = $this->makeInvoice('finance_approved');
         $invoice->payments()->create([
             'role' => 'settlement',
             'method' => 'cash',

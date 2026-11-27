@@ -404,7 +404,7 @@ plus `supply_order` product/supplier summary when loaded.
 `GET /admin/finance/supply-order-payment-requests/{request}` returns:
 
 - `supplier { id, name, legal_name, national_id, economic_code, account_holder, account_number, card_number, sheba_number }`
-- `supply_order { id, product { id, name, sku }, invoice_number, invoice_type, invoice_type_label, net_total, tax_amount, final_amount, payment_execution, payment_execution_label, delivery_date, lead_time_normal, net_need, claimed_price, reference_invoice_number, reference_invoice_amount, invoice_media { id, url, file_name } }`
+- `supply_order { id, product { id, name, sku }, invoice_number (invoice id), pre_invoice_code, invoice_type, invoice_type_label, net_total, tax_amount, final_amount, payment_execution, payment_execution_label, delivery_date, lead_time_normal, net_need, claimed_price, reference_invoice_number, reference_invoice_amount, invoice_media { id, url, file_name } }`
 - `payments[] { id, amount, method, method_label, paid_at, reference, receipt_url, created_at }`
 - `payment_orders[]` (full payment-order resource)
 - `payment_orders_total`, `payment_orders_count`, `paid_amount`, `remaining_amount`

@@ -23,7 +23,7 @@ class ProductionFinalizedBatchResource extends JsonResource
             ] : null),
             'invoice' => $this->whenLoaded('invoiceItem', fn () => $this->invoiceItem?->invoice ? [
                 'id' => $this->invoiceItem->invoice->id,
-                'number' => $this->invoiceItem->invoice->pre_invoice_code ?: (string) $this->invoiceItem->invoice->id,
+                'number' => (string) $this->invoiceItem->invoice->id,
                 'pre_invoice_code' => $this->invoiceItem->invoice->pre_invoice_code,
                 'status' => $this->invoiceItem->invoice->status?->value,
                 'status_label' => $this->invoiceItem->invoice->status?->label(),

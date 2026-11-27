@@ -177,7 +177,7 @@ Finance list metrics: `awaiting_finance`, `awaiting_finance_amount`, `approved`,
   "invoice": {
     "id": 31,
     "pre_invoice_code": "12345",
-    "number": "12345",
+    "number": "31",
     "is_invoice": false,
     "type": "pre_invoice",
     "type_label": "پیش‌فاکتور",

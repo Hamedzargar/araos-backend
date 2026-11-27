@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Coupon\ResolveCouponCodesAction;
 use App\Actions\PreInvoice\AddInvoicePaymentAction;
+use App\Actions\PreInvoice\AutoCancelPreInvoiceAction;
 use App\Actions\PreInvoice\CreatePreInvoiceAction;
 use App\Actions\PreInvoice\RequestInvoiceCancellationAction;
 use App\Actions\PreInvoice\TransitionInvoiceStatusAction;
@@ -394,12 +395,19 @@ class PreInvoiceController extends Controller
      */
     public function cancel(CancelPreInvoiceRequest $request, Invoice $invoice): JsonResponse
     {
-        $cancellationRequest = (new RequestInvoiceCancellationAction)->execute(
-            $invoice,
-            (int) $request->validated()['rejection_reason_id'],
-            $request->validated()['rejection_notes'] ?? null,
-            auth('admin-api')->id(),
-        );
+        $cancellationRequest = $invoice->status === InvoiceStatus::PreInvoice
+            ? (new AutoCancelPreInvoiceAction)->execute(
+                $invoice,
+                (int) $request->validated()['rejection_reason_id'],
+                $request->validated()['rejection_notes'] ?? null,
+                auth('admin-api')->id(),
+            )
+            : (new RequestInvoiceCancellationAction)->execute(
+                $invoice,
+                (int) $request->validated()['rejection_reason_id'],
+                $request->validated()['rejection_notes'] ?? null,
+                auth('admin-api')->id(),
+            );
 
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',

@@ -24,6 +24,8 @@ use App\Actions\Supply\UpdateSupplyOrderPaymentRequestFromUploadAction;
 use App\Actions\Supply\UpdateSupplyOrderPaymentRequestReceiptAction;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
+use App\Enums\SupplyOrderStatus;
+use App\Enums\SupplyOrderWarehouseStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Production\ApproveSupplyComponentDesignRequest;
 use App\Http\Requests\Production\ApproveSupplyComponentRequest;
@@ -56,6 +58,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class SupplyOrderController extends Controller
@@ -91,6 +94,57 @@ class SupplyOrderController extends Controller
 
         return SupplyOrderResource::collection($orders)->additional([
             'meta' => array_merge(ApiResponse::paginationMeta($orders), ['metrics' => $this->metrics()]),
+        ]);
+    }
+
+    /**
+     * Warehouse incoming queue: supply orders whose warehouse delivery date is
+     * set. Cards show the overall counts per warehouse state; the list is
+     * filtered by `warehouse_status`.
+     */
+    public function warehouseIncoming(Request $request): AnonymousResourceCollection
+    {
+        $data = $request->validate([
+            'warehouse_status' => ['nullable', Rule::in(['all', 'incoming', 'accepted', 'accepted_with_issues', 'rejected'])],
+            'warehouse_id' => ['nullable', 'integer', 'exists:warehouses,id'],
+            'supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
+            'search' => ['nullable', 'string', 'max:255'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        $base = SupplyOrder::query()
+            ->whereNotNull('promised_delivery_date')
+            ->where('status', '!=', SupplyOrderStatus::Cancelled->value)
+            ->when(isset($data['warehouse_id']), fn ($q) => $q->where('warehouse_id', (int) $data['warehouse_id']))
+            ->when(isset($data['supplier_id']), fn ($q) => $q->where('supplier_id', (int) $data['supplier_id']))
+            ->when(isset($data['search']), fn ($q) => $q->where(function ($q) use ($data) {
+                $q->whereHas('supplier', fn ($s) => $s->where('name', 'like', "%{$data['search']}%"))
+                    ->orWhereHas('component.product', fn ($p) => $p->where('name', 'like', "%{$data['search']}%"))
+                    ->orWhereHas('invoice', fn ($i) => $i->where('pre_invoice_code', 'like', "%{$data['search']}%"));
+            }));
+
+        $status = $data['warehouse_status'] ?? 'all';
+
+        $orders = (clone $base)
+            ->when($status === 'incoming', fn ($q) => $q->whereNull('warehouse_status'))
+            ->when(in_array($status, ['accepted', 'accepted_with_issues', 'rejected'], true), fn ($q) => $q->where('warehouse_status', $status))
+            ->with($this->relations())
+            ->orderByDesc('id')
+            ->paginate((int) ($data['per_page'] ?? 15));
+
+        $metrics = [
+            'all' => (clone $base)->count(),
+            'incoming' => (clone $base)->whereNull('warehouse_status')->count(),
+            'accepted' => (clone $base)->where('warehouse_status', SupplyOrderWarehouseStatus::Accepted->value)->count(),
+            'accepted_with_issues' => (clone $base)->where('warehouse_status', SupplyOrderWarehouseStatus::AcceptedWithIssues->value)->count(),
+            'rejected' => (clone $base)->where('warehouse_status', SupplyOrderWarehouseStatus::Rejected->value)->count(),
+        ];
+
+        return SupplyOrderResource::collection($orders)->additional([
+            'meta' => array_merge(
+                ApiResponse::paginationMeta($orders),
+                ['warehouse_status' => $status, 'metrics' => $metrics],
+            ),
         ]);
     }
 

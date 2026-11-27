@@ -329,7 +329,7 @@ class BuildProductionMonitoringAction
             ],
             'invoice' => [
                 'id' => $invoice?->id,
-                'number' => $invoice?->pre_invoice_code ?: ($invoice?->id !== null ? (string) $invoice->id : null),
+                'number' => $invoice?->id !== null ? (string) $invoice->id : null,
                 'pre_invoice_code' => $invoice?->pre_invoice_code,
                 'status' => $invoice?->status?->value,
                 'status_label' => $invoice?->status?->label(),

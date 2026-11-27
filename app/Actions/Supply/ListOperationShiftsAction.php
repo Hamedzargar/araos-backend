@@ -74,7 +74,7 @@ class ListOperationShiftsAction
             ->orderBy('shift')
             ->orderBy('id')
             ->get()
-            ->filter(fn (ProductionSlot $slot) => $slot->operationAvailableCapacity() >= $totalMinutes)
+            ->filter(fn (ProductionSlot $slot) => $slot->operationAvailableCapacity() > 0)
             ->map(fn (ProductionSlot $slot) => [
                 'id' => $slot->id,
                 'date' => JalaliDate::toJalaliDate($slot->date),

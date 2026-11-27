@@ -73,6 +73,12 @@ class OperationDecision extends Model
         return $this->belongsTo(ProductionBatch::class, 'delayed_batch_id');
     }
 
+    public function delayedBatches(): BelongsToMany
+    {
+        return $this->belongsToMany(ProductionBatch::class, 'operation_decision_production_batch')
+            ->withTimestamps();
+    }
+
     public function decider(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'decided_by');

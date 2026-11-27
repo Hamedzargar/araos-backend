@@ -321,7 +321,7 @@ Response `200`:
       "amount": 200000,
       "status": "used",
       "status_label": "مصرف تخفیف",
-      "invoice": { "id": 31, "number": "12345", "total": 167860000 },
+      "invoice": { "id": 31, "pre_invoice_code": "12345", "number": "31", "total": 167860000 },
       "customer": { "id": 4, "legal_name": "شرکت درجی کالا" },
       "used_at": "1405/05/06 14:30"
     }

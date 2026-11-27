@@ -20,7 +20,7 @@ class OperationDecisionController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $decisions = OperationDecision::query()
-            ->with(['supplier', 'productionSlot', 'delayedSupplyOrder', 'delayedSupplyOrders', 'delayedBatch'])
+            ->with(['supplier', 'productionSlot', 'delayedSupplyOrder', 'delayedSupplyOrders', 'delayedBatch', 'delayedBatches'])
             ->when($request->filled('invoice_id'), fn ($query) => $query->where('invoice_id', $request->integer('invoice_id')))
             ->when($request->filled('delay_cause'), fn ($query) => $query->where('delay_cause', $request->string('delay_cause')))
             ->when($request->filled('status'), function ($query) use ($request) {

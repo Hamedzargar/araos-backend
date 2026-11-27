@@ -795,6 +795,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::post('production-stops/{productionStop}/resume', [ProductionStopController::class, 'resume'])
         ->middleware('dept.permission:production.batches.manage');
 
+    Route::get('warehouse/supply-orders', [SupplyOrderController::class, 'warehouseIncoming'])
+        ->middleware('dept.permission:production.supply-orders.view');
+
     Route::prefix('warehouses')->group(function () {
         Route::get('/', [WarehouseController::class, 'index'])
             ->middleware('dept.permission:production.warehouses.view');

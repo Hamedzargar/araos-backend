@@ -24,7 +24,7 @@ class CreditResource extends JsonResource
             'invoice' => $this->whenLoaded('invoice', fn () => $this->invoice ? [
                 'id' => $this->invoice->id,
                 'pre_invoice_code' => $this->invoice->pre_invoice_code,
-                'number' => $this->invoice->pre_invoice_code ?: (string) $this->invoice->id,
+                'number' => (string) $this->invoice->id,
                 'is_invoice' => $this->invoice->status?->isInvoice() ?? false,
                 'type' => $this->invoice->status?->value,
                 'type_label' => $this->invoice->status?->label(),

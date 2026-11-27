@@ -26,7 +26,8 @@ class CouponResource extends JsonResource
             ] : null),
             'invoice' => $this->whenLoaded('invoice', fn () => $this->invoice ? [
                 'id' => $this->invoice->id,
-                'number' => $this->invoice->pre_invoice_code ?: (string) $this->invoice->id,
+                'pre_invoice_code' => $this->invoice->pre_invoice_code,
+                'number' => (string) $this->invoice->id,
                 'total' => (float) $this->invoice->total,
             ] : null),
             'customer' => $this->whenLoaded('customer', fn () => $this->customer ? [

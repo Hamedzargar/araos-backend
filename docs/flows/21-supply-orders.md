@@ -584,6 +584,61 @@ decide-issue
    └─ resource ────────────────► re-source the same order
 ```
 
+## 5.2 Warehouse incoming queue
+
+`GET /admin/warehouse/supply-orders`
+
+Dedicated warehouse queue for supply orders whose **warehouse delivery date is
+set** (`promised_delivery_date != null`). Cancelled orders are excluded.
+
+Query:
+
+| Param | Notes |
+|---|---|
+| `warehouse_status` | `all` \| `incoming` \| `accepted` \| `accepted_with_issues` \| `rejected` (default `all`) |
+| `warehouse_id` | Filter by warehouse |
+| `supplier_id` | Filter by supplier |
+| `search` | Supplier name / product name / invoice `pre_invoice_code` |
+| `per_page` | Default `15`, max `100` |
+
+State mapping:
+
+| `warehouse_status` | Meaning |
+|---|---|
+| `incoming` | `warehouse_status = null` (delivery date set, warehouse has not approved yet) |
+| `accepted` | `warehouse_status = accepted` (approved) |
+| `accepted_with_issues` | `warehouse_status = accepted_with_issues` (approved with issue) |
+| `rejected` | `warehouse_status = rejected` |
+
+Response: paginated `SupplyOrderResource` + `meta.metrics`:
+
+```json
+{
+  "data": [ "...SupplyOrderResource..." ],
+  "meta": {
+    "current_page": 1,
+    "last_page": 1,
+    "per_page": 15,
+    "total": 4,
+    "from": 1,
+    "to": 4,
+    "warehouse_status": "all",
+    "metrics": {
+      "all": 4,
+      "incoming": 1,
+      "accepted": 1,
+      "accepted_with_issues": 1,
+      "rejected": 1
+    }
+  }
+}
+```
+
+- The metrics are computed on the base queue (delivery date set, not cancelled)
+  with `warehouse_id` / `supplier_id` / `search` applied, but **without** the
+  `warehouse_status` filter, so the cards always show the overall counts.
+- The list applies the selected `warehouse_status`.
+
 ## 6. Invoice upload (بارگذاری فاکتور)
 
 The invoice-upload section collects: invoice file (`invoice_media_id`), total

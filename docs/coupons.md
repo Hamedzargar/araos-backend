@@ -140,7 +140,8 @@ Response: paginated ledger rows:
       "date": "1405/05/06",
       "order": {
         "id": 88,
-        "number": "PI-3493",
+        "pre_invoice_code": "PI-3493",
+        "number": "88",
         "items": [
           {
             "id": 5,

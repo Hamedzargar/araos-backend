@@ -3,6 +3,8 @@
 namespace App\Actions\Supply;
 
 use App\Actions\PreInvoice\SyncInvoiceDelayAction;
+use App\Actions\Production\AllocateProductionSlotsAction;
+use App\Actions\Production\ResplitDelayedBatchAction;
 use App\Actions\Production\ResplitOrderProductionAction;
 use App\Enums\DelayCause;
 use App\Enums\ScrapLocation;
@@ -46,6 +48,7 @@ class CreateOperationDecisionAction
             $this->assertSourceIsDelayed($source);
 
             $delayedSupplyOrders = collect();
+            $delayedBatches = collect();
             $delayedBatch = null;
             $delayedQuantity = 0;
 
@@ -63,20 +66,31 @@ class CreateOperationDecisionAction
 
                 $this->assertSupplierCapacity($source->component?->product, $supplierId, $delayedQuantity);
 
-                if ($slot !== null) {
-                    $this->assertSupplySlotCapacity($source, $delayedQuantity, $slot);
-                }
-
                 $expectedDate = $this->expectedDateFor($source, $supplierId, $delayedQuantity);
+                $allocations = [];
 
                 if ($slot !== null) {
-                    $source->loadMissing('component.invoiceItem');
+                    $source->loadMissing('component.invoiceItem.bundle');
                     $invoiceItem = $source->component?->invoiceItem;
                     $allowedSlotIds = $invoiceItem !== null
                         ? OrderProductionAllocation::originalSlotIds($invoiceItem)
                         : [];
 
                     $this->assertSlotAfterMaterialReady($expectedDate, $slot, $allowedSlotIds);
+
+                    $totalBlocked = $invoiceItem !== null
+                        ? OrderProductionAllocation::totalBlockedUnits($invoiceItem)
+                        : 0;
+                    $assembleTime = (int) ($invoiceItem?->bundle?->assemble_time ?? 0);
+                    $earliest = $expectedDate?->copy()->addDays((int) config('production.buffer_days', 1));
+
+                    $allocations = (new AllocateProductionSlotsAction)->execute(
+                        $slot,
+                        $totalBlocked,
+                        $assembleTime,
+                        $earliest,
+                        $allowedSlotIds,
+                    );
                 }
 
                 $result = (new ResolveDelayedSupplyAction)->execute($source, [
@@ -96,11 +110,11 @@ class CreateOperationDecisionAction
 
                 // Re-split the order's production from scratch: release the
                 // total blocked units from the original batches, discard the
-                // previous delayed batch, and create a new one on the chosen
-                // shift. This keeps the order's total production time constant
-                // when several products are delayed in separate decisions.
+                // previous delayed batches, and create new ones on the chosen
+                // shift and the following shifts until the whole quantity fits.
                 if ($slot !== null) {
-                    $delayedBatch = (new ResplitOrderProductionAction)->execute($source, $slot, $adminId);
+                    $delayedBatches = (new ResplitOrderProductionAction)->execute($source, $allocations, $adminId);
+                    $delayedBatch = $delayedBatches->first();
                 }
             } else {
                 $delayedBatch = $this->delayedBatchFor($source);
@@ -116,18 +130,26 @@ class CreateOperationDecisionAction
                 $this->assertBatchSupplierCapacity($source, $data, $supplyDecision);
 
                 if ($slot !== null) {
-                    $this->assertBatchSlotCapacity($source, $delayedBatch, $delayedQuantity, $slot);
-                    $this->assertSlotAfterMaterialReady(
-                        $this->latestMaterialReadyDate($source, $data, $supplyDecision),
-                        $slot,
-                    );
+                    $materialReady = $this->latestMaterialReadyDate($source, $data, $supplyDecision);
+                    $this->assertSlotAfterMaterialReady($materialReady, $slot);
+
+                    if ($delayedBatch !== null) {
+                        $assembleTime = (int) ($source->invoiceItem?->bundle?->assemble_time ?? 0);
+                        $earliest = $materialReady?->copy()->addDays((int) config('production.buffer_days', 1));
+
+                        $allocations = (new AllocateProductionSlotsAction)->execute(
+                            $slot,
+                            $delayedQuantity,
+                            $assembleTime,
+                            $earliest,
+                        );
+
+                        $delayedBatches = (new ResplitDelayedBatchAction)->execute($delayedBatch, $allocations, $adminId);
+                        $delayedBatch = $delayedBatches->first();
+                    }
                 }
 
                 $delayedSupplyOrders = $this->createComponentSupplyOrders($source, $data, $supplyDecision, $adminId);
-
-                if ($delayedBatch !== null && $slot !== null) {
-                    $delayedBatch->update(['production_slot_id' => $slot->id]);
-                }
             }
 
             $decision = OperationDecision::query()
@@ -165,6 +187,10 @@ class CreateOperationDecisionAction
                 $decision->delayedSupplyOrders()->sync($delayedSupplyOrders->pluck('id')->all());
             }
 
+            if ($delayedBatches->isNotEmpty()) {
+                $decision->delayedBatches()->sync($delayedBatches->pluck('id')->all());
+            }
+
             $source->update(['is_delayed' => true]);
 
             if ($delayedBatch !== null) {
@@ -184,6 +210,7 @@ class CreateOperationDecisionAction
                 'delayedSupplyOrder',
                 'delayedSupplyOrders',
                 'delayedBatch',
+                'delayedBatches',
             ]);
         });
     }
@@ -559,48 +586,6 @@ class CreateOperationDecisionAction
         }
 
         return $orders;
-    }
-
-    protected function assertSupplySlotCapacity(SupplyOrder $order, int $quantity, ProductionSlot $slot): void
-    {
-        $order->loadMissing('component.invoiceItem.bundle', 'component.invoiceItem.components.supplyOrder');
-
-        $component = $order->component;
-        $invoiceItem = $component?->invoiceItem;
-        $assembleTime = (int) ($invoiceItem?->bundle?->assemble_time ?? 0);
-
-        if ($assembleTime <= 0) {
-            return;
-        }
-
-        // The delayed batch is created for the order's total blocked units, not
-        // just this supply order's shortfall. Check the slot against that.
-        $units = OrderProductionAllocation::totalBlockedUnits($invoiceItem);
-        $requiredMinutes = $units * $assembleTime;
-
-        if ($requiredMinutes > $slot->operationAvailableCapacity()) {
-            throw ValidationException::withMessages([
-                'production_slot_id' => 'ظرفیت شیفت انتخاب‌شده برای این مقدار کافی نیست.',
-            ]);
-        }
-    }
-
-    protected function assertBatchSlotCapacity(
-        ProductionBatch $batch,
-        ?ProductionBatch $delayedBatch,
-        int $quantity,
-        ProductionSlot $slot,
-    ): void {
-        $batch->loadMissing('invoiceItem.bundle');
-
-        $assembleTime = (int) ($batch->invoiceItem?->bundle?->assemble_time ?? 0);
-        $requiredMinutes = $delayedBatch?->capacity_minutes ?? ($quantity * $assembleTime);
-
-        if ($requiredMinutes > $slot->operationAvailableCapacity()) {
-            throw ValidationException::withMessages([
-                'production_slot_id' => 'ظرفیت شیفت انتخاب‌شده برای این مقدار کافی نیست.',
-            ]);
-        }
     }
 
     protected function parentSupplyOrder(ProductionBatch $batch): ?SupplyOrder

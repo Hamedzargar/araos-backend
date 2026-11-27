@@ -501,8 +501,10 @@ Actions (`production.batches.manage`): `POST .../{batch}/line`, `.../{batch}/sto
 **Package barcode cards** — `GET /admin/production-batches/{batch}/barcodes`
 (permission `production.batches.view`) returns an **A4 portrait PDF** with one
 **linear-barcode card per package (unit)** — bundle name, invoice id, customer
-name, a Code128 barcode of the unit's `assemble_barcode`, and its text. Available
-from `waiting_for_start` onward (`409` before that).
+name, a Code128 barcode of the unit's `assemble_barcode`, and its text. The
+barcode is rendered wide with vertical spacing from the header text above and
+the code text below; the code text is always LTR. Available from
+`waiting_for_start` onward (`409` before that).
 
 ### 14b.1 Batch items approval (تایید اقلام BOM)
 

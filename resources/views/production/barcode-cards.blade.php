@@ -13,9 +13,9 @@
             text-align: center;
             vertical-align: middle;
         }
-        .name { font-weight: bold; font-size: 10pt; margin-bottom: 1mm; }
-        .meta { font-size: 8pt; color: #444; }
-        .code-text { font-size: 8pt; letter-spacing: 1px; margin-top: 1mm; }
+        .name { font-weight: bold; font-size: 10pt; margin-bottom: 1.5mm; }
+        .meta { font-size: 8pt; color: #444; margin-bottom: 1mm; }
+        .code-text { font-size: 8pt; letter-spacing: 1px; margin-top: 1mm; direction: ltr; unicode-bidi: bidi-override; }
     </style>
 </head>
 <body>
@@ -27,8 +27,8 @@
                         <div class="name">{{ $bundleName }}</div>
                         <div class="meta">فاکتور: {{ $invoiceNumber }}</div>
                         <div class="meta">{{ $customerName }}</div>
-                        <barcode code="{{ $unit->assemble_barcode }}" type="C128B" text="1" size="0.9" height="2" />
-                        <div class="code-text">{{ $unit->assemble_barcode }}</div>
+                        <barcode code="{{ $unit->assemble_barcode }}" type="C128B" text="0" size="1.2" height="1.3" style="margin-top: 2mm; margin-bottom: 2mm;" />
+                        <div class="code-text"><bdo dir="ltr">{{ $unit->assemble_barcode }}</bdo></div>
                     </td>
                 @endforeach
                 @for ($i = $row->count(); $i < 3; $i++)

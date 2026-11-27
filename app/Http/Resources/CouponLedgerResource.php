@@ -16,7 +16,8 @@ class CouponLedgerResource extends JsonResource
             'date' => JalaliDate::toJalaliDate($this->created_at),
             'order' => $this->whenLoaded('invoice', fn () => $this->invoice ? [
                 'id' => $this->invoice->id,
-                'number' => $this->invoice->pre_invoice_code ?: (string) $this->invoice->id,
+                'pre_invoice_code' => $this->invoice->pre_invoice_code,
+                'number' => (string) $this->invoice->id,
                 'items' => $this->invoice->items->map(fn ($item) => [
                     'id' => $item->id,
                     'bundle_id' => $item->bundle_id,

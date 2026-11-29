@@ -265,6 +265,18 @@ Returns `422` on `orders` when the sum would exceed the cap. The check counts
 existing active orders plus the incoming rows, so multiple batches cannot
 overshoot.
 
+**Guard 3 — payment order eligibility**
+
+Finance cannot create payment orders when:
+
+- the supply order is **cancelled** (`status = cancelled`), or
+- the supply order is a **same-supplier complementary order** (`isFree()`:
+  `parent_supply_order_id` set and zero document/requested amount).
+
+Both return `422` on `payment_request`. The same check is exposed as
+`can_create_payment_orders = false` on `SupplyOrderRequestResource`, so the
+frontend hides the create action.
+
 ### 3.4c Cash: pay + supplier approval
 
 Cash orders require the **first active payment order** to be paid and approved
@@ -505,6 +517,16 @@ For a **same-supplier** complementary order the `buying` stage is **auto-approve
 (`done`) on creation: the supplier completes the delayed order at no cost, so there
 is nothing to buy. The order also skips finance (`requires_finance_approval = false`,
 `is_free = true`).
+
+If the supplier later rejects that same-supplier complementary order
+("couldn't supply"):
+
+- the parent order's `requested_amount` / `document_amount` are reduced by the
+  **system value** of the undelivered quantity
+  (`system_amount / ordered_quantity × undelivered_quantity`);
+- a supplier credit is created for the **paid value** of the undelivered
+  quantity (`paid_amount / ordered_quantity × undelivered_quantity`);
+- if nothing was paid, only the parent payable is reduced (no credit).
 
 ### 5.1c Supply order labels
 

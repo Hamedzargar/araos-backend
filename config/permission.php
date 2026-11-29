@@ -1,9 +1,9 @@
 <?php
 
+use App\Models\Department;
+use App\Models\Role;
 use Spatie\Permission\DefaultTeamResolver;
 use Spatie\Permission\Models\Permission;
-use Spatie\Permission\Models\Role;
-use App\Models\Department;
 
 return [
 
@@ -139,7 +139,7 @@ return [
      */
     'events_enabled' => false,
 
-/*
+    /*
      * Teams Feature.
      * When set to true the package implements teams using the 'team_foreign_key'.
      * If you want the migrations to register the 'team_foreign_key', you must

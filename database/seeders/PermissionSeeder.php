@@ -2,181 +2,21 @@
 
 namespace Database\Seeders;
 
+use App\Models\Department;
+use App\Models\Role;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Permission;
-use Spatie\Permission\Models\Role;
 
 class PermissionSeeder extends Seeder
 {
     /**
-     * Standardized permissions: [module].[action]
-     * No department prefixes, no scope qualifiers (-own, -others)
+     * Default role labels/descriptions.
      */
-    protected const PERMISSIONS = [
-        // Department permissions
-        'departments.view',
-        'departments.manage',
-        'departments.members.manage',
-        'departments.settings.manage',
-
-        // Admin/User management
-        'admins.view',
-        'admins.create',
-        'admins.edit',
-        'admins.delete',
-        'admins.roles.assign',
-
-        // Products
-        'products.view',
-        'products.create',
-        'products.edit',
-        'products.delete',
-        'products.archive',
-        'products.supplier-inquiry.manage',
-
-        // Bundles
-        'bundles.view',
-        'bundles.create',
-        'bundles.edit',
-        'bundles.delete',
-        'bundles.archive',
-        'bundles.tags.manage',
-        'bundles.badges.manage',
-        'bundles.pricing.manage',
-
-        // Categories
-        'categories.view',
-        'categories.create',
-        'categories.edit',
-        'categories.delete',
-
-        // Brands
-        'brands.view',
-        'brands.create',
-        'brands.edit',
-        'brands.delete',
-
-        // Tags
-        'tags.view',
-        'tags.create',
-        'tags.edit',
-        'tags.delete',
-
-        // Badges
-        'badges.view',
-        'badges.create',
-        'badges.edit',
-        'badges.delete',
-
-        // Suppliers
-        'suppliers.view',
-        'suppliers.create',
-        'suppliers.edit',
-        'suppliers.delete',
-
-        // Supplier accounting (supply-scoped purchases, payments, credits)
-        'supplier-accounting.view',
-        'supplier-accounting.manage',
-
-        // Approvals
-        'approvals.view',
-        'approvals.reasons.manage',
-
-        // Inquiries
-        'inquiries.view',
-        'inquiries.create',
-        'inquiries.edit',
-        'inquiries.delete',
-        'inquiries.submit',
-        'inquiries.cancel',
-
-        // Sale-side pricing
-        'sale-pricing.view',
-        'price-inquiries.view',
-        'sale-pricing.edit',
-        'price-inquiries.view',
-        'price-inquiries.request',
-        'price-inquiries.manage',
-
-        // Operations
-        'operations.view',
-        'operations.create',
-        'operations.edit',
-        'operations.delete',
-        'operations.groups.manage',
-        'operations.pricing.bulk-update',
-
-        // Unit of Measures
-        'unit-of-measures.view',
-        'unit-of-measures.create',
-        'unit-of-measures.edit',
-        'unit-of-measures.delete',
-
-        // Media
-        'media.upload',
-        'media.delete',
-
-        // Colors (product variation lookup)
-        'colors.view',
-        'colors.create',
-        'colors.edit',
-        'colors.delete',
-
-        // CRM
-        'crm.settings.view',
-        'crm.settings.manage',
-        'crm.customers.view',
-        'crm.customers.create',
-        'crm.customers.edit',
-        'crm.customers.delete',
-
-        // Marketing
-        'marketing.input-sources.view',
-        'marketing.input-sources.manage',
-        'marketing.leads.view',
-        'marketing.leads.create',
-        'marketing.leads.edit',
-        'marketing.leads.delete',
-        'marketing.leads.evaluate',
-        'marketing.showroom.view',
-        'marketing.showroom.manage',
-
-        // Sales
-        'sales.input-requests.view',
-        'sales.input-requests.manage',
-        'sales.meetings.view',
-        'sales.meetings.manage',
-        'sales.pre-invoices.manage',
-        'sales.coupons.view',
-        'sales.coupons.manage',
-        'sales.credits.view',
-        'sales.credits.manage',
-
-        // Finance
-        'finance.pre-invoices.view',
-        'finance.pre-invoices.approve',
-        'finance.coupons.view',
-        'finance.coupons.manage',
-        'finance.credits.view',
-        'finance.credits.approve',
-        'finance.payments.view',
-        'finance.payments.pay',
-        'finance.supply-orders.view',
-        'finance.supply-orders.approve',
-
-        // Design
-        'design.projects.view',
-        'design.projects.manage',
-
-        // Production & Warehouse
-        'production.warehouses.view',
-        'production.warehouses.manage',
-        'production.supply-orders.view',
-        'production.supply-orders.manage',
-        'production.slots.view',
-        'production.slots.manage',
-        'production.batches.view',
-        'production.batches.manage',
+    protected const ROLE_LABELS = [
+        'super-admin' => ['label' => 'مدیر ارشد', 'description' => 'دسترسی کامل به همه بخش‌ها', 'data_scope' => 'all'],
+        'manager' => ['label' => 'مدیر دپارتمان', 'description' => 'مدیریت کامل دپارتمان', 'data_scope' => 'all'],
+        'specialist' => ['label' => 'کارشناس', 'description' => 'دسترسی عملیاتی دپارتمان', 'data_scope' => 'own'],
+        'viewer' => ['label' => 'بازدیدکننده', 'description' => 'فقط مشاهده', 'data_scope' => 'read'],
     ];
 
     /**
@@ -420,38 +260,72 @@ class PermissionSeeder extends Seeder
         ],
     ];
 
+    /**
+     * Fixed department list (grouping + filtering only).
+     */
+    protected const DEPARTMENTS = [
+        'product' => 'محصولات',
+        'supply' => 'تأمین',
+        'warehouse' => 'انبار',
+        'design' => 'طراحی',
+        'production' => 'تولید',
+        'operation' => 'عملیات',
+        'marketing' => 'بازاریابی',
+        'sale' => 'فروش',
+        'finance' => 'مالی',
+        'crm' => 'CRM',
+        'hr' => 'منابع انسانی',
+        'management' => 'مدیریت',
+    ];
+
     public function run(): void
     {
         $this->createPermissions();
+        $this->createDepartments();
         $this->createRoles();
+    }
+
+    protected function createDepartments(): void
+    {
+        foreach (self::DEPARTMENTS as $slug => $name) {
+            Department::firstOrCreate(
+                ['slug' => $slug],
+                ['name' => $name, 'is_active' => true],
+            );
+        }
+
+        $this->command?->info('Departments created.');
     }
 
     protected function createPermissions(): void
     {
-        foreach (self::PERMISSIONS as $permission) {
-            Permission::firstOrCreate([
-                'name' => $permission,
-                'guard_name' => 'admin-api',
-            ]);
+        foreach (config('permissions', []) as $group) {
+            foreach (array_keys($group['permissions'] ?? []) as $permission) {
+                Permission::firstOrCreate([
+                    'name' => $permission,
+                    'guard_name' => 'admin-api',
+                ]);
+            }
         }
         $this->command?->info('Standardized permissions created.');
     }
 
     protected function createRoles(): void
     {
-        foreach (self::ROLES as $roleName => $permissions) {
-            $role = Role::firstOrCreate([
-                'name' => $roleName,
-                'guard_name' => 'admin-api',
-                'team_id' => null, // Global roles have null team_id
-            ]);
+        $role = Role::firstOrCreate([
+            'name' => 'super-admin',
+            'guard_name' => 'admin-api',
+            'team_id' => null,
+        ]);
 
-            if ($permissions === '*') {
-                $role->givePermissionTo(Permission::where('guard_name', 'admin-api')->get());
-            } elseif (is_array($permissions)) {
-                $role->givePermissionTo($permissions);
-            }
-        }
-        $this->command?->info('Roles with permissions created.');
+        $role->update([
+            'label' => 'مدیر ارشد',
+            'description' => 'دسترسی کامل به همه بخش‌ها',
+            'modules' => array_keys(config('permissions', [])),
+        ]);
+
+        $role->givePermissionTo(Permission::where('guard_name', 'admin-api')->get());
+
+        $this->command?->info('Super-admin role created.');
     }
 }

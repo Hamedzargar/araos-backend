@@ -412,6 +412,28 @@ class Invoice extends Model
     }
 
     /**
+     * Short description of the first item's bundle, used as the order subtitle.
+     */
+    public function orderSubtitle(): ?string
+    {
+        $bundle = $this->items->first()?->bundle;
+
+        return $bundle?->sale_description
+            ?: $bundle?->short_description
+            ?: $bundle?->bundleCategory?->name;
+    }
+
+    /**
+     * The admin who created the invoice, falling back to the lead's expert.
+     */
+    public function salesExpertName(): ?string
+    {
+        $admin = $this->creator ?? $this->lead?->admin;
+
+        return $admin ? trim($admin->first_name.' '.$admin->last_name) : null;
+    }
+
+    /**
      * The extra-fees (service cost) portion of the invoice items, in rial.
      * The fee is a percentage inside each item's unit price.
      */

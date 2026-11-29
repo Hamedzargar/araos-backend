@@ -16,6 +16,7 @@ use App\Http\Requests\Finance\RejectInvoicePaymentRequest;
 use App\Http\Requests\Finance\RejectPreInvoiceRequest;
 use App\Http\Resources\FinancePaymentResource;
 use App\Http\Resources\FinancePreInvoiceResource;
+use App\Http\Resources\InvoiceCancellationRequestDetailResource;
 use App\Http\Resources\InvoiceCancellationRequestResource;
 use App\Models\Invoice;
 use App\Models\InvoiceCancellationRequest;
@@ -118,6 +119,22 @@ class FinancePreInvoiceController extends Controller
             ->paginate((int) ($data['per_page'] ?? 20));
 
         return InvoiceCancellationRequestResource::collection($requests);
+    }
+
+    public function cancellationRequestDetail(InvoiceCancellationRequest $cancellationRequest): JsonResponse
+    {
+        $cancellationRequest->load([
+            'requester',
+            'decider',
+            'invoice.customer.customerUsers.user',
+            'invoice.items',
+            'invoice.credits',
+            'invoice.supplyOrders.stages',
+        ]);
+
+        return ApiResponse::success([
+            'cancellation_request' => new InvoiceCancellationRequestDetailResource($cancellationRequest),
+        ]);
     }
 
     public function approveCancellation(

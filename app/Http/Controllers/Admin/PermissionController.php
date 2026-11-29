@@ -12,11 +12,42 @@ class PermissionController extends Controller
     {
         $this->authorize('viewAny', Permission::class);
 
+        $groups = collect(config('permissions', []))
+            ->map(fn (array $group, string $key) => [
+                'key' => $key,
+                'label' => $group['label'] ?? $key,
+                'permissions' => collect($group['permissions'] ?? [])
+                    ->map(fn (string $label, string $name) => [
+                        'name' => $name,
+                        'label' => $label,
+                    ])
+                    ->values(),
+            ])
+            ->values();
+
         $permissions = Permission::where('guard_name', 'admin-api')
             ->orderBy('name')
             ->get(['id', 'name'])
-            ->map(fn ($p) => ['id' => $p->id, 'name' => $p->name]);
+            ->map(fn ($permission) => [
+                'id' => $permission->id,
+                'name' => $permission->name,
+                'label' => $this->labelFor($permission->name),
+            ]);
 
-        return response()->json(['permissions' => $permissions]);
+        return response()->json([
+            'groups' => $groups,
+            'permissions' => $permissions,
+        ]);
+    }
+
+    protected function labelFor(string $name): string
+    {
+        foreach (config('permissions', []) as $group) {
+            if (isset($group['permissions'][$name])) {
+                return $group['permissions'][$name];
+            }
+        }
+
+        return $name;
     }
 }

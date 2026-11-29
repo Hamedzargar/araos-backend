@@ -42,6 +42,7 @@ class GenerateBundleInquiryAction
                 'product_id' => $product->getKey(),
                 'request_code' => Inquiry::generateRequestCode(),
                 'status' => InquiryStatus::SupplierAssignment->value,
+                'created_by' => auth('admin-api')->id(),
             ]);
         });
     }

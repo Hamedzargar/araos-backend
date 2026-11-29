@@ -14,6 +14,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 #[Fillable([
     'legal_name',
     'organization_work_area',
+    'organization_type',
+    'website',
     'national_id',
     'sepidar_code',
     'trade_name',
@@ -63,5 +65,10 @@ class Customer extends Model
     public function wallet(): HasOne
     {
         return $this->hasOne(CustomerWallet::class);
+    }
+
+    public function notes(): HasMany
+    {
+        return $this->hasMany(CustomerNote::class)->orderByDesc('id');
     }
 }

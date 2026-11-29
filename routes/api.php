@@ -17,6 +17,7 @@ use App\Http\Controllers\Admin\CrmDataRuleController;
 use App\Http\Controllers\Admin\CrmQualificationQuestionController;
 use App\Http\Controllers\Admin\CrmSlaStageController;
 use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\CustomerNoteController;
 use App\Http\Controllers\Admin\CustomerRejectionReasonController;
 use App\Http\Controllers\Admin\CustomerWalletController;
 use App\Http\Controllers\Admin\DeliveryController;
@@ -34,6 +35,7 @@ use App\Http\Controllers\Admin\InquiryController;
 use App\Http\Controllers\Admin\LeadController;
 use App\Http\Controllers\Admin\LeadRejectionReasonController;
 use App\Http\Controllers\Admin\MediaController;
+use App\Http\Controllers\Admin\ModuleController;
 use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\OperationBundleController;
 use App\Http\Controllers\Admin\OperationController;
@@ -76,6 +78,7 @@ Route::prefix('admin/auth')->group(function () {
     // Protect using Sanctum auth bound to the 'admins' provider
     Route::middleware('auth:admin-api')->group(function () {
         Route::get('/me', [AdminAuthController::class, 'me']);
+        Route::get('/permissions', [AdminAuthController::class, 'permissions']);
         Route::post('/logout', [AdminAuthController::class, 'logout']);
     });
 });
@@ -226,9 +229,19 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:admins.roles.assign');
 
     // Permissions & Roles - Global (super-admin only)
+    Route::get('modules', [ModuleController::class, 'index'])
+        ->middleware('can:admins.roles.assign');
     Route::get('permissions', [PermissionController::class, 'index'])
         ->middleware('can:admins.roles.assign');
     Route::get('roles', [RoleController::class, 'index'])
+        ->middleware('can:admins.roles.assign');
+    Route::get('roles/{role}', [RoleController::class, 'show'])
+        ->middleware('can:admins.roles.assign');
+    Route::post('roles', [RoleController::class, 'store'])
+        ->middleware('can:admins.roles.assign');
+    Route::put('roles/{role}', [RoleController::class, 'update'])
+        ->middleware('can:admins.roles.assign');
+    Route::delete('roles/{role}', [RoleController::class, 'destroy'])
         ->middleware('can:admins.roles.assign');
 
     // Departments - Global (super-admin only typically)
@@ -385,8 +398,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::put('inquiries/{inquiry}/sale-price', [SalePricingController::class, 'save'])
         ->middleware('dept.permission:sale-pricing.edit');
 
-    // Audit logs - super-admin only, read-only (append-only history)
-    Route::prefix('audit-logs')->middleware('role:super-admin,admin-api')->group(function () {
+    // Audit logs - read-only (append-only history)
+    Route::prefix('audit-logs')->middleware('dept.permission:audit-logs.view')->group(function () {
         Route::get('/', [AuditLogController::class, 'index']);
         Route::get('export', [AuditLogController::class, 'export']);
         Route::get('{auditLog}', [AuditLogController::class, 'show']);
@@ -461,6 +474,24 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:crm.customers.view');
         Route::get('{customer}', [CustomerController::class, 'show'])
             ->middleware('dept.permission:crm.customers.view');
+        Route::get('{customer}/profile', [CustomerController::class, 'profile'])
+            ->middleware('dept.permission:crm.customers.view');
+        Route::get('{customer}/purchases', [CustomerController::class, 'purchases'])
+            ->middleware('dept.permission:crm.customers.view');
+        Route::get('{customer}/purchases/export', [CustomerController::class, 'exportPurchases'])
+            ->middleware('dept.permission:crm.customers.view');
+        Route::get('{customer}/leads', [CustomerController::class, 'leads'])
+            ->middleware('dept.permission:crm.customers.view');
+        Route::get('{customer}/scores', [CustomerController::class, 'scores'])
+            ->middleware('dept.permission:crm.customers.view');
+        Route::get('{customer}/notes', [CustomerNoteController::class, 'index'])
+            ->middleware('dept.permission:crm.customers.view');
+        Route::post('{customer}/notes', [CustomerNoteController::class, 'store'])
+            ->middleware('dept.permission:crm.customers.edit');
+        Route::put('{customer}/notes/{note}', [CustomerNoteController::class, 'update'])
+            ->middleware('dept.permission:crm.customers.edit');
+        Route::delete('{customer}/notes/{note}', [CustomerNoteController::class, 'destroy'])
+            ->middleware('dept.permission:crm.customers.edit');
         Route::post('/', [CustomerController::class, 'store'])
             ->middleware('dept.permission:crm.customers.create');
         Route::put('{customer}', [CustomerController::class, 'update'])
@@ -647,6 +678,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('/', [FinancePreInvoiceController::class, 'index'])
             ->middleware('dept.permission:finance.pre-invoices.view');
         Route::get('cancellation-requests', [FinancePreInvoiceController::class, 'cancellationRequests'])
+            ->middleware('dept.permission:finance.pre-invoices.view');
+        Route::get('cancellation-requests/{cancellationRequest}', [FinancePreInvoiceController::class, 'cancellationRequestDetail'])
             ->middleware('dept.permission:finance.pre-invoices.view');
         Route::post('cancellation-requests/{cancellationRequest}/approve', [FinancePreInvoiceController::class, 'approveCancellation'])
             ->middleware('dept.permission:finance.pre-invoices.approve');

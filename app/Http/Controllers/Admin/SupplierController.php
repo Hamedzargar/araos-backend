@@ -37,6 +37,7 @@ class SupplierController extends Controller
                 ->orWhere('supplier_name', 'like', "%{$request->search}%")
                 ->orWhere('national_code', 'like', "%{$request->search}%")))
             ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
+            ->when($request->filled('department_id'), fn ($q) => $q->where('department_id', $request->integer('department_id')))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 

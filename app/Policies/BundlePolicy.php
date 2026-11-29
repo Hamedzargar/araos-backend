@@ -9,16 +9,12 @@ class BundlePolicy
 {
     public function viewAny(Admin $user): bool
     {
-        return $user->can('bundles.view');
+        return $user->can('bundles.view') || $user->can('bundles.view.own');
     }
 
     public function view(Admin $user, Bundle $bundle): bool
     {
-        if (! $user->can('bundles.view')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $bundle->department_id);
+        return $this->allows($user, 'bundles.view', $bundle->created_by);
     }
 
     public function create(Admin $user): bool
@@ -28,77 +24,47 @@ class BundlePolicy
 
     public function update(Admin $user, Bundle $bundle): bool
     {
-        if (! $user->can('bundles.edit')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $bundle->department_id);
+        return $this->allows($user, 'bundles.edit', $bundle->created_by);
     }
 
     public function delete(Admin $user, Bundle $bundle): bool
     {
-        if (! $user->can('bundles.delete')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $bundle->department_id);
+        return $this->allows($user, 'bundles.delete', $bundle->created_by);
     }
 
     public function archive(Admin $user, Bundle $bundle): bool
     {
-        if (! $user->can('bundles.archive')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $bundle->department_id);
+        return $this->allows($user, 'bundles.archive', $bundle->created_by);
     }
 
     public function manageTags(Admin $user, Bundle $bundle): bool
     {
-        if (! $user->can('bundles.tags.manage')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $bundle->department_id);
+        return $this->allows($user, 'bundles.tags.manage', $bundle->created_by);
     }
 
     public function manageBadges(Admin $user, Bundle $bundle): bool
     {
-        if (! $user->can('bundles.badges.manage')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $bundle->department_id);
+        return $this->allows($user, 'bundles.badges.manage', $bundle->created_by);
     }
 
     public function managePricing(Admin $user, Bundle $bundle): bool
     {
-        if (! $user->can('bundles.pricing.manage')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $bundle->department_id);
+        return $this->allows($user, 'bundles.pricing.manage', $bundle->created_by);
     }
 
-    protected function checkDepartmentScope(Admin $user, ?int $departmentId): bool
+    protected function allows(Admin $user, string $permission, ?int $createdBy): bool
     {
-        if (! $departmentId) {
+        $permissions = $user->getAllPermissions()->pluck('name');
+
+        if ($permissions->contains($permission)) {
             return true;
         }
 
-        $role = $user->getRoleInDepartment($departmentId);
+        if ($permissions->contains($permission.'.own')) {
+            return $createdBy === $user->id;
+        }
 
-        return match ($role) {
-            'manager' => true,
-            'specialist', 'member' => $this->isOwnRecord($user, $bundle),
-            'viewer' => true,
-            default => false,
-        };
-    }
-
-    protected function isOwnRecord(Admin $user, Bundle $bundle): bool
-    {
-        return $bundle->created_by === $user->id;
+        return false;
     }
 
     public function scopeForUser($query, Admin $user)
@@ -107,24 +73,16 @@ class BundlePolicy
             return $query;
         }
 
-        $departmentIds = $user->getTeamDepartments()->pluck('id')->toArray();
+        $permissions = $user->getAllPermissions()->pluck('name');
 
-        if (empty($departmentIds)) {
-            return $query->whereRaw('1 = 0');
+        if ($permissions->contains('bundles.view')) {
+            return $query;
         }
 
-        return $query->where(function ($q) use ($user, $departmentIds) {
-            foreach ($departmentIds as $deptId) {
-                $role = $user->getRoleInDepartment($deptId);
+        if ($permissions->contains('bundles.view.own')) {
+            return $query->where('created_by', $user->id);
+        }
 
-                $q->orWhere(function ($subQ) use ($user, $deptId, $role) {
-                    $subQ->where('department_id', $deptId);
-
-                    if (in_array($role, ['specialist', 'member'])) {
-                        $subQ->where('created_by', $user->id);
-                    }
-                });
-            }
-        });
+        return $query->whereRaw('1 = 0');
     }
 }

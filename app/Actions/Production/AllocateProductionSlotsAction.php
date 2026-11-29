@@ -15,6 +15,7 @@ class AllocateProductionSlotsAction
 {
     /**
      * @param  array<int, int>  $originalSlotIds
+     * @param  array<int, int>  $excludeBatchIds
      * @return array<int, array{slot: ProductionSlot, units: int, minutes: int}>
      */
     public function execute(
@@ -23,6 +24,7 @@ class AllocateProductionSlotsAction
         int $assembleTime,
         ?Carbon $earliestDate = null,
         array $originalSlotIds = [],
+        array $excludeBatchIds = [],
     ): array {
         if ($totalUnits <= 0) {
             return [];
@@ -65,7 +67,7 @@ class AllocateProductionSlotsAction
 
         for ($i = $startIndex; $i < $slots->count(); $i++) {
             $slot = $slots[$i];
-            $availableUnits = intdiv($slot->operationAvailableCapacity(), $assembleTime);
+            $availableUnits = intdiv($slot->operationAvailableCapacity($excludeBatchIds), $assembleTime);
             $slotUnits = min($remaining, $availableUnits);
 
             if ($slotUnits <= 0) {

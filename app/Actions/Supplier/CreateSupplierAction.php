@@ -28,7 +28,7 @@ class CreateSupplierAction
             $data['is_active'] = $data['is_active'] ?? true;
             $data['status'] = SupplierStatus::PendingApproval->value;
             $data['created_by'] = $data['created_by'] ?? auth('admin-api')->user()?->id;
-            $data['department_id'] = $data['department_id'] ?? request()->current_department?->id;
+            $data['department_id'] = $data['department_id'] ?? null;
 
             $supplier = Supplier::create($data);
 

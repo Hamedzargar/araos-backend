@@ -6,43 +6,28 @@ use App\Events\PermissionChanged;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateAdminPermissionsRequest;
 use App\Models\Admin;
-use App\Models\Department;
 use App\Support\AuditContext;
 use Illuminate\Http\JsonResponse;
 
 class AdminPermissionController extends Controller
 {
     /**
-     * Get the admin's current custom (direct) permissions and the
-     * role-inherited permissions per department.
+     * Get the admin's roles, modules, direct permissions, and departments.
      */
     public function show(Admin $admin): JsonResponse
     {
-        $admin->load(['globalRoles', 'departmentRoles', 'directPermissions']);
+        $admin->load(['globalRoles.permissions', 'directPermissions', 'departments']);
 
         return response()->json([
             'admin_id' => $admin->id,
+            'roles' => $admin->globalRoles->pluck('name')->toArray(),
+            'modules' => $admin->modules(),
             'direct_permissions' => $admin->directPermissions->pluck('name')->toArray(),
-            'departments' => $admin->departmentRoles
-                ->groupBy('pivot.team_id')
-                ->map(function ($roles, $teamId) {
-                    $department = Department::find($teamId);
-                    if (! $department) {
-                        return null;
-                    }
-
-                    $role = $roles->first();
-
-                    return [
-                        'department_id' => $department->id,
-                        'department_name' => $department->name,
-                        'department_slug' => $department->slug,
-                        'role' => $role->name,
-                        'role_permissions' => $role->permissions->pluck('name')->toArray(),
-                    ];
-                })
-                ->filter()
-                ->values(),
+            'departments' => $admin->departments->map(fn ($department) => [
+                'id' => $department->id,
+                'key' => $department->slug,
+                'name' => $department->name,
+            ])->values(),
         ]);
     }
 
@@ -60,14 +45,13 @@ class AdminPermissionController extends Controller
         event(new PermissionChanged($admin, auth('admin-api')->user(), $before, $after, AuditContext::metadata()));
 
         return response()->json([
-            'message' => 'دسترسی‌های سفارشی با موفقیت به‌روزرسانی شد',
+            'message' => 'دسترسی‌های مستقیم به‌روزرسانی شد.',
             'direct_permissions' => $after,
         ]);
     }
 
     /**
-     * Reset the admin's custom permissions to the role defaults
-     * (removes all custom additions).
+     * Reset the admin's custom permissions to the role defaults.
      */
     public function sync(Admin $admin): JsonResponse
     {
@@ -80,7 +64,7 @@ class AdminPermissionController extends Controller
         event(new PermissionChanged($admin, auth('admin-api')->user(), $before, $after, AuditContext::metadata()));
 
         return response()->json([
-            'message' => 'دسترسی‌ها به حالت پیش‌فرض بازگردانده شد',
+            'message' => 'دسترسی‌های مستقیم پاک شد.',
             'direct_permissions' => $after,
         ]);
     }

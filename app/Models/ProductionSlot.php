@@ -93,12 +93,19 @@ class ProductionSlot extends Model
      *
      * Manual (delayed) batches already placed on the slot consume from this
      * pool, so repeated decisions cannot overfill the same shift.
+     *
+     * @param  array<int, int>  $excludeBatchIds  batches that are about to be discarded
      */
-    public function operationAvailableCapacity(): int
+    public function operationAvailableCapacity(array $excludeBatchIds = []): int
     {
+        $manualConsumed = (int) $this->batches()
+            ->where('source', ProductionBatchSource::Manual->value)
+            ->when($excludeBatchIds !== [], fn ($query) => $query->whereNotIn('id', $excludeBatchIds))
+            ->sum('capacity_minutes');
+
         return max(
             0,
-            $this->total_capacity - $this->autoConsumedCapacity() - $this->manualConsumedCapacity(),
+            $this->total_capacity - $this->autoConsumedCapacity() - $manualConsumed,
         );
     }
 }

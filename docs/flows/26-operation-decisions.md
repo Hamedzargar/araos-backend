@@ -99,6 +99,16 @@ different product **tops up** the first one: only the delta between the new
 total blocked units and the units already released is released from the
 original batches.
 
+**Second decision rules:**
+
+- Only the delayed batches of the **current invoice item** are discarded and
+  re-created. Other invoice items' delayed batches are left untouched.
+- Discarded batches are kept as `cancelled` (not deleted) so the previous
+  decision keeps its `delayed_batch_id` / `delayed_batches` link.
+- Slot capacity is computed **excluding** the batches that are about to be
+  discarded, so a second decision can reuse their capacity.
+- Started batches are never discarded.
+
 Only batches that have not started production are touched. Started batches are
 left untouched: their production is already committed.
 
@@ -303,6 +313,20 @@ delivery → warehouse approval).
 For a **same-supplier** complementary order the `buying` stage is **auto-approved**
 (`done`) on creation: there is nothing to buy, so the order starts at
 `warehouse_delivery`. The frontend should not show a buying action for it.
+
+### Rejected same-supplier complementary order
+
+If the supplier later rejects the same-supplier complementary order
+("couldn't supply"):
+
+- The parent order's `requested_amount` / `document_amount` are reduced by the
+  **system value** of the undelivered quantity:
+  `system_amount / ordered_quantity × undelivered_quantity`.
+- A supplier credit is created for the **paid value** of the undelivered
+  quantity: `paid_amount / ordered_quantity × undelivered_quantity`.
+- The credit is idempotent per complementary order
+  (`source_supply_order_id = complementary order id`).
+- If nothing was paid, only the parent payable is reduced (no credit).
 
 ## 2b. Cash-mode delayed receipt
 

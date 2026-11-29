@@ -43,6 +43,7 @@ use Spatie\MediaLibrary\InteractsWithMedia;
     'profit_margin',
     'price_computed_at',
     'bundle_category_id',
+    'created_by',
 ])]
 class Bundle extends Model implements HasMedia
 {

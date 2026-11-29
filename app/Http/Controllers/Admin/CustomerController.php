@@ -4,16 +4,28 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Crm\RejectCustomerAction;
 use App\Actions\Crm\SaveCustomerAction;
+use App\Enums\InvoiceStatus;
+use App\Enums\LeadStage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Customer\RejectCustomerRequest;
 use App\Http\Requests\Customer\StoreCustomerRequest;
 use App\Http\Requests\Customer\UpdateCustomerRequest;
+use App\Http\Resources\CustomerLeadResource;
+use App\Http\Resources\CustomerProfileResource;
+use App\Http\Resources\CustomerPurchaseResource;
 use App\Http\Resources\CustomerResource;
+use App\Http\Resources\CustomerScoreResource;
 use App\Models\Customer;
+use App\Models\Invoice;
+use App\Rules\JalaliDate as JalaliDateRule;
 use App\Support\ApiResponse;
+use App\Support\JalaliDate;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CustomerController extends Controller
 {
@@ -46,7 +58,113 @@ class CustomerController extends Controller
     {
         $customer->load(['addresses.state', 'addresses.city', 'customerUsers.user', 'wallet']);
 
-        return ApiResponse::success(new CustomerResource($customer));
+        return ApiResponse::success(new CustomerProfileResource($customer));
+    }
+
+    public function profile(Customer $customer): JsonResponse
+    {
+        return $this->show($customer);
+    }
+
+    public function purchases(Request $request, Customer $customer): JsonResponse|StreamedResponse
+    {
+        $this->validatePurchaseFilters($request);
+
+        if ($request->input('format') === 'csv') {
+            return $this->exportPurchases($request, $customer);
+        }
+
+        $purchases = $this->purchaseQuery($customer, $request)
+            ->paginate($request->integer('per_page', 5));
+
+        return ApiResponse::success(
+            CustomerPurchaseResource::collection($purchases),
+            ApiResponse::paginationMeta($purchases)
+        );
+    }
+
+    public function exportPurchases(Request $request, Customer $customer): StreamedResponse
+    {
+        $this->validatePurchaseFilters($request);
+
+        $purchases = $this->purchaseQuery($customer, $request)->get();
+        $filename = "customer-{$customer->id}-purchases.csv";
+
+        return response()->streamDownload(function () use ($purchases) {
+            $handle = fopen('php://output', 'w');
+
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, [
+                'invoice_number',
+                'status',
+                'status_label',
+                'amount',
+                'quantity',
+                'sales_expert',
+                'date',
+                'order_title',
+                'order_subtitle',
+            ]);
+
+            foreach ($purchases as $invoice) {
+                fputcsv($handle, [
+                    'INV-'.$invoice->id,
+                    $invoice->status?->value,
+                    $invoice->status?->label(),
+                    (float) $invoice->total,
+                    (float) $invoice->items->sum('quantity'),
+                    $invoice->salesExpertName(),
+                    JalaliDate::toJalaliDate($invoice->created_at),
+                    $invoice->orderName(),
+                    $invoice->orderSubtitle(),
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function leads(Request $request, Customer $customer): JsonResponse
+    {
+        $request->validate([
+            'active' => ['sometimes', 'boolean'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        $leads = $customer->leads()
+            ->with(['admin', 'inputSource'])
+            ->when($request->boolean('active'), fn ($q) => $q->whereNotIn('stage', [
+                LeadStage::ColdPool->value,
+                LeadStage::DeathPool->value,
+                LeadStage::Cancelled->value,
+                LeadStage::Invoiced->value,
+            ]))
+            ->orderByDesc('id')
+            ->paginate($request->integer('per_page', 5));
+
+        return ApiResponse::success(
+            CustomerLeadResource::collection($leads),
+            ApiResponse::paginationMeta($leads)
+        );
+    }
+
+    public function scores(Request $request, Customer $customer): JsonResponse
+    {
+        $request->validate([
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        $scores = $customer->invoices()
+            ->with(['items.bundle.bundleCategory'])
+            ->whereNotNull('qualification_average')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate($request->integer('per_page', 5));
+
+        return ApiResponse::success(
+            CustomerScoreResource::collection($scores),
+            ApiResponse::paginationMeta($scores)
+        );
     }
 
     public function store(StoreCustomerRequest $request): JsonResponse
@@ -79,5 +197,40 @@ class CustomerController extends Controller
         );
 
         return response()->noContent();
+    }
+
+    protected function validatePurchaseFilters(Request $request): void
+    {
+        $request->validate([
+            'status' => ['sometimes', Rule::enum(InvoiceStatus::class)],
+            'from' => ['sometimes', new JalaliDateRule],
+            'to' => ['sometimes', new JalaliDateRule],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'format' => ['sometimes', 'in:csv,json'],
+        ]);
+    }
+
+    protected function purchaseQuery(Customer $customer, Request $request): Builder
+    {
+        return Invoice::query()
+            ->where('customer_id', $customer->id)
+            ->with(['items.bundle.bundleCategory', 'creator', 'lead.admin'])
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
+            ->when($request->filled('from'), function ($q) use ($request) {
+                $from = JalaliDate::parseDateInput($request->input('from'));
+
+                if ($from) {
+                    $q->whereDate('created_at', '>=', $from);
+                }
+            })
+            ->when($request->filled('to'), function ($q) use ($request) {
+                $to = JalaliDate::parseDateInput($request->input('to'));
+
+                if ($to) {
+                    $q->whereDate('created_at', '<=', $to);
+                }
+            })
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
     }
 }

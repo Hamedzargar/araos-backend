@@ -83,6 +83,9 @@ class CreateOperationDecisionAction
                         : 0;
                     $assembleTime = (int) ($invoiceItem?->bundle?->assemble_time ?? 0);
                     $earliest = $expectedDate?->copy()->addDays((int) config('production.buffer_days', 1));
+                    $excludeBatchIds = $invoiceItem !== null
+                        ? OrderProductionAllocation::discardableDelayedBatchIds($invoiceItem)
+                        : [];
 
                     $allocations = (new AllocateProductionSlotsAction)->execute(
                         $slot,
@@ -90,6 +93,7 @@ class CreateOperationDecisionAction
                         $assembleTime,
                         $earliest,
                         $allowedSlotIds,
+                        $excludeBatchIds,
                     );
                 }
 
@@ -136,12 +140,15 @@ class CreateOperationDecisionAction
                     if ($delayedBatch !== null) {
                         $assembleTime = (int) ($source->invoiceItem?->bundle?->assemble_time ?? 0);
                         $earliest = $materialReady?->copy()->addDays((int) config('production.buffer_days', 1));
+                        $excludeBatchIds = [(int) $delayedBatch->id];
 
                         $allocations = (new AllocateProductionSlotsAction)->execute(
                             $slot,
                             $delayedQuantity,
                             $assembleTime,
                             $earliest,
+                            [],
+                            $excludeBatchIds,
                         );
 
                         $delayedBatches = (new ResplitDelayedBatchAction)->execute($delayedBatch, $allocations, $adminId);

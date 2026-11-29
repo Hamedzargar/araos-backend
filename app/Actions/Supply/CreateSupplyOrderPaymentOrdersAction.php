@@ -4,6 +4,7 @@ namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
+use App\Enums\SupplyOrderStatus;
 use App\Models\SupplyOrderPaymentOrder;
 use App\Models\SupplyOrderRequest;
 use App\Support\SupplyOrderPaymentOrderGuard;
@@ -20,7 +21,27 @@ class CreateSupplyOrderPaymentOrdersAction
     {
         if (! in_array($request->status, [SupplyOrderRequestStatus::Pending, SupplyOrderRequestStatus::Approved], true)) {
             throw ValidationException::withMessages([
-                'payment_request' => 'وضعیت درخواست برای ثبت دستور پرداخت معتبر نیست.',
+                'payment_request' => 'وضعیت درخواست برای ایجاد دستور پرداخت معتبر نیست.',
+            ]);
+        }
+
+        $order = $request->supplyOrder;
+
+        if ($order === null) {
+            throw ValidationException::withMessages([
+                'payment_request' => 'سفارش تامین یافت نشد.',
+            ]);
+        }
+
+        if ($order->status === SupplyOrderStatus::Cancelled) {
+            throw ValidationException::withMessages([
+                'payment_request' => 'برای سفارش تامین لغو شده امکان ایجاد دستور پرداخت وجود ندارد.',
+            ]);
+        }
+
+        if ($order->isFree()) {
+            throw ValidationException::withMessages([
+                'payment_request' => 'این سفارش تامین رایگان است و نیازی به دستور پرداخت ندارد.',
             ]);
         }
 

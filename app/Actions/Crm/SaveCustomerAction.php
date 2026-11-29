@@ -14,6 +14,8 @@ class SaveCustomerAction
     protected const CUSTOMER_COLUMNS = [
         'legal_name',
         'organization_work_area',
+        'organization_type',
+        'website',
         'national_id',
         'sepidar_code',
         'trade_name',

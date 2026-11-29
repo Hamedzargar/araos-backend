@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Department\StoreDepartmentRequest;
 use App\Http\Requests\Department\UpdateDepartmentRequest;
+use App\Http\Resources\DepartmentDetailResource;
 use App\Http\Resources\DepartmentResource;
 use App\Models\Department;
 use Illuminate\Http\JsonResponse;
@@ -35,13 +36,13 @@ class DepartmentController extends Controller
         ], 201);
     }
 
-    public function show(Department $department): DepartmentResource
+    public function show(Department $department): DepartmentDetailResource
     {
         $this->authorize('view', $department);
 
-        $department->loadCount('admins');
+        $department->load(['admins.roles'])->loadCount('admins');
 
-        return new DepartmentResource($department);
+        return new DepartmentDetailResource($department);
     }
 
     public function update(UpdateDepartmentRequest $request, Department $department): JsonResponse

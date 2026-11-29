@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Enums\ProductionBatchSource;
+use App\Enums\ProductionBatchStatus;
 use App\Models\InvoiceItem;
 use App\Models\InvoiceItemComponent;
 use App\Models\ProductionBatch;
@@ -51,6 +52,27 @@ class OrderProductionAllocation
             ->sum('quantity');
 
         return max(0, (int) $invoiceItem->quantity - $original);
+    }
+
+    /**
+     * Unstarted delayed batches for the invoice item. These are discarded and
+     * re-created when a new decision is submitted for the same item.
+     *
+     * @return array<int, int>
+     */
+    public static function discardableDelayedBatchIds(InvoiceItem $invoiceItem): array
+    {
+        return ProductionBatch::query()
+            ->where('invoice_item_id', $invoiceItem->id)
+            ->where('is_delayed', true)
+            ->whereIn('status', [
+                ProductionBatchStatus::WaitingForWarehouseReceipt->value,
+                ProductionBatchStatus::WaitingForProductionLine->value,
+                ProductionBatchStatus::WaitingForStart->value,
+            ])
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
     }
 
     /**

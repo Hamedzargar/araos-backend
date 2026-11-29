@@ -56,7 +56,7 @@ class ResplitOrderProductionAction
                 return collect();
             }
 
-            $this->discardDelayedBatches($invoice);
+            $this->discardDelayedBatches($invoiceItem);
 
             return collect($allocations)->map(fn (array $allocation) => $this->createDelayedBatch(
                 $invoiceItem,
@@ -69,13 +69,14 @@ class ResplitOrderProductionAction
     }
 
     /**
-     * Discard the previous delayed batches that have not started yet. Started
-     * batches are left untouched: their production is already committed.
+     * Discard the previous delayed batches of this invoice item that have not
+     * started yet. Other items' delayed batches are left untouched. The batch
+     * row is kept as `cancelled` so the previous decision keeps its link.
      */
-    protected function discardDelayedBatches(Invoice $invoice): void
+    protected function discardDelayedBatches(InvoiceItem $invoiceItem): void
     {
         $batches = ProductionBatch::query()
-            ->whereHas('invoiceItem', fn ($query) => $query->where('invoice_id', $invoice->id))
+            ->where('invoice_item_id', $invoiceItem->id)
             ->where('is_delayed', true)
             ->whereIn('status', $this->unstartedStatuses())
             ->get();
@@ -84,7 +85,7 @@ class ResplitOrderProductionAction
             $batch->slot?->decrement('consumed_capacity', (int) $batch->capacity_minutes);
             $batch->units()->delete();
             $batch->items()->delete();
-            $batch->delete();
+            $batch->update(['status' => ProductionBatchStatus::Cancelled->value]);
         }
     }
 

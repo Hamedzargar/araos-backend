@@ -46,6 +46,7 @@ class CreateProductAction
         'storage_info',
         'has_expiration',
         'needs_serial',
+        'created_by',
     ];
 
     /**
@@ -56,6 +57,8 @@ class CreateProductAction
         return DB::transaction(function () use ($data) {
             $variations = $data['variations'] ?? [];
             unset($data['variations']);
+
+            $data['created_by'] = auth('admin-api')->id();
 
             $product = $this->createOne($data);
 

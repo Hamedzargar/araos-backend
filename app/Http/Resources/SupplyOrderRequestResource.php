@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Enums\PaymentMethod;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
+use App\Enums\SupplyOrderStatus;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -57,7 +58,9 @@ class SupplyOrderRequestResource extends JsonResource
             'can_create_payment_orders' => in_array($this->status, [
                 SupplyOrderRequestStatus::Pending,
                 SupplyOrderRequestStatus::Approved,
-            ], true),
+            ], true)
+                && $order?->status !== SupplyOrderStatus::Cancelled
+                && ! $order?->isFree(),
             'can_reject' => $this->status === SupplyOrderRequestStatus::Pending
                 && ! $hasActivePaymentOrders,
             'approval_mode' => $this->approval_mode,

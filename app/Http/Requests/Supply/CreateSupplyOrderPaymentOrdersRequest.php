@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Supply;
 
+use App\Enums\SupplyOrderStatus;
 use App\Models\SupplyOrderRequest;
 use App\Rules\JalaliDate;
 use App\Support\SupplyOrderPaymentOrderGuard;
@@ -37,6 +38,32 @@ class CreateSupplyOrderPaymentOrdersRequest extends FormRequest
                 $request = $this->route('supplyOrderRequest');
 
                 if (! $request instanceof SupplyOrderRequest) {
+                    return;
+                }
+
+                $order = $request->supplyOrder;
+
+                if ($order === null) {
+                    $validator->errors()->add('payment_request', 'سفارش تامین یافت نشد.');
+
+                    return;
+                }
+
+                if ($order->status === SupplyOrderStatus::Cancelled) {
+                    $validator->errors()->add(
+                        'payment_request',
+                        'برای سفارش تامین لغو شده امکان ایجاد دستور پرداخت وجود ندارد.',
+                    );
+
+                    return;
+                }
+
+                if ($order->isFree()) {
+                    $validator->errors()->add(
+                        'payment_request',
+                        'این سفارش تامین رایگان است و نیازی به دستور پرداخت ندارد.',
+                    );
+
                     return;
                 }
 

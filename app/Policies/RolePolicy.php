@@ -3,8 +3,7 @@
 namespace App\Policies;
 
 use App\Models\Admin;
-use Spatie\Permission\Models\Role;
-use Illuminate\Auth\Access\Response;
+use App\Models\Role;
 
 class RolePolicy
 {
@@ -14,6 +13,21 @@ class RolePolicy
     }
 
     public function view(Admin $user, Role $role): bool
+    {
+        return $user->can('admins.roles.assign');
+    }
+
+    public function create(Admin $user): bool
+    {
+        return $user->can('admins.roles.assign');
+    }
+
+    public function update(Admin $user, Role $role): bool
+    {
+        return $user->can('admins.roles.assign');
+    }
+
+    public function delete(Admin $user, Role $role): bool
     {
         return $user->can('admins.roles.assign');
     }

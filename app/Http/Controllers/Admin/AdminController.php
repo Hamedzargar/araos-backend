@@ -8,7 +8,6 @@ use App\Http\Requests\Admin\StoreAdminRequest;
 use App\Http\Requests\Admin\UpdateAdminRequest;
 use App\Http\Resources\AdminResource;
 use App\Models\Admin;
-use App\Models\Department;
 use App\Support\AuditContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -18,7 +17,7 @@ class AdminController extends Controller
 {
     public function index(): AnonymousResourceCollection
     {
-        $admins = Admin::with(['globalRoles', 'departmentRoles', 'directPermissions'])
+        $admins = Admin::with(['globalRoles', 'directPermissions', 'departments'])
             ->orderByDesc('id')
             ->paginate(request()->integer('per_page', 15));
 
@@ -30,25 +29,26 @@ class AdminController extends Controller
         $data = $request->validated();
         $data['password'] = Hash::make($data['password']);
 
-        // Extract departments before creating admin
+        $roles = $data['roles'] ?? [];
         $departments = $data['departments'] ?? [];
-        unset($data['departments'], $data['status']);
+        unset($data['roles'], $data['departments'], $data['status']);
 
         $admin = Admin::create($data);
 
-        if (! empty($departments)) {
-            $this->syncDepartmentRoles($admin, $departments);
-        }
+        $admin->syncRoles($roles);
+        $admin->departments()->sync($departments);
+
+        $this->dispatchRoleAssigned($admin, $roles);
 
         return response()->json([
-            'message' => 'ادمین با موفقیت ایجاد شد',
-            'admin' => new AdminResource($admin->load(['globalRoles', 'departmentRoles', 'directPermissions'])),
+            'message' => 'مدیر با موفقیت ایجاد شد.',
+            'admin' => new AdminResource($admin->load(['globalRoles', 'directPermissions', 'departments'])),
         ], 201);
     }
 
     public function show(Admin $admin): AdminResource
     {
-        $admin->load(['globalRoles', 'departmentRoles', 'directPermissions']);
+        $admin->load(['globalRoles', 'directPermissions', 'departments']);
 
         return new AdminResource($admin);
     }
@@ -63,19 +63,24 @@ class AdminController extends Controller
             unset($data['password']);
         }
 
-        // Extract departments before updating
+        $roles = $data['roles'] ?? null;
         $departments = $data['departments'] ?? null;
-        unset($data['departments'], $data['status']);
+        unset($data['roles'], $data['departments'], $data['status']);
 
         $admin->update($data);
 
+        if ($roles !== null) {
+            $admin->syncRoles($roles);
+            $this->dispatchRoleAssigned($admin, $roles);
+        }
+
         if ($departments !== null) {
-            $this->syncDepartmentRoles($admin, $departments);
+            $admin->departments()->sync($departments);
         }
 
         return response()->json([
-            'message' => 'ادمین با موفقیت به‌روزرسانی شد',
-            'admin' => new AdminResource($admin->load(['globalRoles', 'departmentRoles', 'directPermissions'])),
+            'message' => 'مدیر با موفقیت به‌روزرسانی شد.',
+            'admin' => new AdminResource($admin->load(['globalRoles', 'directPermissions', 'departments'])),
         ]);
     }
 
@@ -83,53 +88,42 @@ class AdminController extends Controller
     {
         if ($admin->id === auth()->id()) {
             return response()->json([
-                'message' => 'نمی‌توانید خودتان را حذف کنید',
+                'message' => 'نمی‌توانید خودتان را حذف کنید.',
             ], 403);
         }
 
         $admin->delete();
 
-        return response()->json(['message' => 'ادمین حذف شد']);
+        return response()->json(['message' => 'مدیر حذف شد.']);
     }
 
     public function toggleActive(Admin $admin): JsonResponse
     {
         if ($admin->id === auth()->id()) {
             return response()->json([
-                'message' => 'نمی‌توانید وضعیت خودتان را تغییر دهید',
+                'message' => 'نمی‌توانید وضعیت خودتان را تغییر دهید.',
             ], 403);
         }
 
         $admin->update(['is_active' => ! $admin->is_active]);
 
         return response()->json([
-            'message' => $admin->is_active ? 'ادمین فعال شد' : 'ادمین غیرفعال شد',
-            'admin' => new AdminResource($admin->load(['globalRoles', 'departmentRoles', 'directPermissions'])),
+            'message' => $admin->is_active ? 'مدیر فعال شد.' : 'مدیر غیرفعال شد.',
+            'admin' => new AdminResource($admin->load(['globalRoles', 'directPermissions', 'departments'])),
         ]);
     }
 
     /**
-     * Sync department roles using Spatie Teams.
-     *
-     * @param  array  $departments  [{'department_id' => 1, 'role' => 'manager'}, ...]
+     * @param  array<int, string>  $roles
      */
-    protected function syncDepartmentRoles(Admin $admin, array $departments): void
+    protected function dispatchRoleAssigned(Admin $admin, array $roles): void
     {
-        $departmentRoles = [];
-
-        foreach ($departments as $dept) {
-            $departmentRoles[$dept['department_id']] = $dept['role'];
-        }
-
-        $admin->syncDepartmentRoles($departmentRoles);
-
-        // Dispatch one domain event per assignment; listeners decide audit/notify.
-        foreach ($departments as $dept) {
+        foreach ($roles as $role) {
             event(new RoleAssigned(
                 $admin,
                 auth('admin-api')->user(),
-                $dept['role'],
-                $dept['department_id'],
+                $role,
+                null,
                 AuditContext::metadata(),
             ));
         }

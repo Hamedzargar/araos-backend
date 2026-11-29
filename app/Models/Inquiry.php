@@ -30,6 +30,7 @@ use Illuminate\Support\Str;
     'sale_price_set_at',
     'sale_price_set_by',
     'need_sale_review',
+    'created_by',
 ])]
 class Inquiry extends Model
 {

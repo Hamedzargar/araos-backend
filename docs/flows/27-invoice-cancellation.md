@@ -76,6 +76,29 @@ Cancellation request and approval are blocked with `422` when:
 
 Filters: `status`, `invoice_id`, `per_page`.
 
+### Request detail (finance drawer)
+
+`GET /admin/finance/pre-invoices/cancellation-requests/{request}`
+
+Returns the cancellation request plus the order/customer context needed for the
+approve/reject drawer:
+
+- `cancellation_request`: base request fields (status, reason, notes, requester,
+  created_at, ...)
+- `invoice`: `id`, `pre_invoice_code`, `number`, `status`, `status_label`,
+  `total`, `quantity`, `coupon_amount`, `credit_amount`, `paid_amount`,
+  `created_at`
+- `customer`: `id`, `legal_name`, `national_id`, `economic_code`, `trade_name`,
+  `industry`, `industry_label`, `contact { full_name, phone, email }`
+- `supply_orders`: `total`, `in_progress` (buying stage done, not
+  received/cancelled)
+- `refund_preview`: `paid_amount`, `cancellation_penalty` (0), `refund_amount`,
+  `formula` (`max(0, paid_amount - cancellation_penalty)`), `message`
+
+`refund_preview.refund_amount` is the maximum refund (penalty 0). The frontend
+recalculates it when finance enters a penalty:
+`max(0, paid_amount - cancellation_penalty)`.
+
 ### Approve
 
 `POST /admin/finance/pre-invoices/cancellation-requests/{request}/approve`

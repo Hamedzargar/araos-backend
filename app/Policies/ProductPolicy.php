@@ -9,16 +9,12 @@ class ProductPolicy
 {
     public function viewAny(Admin $user): bool
     {
-        return $user->can('products.view');
+        return $user->can('products.view') || $user->can('products.view.own');
     }
 
     public function view(Admin $user, Product $product): bool
     {
-        if (! $user->can('products.view')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $product->department_id);
+        return $this->allows($user, 'products.view', $product->created_by);
     }
 
     public function create(Admin $user): bool
@@ -28,59 +24,37 @@ class ProductPolicy
 
     public function update(Admin $user, Product $product): bool
     {
-        if (! $user->can('products.edit')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $product->department_id);
+        return $this->allows($user, 'products.edit', $product->created_by);
     }
 
     public function delete(Admin $user, Product $product): bool
     {
-        if (! $user->can('products.delete')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $product->department_id);
+        return $this->allows($user, 'products.delete', $product->created_by);
     }
 
     public function archive(Admin $user, Product $product): bool
     {
-        if (! $user->can('products.archive')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $product->department_id);
+        return $this->allows($user, 'products.archive', $product->created_by);
     }
 
     public function manageSupplierInquiry(Admin $user, Product $product): bool
     {
-        if (! $user->can('products.supplier-inquiry.manage')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $product->department_id);
+        return $this->allows($user, 'products.supplier-inquiry.manage', $product->created_by);
     }
 
-    protected function checkDepartmentScope(Admin $user, ?int $departmentId): bool
+    protected function allows(Admin $user, string $permission, ?int $createdBy): bool
     {
-        if (! $departmentId) {
+        $permissions = $user->getAllPermissions()->pluck('name');
+
+        if ($permissions->contains($permission)) {
             return true;
         }
 
-        $role = $user->getRoleInDepartment($departmentId);
+        if ($permissions->contains($permission.'.own')) {
+            return $createdBy === $user->id;
+        }
 
-        return match ($role) {
-            'manager' => true,
-            'specialist', 'member' => $this->isOwnRecord($user, $product),
-            'viewer' => true,
-            default => false,
-        };
-    }
-
-    protected function isOwnRecord(Admin $user, Product $product): bool
-    {
-        return $product->created_by === $user->id;
+        return false;
     }
 
     public function scopeForUser($query, Admin $user)
@@ -89,24 +63,16 @@ class ProductPolicy
             return $query;
         }
 
-        $departmentIds = $user->getTeamDepartments()->pluck('id')->toArray();
+        $permissions = $user->getAllPermissions()->pluck('name');
 
-        if (empty($departmentIds)) {
-            return $query->whereRaw('1 = 0');
+        if ($permissions->contains('products.view')) {
+            return $query;
         }
 
-        return $query->where(function ($q) use ($user, $departmentIds) {
-            foreach ($departmentIds as $deptId) {
-                $role = $user->getRoleInDepartment($deptId);
+        if ($permissions->contains('products.view.own')) {
+            return $query->where('created_by', $user->id);
+        }
 
-                $q->orWhere(function ($subQ) use ($user, $deptId, $role) {
-                    $subQ->where('department_id', $deptId);
-
-                    if (in_array($role, ['specialist', 'member'])) {
-                        $subQ->where('created_by', $user->id);
-                    }
-                });
-            }
-        });
+        return $query->whereRaw('1 = 0');
     }
 }

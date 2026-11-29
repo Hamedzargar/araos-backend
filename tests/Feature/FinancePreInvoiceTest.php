@@ -14,7 +14,10 @@ use App\Models\CustomerWallet;
 use App\Models\Invoice;
 use App\Models\Lead;
 use App\Models\RejectionReason;
+use App\Models\Supplier;
+use App\Models\SupplyOrder;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Support\JalaliDate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -664,5 +667,91 @@ class FinancePreInvoiceTest extends TestCase
 
         $wallet = CustomerWallet::where('customer_id', $invoice->customer_id)->firstOrFail();
         $this->assertSame(200.0, (float) $wallet->balance);
+    }
+
+    public function test_cancellation_request_detail_returns_finance_drawer_data(): void
+    {
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin, 'admin-api');
+
+        $invoice = $this->makeInvoice('finance_approved');
+
+        $invoice->payments()->create([
+            'role' => 'settlement',
+            'method' => 'cash',
+            'amount' => 500,
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+
+        $budget = CouponBudget::create([
+            'year' => 1405,
+            'quarter' => 1,
+            'amount' => 1000,
+            'status' => 'active',
+        ]);
+
+        Coupon::create([
+            'code' => 'CP-DETAIL',
+            'amount' => 100,
+            'status' => 'used',
+            'coupon_budget_id' => $budget->id,
+            'invoice_id' => $invoice->id,
+            'customer_id' => $invoice->customer_id,
+            'used_at' => now(),
+        ]);
+
+        Credit::create([
+            'invoice_id' => $invoice->id,
+            'requested_amount' => 600,
+            'approved_amount' => 600,
+            'due_date' => now()->addDays(5)->toDateString(),
+            'status' => 'approved',
+        ]);
+
+        $supplier = Supplier::create(['name' => 'Detail Supplier', 'status' => 'approved', 'is_active' => true]);
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+
+        $inProgress = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'invoice_id' => $invoice->id,
+            'status' => 'ordered',
+            'ordered_at' => now(),
+        ]);
+        $inProgress->stages()->where('key', 'buying')->update([
+            'status' => 'done',
+            'completed_at' => now(),
+        ]);
+
+        SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'invoice_id' => $invoice->id,
+            'status' => 'ordered',
+            'ordered_at' => now(),
+        ]);
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+
+        $requestId = $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+            'rejection_notes' => 'Customer asked to cancel',
+        ])->assertOk()->json('data.cancellation_request.id');
+
+        $this->getJson("/admin/finance/pre-invoices/cancellation-requests/{$requestId}")
+            ->assertOk()
+            ->assertJsonPath('data.cancellation_request.status', 'pending')
+            ->assertJsonPath('data.cancellation_request.rejection_reason_title', 'Cancel')
+            ->assertJsonPath('data.cancellation_request.rejection_notes', 'Customer asked to cancel')
+            ->assertJsonPath('data.cancellation_request.requester.id', $admin->id)
+            ->assertJsonPath('data.cancellation_request.invoice.total', 1000)
+            ->assertJsonPath('data.cancellation_request.invoice.paid_amount', 500)
+            ->assertJsonPath('data.cancellation_request.invoice.coupon_amount', 100)
+            ->assertJsonPath('data.cancellation_request.invoice.credit_amount', 600)
+            ->assertJsonPath('data.cancellation_request.supply_orders.total', 2)
+            ->assertJsonPath('data.cancellation_request.supply_orders.in_progress', 1)
+            ->assertJsonPath('data.cancellation_request.refund_preview.refund_amount', 500)
+            ->assertJsonPath('data.cancellation_request.customer.legal_name', 'Finance Co');
     }
 }

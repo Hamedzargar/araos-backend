@@ -11,6 +11,7 @@ use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Enums\SupplyOrderWarehouseStatus;
+use App\Support\SupplyOrderSystemAmount;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -498,7 +499,13 @@ class SupplyOrder extends Model
             return $base;
         }
 
-        return max(0, $base - ($base * $shortfall / $ordered));
+        $system = (new SupplyOrderSystemAmount)->calculate($this);
+
+        if ($system <= 0) {
+            $system = $base;
+        }
+
+        return max(0, $base - ($system * $shortfall / $ordered));
     }
 
     /**

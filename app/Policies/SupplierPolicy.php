@@ -9,7 +9,7 @@ class SupplierPolicy
 {
     public function viewAny(Admin $user): bool
     {
-        return $user->can('suppliers.view');
+        return $user->can('suppliers.view') || $user->can('suppliers.view.own');
     }
 
     /**
@@ -17,16 +17,12 @@ class SupplierPolicy
      */
     public function supplierBank(Admin $user): bool
     {
-        return $user->can('inquiries.view');
+        return $user->can('inquiries.view') || $user->can('inquiries.view.own');
     }
 
     public function view(Admin $user, Supplier $supplier): bool
     {
-        if (! $user->can('suppliers.view')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $supplier->department_id);
+        return $this->allows($user, 'suppliers.view', $supplier->created_by);
     }
 
     public function create(Admin $user): bool
@@ -49,41 +45,27 @@ class SupplierPolicy
 
     public function update(Admin $user, Supplier $supplier): bool
     {
-        if (! $user->can('suppliers.edit')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $supplier->department_id);
+        return $this->allows($user, 'suppliers.edit', $supplier->created_by);
     }
 
     public function delete(Admin $user, Supplier $supplier): bool
     {
-        if (! $user->can('suppliers.delete')) {
-            return false;
-        }
-
-        return $this->checkDepartmentScope($user, $supplier->department_id);
+        return $this->allows($user, 'suppliers.delete', $supplier->created_by);
     }
 
-    protected function checkDepartmentScope(Admin $user, ?int $departmentId): bool
+    protected function allows(Admin $user, string $permission, ?int $createdBy): bool
     {
-        if (! $departmentId) {
+        $permissions = $user->getAllPermissions()->pluck('name');
+
+        if ($permissions->contains($permission)) {
             return true;
         }
 
-        $role = $user->getRoleInDepartment($departmentId);
+        if ($permissions->contains($permission.'.own')) {
+            return $createdBy === $user->id;
+        }
 
-        return match ($role) {
-            'manager' => true,
-            'specialist', 'member' => $this->isOwnRecord($user, $supplier),
-            'viewer' => true,
-            default => false,
-        };
-    }
-
-    protected function isOwnRecord(Admin $user, Supplier $supplier): bool
-    {
-        return $supplier->created_by === $user->id;
+        return false;
     }
 
     public function scopeForUser($query, Admin $user)
@@ -92,24 +74,16 @@ class SupplierPolicy
             return $query;
         }
 
-        $departmentIds = $user->getTeamDepartments()->pluck('id')->toArray();
+        $permissions = $user->getAllPermissions()->pluck('name');
 
-        if (empty($departmentIds)) {
-            return $query->whereRaw('1 = 0');
+        if ($permissions->contains('suppliers.view')) {
+            return $query;
         }
 
-        return $query->where(function ($q) use ($user, $departmentIds) {
-            foreach ($departmentIds as $deptId) {
-                $role = $user->getRoleInDepartment($deptId);
+        if ($permissions->contains('suppliers.view.own')) {
+            return $query->where('created_by', $user->id);
+        }
 
-                $q->orWhere(function ($subQ) use ($user, $deptId, $role) {
-                    $subQ->where('department_id', $deptId);
-
-                    if (in_array($role, ['specialist', 'member'])) {
-                        $subQ->where('created_by', $user->id);
-                    }
-                });
-            }
-        });
+        return $query->whereRaw('1 = 0');
     }
 }

@@ -26,6 +26,8 @@ trait ValidatesCustomer
         return [
             'legal_name' => array_merge([$required, 'string', 'max:255'], $unique('legal_name')),
             'organization_work_area' => ['nullable', 'string', 'max:255'],
+            'organization_type' => ['nullable', 'string', 'max:255'],
+            'website' => ['nullable', 'string', 'max:255'],
             'national_id' => array_merge(['nullable', 'string', 'max:255'], $unique('national_id')),
             'sepidar_code' => [
                 'nullable', 'string', 'max:255',

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Casts\JalaliDateTime;
 use App\Enums\ProductType;
 use App\Traits\HasAuditLog;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -51,6 +52,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'storage_info',
     'has_expiration',
     'needs_serial',
+    'created_by',
 ])]
 class Product extends Model implements HasMedia
 {
@@ -601,11 +603,11 @@ class Product extends Model implements HasMedia
     /**
      * Latest of the systematic price update and the latest manual price inquiry.
      */
-    public function lastInquiryAt(): ?\Carbon\Carbon
+    public function lastInquiryAt(): ?Carbon
     {
         $systematic = $this->last_price_updated_at;
         $manual = $this->priceInquiryRequests()->latest('id')->value('created_at');
-        $manual = $manual ? \Carbon\Carbon::parse($manual) : null;
+        $manual = $manual ? Carbon::parse($manual) : null;
 
         if ($systematic === null) {
             return $manual;

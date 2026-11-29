@@ -39,7 +39,7 @@ class ResplitDelayedBatchAction
             $delayedBatch->slot?->decrement('consumed_capacity', (int) $delayedBatch->capacity_minutes);
             $delayedBatch->units()->delete();
             $delayedBatch->items()->delete();
-            $delayedBatch->delete();
+            $delayedBatch->update(['status' => ProductionBatchStatus::Cancelled->value]);
 
             $batches = collect();
 

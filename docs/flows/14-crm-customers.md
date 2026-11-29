@@ -68,6 +68,9 @@ Response `200`: customer with `addresses.state`, `addresses.city`,
 `wallet.balance` is the customer's current wallet balance (0 when no wallet row
 exists).
 
+The show payload also includes `profile_stats` (see section 9). The same payload
+is available from `GET /admin/customers/{customer}/profile`.
+
 ## 3. Create a customer
 
 `POST /admin/customers`
@@ -76,8 +79,10 @@ Payload:
 
 ```json
 {
-  "legal_name": "آرمان تجارت پارس",
-  "trade_name": "آرمان تجارت",
+  "legal_name": "????? ????? ????",
+  "trade_name": "????? ?????",
+  "organization_type": "????? ???",
+  "website": "irancell.ir",
   "industry": "banking_insurance_financial",
   "national_id": "10000000001",
   "economic_code": "200000000001",
@@ -227,6 +232,213 @@ Newest first. Response `200`:
 
 The ledger is written by `CreditCustomerWalletAction` / `DebitCustomerWalletAction`
 in the same DB transaction as the balance change.
+
+## 9. Profile summary
+
+`GET /admin/customers/{customer}` and `GET /admin/customers/{customer}/profile`
+return the customer plus `profile_stats`:
+
+```json
+{
+  "data": {
+    "id": 1,
+    "legal_name": "???? ?????",
+    "organization_type": "????? ???",
+    "website": "irancell.ir",
+    "profile_stats": {
+      "total_purchase_amount": 50350000000,
+      "orders_count": 3,
+      "last_purchase_date": "1405/05/28",
+      "satisfaction_score": 8.9,
+      "loyalty_tier": "loyal",
+      "loyalty_label": "????? ?????"
+    }
+  }
+}
+```
+
+- `total_purchase_amount` / `orders_count` / `last_purchase_date` use
+  `completed` invoices only.
+- `satisfaction_score` is the average `invoices.qualification_average` of
+  completed invoices (1 decimal, `null` when none).
+- `loyalty_tier` is the higher of the amount tier and the orders tier. The
+  thresholds and labels live in `config/crm.php` under `loyalty.tiers`.
+
+## 10. Purchase history
+
+`GET /admin/customers/{customer}/purchases`
+
+Query:
+
+| Param | Type | Description |
+|---|---|---|
+| `status` | `InvoiceStatus` | Filter by invoice status. |
+| `from` | Jalali date | `created_at >= from`. |
+| `to` | Jalali date | `created_at <= to`. |
+| `page` | int | Page number. |
+| `per_page` | int | Page size, default `5`, max `100`. |
+| `format` | `csv` \| `json` | `csv` returns the export instead of JSON. |
+
+Newest first. Response `200`:
+
+```json
+{
+  "data": [
+    {
+      "id": 4812,
+      "invoice_number": "INV-4812",
+      "status": "completed",
+      "status_label": "????? ???",
+      "amount": 20350000000,
+      "quantity": 800,
+      "sales_expert": "??? ?????",
+      "date": "1405/05/17",
+      "order_title": "?? ??? ????",
+      "order_subtitle": "?? ????? ??????"
+    }
+  ],
+  "meta": { "current_page": 1, "last_page": 30, "per_page": 5, "total": 150, "from": 1, "to": 5 }
+}
+```
+
+- `invoice_number` is `INV-{invoice id}`.
+- `quantity` is the sum of the invoice items' quantities.
+- `sales_expert` is the invoice creator, falling back to the lead's expert.
+- `order_title` is the joined bundle names; `order_subtitle` is the first
+  bundle's `sale_description`, then `short_description`, then category name.
+
+### 10.1 Export
+
+`GET /admin/customers/{customer}/purchases/export?format=csv&status=&from=&to=`
+
+Same filters as the list, no pagination. Returns a UTF-8 CSV with the columns
+`invoice_number, status, status_label, amount, quantity, sales_expert, date,
+order_title, order_subtitle`. The list endpoint also accepts `format=csv`.
+
+## 11. Active leads
+
+`GET /admin/customers/{customer}/leads`
+
+Query: `active` (boolean), `page`, `per_page` (default `5`, max `100`).
+
+`active=1` excludes terminal stages (`cold_pool`, `death_pool`, `cancelled`,
+`invoiced`). Newest first. Response `200`:
+
+```json
+{
+  "data": [
+    {
+      "id": 1001,
+      "lead_code": "LID-1001",
+      "progress": 90,
+      "status": "pre_invoice",
+      "status_label": "??????????",
+      "expert": "??? ?????",
+      "input_source": "???? ??????",
+      "status_tone": "amber",
+      "input_source_tone": "blue"
+    }
+  ],
+  "meta": { "current_page": 1, "last_page": 3, "per_page": 5, "total": 12, "from": 1, "to": 5 }
+}
+```
+
+- `lead_code` is `LID-{lead id}`.
+- `progress` is `LeadStage::completionPercent()`.
+- `status_tone` is derived from the stage (`slate`, `blue`, `purple`, `amber`,
+  `green`, `red`).
+- `input_source_tone` is a deterministic palette value based on
+  `input_source_id`.
+
+## 12. Score history
+
+`GET /admin/customers/{customer}/scores`
+
+Query: `page`, `per_page` (default `5`, max `100`). Only invoices with a
+non-null `qualification_average`, newest first.
+
+```json
+{
+  "data": [
+    {
+      "id": 4812,
+      "invoice_id": 4812,
+      "invoice_number": "INV-4812",
+      "order_title": "?? ??? ????",
+      "order_subtitle": "?? ????? ??????",
+      "amount": 20350000000,
+      "quantity": 800,
+      "date": "1405/05/17",
+      "score": 8.7,
+      "notes": "????? ??? ?? ???? ? ???? ????."
+    }
+  ],
+  "meta": { "current_page": 1, "last_page": 30, "per_page": 5, "total": 150, "from": 1, "to": 5 }
+}
+```
+
+- `score` is `invoices.qualification_average`.
+- `notes` is `invoices.notes`.
+- The satisfaction label is derived client-side.
+
+## 13. Notes history
+
+`GET /admin/customers/{customer}/notes`
+
+Query: `page`, `per_page` (default `15`, max `100`). The feed merges CRM
+customer notes and the customer's lead notes (call results), newest first.
+
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "key": "customer_note:1",
+      "body": "????? ????? ????? ??? ?????.",
+      "author": "????? ????????",
+      "created_at": "1405/12/07 12:24",
+      "source": "customer_note",
+      "source_label": "??????? ?????",
+      "editable": true
+    }
+  ],
+  "meta": { "current_page": 1, "last_page": 1, "per_page": 15, "total": 4, "from": 1, "to": 4 }
+}
+```
+
+- `source` is `customer_note` or `lead_note`.
+- `editable` is `true` only for `customer_note`.
+- `key` is unique across both sources (`{source}:{id}`); use it as the list key.
+- Lead notes are read-only in this feed and are written through the lead notes
+  endpoint.
+- Notes mutations (`POST` / `PUT` / `DELETE`) require `crm.customers.edit`.
+
+### 13.1 Create a note
+
+`POST /admin/customers/{customer}/notes`
+
+```json
+{ "body": "????? ????? ????? ??? ?????." }
+```
+
+Response `201`: a `customer_note` row.
+
+### 13.2 Update a note
+
+`PUT /admin/customers/{customer}/notes/{note}`
+
+```json
+{ "body": "????? ????? ????? ??? ?????." }
+```
+
+Only notes that belong to the customer can be updated; otherwise `404`.
+
+### 13.3 Delete a note
+
+`DELETE /admin/customers/{customer}/notes/{note}`
+
+Success: `204 No Content`. Only notes that belong to the customer can be
+deleted; otherwise `404`.
 
 ## Seed data
 

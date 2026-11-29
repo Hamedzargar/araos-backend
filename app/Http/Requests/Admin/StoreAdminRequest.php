@@ -22,9 +22,10 @@ class StoreAdminRequest extends FormRequest
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'status' => ['sometimes', 'string', Rule::in(['active', 'suspended'])],
             'is_active' => ['sometimes', 'boolean'],
+            'roles' => ['nullable', 'array'],
+            'roles.*' => ['string', Rule::exists('roles', 'name')->where('guard_name', 'admin-api')],
             'departments' => ['nullable', 'array'],
-            'departments.*.department_id' => ['required', 'integer', 'exists:departments,id'],
-            'departments.*.role' => ['required', 'string', Rule::in(['manager', 'specialist', 'viewer'])],
+            'departments.*' => ['integer', 'exists:departments,id'],
         ];
     }
 

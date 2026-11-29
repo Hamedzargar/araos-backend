@@ -31,6 +31,7 @@ class CreateBundleAction
         'price',
         'price_computed_at',
         'bundle_category_id',
+        'created_by',
     ];
 
     /**
@@ -44,6 +45,7 @@ class CreateBundleAction
             $data['is_archived'] = $data['is_archived'] ?? false;
             $data['minimum_order_quantity'] = $data['minimum_order_quantity'] ?? 1;
             $data['bundle_type'] = $data['bundle_type'] ?? 'odm';
+            $data['created_by'] = auth('admin-api')->id();
 
             // سطح ۱ — سفارش پایه always equals حداقل مقدار سفارش (MOQ).
             if (isset($data['moq']) && is_array($data['moq'])) {

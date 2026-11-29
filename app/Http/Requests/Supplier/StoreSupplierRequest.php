@@ -45,6 +45,7 @@ class StoreSupplierRequest extends FormRequest
             'sheba_number' => ['nullable', 'string', 'max:255'],
             'vat_status' => ['nullable', Rule::in(['yes', 'no'])],
             'is_active' => ['nullable', 'boolean'],
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'request_type' => ['nullable', 'string', 'max:100'],
             'work_area_ids' => ['nullable', 'array'],
             'work_area_ids.*' => ['integer', 'exists:work_areas,id'],

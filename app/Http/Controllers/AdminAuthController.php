@@ -45,7 +45,7 @@ class AdminAuthController extends Controller
             'message' => 'ورود با موفقیت انجام شد',
             'access_token' => $token,
             'token_type' => 'Bearer',
-            'admin' => new AdminResource($admin->load('roles', 'permissions')),
+            'admin' => new AdminResource($admin->load(['globalRoles.permissions', 'directPermissions', 'departments'])),
         ]);
     }
 
@@ -58,7 +58,27 @@ class AdminAuthController extends Controller
         $admin = $request->user();
 
         return response()->json([
-            'admin' => new AdminResource($admin->load('roles', 'permissions')),
+            'admin' => new AdminResource($admin->load(['globalRoles.permissions', 'directPermissions', 'departments'])),
+        ]);
+    }
+
+    /**
+     * Get the current admin's effective permissions.
+     */
+    public function permissions(Request $request): JsonResponse
+    {
+        /** @var Admin $admin */
+        $admin = $request->user();
+
+        $admin->load(['globalRoles.permissions', 'directPermissions', 'departments']);
+
+        $resource = (new AdminResource($admin))->resolve();
+
+        return response()->json([
+            'is_super_admin' => $resource['is_super_admin'],
+            'modules' => $resource['modules'],
+            'permissions' => $resource['permissions'],
+            'departments' => $resource['departments'],
         ]);
     }
 

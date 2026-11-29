@@ -7,6 +7,7 @@ use App\Actions\PreInvoice\RecordInvoicePaymentAction;
 use App\Actions\PreInvoice\ReleaseInvoiceCapacityAction;
 use App\Actions\PreInvoice\SyncInvoiceStageAction;
 use App\Actions\Production\ScheduleProductionAction;
+use App\Actions\SupplierAccounting\AdjustRejectedComplementaryOrderFinanceAction;
 use App\Enums\DesignProjectStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
@@ -1579,6 +1580,80 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.supply_order.label', 'complementary')
             ->assertJsonPath('data.supply_order.stages.4.state', 'done')
             ->assertJsonPath('data.supply_order.stages.3.state', 'done');
+    }
+
+    public function test_rejected_same_supplier_complementary_order_adjusts_parent_finance(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('RejectedComplementary', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        SupplierQuote::where('product_id', $product->id)
+            ->where('supplier_id', $supplier->id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $parent = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'settlement_method' => 'credit',
+            'document_amount' => 2500000,
+            'requested_amount' => 2500000,
+            'final_amount' => 2500000,
+        ]);
+        $this->attachComponent($parent, $product, 25);
+
+        $request = $parent->requests()->create([
+            'document_amount' => 2500000,
+            'requested_amount' => 2500000,
+            'system_amount' => 2500000,
+            'approval_mode' => 'manual',
+            'status' => SupplyOrderRequestStatus::Approved->value,
+        ]);
+
+        $request->paymentOrders()->create([
+            'supply_order_id' => $parent->id,
+            'amount' => 2500000,
+            'status' => 'paid',
+            'method' => 'cash',
+            'due_date' => now()->toDateString(),
+        ]);
+
+        $complementary = SupplyOrder::create([
+            'parent_supply_order_id' => $parent->id,
+            'is_delayed' => true,
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'settlement_method' => 'cash',
+            'requires_finance_approval' => false,
+            'net_total' => 0,
+            'tax_amount' => 0,
+            'final_amount' => 0,
+            'document_amount' => 0,
+            'requested_amount' => 0,
+            'missing_quantity' => 10,
+        ]);
+        $this->attachComponent($complementary, $product, 10);
+
+        (new AdjustRejectedComplementaryOrderFinanceAction)->execute($complementary, auth('admin-api')->id());
+
+        $parent->refresh();
+
+        $this->assertSame(1500000.0, (float) $parent->requested_amount);
+        $this->assertSame(1500000.0, (float) $parent->document_amount);
+
+        $this->assertDatabaseHas('supplier_credits', [
+            'supplier_id' => $supplier->id,
+            'source_supply_order_id' => $complementary->id,
+            'amount' => 1000000,
+            'remaining_amount' => 1000000,
+            'status' => 'open',
+        ]);
     }
 
     public function test_operation_decision_rejects_slot_before_material_ready_date(): void
@@ -4375,8 +4450,11 @@ class ProductionWarehouseTest extends TestCase
             'production_slot_id' => $slotB->id,
         ])->assertOk();
 
-        // The delayed batch is replaced, not added: still one delayed batch.
-        $delayedAfterB = $invoice->productionBatches()->where('is_delayed', true)->get();
+        // The previous delayed batch is cancelled and replaced by the new one.
+        $delayedAfterB = $invoice->productionBatches()
+            ->where('is_delayed', true)
+            ->where('status', '!=', ProductionBatchStatus::Cancelled->value)
+            ->get();
         $this->assertCount(1, $delayedAfterB);
         $this->assertSame(5, (int) $delayedAfterB->first()->quantity);
         $this->assertSame($slotB->id, (int) $delayedAfterB->first()->production_slot_id);
@@ -4386,7 +4464,9 @@ class ProductionWarehouseTest extends TestCase
         $this->assertSame($originalTotal - 5, $reducedTotalAfterB);
 
         // Total production time is preserved: original + delayed = original total.
-        $totalMinutes = (int) $invoice->productionBatches()->sum('production_batches.capacity_minutes');
+        $totalMinutes = (int) $invoice->productionBatches()
+            ->where('status', '!=', ProductionBatchStatus::Cancelled->value)
+            ->sum('production_batches.capacity_minutes');
         $this->assertSame($originalMinutes, $totalMinutes);
     }
 
@@ -5069,5 +5149,81 @@ class ProductionWarehouseTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.warehouse_status', 'accepted_with_issues');
+    }
+
+    public function test_finance_cannot_create_payment_orders_for_cancelled_supply_order(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('CancelledPay', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Cancelled->value,
+            'ordered_at' => now(),
+        ]);
+
+        $request = SupplyOrderRequest::create([
+            'supply_order_id' => $order->id,
+            'document_amount' => 1000,
+            'requested_amount' => 1000,
+            'system_amount' => 1000,
+            'approval_mode' => 'manual',
+            'status' => SupplyOrderRequestStatus::Pending->value,
+        ]);
+
+        $this->postJson("/admin/finance/supply-order-payment-requests/{$request->id}/payment-orders", [
+            'orders' => [['amount' => 500, 'due_date' => JalaliDate::toJalaliDate(now())]],
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors('payment_request');
+    }
+
+    public function test_finance_cannot_create_payment_orders_for_same_supplier_complementary_order(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('FreePay', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $parent = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+
+        $order = SupplyOrder::create([
+            'parent_supply_order_id' => $parent->id,
+            'is_delayed' => true,
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'settlement_method' => 'cash',
+            'requires_finance_approval' => false,
+            'net_total' => 0,
+            'tax_amount' => 0,
+            'final_amount' => 0,
+            'document_amount' => 0,
+            'requested_amount' => 0,
+        ]);
+
+        $request = SupplyOrderRequest::create([
+            'supply_order_id' => $order->id,
+            'document_amount' => 0,
+            'requested_amount' => 0,
+            'system_amount' => 0,
+            'approval_mode' => 'manual',
+            'status' => SupplyOrderRequestStatus::Pending->value,
+        ]);
+
+        $this->postJson("/admin/finance/supply-order-payment-requests/{$request->id}/payment-orders", [
+            'orders' => [['amount' => 1, 'due_date' => JalaliDate::toJalaliDate(now())]],
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors('payment_request');
     }
 }

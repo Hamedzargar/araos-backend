@@ -4,6 +4,7 @@ namespace App\Actions\Supply;
 
 use App\Actions\PreInvoice\SyncInvoiceDelayAction;
 use App\Actions\Production\ReleaseOrderProductionAction;
+use App\Actions\SupplierAccounting\AdjustRejectedComplementaryOrderFinanceAction;
 use App\Enums\DelayCause;
 use App\Enums\ScrapLocation;
 use App\Enums\SupplyOrderStageKey;
@@ -138,6 +139,8 @@ class RejectSupplyOrderStageAction
                 'decide_after' => now()->addDays((int) config('production.warehouse_buffer_days', 1)),
                 'is_delayed' => true,
             ]);
+
+            (new AdjustRejectedComplementaryOrderFinanceAction)->execute($order, $adminId);
 
             $order->stages()
                 ->where('key', SupplyOrderStageKey::WarehouseApproval->value)

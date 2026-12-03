@@ -10,6 +10,7 @@ use App\Actions\PreInvoice\ApproveInvoiceCancellationAction;
 use App\Actions\PreInvoice\RejectInvoiceCancellationAction;
 use App\Enums\InvoiceCancellationRequestStatus;
 use App\Enums\PaymentSource;
+use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Finance\ApproveInvoiceCancellationRequest;
 use App\Http\Requests\Finance\RejectInvoicePaymentRequest;
@@ -41,6 +42,9 @@ class FinancePreInvoiceController extends Controller
                 PaymentSource::Wallet->value,
                 PaymentSource::Credit->value,
             ])
+            // Cancelled payments are dead: keep them out of the approval queue
+            // unless the caller explicitly filters by `status=cancelled`.
+            ->when($request->input('status') !== PaymentStatus::Cancelled->value, fn ($q) => $q->where('status', '!=', PaymentStatus::Cancelled->value))
             ->with(['invoice.customer', 'invoice.payments'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
             ->when($request->filled('invoice_status'), fn ($q) => $q->whereHas(

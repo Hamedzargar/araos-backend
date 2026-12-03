@@ -29,18 +29,33 @@ class ProductionBatchResource extends JsonResource
             ] : null),
             'invoice_item_id' => $this->invoice_item_id,
             'invoice_number' => $this->whenLoaded('invoiceItem', fn () => $this->invoiceItem?->invoice_id),
-            'bundle' => $this->whenLoaded('invoiceItem.bundle', fn () => $this->invoiceItem?->bundle ? [
+            'bundle' => $this->whenLoaded('invoiceItem', fn () => $this->invoiceItem?->bundle ? [
                 'id' => $this->invoiceItem->bundle->id,
                 'name' => $this->invoiceItem->bundle->name,
                 'bundle_type' => $this->invoiceItem->bundle->bundle_type?->value,
                 'featured_image' => $this->invoiceItem->bundle->getFirstMediaUrl('featured_image') ?: null,
             ] : null),
             // The brief from the design process (frozen snapshot + design edits).
-            'brief' => $this->whenLoaded('invoiceItem.designProject.finalBrief', function () {
+            // Until design approves it, return the shape with no content (so the
+            // frontend can render the "pending approval" state) instead of
+            // leaking a previous/unapproved snapshot.
+            'brief' => $this->whenLoaded('invoiceItem', function () {
                 $brief = $this->invoiceItem?->designProject?->finalBrief;
 
                 if (! $brief) {
                     return null;
+                }
+
+                if ($brief->approved_at === null) {
+                    return [
+                        'description' => null,
+                        'image' => null,
+                        'gallery' => [],
+                        'notes' => null,
+                        'files' => [],
+                        'approved' => false,
+                        'approved_at' => null,
+                    ];
                 }
 
                 $gallery = $brief->snapshots['brief_gallery'] ?? [];
@@ -55,11 +70,11 @@ class ProductionBatchResource extends JsonResource
                         'url' => $media->getUrl(),
                         'file_name' => $media->file_name,
                     ]),
-                    'approved' => $brief->approved_at !== null,
+                    'approved' => true,
                     'approved_at' => JalaliDate::toJalaliDateTime($brief->approved_at),
                 ];
             }),
-            'customer' => $this->whenLoaded('invoiceItem.invoice.customer', fn () => $this->invoiceItem?->invoice?->customer ? [
+            'customer' => $this->whenLoaded('invoiceItem', fn () => $this->invoiceItem?->invoice?->customer ? [
                 'id' => $this->invoiceItem->invoice->customer->id,
                 'legal_name' => $this->invoiceItem->invoice->customer->legal_name,
             ] : null),

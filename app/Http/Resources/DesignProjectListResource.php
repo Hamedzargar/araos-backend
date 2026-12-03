@@ -24,12 +24,29 @@ class DesignProjectListResource extends JsonResource
             'customer_name' => $this->invoiceItem?->invoice?->customer?->legal_name,
             'order_quantity' => $this->invoiceItem?->quantity !== null ? (float) $this->invoiceItem->quantity : null,
             'delivery_date' => JalaliDate::toJalaliDate($this->invoiceItem?->delivery_date),
-            'progress' => [
-                'approved' => (int) ($this->approved_items_count ?? 0),
-                'total' => (int) ($this->items_count ?? 0),
-            ],
+            'progress' => $this->progress(),
             'action' => $this->action(),
             'approved_at' => JalaliDate::toJalaliDateTime($this->approved_at),
+        ];
+    }
+
+    /**
+     * Action-based progress: every component row plus the final brief counts as
+     * one item. `remaining` is the rows that still need a design action plus the
+     * brief when it is not approved, so `approved === total` means "all done".
+     *
+     * @return array{approved: int, total: int, remaining: int}
+     */
+    protected function progress(): array
+    {
+        $total = (int) ($this->items_count ?? 0) + 1;
+        $briefApproved = (int) ($this->brief_approved_count ?? 0) === 1;
+        $remaining = (int) ($this->pending_action_items_count ?? 0) + ($briefApproved ? 0 : 1);
+
+        return [
+            'approved' => max(0, $total - $remaining),
+            'total' => $total,
+            'remaining' => $remaining,
         ];
     }
 

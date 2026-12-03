@@ -135,7 +135,7 @@ class CustomerProfileTest extends TestCase
         $this->getJson("/admin/customers/{$customer->id}/purchases?per_page=5")
             ->assertOk()
             ->assertJsonCount(2, 'data')
-            ->assertJsonPath('data.0.invoice_number', 'INV-'.$second->id)
+            ->assertJsonPath('data.0.invoice_number', $second->id)
             ->assertJsonPath('data.0.status', InvoiceStatus::Completed->value)
             ->assertJsonPath('data.0.status_label', InvoiceStatus::Completed->label())
             ->assertJsonPath('data.0.amount', 30_000_000_000)
@@ -167,7 +167,7 @@ class CustomerProfileTest extends TestCase
             ->assertOk()
             ->assertHeader('content-type', 'text/csv; charset=UTF-8');
 
-        $this->assertStringContainsString('INV-'.$invoice->id, $response->streamedContent());
+        $this->assertStringContainsString((string) $invoice->id, $response->streamedContent());
         $this->assertStringContainsString('Yalda Night', $response->streamedContent());
     }
 
@@ -197,6 +197,11 @@ class CustomerProfileTest extends TestCase
             ->assertJsonPath('data.0.input_source', 'Phone Call')
             ->assertJsonPath('data.0.status_tone', 'amber')
             ->assertJsonPath('data.0.input_source_tone', $expectedInputSourceTone);
+
+        $this->getJson("/admin/customers/{$customer->id}/leads?active=true&per_page=5")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $active->id);
 
         $this->getJson("/admin/customers/{$customer->id}/leads?per_page=5")
             ->assertOk()

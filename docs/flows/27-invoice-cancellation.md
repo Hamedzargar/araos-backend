@@ -53,6 +53,7 @@ Cancellation request and approval are blocked with `422` when:
 - **`pre_invoice`:** the invoice is cancelled immediately. The cancellation is
   recorded as an already-approved request (`status = approved`,
   `cancellation_penalty = 0`, `decided_by = requester`, `decided_at = now()`).
+  The lead returns to `pre_invoice` and its one-time code is freed for reuse.
   Response: `data.cancellation_request.status = approved` and
   `data.invoice.status = cancelled`.
 - **`finance_approved` / `supply`:** creates an `invoice_cancellation_requests`
@@ -153,10 +154,10 @@ The resulting wallet ledger rows are visible at
 | Entity | Effect |
 |---|---|
 | Invoice | `status = cancelled`; stores cancellation reason/notes |
-| Lead | `stage = cancelled` |
+| Lead | Before conversion: returns to `pre_invoice` and the code is freed (`pre_invoice_created_at = null`). After conversion: `stage = cancelled` |
 | Wallet | Credit `refund` (if positive) with an invoice reference |
-| Credits | All non-cancelled/non-rejected credits become `cancelled` |
-| Coupons | Used coupons return to `unused`; invoice/customer/used_at cleared |
+| Credits | All non-cancelled/non-rejected credits become `cancelled`; their credit payments become `cancelled` |
+| Coupons | Used coupons become `cancelled` (unusable); the coupon budget is recharged and counted under `returned_amount` |
 | Design projects | `status = cancelled` |
 | Production batches | Cancelled; slot `consumed_capacity` released |
 | Stock reservations | Released; `warehouse_stock.reserved` decremented; `on_hand` stays |
@@ -190,6 +191,13 @@ On invoice cancellation, each open supply order is handled by its stage:
 
 Delivered orders are never cancelled.
 
+> **Frozen while cancelling:** while the cancellation is pending finance approval
+> (or after the invoice is cancelled), the supply order cannot progress. Every
+> supply-order mutation (stage updates, buying checklist, delivery date, delay,
+> warehouse approval, payment orders, etc.) returns `422` with
+> `errors.invoice`. Only the explicit
+> `POST /admin/supply-orders/{order}/cancel` action is allowed.
+
 ## 8. Payment decision prerequisite
 
 Some payments need a finance decision before cancellation can be requested:
@@ -210,7 +218,7 @@ Some payments need a finance decision before cancellation can be requested:
 
 Decision endpoints:
 
-- `GET /admin/finance/payments?decision_required=1`
+- `GET /admin/finance/payments?decision_required=1` (also accepts `true`)
 - `POST /admin/finance/payments/{payment}/mark-paid`
 - `POST /admin/finance/payments/{payment}/mark-bounced`
 - `POST /admin/finance/payments/{payment}/mark-overdue`
@@ -240,7 +248,8 @@ cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
 - Cancellation button is enabled only when `can_request_cancellation = true`.
 - **`pre_invoice`:** the cancel call returns an **approved** request and the
   invoice is already `cancelled`. Refresh the invoice, wallet, coupons and
-  credits immediately; do not wait for finance.
+  credits immediately; do not wait for finance. The lead's code is freed
+  (`already_invoiced = false`), so it can be used to create a new pre-invoice.
 - **`finance_approved` / `supply`:** the request stays `pending` until finance
   decides.
 - Persist the pending state with:
@@ -279,9 +288,9 @@ cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
 3. Finance approves/rejects cancellation requests; rejection is dead and sale can re-request.
 4. Finance must enter `cancellation_penalty` on approval.
 5. Refund = `max(0, refundable_paid - cancellation_penalty)` to wallet.
-6. Consumed/active credits are cancelled; no wallet credit for credits.
-7. Used coupons return to `unused`.
-8. Lead → `cancelled`; design projects → `cancelled`.
+6. Consumed/active credits are cancelled (and their credit payments); no wallet credit for credits.
+7. Used coupons become `cancelled` (unusable); the coupon budget is recharged (counted under `returned_amount`).
+8. Lead: before conversion returns to `pre_invoice` (code freed); after conversion `cancelled`. Design projects → `cancelled`.
 9. Production batches cancelled; stock reservations released.
 10. Supply orders auto-cancel while stage 1 (`buying`) is not done; after stage 1 they are flagged for admin cancellation; after warehouse receipt they cannot be cancelled.
 11. Bounced / overdue payments are excluded from paid sums.
@@ -289,3 +298,6 @@ cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
 13. A `pre_invoice` is auto-cancelled without finance approval; the request is
     recorded as approved with a zero penalty. Converted invoices
     (`finance_approved` / `supply`) still require finance approval.
+14. A pre-invoice cancelled before conversion frees the lead's one-time code
+    (`pre_invoice_created_at` cleared) so a new pre-invoice can be created with
+    the same code. A converted invoice keeps the lead `cancelled`.

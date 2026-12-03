@@ -30,6 +30,11 @@ class InvoiceItemComponentResource extends JsonResource
                 'category_path' => $this->product->categoryPath(),
                 'image' => $this->product->resolvedFeaturedImageUrl(),
             ] : null),
+            // The original BOM product (before any alternative/substitution).
+            'bom_product' => $this->whenLoaded('bomItem', fn () => $this->bomItem?->product ? [
+                'id' => $this->bomItem->product->id,
+                'name' => $this->bomItem->product->displayName(),
+            ] : null),
             'unit_of_measure' => $this->whenLoaded('product', fn () => new UnitOfMeasureResource($this->product->unitOfMeasure)),
             'check_mode' => $this->check_mode,
             'quantity' => (float) $this->quantity,

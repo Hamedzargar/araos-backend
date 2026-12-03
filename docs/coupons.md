@@ -11,7 +11,7 @@ All monetary values use the same unit as `invoices.total` (Rial).
 | Field | Values |
 |---|---|
 | `quarter` | `1` = Spring, `2` = Summer, `3` = Autumn, `4` = Winter |
-| `coupon status` | `unused` (رزرو تخفیف), `used` (مصرف تخفیف), `returned` (بازگشت بودجه) |
+| `coupon status` | `unused` (رزرو تخفیف), `used` (مصرف تخفیف), `returned` (بازگشت بودجه), `cancelled` (لغو شده) |
 | `budget status` | `active` (فعال), `closed` (بسته شده) |
 
 Finance permissions: `finance.coupons.view`, `finance.coupons.manage`.
@@ -110,9 +110,15 @@ Filters: `year?`, `quarter?`.
 - `allocated_budget` = sum of matching seasonal budgets.
 - `reserved_amount` = sum of `unused` coupons.
 - `consumed_amount` = sum of `used` coupons.
-- `returned_amount` = sum of `returned` coupons.
-- `available_budget` = `allocated - reserved - consumed` (never below 0).
+- `returned_amount` = sum of `returned` **and** `cancelled` coupons.
+- `available_budget` = `allocated - reserved - consumed` (never below 0). A
+  `cancelled` coupon is neither reserved nor consumed, so its amount is recharged.
 - `total_sales` = sum of non-cancelled invoice totals.
+
+> **Invoice cancellation:** used coupons become `cancelled` (unusable) and their
+> amount is recharged to the budget (reported under `returned_amount`). The
+> coupon keeps its `invoice_id` / `customer_id` / `used_at` for audit and gets
+> `returned_at` set.
 
 ### 1.5 Budget ledger
 
@@ -124,7 +130,7 @@ Filters: `year?`, `quarter?`.
 | `quarter` | budget quarter |
 | `customer_id` | filter by customer |
 | `invoice_id` | filter by order |
-| `status` | `unused` \| `used` \| `returned` |
+| `status` | `unused` \| `used` \| `returned` \| `cancelled` |
 | `date_from` / `date_to` | Jalali date range on coupon creation |
 | `search` | coupon code, invoice code, or customer legal name |
 | `per_page` | default `20` |

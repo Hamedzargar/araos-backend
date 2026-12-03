@@ -594,7 +594,7 @@ class FinancePreInvoiceTest extends TestCase
             ->assertJsonValidationErrors('invoice');
     }
 
-    public function test_cancellation_returns_used_coupon_to_unused_and_cancels_credit(): void
+    public function test_cancellation_cancels_used_coupon_and_credit(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -636,8 +636,10 @@ class FinancePreInvoiceTest extends TestCase
             'cancellation_penalty' => 0,
         ])->assertOk();
 
-        $this->assertSame('unused', $coupon->fresh()->status->value);
-        $this->assertNull($coupon->fresh()->invoice_id);
+        $this->assertSame('cancelled', $coupon->fresh()->status->value);
+        $this->assertSame($invoice->id, $coupon->fresh()->invoice_id);
+        $this->assertNotNull($coupon->fresh()->returned_at);
+        $this->assertEquals(1000, $budget->fresh()->availableAmount());
         $this->assertSame('cancelled', $credit->fresh()->status->value);
         $this->assertNotNull($credit->fresh()->cancelled_at);
     }

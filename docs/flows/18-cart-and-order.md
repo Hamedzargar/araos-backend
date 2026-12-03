@@ -18,7 +18,8 @@ the signed SLA are added afterwards (§5).
 
 ## Rules
 
-- One lead ↔ one pre-invoice, **1:1 and mandatory**.
+- One lead ↔ one **active** pre-invoice. A pre-invoice cancelled before
+  conversion frees the code for reuse.
 - `pre_invoice_code` is the only way to create a pre-invoice. It is entered at
   checkout and locked afterwards.
 - The customer and person (`customer_user`) are **snapshotted** from the lead and
@@ -245,7 +246,8 @@ production reasons.
 - `404` → `{ "error": { "code": "lead_not_found", ... } }` when the code is unknown.
 - Show `customer` / `customer_user` in the **readonly** box and list `bundles` as
   “add to cart” suggestions.
-- Block creation in the UI when `already_invoiced = true`.
+- Block creation in the UI when `already_invoiced = true`. A pre-invoice
+  cancelled before conversion does not count, so its code can be reused.
 - `wallet.balance` is the customer's current wallet balance; use it to offer
   "pay with wallet" at checkout.
 

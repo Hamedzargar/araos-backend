@@ -18,6 +18,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
@@ -32,7 +33,8 @@ class DesignProjectController extends Controller
             ->with(['invoiceItem.bundle', 'invoiceItem.invoice.customer'])
             ->withCount([
                 'items',
-                'items as approved_items_count' => fn ($q) => $q->whereNotNull('approved_at'),
+                'items as pending_action_items_count' => fn ($q) => $q->needsDesignAction()->whereNull('approved_at'),
+                'finalBrief as brief_approved_count' => fn ($q) => $q->whereNotNull('approved_at'),
             ])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
             ->when($request->filled('search'), fn ($q) => $q->whereHas(
@@ -75,6 +77,10 @@ class DesignProjectController extends Controller
         $data = $request->validated();
         $approved = (bool) ($data['approved'] ?? false);
 
+        // Resolve (and validate) the file replacement mapping before mutating,
+        // so an invalid mapping does not leave a partial update.
+        $designFiles = $this->prepareDesignFiles($item, $data);
+
         $item->update([
             'design_control_status' => $data['design_control_status'] ?? $item->design_control_status?->value,
             'substituted_product_id' => $data['substituted_product_id'] ?? $item->substituted_product_id,
@@ -95,8 +101,8 @@ class DesignProjectController extends Controller
             'supplier_design_approved' => $approved ? null : $item->supplier_design_approved,
         ]);
 
-        if (! empty($data['media_ids'])) {
-            (new AttachMediaAction)->execute($item, 'design', $data['media_ids']);
+        if ($designFiles !== null) {
+            $this->applyDesignFiles($item, $designFiles);
         }
 
         (new SyncDesignProjectAction)->execute($project);
@@ -163,11 +169,128 @@ class DesignProjectController extends Controller
         return response()->file($media->getPath());
     }
 
+    /**
+     * Resolve (and validate) the row's design-file replacement mapping.
+     *
+     * Accepts either an explicit `files[]` mapping (preferred) or the legacy
+     * ordered `media_ids[]` (1:1 with `snapshots.files[]`). Returns null when no
+     * files were sent.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{media_ids: array<int, int>, mapping: array<int, array{snapshot_file_id: int, media_id: int}>}|null
+     */
+    protected function prepareDesignFiles(InvoiceItemComponent $item, array $data): ?array
+    {
+        $snapshotFileIds = $this->snapshotFileIds($item);
+
+        if (! empty($data['files'])) {
+            $mapping = $this->resolveFileMapping($data['files'], $snapshotFileIds);
+
+            return ['media_ids' => array_column($mapping, 'media_id'), 'mapping' => $mapping];
+        }
+
+        if (! empty($data['media_ids'])) {
+            $mediaIds = array_map('intval', array_values($data['media_ids']));
+            $mapping = [];
+
+            foreach ($mediaIds as $index => $mediaId) {
+                if (array_key_exists($index, $snapshotFileIds)) {
+                    $mapping[] = ['snapshot_file_id' => $snapshotFileIds[$index], 'media_id' => $mediaId];
+                }
+            }
+
+            return ['media_ids' => $mediaIds, 'mapping' => $mapping];
+        }
+
+        return null;
+    }
+
+    /**
+     * Attach the design media and persist which frozen product file
+     * (`snapshots.files[].id`) each uploaded media replaces.
+     *
+     * @param  array{media_ids: array<int, int>, mapping: array<int, array{snapshot_file_id: int, media_id: int}>}  $designFiles
+     */
+    protected function applyDesignFiles(InvoiceItemComponent $item, array $designFiles): void
+    {
+        (new AttachMediaAction)->execute($item, 'design', $designFiles['media_ids']);
+
+        $byMedia = collect($designFiles['mapping'])->keyBy('media_id');
+
+        foreach ($item->getMedia('design') as $media) {
+            $mapped = $byMedia->get($media->getKey());
+            $snapshotFileId = $mapped['snapshot_file_id'] ?? null;
+
+            if ($snapshotFileId === null) {
+                $media->forgetCustomProperty('snapshot_file_id');
+            } else {
+                $media->setCustomProperty('snapshot_file_id', $snapshotFileId);
+            }
+
+            $media->save();
+        }
+    }
+
+    /**
+     * Validate and normalise the explicit file replacement mapping.
+     *
+     * @param  array<int, array{snapshot_file_id: int|string, media_id: int|string}>  $rows
+     * @param  array<int, int>  $snapshotFileIds
+     * @return array<int, array{snapshot_file_id: int, media_id: int}>
+     */
+    protected function resolveFileMapping(array $rows, array $snapshotFileIds): array
+    {
+        $mapping = [];
+        $seenSnapshot = [];
+        $seenMedia = [];
+
+        foreach (array_values($rows) as $index => $row) {
+            $snapshotFileId = (int) $row['snapshot_file_id'];
+            $mediaId = (int) $row['media_id'];
+
+            if (! in_array($snapshotFileId, $snapshotFileIds, true)) {
+                throw ValidationException::withMessages([
+                    "files.{$index}.snapshot_file_id" => 'The selected snapshot file is not part of this row.',
+                ]);
+            }
+
+            if (isset($seenSnapshot[$snapshotFileId])) {
+                throw ValidationException::withMessages([
+                    "files.{$index}.snapshot_file_id" => 'Each product file can be replaced only once.',
+                ]);
+            }
+
+            if (isset($seenMedia[$mediaId])) {
+                throw ValidationException::withMessages([
+                    "files.{$index}.media_id" => 'Each media can replace only one product file.',
+                ]);
+            }
+
+            $seenSnapshot[$snapshotFileId] = true;
+            $seenMedia[$mediaId] = true;
+            $mapping[] = ['snapshot_file_id' => $snapshotFileId, 'media_id' => $mediaId];
+        }
+
+        return $mapping;
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    protected function snapshotFileIds(InvoiceItemComponent $item): array
+    {
+        return collect($item->snapshots['files'] ?? [])
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+    }
+
     protected function loadProject(DesignProject $project): DesignProject
     {
         return $project->load([
             'invoiceItem.bundle', 'invoiceItem.invoice.customer',
-            'items.product.unitOfMeasure', 'items.substitutedProduct', 'finalBrief',
+            'items.product.unitOfMeasure', 'items.substitutedProduct', 'items.bomItem.product', 'finalBrief',
         ]);
     }
 }

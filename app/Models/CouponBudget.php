@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\CouponBudgetStatus;
 use App\Enums\CouponSeason;
+use App\Enums\CouponStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -36,7 +37,10 @@ class CouponBudget extends Model
 
     public function returnedCoupons(): HasMany
     {
-        return $this->hasMany(Coupon::class)->where('status', 'returned');
+        return $this->hasMany(Coupon::class)->whereIn('status', [
+            CouponStatus::Returned->value,
+            CouponStatus::Cancelled->value,
+        ]);
     }
 
     public function creator(): BelongsTo

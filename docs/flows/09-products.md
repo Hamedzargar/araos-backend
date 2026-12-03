@@ -391,6 +391,8 @@ Fixed:
 - `ProductType` is now `general | printed`.
 - `is_customizable` is renamed to `is_brandable`.
 - `ProductResource` returns raw `name` + `display_name`.
+- `ProductResource.created_at` / `updated_at` are Jalali display strings
+  (`1405/07/28 13:05`).
 - `variations[].name` returns raw `name` + `display_name`.
 - Create/update accept `variations[]`; at least one variation is required for root products.
 - `has_files` is exposed; variations inherit the root's product files.

@@ -4,7 +4,9 @@ namespace App\Models;
 
 use App\Casts\JalaliDateTime;
 use App\Enums\DesignControlStatus;
+use App\Enums\DesignPartStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Spatie\MediaLibrary\HasMedia;
@@ -141,6 +143,38 @@ class InvoiceItemComponent extends Model implements HasMedia
     }
 
     /**
+     * Rows that still need a design action (the same set as
+     * `designReviewNeeded()`), as a query scope for list progress counts.
+     *
+     * A row needs action when the supplier rejected its design, or when design
+     * is the first touch (branding / custom print / mandatory-with-alternative)
+     * and it is not approved yet. Supply-first rows (cloud / plain mandatory)
+     * are not counted until the supplier rejects them.
+     */
+    public function scopeNeedsDesignAction(Builder $query): Builder
+    {
+        return $query->where(function (Builder $query) {
+            $query->where('supplier_design_approved', false)
+                ->orWhere(function (Builder $query) {
+                    $query->whereNull('approved_at')
+                        ->where(function (Builder $query) {
+                            $query->where('is_branding', true)
+                                ->orWhere('is_custom_print', true)
+                                ->orWhere(function (Builder $query) {
+                                    $query->where('check_mode', 'mandatory')
+                                        ->whereExists(function ($sub) {
+                                            $sub->selectRaw('1')
+                                                ->from('invoice_item_components as alt')
+                                                ->whereColumn('alt.invoice_item_id', 'invoice_item_components.invoice_item_id')
+                                                ->where('alt.design_control_status', DesignControlStatus::Substituted->value);
+                                        });
+                                });
+                        });
+                });
+        });
+    }
+
+    /**
      * The first touch point for this component's file: design or supply.
      *
      * - branding / custom print: design.
@@ -170,6 +204,53 @@ class InvoiceItemComponent extends Model implements HasMedia
         }
 
         return $this->firstTouch() === 'design' && $this->approved_at === null;
+    }
+
+    /**
+     * The design checklist part this component belongs to, or null for a plain
+     * BOM row with no design action. Membership is mutually exclusive and
+     * mirrors `DesignProject::componentsForPart()`.
+     */
+    public function designPartKey(): ?string
+    {
+        if ($this->is_branding) {
+            return 'branding';
+        }
+
+        if ($this->is_custom_print) {
+            return 'custom_print';
+        }
+
+        if ($this->is_cloud || $this->check_mode === 'mandatory') {
+            return 'needs_file';
+        }
+
+        return null;
+    }
+
+    /**
+     * The row-level design part status (single-row derivation of the part
+     * precedence). `not_applicable` for a plain BOM row.
+     */
+    public function designPartStatus(): DesignPartStatus
+    {
+        if ($this->designPartKey() === null) {
+            return DesignPartStatus::NotApplicable;
+        }
+
+        if ($this->supplier_design_approved === false || $this->rejection_context === 'supply_order') {
+            return DesignPartStatus::SupplierRejected;
+        }
+
+        if ($this->supplier_approved) {
+            return DesignPartStatus::SupplierApproved;
+        }
+
+        if ($this->approved_at !== null) {
+            return DesignPartStatus::AwaitingSupplier;
+        }
+
+        return DesignPartStatus::NotStarted;
     }
 
     /**

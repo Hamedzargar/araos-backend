@@ -16,6 +16,10 @@ Amounts use the same unit as `invoices.total` (Rial).
 | `paid` | Finance marked the credit payment paid. |
 | `cancelled` | Sale cancelled the request before approval. |
 
+> **Invoice cancellation:** all non-cancelled/non-rejected credits become
+> `cancelled`, and their credit payments (`method = credit`) become `cancelled`
+> (dead). Credits are never refunded to the wallet.
+
 Permissions:
 
 - Sale: `sales.credits.view`, `sales.credits.manage`
@@ -185,6 +189,8 @@ No duplicate remaining payment is created for the same invoice.
 
 - Sources: `invoice_remaining` | `credit`
 - Response includes invoice/customer, source, amount, due date, status, and credit code.
+- Cancelled payments (from invoice cancellation) are dead: excluded from the active
+  queue and metrics unless `status=cancelled` is sent explicitly.
 - `meta.metrics`: count and amount totals for `pending`, `paid`, `overdue`,
   plus `total`, `total_amount`, `invoice_remaining_count`,
   `invoice_remaining_amount`, `credit_count`, and `credit_amount`.

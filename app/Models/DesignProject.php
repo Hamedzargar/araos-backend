@@ -33,16 +33,7 @@ class DesignProject extends Model
      */
     public function componentsForPart(string $part): Collection
     {
-        $items = $this->items;
-
-        return match ($part) {
-            'needs_file' => $items->filter(fn ($row) => ! $row->is_branding
-                && ! $row->is_custom_print
-                && ($row->is_cloud || $row->check_mode === 'mandatory')),
-            'custom_print' => $items->where('is_custom_print', true)->where('is_branding', false),
-            'branding' => $items->where('is_branding', true),
-            default => collect(),
-        };
+        return $this->items->filter(fn ($row) => $row->designPartKey() === $part);
     }
 
     public function isRowPart(string $part): bool

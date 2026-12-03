@@ -81,7 +81,10 @@ class FinanceCouponBudgetController extends Controller
         $allocated = (float) (clone $budgetQuery)->sum('amount');
         $reserved = (float) (clone $couponQuery)->where('status', CouponStatus::Unused->value)->sum('amount');
         $consumed = (float) (clone $couponQuery)->where('status', CouponStatus::Used->value)->sum('amount');
-        $returned = (float) (clone $couponQuery)->where('status', CouponStatus::Returned->value)->sum('amount');
+        $returned = (float) (clone $couponQuery)->whereIn('status', [
+            CouponStatus::Returned->value,
+            CouponStatus::Cancelled->value,
+        ])->sum('amount');
 
         $totalSales = (float) Invoice::query()
             ->whereIn('status', [

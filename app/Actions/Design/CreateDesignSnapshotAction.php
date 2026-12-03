@@ -87,15 +87,27 @@ class CreateDesignSnapshotAction
     }
 
     /**
-     * @return array<int, array{id: int, url: string, file_name: string}>
+     * @return array<int, array{id: int, url: string, file_name: string, snapshot_file_id: int|null, title: string|null}>
      */
     protected function files(InvoiceItemComponent|DesignFinalBrief $model): array
     {
-        return $model->getMedia('design')->map(fn ($media) => [
-            'id' => $media->getKey(),
-            'url' => $media->getUrl(),
-            'file_name' => $media->file_name,
-        ])->values()->all();
+        $titles = $model instanceof InvoiceItemComponent
+            ? collect($model->snapshots['files'] ?? [])
+                ->mapWithKeys(fn ($file) => [(int) $file['id'] => $file['title'] ?? null])
+            : collect();
+
+        return $model->getMedia('design')->map(function ($media) use ($titles) {
+            $snapshotFileId = $media->getCustomProperty('snapshot_file_id');
+            $snapshotFileId = $snapshotFileId !== null ? (int) $snapshotFileId : null;
+
+            return [
+                'id' => $media->getKey(),
+                'url' => $media->getUrl(),
+                'file_name' => $media->file_name,
+                'snapshot_file_id' => $snapshotFileId,
+                'title' => $snapshotFileId !== null ? $titles->get($snapshotFileId) : null,
+            ];
+        })->values()->all();
     }
 
     protected function status(DesignSnapshot $snapshot): string

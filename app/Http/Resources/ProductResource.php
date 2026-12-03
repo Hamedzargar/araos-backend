@@ -99,8 +99,8 @@ class ProductResource extends JsonResource
                 'id' => $m->getKey(),
                 'url' => $m->getUrl(),
             ]),
-            'created_at' => $this->created_at,
-            'updated_at' => $this->updated_at,
+            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
+            'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
     }
 }

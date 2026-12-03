@@ -16,6 +16,7 @@ use App\Enums\PaymentStatus;
 use App\Enums\SaleMethod;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -171,6 +172,27 @@ class Invoice extends Model
     public function productionBatches(): HasManyThrough
     {
         return $this->hasManyThrough(ProductionBatch::class, InvoiceItem::class);
+    }
+
+    /**
+     * Invoices that block re-using a lead's one-time pre-invoice code: any
+     * non-cancelled invoice, or a cancelled invoice that had already been
+     * converted (it has production/design/supply records). A pre-invoice
+     * cancelled before conversion does not block the code.
+     */
+    public function scopeBlocksLeadCodeReuse(Builder $query): Builder
+    {
+        return $query->where(function (Builder $query) {
+            $query->where('status', '!=', InvoiceStatus::Cancelled->value)
+                ->orWhere(function (Builder $query) {
+                    $query->where('status', InvoiceStatus::Cancelled->value)
+                        ->where(function (Builder $query) {
+                            $query->whereHas('productionBatches')
+                                ->orWhereHas('designProjects')
+                                ->orWhereHas('supplyOrders');
+                        });
+                });
+        });
     }
 
     public function operationDecisions(): HasMany

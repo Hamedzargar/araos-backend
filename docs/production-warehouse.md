@@ -481,7 +481,7 @@ Base `/admin/production-batches` · `auth:admin-api` · `production.batches.view
 | `production_number` | the batch id (display) |
 | `invoice_number` | the invoice id of the batch's invoice item |
 | `bundle` / `customer` | from the invoice item / its invoice (`bundle.featured_image` = the bundle's featured image) |
-| `brief` | from the **design process** final brief — frozen `snapshots` (`description`, `gallery`/`image`) + design `notes`/`files` (§16.11) |
+| `brief` | from the **design process** final brief — frozen `snapshots` + design `notes`/`files` (§16.11). `description` = `design_final_briefs.snapshots.brief_description`, `gallery` = `snapshots.brief_gallery`, `image` = `gallery[0].url`; `approved` = `approved_at !== null`. `null` only when the invoice item has no design project. When the brief is **not yet approved** (`approved_at = null`), `brief` is still returned with `approved = false`, `approved_at = null`, and empty `description`/`image`/`gallery`/`notes`/`files` (no previous snapshot content) — so the UI can show the “pending approval” state. |
 | `total_quantity` | = `quantity` |
 | `items[].per_product_quantity` | per-single-bundle quantity = `required_quantity ÷ quantity` |
 | `items[].required_quantity` | total quantity needed for this batch item |
@@ -518,8 +518,15 @@ the supply-order warehouse approval (§16.11):
 ```
 
 - Requires the batch to be `waiting_for_warehouse_receipt`.
+- **Requires the order's design brief to be approved.** If the batch's invoice
+  item has a `design_final_briefs` row whose `approved_at` is `null`, the request
+  returns `422` with `errors.brief` (`بریف اجرایی هنوز تایید نشده است.`). This
+  guard runs before the stock checks. The batch resource already exposes
+  `brief.approved` / `brief.approved_at` — use it to gate the button. Orders with
+  no brief row keep the legacy behaviour (not blocked).
 - Every batch item must be fully covered by stock **reserved for this invoice**
-  (stock already in the warehouse or received from a supply order), else `422`.
+  (stock already in the warehouse or received from a supply order), else `422`
+  (`errors.items`).
 - `accepted_quantity + missing_quantity + damaged_quantity` must equal the batch
   item's `required_quantity`.
 - Accepted quantities are issued from the reservation (`on_hand`/`reserved`
@@ -983,6 +990,12 @@ Base: `/admin/supply-orders` · `auth:admin-api` · permission
 - **Manual:** `POST /admin/supply-orders` creates one order per item in the payload
   (each order is one product). Manual orders are warehouse replenishment: stock is
   receipted but not reserved for an invoice.
+
+> **Parent invoice cancelling:** while the parent invoice has a pending
+> cancellation request (or is cancelled), the supply order is frozen — every
+> mutation (stage updates, buying checklist, delivery date, delay, warehouse
+> approval, payment orders, etc.) returns `422` with `errors.invoice`. Only the
+> explicit `POST /admin/supply-orders/{order}/cancel` action is allowed.
 
 ### 16.2 Create
 

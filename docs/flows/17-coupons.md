@@ -20,7 +20,7 @@ is a payment linked to an invoice; it does **not** change `invoices.total`.
   `4` = Winter (زمستان).
 - Budget status: `active` (فعال) | `closed` (بسته شده).
 - Coupon status: `unused` (رزرو تخفیف) | `used` (مصرف تخفیف) | `returned`
-  (بازگشت بودجه).
+  (بازگشت بودجه) | `cancelled` (لغو شده).
 - Creating a coupon **reserves** its amount from the active seasonal budget.
 - Only `unused` coupons can be updated, used, or deleted.
 - A used coupon cannot be deleted.
@@ -135,7 +135,7 @@ Response `200`: `{ "data": { "budget": { ... } } }`.
 - `allocated_budget` = Σ matching budgets.
 - `reserved_amount` = Σ `unused` coupons.
 - `consumed_amount` = Σ `used` coupons.
-- `returned_amount` = Σ `returned` coupons.
+- `returned_amount` = Σ `returned` **and** `cancelled` coupons.
 - `available_budget = allocated − reserved − consumed` (never below 0).
 - `total_sales` = Σ non-cancelled invoice totals.
 
@@ -147,7 +147,7 @@ Response `200`: `{ "data": { "budget": { ... } } }`.
 |---|---|
 | `year` / `quarter` | budget filters |
 | `customer_id` / `invoice_id` | order/customer filters |
-| `status` | `unused` \| `used` \| `returned` |
+| `status` | `unused` \| `used` \| `returned` \| `cancelled` |
 | `date_from` / `date_to` | Jalali date range on coupon creation |
 | `search` | coupon code, invoice code, or customer legal name |
 | `per_page` | default `20` |
@@ -368,5 +368,6 @@ None.
 3. Coupons can be applied at checkout or after the order exists (see
    `docs/flows/18-cart-and-order.md` §5.1).
 4. Multiple coupons may be applied to one order.
-5. When the invoice is cancelled, used coupons return to `unused` (invoice,
-   customer, and used_at cleared). No wallet refund is created for coupons.
+5. When the invoice is cancelled, used coupons become `cancelled` (unusable)
+   and the coupon budget is recharged (counted under `returned_amount`). No
+   wallet refund is created for coupons.

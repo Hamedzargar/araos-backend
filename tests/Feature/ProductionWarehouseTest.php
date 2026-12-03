@@ -414,6 +414,130 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.batch.status', 'waiting_for_production_line');
     }
 
+    public function test_approve_items_is_blocked_until_design_brief_is_approved(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 10, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $batch = ProductionBatch::firstOrFail();
+        $item = $batch->items()->firstOrFail();
+        $payload = [
+            'items' => [[
+                'product_id' => $item->product_id,
+                'accepted_quantity' => $item->required_quantity,
+            ]],
+        ];
+
+        $brief = $batch->invoiceItem->designProject->finalBrief;
+        $brief->update(['approved_at' => null]);
+
+        // The brief gate runs before the stock checks.
+        $this->postJson("/admin/production-batches/{$batch->id}/approve-items", $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('brief');
+
+        // With the brief approved the gate is gone; stock is still the blocker.
+        $brief->update(['approved_at' => now()]);
+
+        $this->postJson("/admin/production-batches/{$batch->id}/approve-items", $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('items');
+    }
+
+    public function test_batch_detail_exposes_design_brief_snapshots(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 10, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $batch = ProductionBatch::firstOrFail();
+        $brief = $batch->invoiceItem->designProject->finalBrief;
+
+        $brief->update(['snapshots' => [
+            'brief_description' => 'بریف اجرایی تست',
+            'brief_gallery' => [
+                ['id' => 1, 'url' => 'https://example.test/brief-1.png'],
+                ['id' => 2, 'url' => 'https://example.test/brief-2.png'],
+            ],
+        ]]);
+
+        $this->getJson("/admin/production-batches/{$batch->id}")
+            ->assertOk()
+            ->assertJsonPath('data.batch.brief.description', 'بریف اجرایی تست')
+            ->assertJsonCount(2, 'data.batch.brief.gallery')
+            ->assertJsonPath('data.batch.brief.gallery.0.url', 'https://example.test/brief-1.png')
+            ->assertJsonPath('data.batch.brief.image', 'https://example.test/brief-1.png')
+            ->assertJsonPath('data.batch.brief.approved', true)
+            ->assertJsonPath('data.batch.bundle.name', 'Prod Bundle')
+            ->assertJsonPath('data.batch.customer.legal_name', 'Test Co');
+    }
+
+    public function test_batch_brief_description_uses_bundle_brief_description(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $bundle->update([
+            'brief_description' => 'BRIEF ONLY',
+            'sale_description' => 'SALE ONLY',
+            'site_description' => 'SITE ONLY',
+        ]);
+
+        $invoice = $this->makeInvoice($bundle, 10, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $batch = ProductionBatch::firstOrFail();
+
+        $this->getJson("/admin/production-batches/{$batch->id}")
+            ->assertOk()
+            ->assertJsonPath('data.batch.brief.description', 'BRIEF ONLY');
+    }
+
+    public function test_batch_detail_returns_empty_brief_when_unapproved(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 10, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $batch = ProductionBatch::firstOrFail();
+        $batch->invoiceItem->designProject->finalBrief->update([
+            'snapshots' => [
+                'brief_description' => 'نسخه تایید نشده',
+                'brief_gallery' => [['id' => 1, 'url' => 'https://example.test/x.png']],
+            ],
+            'approved_at' => null,
+        ]);
+
+        $this->getJson("/admin/production-batches/{$batch->id}")
+            ->assertOk()
+            ->assertJsonPath('data.batch.brief.approved', false)
+            ->assertJsonPath('data.batch.brief.approved_at', null)
+            ->assertJsonPath('data.batch.brief.description', null)
+            ->assertJsonPath('data.batch.brief.image', null)
+            ->assertJsonPath('data.batch.brief.notes', null)
+            ->assertJsonCount(0, 'data.batch.brief.gallery')
+            ->assertJsonCount(0, 'data.batch.brief.files');
+    }
+
     public function test_batch_exposes_warehouse_receipt_readiness_per_item(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
@@ -737,12 +861,100 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.0.status', 'pending')
             ->assertJsonPath('data.0.action.key', 'review')
             ->assertJsonPath('data.0.action.label', 'بررسی')
-            ->assertJsonPath('data.0.progress.total', 2)
+            ->assertJsonPath('data.0.progress.total', 3)
+            ->assertJsonPath('data.0.progress.approved', 3)
+            ->assertJsonPath('data.0.progress.remaining', 0)
             ->assertJsonPath('meta.metrics.total_incoming_projects', 1);
 
         $row = $response->json('data.0');
         $this->assertArrayNotHasKey('items', $row);
         $this->assertArrayNotHasKey('final_brief', $row);
+    }
+
+    public function test_design_list_progress_counts_actionable_rows_and_brief(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $item = $project->items()->orderBy('id')->firstOrFail();
+
+        // One component now needs a design action (design-first) and is not approved yet.
+        $item->update(['is_custom_print' => true]);
+
+        $this->getJson('/admin/design-projects')
+            ->assertOk()
+            ->assertJsonPath('data.0.progress.total', 3)       // 2 component rows + brief
+            ->assertJsonPath('data.0.progress.approved', 2)    // plain row + approved brief
+            ->assertJsonPath('data.0.progress.remaining', 1);  // the design-first row
+
+        $item->update(['approved_at' => now()]);
+
+        $this->getJson('/admin/design-projects')
+            ->assertOk()
+            ->assertJsonPath('data.0.progress.approved', 3)
+            ->assertJsonPath('data.0.progress.remaining', 0);
+    }
+
+    public function test_auto_approved_brief_with_supply_first_row_is_done(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $item = $project->items()->orderBy('id')->firstOrFail();
+
+        // Supply-first needs_file row (cloud) that design does not need to act on.
+        $item->update(['is_cloud' => true]);
+
+        $this->getJson('/admin/design-projects')
+            ->assertOk()
+            ->assertJsonPath('data.0.progress.total', 3)
+            ->assertJsonPath('data.0.progress.approved', 3)
+            ->assertJsonPath('data.0.progress.remaining', 0);
+
+        // A supplier rejection flips it back to "needs design action".
+        $item->update(['supplier_design_approved' => false]);
+
+        $this->getJson('/admin/design-projects')
+            ->assertOk()
+            ->assertJsonPath('data.0.progress.remaining', 1);
+    }
+
+    public function test_design_list_progress_counts_mandatory_row_when_order_has_alternative(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $items = $project->items()->orderBy('id')->get();
+
+        // A mandatory row becomes design-first only when the order uses an
+        // alternative (a substituted sibling).
+        $items[0]->update(['check_mode' => 'mandatory']);
+        $items[1]->update(['design_control_status' => 'substituted']);
+
+        $this->getJson('/admin/design-projects')
+            ->assertOk()
+            ->assertJsonPath('data.0.progress.remaining', 1);
     }
 
     public function test_design_project_detail_exposes_parts_and_product_card(): void
@@ -793,6 +1005,175 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.project.parts.3.key', 'final_brief')
             ->assertJsonPath('data.project.parts.3.status', 'design_approved')
             ->assertJsonPath('data.project.parts.3.done', true);
+    }
+
+    public function test_design_component_exposes_original_bom_product(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $item = $project->items()->firstOrFail();
+
+        $bomItem = $bundle->bomItems()->orderBy('id')->firstOrFail();
+        $originalProduct = $bomItem->product;
+        $alternative = $this->makeVariation('Alt', 3.0);
+
+        $item->update([
+            'bundle_bom_item_id' => $bomItem->id,
+            'product_id' => $alternative->id,
+            'substituted_product_id' => $alternative->id,
+            'design_control_status' => 'substituted',
+        ]);
+
+        $response = $this->getJson("/admin/design-projects/{$project->id}")->assertOk();
+        $row = collect($response->json('data.project.items'))->firstWhere('id', $item->id);
+
+        $this->assertSame($originalProduct->id, $row['bom_product']['id']);
+        $this->assertSame($originalProduct->displayName(), $row['bom_product']['name']);
+        $this->assertSame($alternative->id, $row['product']['id']);
+        $this->assertSame($alternative->id, $row['substituted_product']['id']);
+    }
+
+    public function test_design_project_items_expose_part_membership_status_and_action(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $items = $project->items()->orderBy('id')->get();
+
+        $rows = fn () => collect(
+            $this->getJson("/admin/design-projects/{$project->id}")->assertOk()->json('data.project.items')
+        )->keyBy('id');
+
+        // Plain BOM rows: no design part, no action.
+        $plain = $rows()[$items[0]->id];
+        $this->assertNull($plain['part_key']);
+        $this->assertSame('not_applicable', $plain['part_status']);
+        $this->assertSame('none', $plain['part_action']['key']);
+        $this->assertFalse($plain['can_act']);
+
+        // needs_file (cloud) -> not started, review.
+        $items[0]->update(['is_cloud' => true]);
+        $needsFile = $rows()[$items[0]->id];
+        $this->assertSame('needs_file', $needsFile['part_key']);
+        $this->assertSame('not_started', $needsFile['part_status']);
+        $this->assertSame('review', $needsFile['part_action']['key']);
+        $this->assertTrue($needsFile['can_act']);
+
+        // Branding wins over custom print.
+        $items[1]->update(['is_custom_print' => true, 'is_branding' => true]);
+        $branding = $rows()[$items[1]->id];
+        $this->assertSame('branding', $branding['part_key']);
+        $this->assertSame('انجام نشده', $branding['part_status_label']);
+
+        // Supplier rejection.
+        $items[0]->update(['supplier_design_approved' => false]);
+        $rejected = $rows()[$items[0]->id];
+        $this->assertSame('supplier_rejected', $rejected['part_status']);
+        $this->assertSame('view', $rejected['part_action']['key']);
+        $this->assertTrue($rejected['can_act']);
+
+        // Supplier approval is terminal.
+        $items[0]->update(['supplier_design_approved' => null, 'supplier_approved' => true]);
+        $approved = $rows()[$items[0]->id];
+        $this->assertSame('supplier_approved', $approved['part_status']);
+        $this->assertFalse($approved['can_act']);
+    }
+
+    public function test_design_item_file_replacement_maps_to_snapshot_file(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $item = $project->items()->orderBy('id')->firstOrFail();
+
+        $item->update(['snapshots' => ['files' => [
+            ['id' => 9001, 'file_name' => 'die-cut.pdf', 'url' => 'https://example.test/9001', 'title' => 'قالب برش', 'reupload_on_replacement' => true],
+            ['id' => 9002, 'file_name' => 'template.pdf', 'url' => 'https://example.test/9002', 'title' => 'قالب چاپ', 'reupload_on_replacement' => false],
+        ]]]);
+
+        $first = $this->uploadReceipt('replacement-1.pdf');
+        $second = $this->uploadReceipt('replacement-2.pdf');
+
+        // A snapshot file that does not belong to the row is rejected.
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}", [
+            'files' => [['snapshot_file_id' => 123456, 'media_id' => $first]],
+        ])->assertStatus(422)->assertJsonValidationErrors('files.0.snapshot_file_id');
+
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}", [
+            'files' => [
+                ['snapshot_file_id' => 9001, 'media_id' => $first],
+                ['snapshot_file_id' => 9002, 'media_id' => $second],
+            ],
+        ])->assertOk();
+
+        $row = collect(
+            $this->getJson("/admin/design-projects/{$project->id}")->assertOk()->json('data.project.items')
+        )->firstWhere('id', $item->id);
+
+        $files = collect($row['files'])->keyBy('id');
+        $this->assertSame(9001, $files[$first]['snapshot_file_id']);
+        $this->assertSame('قالب برش', $files[$first]['title']);
+        $this->assertSame(9002, $files[$second]['snapshot_file_id']);
+        $this->assertSame('قالب چاپ', $files[$second]['title']);
+    }
+
+    public function test_design_item_media_ids_map_ordered_to_snapshot_files(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $item = $project->items()->orderBy('id')->firstOrFail();
+
+        $item->update(['snapshots' => ['files' => [
+            ['id' => 9101, 'file_name' => 'a.pdf', 'url' => 'https://example.test/a', 'title' => 'اول', 'reupload_on_replacement' => false],
+            ['id' => 9102, 'file_name' => 'b.pdf', 'url' => 'https://example.test/b', 'title' => 'دوم', 'reupload_on_replacement' => false],
+        ]]]);
+
+        $first = $this->uploadReceipt('a2.pdf');
+        $second = $this->uploadReceipt('b2.pdf');
+
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}", [
+            'media_ids' => [$first, $second],
+        ])->assertOk();
+
+        $row = collect(
+            $this->getJson("/admin/design-projects/{$project->id}")->assertOk()->json('data.project.items')
+        )->firstWhere('id', $item->id);
+
+        $files = collect($row['files'])->keyBy('id');
+        $this->assertSame(9101, $files[$first]['snapshot_file_id']);
+        $this->assertSame('اول', $files[$first]['title']);
+        $this->assertSame(9102, $files[$second]['snapshot_file_id']);
+        $this->assertSame('دوم', $files[$second]['title']);
     }
 
     public function test_supplier_design_rejection_reopens_needs_file(): void
@@ -954,6 +1335,45 @@ class ProductionWarehouseTest extends TestCase
 
         $this->assertSame(SupplyOrderStatus::Cancelled, $flagged->fresh()->status);
         $this->assertFalse((bool) $flagged->fresh()->can_be_cancelled);
+    }
+
+    public function test_supply_order_cannot_progress_while_invoice_cancellation_is_pending_or_cancelled(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 50, 'finance_approved');
+        (new ScheduleProductionAction)->execute($invoice);
+
+        $order = SupplyOrder::where('invoice_id', $invoice->id)->firstOrFail();
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+        $request = $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertOk()
+            ->assertJsonPath('data.cancellation_request.status', 'pending')
+            ->json('data.cancellation_request');
+
+        // Pending finance approval: stage 1 and supplier accept are blocked.
+        $this->postJson("/admin/supply-orders/{$order->id}/stages/buying", ['status' => 'done'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
+
+        $this->postJson("/admin/supply-orders/{$order->id}/accept")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
+
+        // After the invoice is cancelled, progress is still blocked.
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$request['id']}/approve", [
+            'cancellation_penalty' => 0,
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/stages/buying", ['status' => 'done'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
     }
 
     public function test_cancel_releases_production_capacity(): void

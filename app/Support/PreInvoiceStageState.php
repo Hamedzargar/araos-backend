@@ -7,9 +7,9 @@ use App\Enums\PreInvoiceStageKey;
 use App\Models\Invoice;
 
 /**
- * Derives the detailed per-stage state for the four pre-invoice checklist steps
- * (created, sla, payment, finance). The same rules feed the API payload and the
- * frontend button gating, so the UI and backend cannot drift.
+ * Derives the detailed per-stage state for the five pre-invoice checklist steps
+ * (created, sla, payment, finance, settlement). The same rules feed the API
+ * payload and the frontend button gating, so the UI and backend cannot drift.
  *
  * The payment step is percentage-driven:
  *   no payment          -> pending
@@ -20,6 +20,11 @@ use App\Models\Invoice;
  * The finance step waits for finance once the paid share reaches the threshold:
  *   >= 70% not approved -> awaiting_finance_approval
  *   approved            -> done
+ *
+ * The settlement step tracks the remaining payable amount (100% collection):
+ *   cancelled           -> cancelled (never awaiting settlement)
+ *   remaining = 0       -> done
+ *   remaining > 0       -> pending (add_payment once the invoice is converted)
  */
 class PreInvoiceStageState
 {
@@ -29,6 +34,7 @@ class PreInvoiceStageState
         PreInvoiceStageKey::Sla,
         PreInvoiceStageKey::Payment,
         PreInvoiceStageKey::Finance,
+        PreInvoiceStageKey::Settlement,
     ];
 
     /**
@@ -48,6 +54,7 @@ class PreInvoiceStageState
             PreInvoiceStageKey::Sla => self::sla($invoice),
             PreInvoiceStageKey::Payment => self::payment($invoice),
             PreInvoiceStageKey::Finance => self::finance($invoice),
+            PreInvoiceStageKey::Settlement => self::settlement($invoice),
         };
     }
 
@@ -121,6 +128,28 @@ class PreInvoiceStageState
         }
 
         return self::state('pending', 'در انتظار پرداخت', 'view_document', 'مشاهده', blocked: 'پرداخت به حد نصاب نرسیده است.', canAct: false);
+    }
+
+    /**
+     * Settlement is the 100% collection step. It is done when nothing is left to
+     * pay; otherwise it can collect the remainder once the invoice is converted.
+     * A cancelled order is never "awaiting settlement" — it shows a cancelled row.
+     */
+    private static function settlement(Invoice $invoice): array
+    {
+        if ($invoice->status === InvoiceStatus::Cancelled) {
+            return self::state('cancelled', 'لغو شده', blocked: 'سفارش لغو شده است.');
+        }
+
+        if ($invoice->remainingPayableAmount() <= 0) {
+            return self::state('done', 'تسویه شده');
+        }
+
+        if (! $invoice->status?->isInvoice()) {
+            return self::state('pending', 'در انتظار تسویه', blocked: 'پس از تایید مالی');
+        }
+
+        return self::state('pending', 'در انتظار تسویه', 'add_payment', 'ثبت پرداخت');
     }
 
     private static function paidPercent(Invoice $invoice): float

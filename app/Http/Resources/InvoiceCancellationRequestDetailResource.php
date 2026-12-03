@@ -48,7 +48,10 @@ class InvoiceCancellationRequestDetailResource extends InvoiceCancellationReques
                 'total' => (float) $invoice->total,
                 'quantity' => (int) $invoice->items->sum('quantity'),
                 'coupon_amount' => $invoice
-                    ? (float) $invoice->coupons()->where('status', CouponStatus::Used->value)->sum('amount')
+                    ? (float) $invoice->coupons()->whereIn('status', [
+                        CouponStatus::Used->value,
+                        CouponStatus::Cancelled->value,
+                    ])->sum('amount')
                     : 0.0,
                 'credit_amount' => $creditAmount,
                 'paid_amount' => $paidAmount,

@@ -22,4 +22,20 @@ enum DesignPartStatus: string
             self::SupplierRejected => 'رد شده تامین',
         };
     }
+
+    /**
+     * The checklist action for a status, shared by the part rows and the
+     * per-component rows.
+     *
+     * @return array{key: string, label: string}
+     */
+    public function action(): array
+    {
+        return match ($this) {
+            self::NotApplicable => ['key' => 'none', 'label' => '—'],
+            self::NotStarted => ['key' => 'review', 'label' => 'بررسی'],
+            self::DesignApproved, self::AwaitingSupplier => ['key' => 'details', 'label' => 'جزئیات'],
+            self::SupplierApproved, self::SupplierRejected => ['key' => 'view', 'label' => 'مشاهده'],
+        };
+    }
 }

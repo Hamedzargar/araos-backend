@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\NotificationResource;
+use App\Rules\BooleanInput;
 use App\Support\ApiResponse;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -18,8 +19,8 @@ class NotificationController extends Controller
     public function index(Request $request): JsonResponse
     {
         $request->validate([
-            'unread' => ['sometimes', 'boolean'],
-            'seen' => ['sometimes', 'boolean'],
+            'unread' => ['sometimes', new BooleanInput],
+            'seen' => ['sometimes', new BooleanInput],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ]);
 

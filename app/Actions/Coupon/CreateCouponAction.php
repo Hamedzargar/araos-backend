@@ -8,7 +8,6 @@ use App\Enums\CouponStatus;
 use App\Models\Coupon;
 use App\Models\CouponBudget;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CreateCouponAction
@@ -46,7 +45,8 @@ class CreateCouponAction
     protected function generateCode(): string
     {
         do {
-            $code = strtolower(Str::random(2)).'-'.str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
+            $prefix = chr(random_int(97, 122)).chr(random_int(97, 122));
+            $code = $prefix.'-'.str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
         } while (Coupon::query()->where('code', $code)->exists());
 
         return $code;

@@ -15,6 +15,7 @@ use App\Http\Requests\Finance\ExtendInvoicePaymentRequest;
 use App\Http\Requests\Finance\PayInvoicePaymentRequest;
 use App\Http\Resources\FinanceDuePaymentResource;
 use App\Models\InvoicePayment;
+use App\Rules\BooleanInput;
 use App\Rules\JalaliDate as JalaliDateRule;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
@@ -33,7 +34,7 @@ class FinancePaymentController extends Controller
                 PaymentSource::Credit->value,
             ])],
             'status' => ['nullable', Rule::enum(PaymentStatus::class)],
-            'decision_required' => ['nullable', 'boolean'],
+            'decision_required' => ['nullable', new BooleanInput],
             'due_from' => ['nullable', new JalaliDateRule],
             'due_to' => ['nullable', new JalaliDateRule],
             'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
@@ -51,6 +52,9 @@ class FinancePaymentController extends Controller
                     ->where('source', PaymentSource::Manual->value)
                     ->where('method', PaymentMethod::Check->value));
             })
+            // Cancelled payments are dead: keep them out of the active queue and
+            // metrics unless the caller explicitly filters by `status=cancelled`.
+            ->when(($data['status'] ?? null) !== PaymentStatus::Cancelled->value, fn ($q) => $q->where('status', '!=', PaymentStatus::Cancelled->value))
             ->when($request->boolean('decision_required'), function ($query) {
                 $today = now()->toDateString();
 

@@ -12,7 +12,7 @@ class CustomerPurchaseResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'invoice_number' => 'INV-'.$this->id,
+            'invoice_number' => $this->id,
             'status' => $this->status?->value,
             'status_label' => $this->status?->label(),
             'amount' => (float) $this->total,

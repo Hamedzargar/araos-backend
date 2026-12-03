@@ -8,6 +8,7 @@ enum PreInvoiceStageKey: string
     case Sla = 'sla';
     case Payment = 'payment';
     case Finance = 'finance';
+    case Settlement = 'settlement';
 
     public function label(): string
     {
@@ -16,6 +17,7 @@ enum PreInvoiceStageKey: string
             self::Sla => 'بارگذاری SLA توسط مشتری',
             self::Payment => 'ثبت پرداخت',
             self::Finance => 'تایید مالی سفارش',
+            self::Settlement => 'تسویه',
         };
     }
 }

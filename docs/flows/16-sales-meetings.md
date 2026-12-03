@@ -17,7 +17,8 @@ A sales meeting represents the interaction between a delivered lead and a sales 
 - Terminal/off-track: `customer_no_show`, `expert_no_show`.
 - A meeting is created/updated by `SyncLeadMeetingAction` when the lead is delivered to sales.
 - `AdvanceSalesMeetingStatusAction` moves the meeting one step forward.
-- Reaching `pre_invoice` generates the lead's one-time pre-invoice code.
+- Reaching `pre_invoice` generates the lead's one-time pre-invoice code. The
+  code is freed again if the pre-invoice is cancelled before conversion.
 - Reaching `completed` books the showroom slot.
 - No-show endpoints mark the meeting as `customer_no_show` or `expert_no_show`.
 

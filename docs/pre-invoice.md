@@ -7,8 +7,10 @@ Frontend integration guide.
 The **admin (sales department)** builds a cart and, at checkout, enters the lead's
 one-time `pre_invoice_code`. That is the **only** way to create a pre-invoice.
 
-- One lead ↔ one pre-invoice, **1:1 and mandatory**. A pre-invoice cannot exist
-  without a code, and a code can be used only once.
+- One lead ↔ one **active** pre-invoice. A pre-invoice cannot exist without a
+  code. The code is one-time, but a pre-invoice cancelled **before conversion**
+  frees the code for reuse (the lead returns to `pre_invoice`); a converted
+  invoice keeps it locked.
 - The **customer** and the **person** (`customer_user`) are **snapshotted** from
   the lead and are **readonly** afterwards.
 - The `pre_invoice_code` is entered at creation and **locked** (there is no
@@ -119,7 +121,8 @@ required_moq         = highest triggered level
 - `404` → `{ "error": { "code": "lead_not_found", ... } }` when the code is unknown.
 - Show `customer` / `customer_user` in the **readonly** box and list `bundles` as
   “add to cart” suggestions.
-- Block creation in the UI when `already_invoiced = true`.
+- Block creation in the UI when `already_invoiced = true`. A pre-invoice
+  cancelled before conversion does not count, so its code can be reused.
 
 ## 8. Preview (cart lines + totals)
 
@@ -313,6 +316,11 @@ Sales adds a payment to an existing order — this is the **only** way to add a
 payment (creation no longer creates one), typically to push the paid share up to
 the conversion threshold (see §15).
 
+- **Allowed in every status**, including after conversion (`finance_approved`,
+  `supply`, `production`, `ready_for_delivery`, `completed`), so the remaining
+  unpaid amount can be collected. The `settlement` stage (§10.0) exposes
+  `add_payment` for converted, non-cancelled orders with `remaining_amount > 0`.
+
 ```json
 { "amount": 30000000, "method": "bank_transfer", "receipt_media_id": 91, "payment_date": "1405/08/01", "bank_account_id": "mellat-ara", "transfer_reference": "TR-1" }
 ```
@@ -399,6 +407,13 @@ refund = max(0, refundable_paid - cancellation_penalty)
 If `payable < cancellation_penalty`, no wallet refund is created and
 `cancellation_penalty - refundable_paid` becomes the customer's cancellation debt.
 
+On cancellation, used coupons become `cancelled` (unusable, budget recharged) and
+all non-cancelled/non-rejected credits + their credit payments become `cancelled`.
+
+A pre-invoice cancelled **before conversion** frees the lead's one-time code
+(lead returns to `pre_invoice`, `pre_invoice_created_at` cleared), so the code
+can be used again. A converted invoice keeps the lead `cancelled`.
+
 Full policy and all side effects are documented in
 [`flows/27-invoice-cancellation.md`](flows/27-invoice-cancellation.md).
 
@@ -484,10 +499,11 @@ sale-side `tracking` block:
 
 ### 10.0 Detailed stages (`stages[]`)
 
-The detail response carries the same **four** checklist steps the sales page
-already renders (`created`, `sla`, `payment`, `finance`). Each row has `key`,
-`label`, `state`, `state_label`, `next_action`, `next_action_label`, `can_act`,
-`blocked_reason`. The `payment` row additionally has `payments_count`.
+The detail response carries the same **five** checklist steps the sales page
+already renders (`created`, `sla`, `payment`, `finance`, `settlement`). Each row
+has `key`, `label`, `state`, `state_label`, `next_action`, `next_action_label`,
+`can_act`, `blocked_reason`. The `payment` row additionally has `payments_count`;
+the `settlement` row additionally has `remaining_amount`.
 
 The payment step (`payment`) is percentage-driven by `paid_percent`:
 
@@ -516,12 +532,32 @@ threshold:
 | paid ≥ 70%, not approved | `awaiting_finance_approval` | در انتظار تایید مالی | false |
 | converted to invoice | `done` | انجام شده | true |
 
+The settlement step (`settlement`) tracks the **100% collection** of the order:
+
+| Condition | `state` | `state_label` | `can_act` |
+|---|---|---|---|
+| `status = cancelled` (checked first) | `cancelled` | لغو شده | false (`blocked_reason = "سفارش لغو شده است."`) |
+| `remaining_amount = 0` | `done` | تسویه شده | false |
+| `remaining_amount > 0`, not converted (`is_invoice = false`) | `pending` | در انتظار تسویه | false (`blocked_reason = "پس از تایید مالی"`) |
+| `remaining_amount > 0`, converted (`is_invoice = true`) | `pending` | در انتظار تسویه | true (`next_action = "add_payment"`) |
+
+- A cancelled order always shows `cancelled` (even when `remaining_amount = 0`);
+  it is never `done`/`pending`. The row is kept so the checklist stays 5 rows.
+- `remaining_amount` = `conversion_base_amount - conversion_paid_amount`, clamped
+  to `≥ 0` (the same value as the list card's `remaining_amount`). It is still
+  returned for a cancelled row.
+- `next_action` is `add_payment` / `next_action_label` `ثبت پرداخت` only when
+  `can_act = true`; otherwise both are `null`.
+- `stages_progress.total` is `5`; `stages_progress.done` counts every row whose
+  `state = "done"` (including `settlement` when fully paid). A cancelled
+  settlement row is not counted.
+
 - **Frontend gating:** enable the stage button only when `can_act = true`
   (`pending`, `payment_rejected`, or `awaiting_upload_completion`); otherwise
   disable it.
 - `created` is always done; `sla` is done when `sla_uploaded` (fallback
   `customer_approved`); `finance` is done when `finance_approved` (fallback
-  `is_invoice`).
+  `is_invoice`); `settlement` is done when `remaining_amount = 0`.
 - See `docs/flows/19-pre-invoice-to-invoice.md` §1.1 for the full row shape.
 
 ### 10.1 Control-center list
@@ -534,7 +570,7 @@ One card per order (pre-invoice/invoice), with stage filters and per-stage count
 |---|---|
 | `type` | `pre_invoice` \| `invoice` \| omitted = all |
 | `stage` | `all` \| `customer_approved` \| `receipt_registered` \| `payment_rejected` \| `finance_approved` \| `ready_for_operations` \| `expired` (default `all`) |
-| `settlement_status` | `all` \| `pending` \| `settled` (default `all`). `settled` = `remaining_amount = 0`; `pending` = `remaining_amount > 0`. ANDed with `type`, `stage`, `search`. |
+| `settlement_status` | `all` \| `pending` \| `settled` (default `all`). `pending` = `remaining_amount > 0`; `settled` = `remaining_amount = 0`. **Both exclude `status = cancelled`** (a cancelled order is neither awaiting settlement nor settled). ANDed with `type`, `stage`, `search`. |
 | `search` | `pre_invoice_code` / customer `legal_name` |
 | `per_page` | default 15 |
 
@@ -712,9 +748,12 @@ one. These endpoints live under `/admin/finance/pre-invoices`, use the
 
 | Query | Notes |
 |---|---|
-| `status` | **payment** status: `pending` \| `paid` \| `rejected` \| `bounced` \| `overdue` |
+| `status` | **payment** status: `pending` \| `paid` \| `rejected` \| `bounced` \| `overdue` \| `cancelled` |
 | `invoice_status` | **invoice** status: `pre_invoice` \| `finance_approved` \| `supply` \| ... |
 | `per_page` | default 15 |
+
+> Cancelled payments (from invoice cancellation) are dead: they are excluded from
+> the active queue and metrics unless `status=cancelled` is sent explicitly.
 
 The listing is **payment-centric**: an order with 5 payments appears as 5 rows,
 each carrying its order context. `coupon` payments are **excluded** from the

@@ -154,7 +154,7 @@ class CreatePreInvoiceAction
             ]);
         }
 
-        if (Invoice::where('lead_id', $lead->id)->exists()) {
+        if (Invoice::where('lead_id', $lead->id)->blocksLeadCodeReuse()->exists()) {
             throw ValidationException::withMessages([
                 'pre_invoice_code' => 'برای این لید قبلاً پیش‌فاکتور ثبت شده است.',
             ]);
@@ -303,7 +303,7 @@ class CreatePreInvoiceAction
                 'design_control_status' => $controlStatus,
                 'substituted_product_id' => $substitutedProductId,
                 'box_dimensions' => $isCustomPrint ? $this->boxDimensions($effective) : ($existing['box_dimensions'] ?? null),
-                'box_material' => $isCustomPrint ? $effective->material : ($existing['box_material'] ?? null),
+                'box_material' => $isCustomPrint ? $effective->resolveMaterial() : ($existing['box_material'] ?? null),
                 'item_type' => $isCustomPrint ? $effective->product_type?->value : ($existing['item_type'] ?? null),
                 'snapshots' => array_merge($existing['snapshots'] ?? [], [
                     'files' => $this->productFileSnapshot($effective),
@@ -368,7 +368,7 @@ class CreatePreInvoiceAction
     {
         return [
             'box_dimensions' => $this->boxDimensions($product),
-            'box_material' => $product->material,
+            'box_material' => $product->resolveMaterial(),
             'item_type' => $product->product_type?->value,
         ];
     }
@@ -388,8 +388,11 @@ class CreatePreInvoiceAction
 
     protected function boxDimensions(Product $product): ?string
     {
-        $dimensions = collect([$product->box_length, $product->box_width, $product->box_height])
-            ->filter(fn ($value) => $value !== null);
+        $dimensions = collect([
+            $product->resolveBoxLength(),
+            $product->resolveBoxWidth(),
+            $product->resolveBoxHeight(),
+        ])->filter(fn ($value) => $value !== null);
 
         return $dimensions->isEmpty() ? null : $dimensions->implode('x');
     }

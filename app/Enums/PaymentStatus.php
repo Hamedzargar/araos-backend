@@ -9,6 +9,7 @@ enum PaymentStatus: string
     case Rejected = 'rejected';
     case Bounced = 'bounced';
     case Overdue = 'overdue';
+    case Cancelled = 'cancelled';
 
     public function label(): string
     {
@@ -18,6 +19,7 @@ enum PaymentStatus: string
             self::Rejected => 'رد شده',
             self::Bounced => 'برگشتی',
             self::Overdue => 'معوق',
+            self::Cancelled => 'لغو شده',
         };
     }
 }

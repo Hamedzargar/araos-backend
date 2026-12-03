@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\InvoiceStatus;
 use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderStageKey;
@@ -95,6 +96,36 @@ class SupplyOrderWorkflow
         if (! $this->isDone($order, $key)) {
             throw ValidationException::withMessages([
                 'stage' => "مرحله «{$key->label()}» هنوز تکمیل نشده است.",
+            ]);
+        }
+    }
+
+    /**
+     * A supply order whose parent invoice is cancelled or awaiting a finance
+     * cancellation decision must not progress.
+     */
+    public function assertInvoiceActive(SupplyOrder $order): void
+    {
+        if ($order->invoice_id === null) {
+            return;
+        }
+
+        $order->loadMissing('invoice.latestCancellationRequest');
+        $invoice = $order->invoice;
+
+        if ($invoice === null) {
+            return;
+        }
+
+        if ($invoice->status === InvoiceStatus::Cancelled) {
+            throw ValidationException::withMessages([
+                'invoice' => 'سفارش مادر لغو شده است؛ امکان ادامه سفارش تامین وجود ندارد.',
+            ]);
+        }
+
+        if ($invoice->hasPendingCancellationRequest()) {
+            throw ValidationException::withMessages([
+                'invoice' => 'درخواست لغو سفارش مادر در انتظار تایید مالی است؛ امکان ادامه سفارش تامین وجود ندارد.',
             ]);
         }
     }

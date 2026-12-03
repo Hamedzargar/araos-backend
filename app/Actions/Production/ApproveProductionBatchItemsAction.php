@@ -35,6 +35,18 @@ class ApproveProductionBatchItemsAction
             ]);
         }
 
+        $batch->loadMissing('invoiceItem.designProject.finalBrief');
+        $brief = $batch->invoiceItem?->designProject?->finalBrief;
+
+        // A batch whose order has a design brief may not be approved until the
+        // brief is approved by design. (Orders without a brief keep the legacy
+        // behaviour.)
+        if ($brief !== null && $brief->approved_at === null) {
+            throw ValidationException::withMessages([
+                'brief' => 'بریف اجرایی هنوز تایید نشده است.',
+            ]);
+        }
+
         return DB::transaction(function () use ($batch, $items, $adminId) {
             $batch->loadMissing('items', 'invoiceItem');
             $invoiceId = $batch->invoiceItem?->invoice_id;

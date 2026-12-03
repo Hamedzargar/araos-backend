@@ -230,5 +230,6 @@ None.
 5. Consumed credits count toward the conversion threshold; approved-only credits
    do not.
 6. When the invoice is cancelled, every non-cancelled/non-rejected credit is
-   cancelled. The credit payment is not refunded to the wallet
+   cancelled and its credit payment (`method = credit`) becomes `cancelled`
+   (dead). The credit payment is not refunded to the wallet
    (see `27-invoice-cancellation.md`).

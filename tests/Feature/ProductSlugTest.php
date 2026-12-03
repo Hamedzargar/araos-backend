@@ -114,4 +114,20 @@ class ProductSlugTest extends TestCase
             'variations' => [['name' => 'Default', 'color_id' => Color::first()->id, 'is_active' => true]],
         ])->assertCreated()->assertJsonPath('data.slug', 'shared-name-2');
     }
+
+    public function test_product_show_returns_jalali_created_at(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = Product::create([
+            'name' => 'Jalali Product',
+            'slug' => 'jalali-product',
+            'product_type' => 'general',
+        ]);
+
+        $this->getJson("/admin/products/{$product->id}")
+            ->assertOk()
+            ->assertJsonPath('data.created_at', \App\Support\JalaliDate::toJalaliDateTime($product->created_at))
+            ->assertJsonPath('data.updated_at', \App\Support\JalaliDate::toJalaliDateTime($product->updated_at));
+    }
 }

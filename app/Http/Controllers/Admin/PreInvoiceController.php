@@ -188,6 +188,8 @@ class PreInvoiceController extends Controller
      *   remaining = max(0, total - paid coupons)
      *             - (paid non-coupon/non-credit payments + approved credits)
      * `settled` = remaining <= 0, `pending` = remaining > 0.
+     * Cancelled orders are excluded from both: a cancelled order is neither
+     * awaiting settlement nor settled.
      */
     protected function applySettlementStatus(Builder $query, string $status): Builder
     {
@@ -210,6 +212,8 @@ class PreInvoiceController extends Controller
             PaymentStatus::Paid->value,
             PaymentMethod::Coupon->value,
         ];
+
+        $query->where('status', '!=', InvoiceStatus::Cancelled->value);
 
         return $status === 'settled'
             ? $query->whereRaw("$paid >= $base", $bindings)
@@ -308,7 +312,7 @@ class PreInvoiceController extends Controller
                 'quantity' => (float) $item->quantity,
                 'bundle_needed_date' => JalaliDate::toJalaliDate($item->bundle_needed_date),
             ])->values(),
-            'already_invoiced' => Invoice::where('lead_id', $lead->id)->exists(),
+            'already_invoiced' => Invoice::where('lead_id', $lead->id)->blocksLeadCodeReuse()->exists(),
         ]);
     }
 

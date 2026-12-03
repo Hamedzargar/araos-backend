@@ -11,6 +11,7 @@ use App\Models\Credit;
 use App\Models\Customer;
 use App\Models\CustomerUser;
 use App\Models\CustomerWallet;
+use App\Models\DesignProject;
 use App\Models\Inquiry;
 use App\Models\Invoice;
 use App\Models\InvoiceItemComponent;
@@ -275,6 +276,37 @@ class PreInvoiceTest extends TestCase
         $this->assertDatabaseHas('invoice_item_components', ['invoice_item_id' => $itemId, 'product_id' => $b->id, 'is_bom' => true, 'design_control_status' => 'substituted']);
         $this->assertDatabaseHas('invoice_item_components', ['invoice_item_id' => $itemId, 'product_id' => $designItem->product_id, 'is_custom_print' => true]);
         $this->assertDatabaseHas('invoice_item_components', ['invoice_item_id' => $itemId, 'product_id' => $branding->product_id, 'is_branding' => true]);
+    }
+
+    public function test_custom_print_box_specs_fall_back_to_the_root_parent(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle, , , $c] = $this->makeBundle();
+        $this->makeLead();
+
+        // Box specs live on the root parent, not the variation.
+        $c->parent()->firstOrFail()->update([
+            'material' => 'مقوای سخت',
+            'box_length' => 23,
+            'box_width' => 34,
+            'box_height' => 23,
+        ]);
+
+        $designItem = $bundle->bomItems()->where('change_type', 'custom_design')->firstOrFail();
+
+        $this->postJson('/admin/pre-invoices', $this->payload($bundle, [
+            'selections' => [
+                'custom_design' => [['bundle_bom_item_id' => $designItem->id, 'needed' => true]],
+            ],
+        ]))->assertOk();
+
+        $component = InvoiceItemComponent::where('product_id', $c->id)->firstOrFail();
+
+        $this->assertSame('مقوای سخت', $component->box_material);
+        $this->assertNotNull($component->box_dimensions);
+        $this->assertSame('مقوای سخت', $component->snapshots['custom_print']['box_material']);
+        $this->assertNotNull($component->snapshots['custom_print']['box_dimensions']);
     }
 
     public function test_alternative_and_custom_design_raise_the_moq(): void
@@ -790,6 +822,21 @@ class PreInvoiceTest extends TestCase
             'source' => 'manual',
         ]);
 
+        // A cancelled order is neither awaiting settlement nor settled, even when
+        // its remaining amount is zero.
+        $this->makeLead('77777');
+        $cancelledId = $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], ['pre_invoice_code' => '77777']))->json('data.invoice.id');
+        $cancelled = Invoice::findOrFail($cancelledId);
+        $cancelled->update(['status' => 'cancelled']);
+        InvoicePayment::create([
+            'invoice_id' => $cancelled->id,
+            'role' => 'settlement',
+            'method' => 'bank_transfer',
+            'amount' => $cancelled->total,
+            'status' => 'paid',
+            'source' => 'manual',
+        ]);
+
         $this->getJson('/admin/pre-invoices?settlement_status=pending')
             ->assertOk()
             ->assertJsonCount(1, 'data')
@@ -806,6 +853,11 @@ class PreInvoiceTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $settledId);
 
+        $this->getJson('/admin/pre-invoices?type=pre_invoice&settlement_status=pending')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $pendingId);
+
         $this->getJson('/admin/pre-invoices?type=invoice&settlement_status=settled')
             ->assertOk()
             ->assertJsonCount(1, 'data')
@@ -817,7 +869,7 @@ class PreInvoiceTest extends TestCase
 
         $this->getJson('/admin/pre-invoices?settlement_status=all')
             ->assertOk()
-            ->assertJsonCount(3, 'data');
+            ->assertJsonCount(4, 'data');
     }
 
     public function test_commitment_form_returns_a_pdf(): void
@@ -920,7 +972,7 @@ class PreInvoiceTest extends TestCase
         ]);
     }
 
-    public function test_auto_cancel_releases_coupon_and_cancels_credit(): void
+    public function test_auto_cancel_cancels_coupon_and_credit_and_recharges_budget(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -954,6 +1006,17 @@ class PreInvoiceTest extends TestCase
             'status' => 'approved',
         ]);
 
+        $creditPayment = InvoicePayment::create([
+            'invoice_id' => $invoice->id,
+            'role' => 'settlement',
+            'method' => 'credit',
+            'amount' => 500000,
+            'status' => 'paid',
+            'source' => 'credit',
+            'credit_id' => $credit->id,
+            'paid_at' => now(),
+        ]);
+
         $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => '?????? ?????', 'is_active' => true]);
 
         $this->postJson("/admin/pre-invoices/{$invoiceId}/cancel", ['rejection_reason_id' => $reason->id])
@@ -963,16 +1026,96 @@ class PreInvoiceTest extends TestCase
 
         $this->assertDatabaseHas('coupons', [
             'id' => $coupon->id,
-            'status' => 'unused',
-            'invoice_id' => null,
-            'customer_id' => null,
-            'used_at' => null,
+            'status' => 'cancelled',
+            'invoice_id' => $invoice->id,
+            'customer_id' => $invoice->customer_id,
         ]);
+        $this->assertNotNull($coupon->fresh()->returned_at);
+
+        // The cancelled coupon no longer reserves budget: it is recharged and
+        // reported under returned_amount.
+        $this->assertEquals(1000000, $budget->fresh()->availableAmount());
+        $this->assertEquals(100000, (float) $budget->fresh()->returnedCoupons()->sum('amount'));
 
         $this->assertDatabaseHas('credits', [
             'id' => $credit->id,
             'status' => 'cancelled',
         ]);
+
+        $this->assertDatabaseHas('invoice_payments', [
+            'id' => $creditPayment->id,
+            'status' => 'cancelled',
+        ]);
+    }
+
+    public function test_pre_invoice_cancelled_before_conversion_frees_the_lead_code(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/cancel", ['rejection_reason_id' => $reason->id])
+            ->assertOk()
+            ->assertJsonPath('data.invoice.status', 'cancelled');
+
+        $lead->refresh();
+        $this->assertSame('pre_invoice', $lead->stage->value);
+        $this->assertNull($lead->pre_invoice_created_at);
+
+        // The code resolves again and is not flagged as already invoiced.
+        $this->getJson('/admin/pre-invoices/lead?pre_invoice_code=12345')
+            ->assertOk()
+            ->assertJsonPath('data.already_invoiced', false);
+
+        // A new pre-invoice can be created with the same code.
+        $this->postJson('/admin/pre-invoices', $this->payload($bundle))
+            ->assertOk()
+            ->assertJsonPath('data.invoice.pre_invoice_code', '12345');
+    }
+
+    public function test_converted_invoice_cancelled_keeps_the_lead_code_blocked(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+        $invoice = Invoice::findOrFail($invoiceId);
+        $invoice->update(['status' => 'finance_approved']);
+
+        // Simulate the conversion side effects (design project) so the invoice
+        // is treated as converted, not as a pre-invoice cancelled before finance.
+        DesignProject::create([
+            'invoice_item_id' => $invoice->items()->firstOrFail()->id,
+            'status' => 'pending',
+        ]);
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+
+        $request = $this->postJson("/admin/pre-invoices/{$invoiceId}/cancel", ['rejection_reason_id' => $reason->id])
+            ->assertOk()
+            ->json('data.cancellation_request');
+
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$request['id']}/approve", [
+            'cancellation_penalty' => 0,
+        ])->assertOk();
+
+        $lead->refresh();
+        $this->assertSame('cancelled', $lead->stage->value);
+
+        $this->getJson('/admin/pre-invoices/lead?pre_invoice_code=12345')
+            ->assertOk()
+            ->assertJsonPath('data.already_invoiced', true);
+
+        $this->postJson('/admin/pre-invoices', $this->payload($bundle))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('pre_invoice_code');
     }
 
     public function test_cancellation_is_blocked_while_a_payment_is_pending(): void
@@ -1196,7 +1339,7 @@ class PreInvoiceTest extends TestCase
 
         $this->getJson("/admin/pre-invoices/{$id}")
             ->assertOk()
-            ->assertJsonCount(4, 'data.invoice.stages')
+            ->assertJsonCount(5, 'data.invoice.stages')
             ->assertJsonPath('data.invoice.stages.0.key', 'created')
             ->assertJsonPath('data.invoice.stages.0.state', 'done')
             ->assertJsonPath('data.invoice.stages.1.key', 'sla')
@@ -1205,7 +1348,14 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.invoice.stages.2.state_label', 'در انتظار پرداخت')
             ->assertJsonPath('data.invoice.stages.2.can_act', true)
             ->assertJsonPath('data.invoice.stages.3.key', 'finance')
-            ->assertJsonPath('data.invoice.stages_progress.total', 4);
+            ->assertJsonPath('data.invoice.stages.4.key', 'settlement')
+            ->assertJsonPath('data.invoice.stages.4.state', 'pending')
+            ->assertJsonPath('data.invoice.stages.4.state_label', 'در انتظار تسویه')
+            ->assertJsonPath('data.invoice.stages.4.can_act', false)
+            ->assertJsonPath('data.invoice.stages.4.next_action', null)
+            ->assertJsonPath('data.invoice.stages.4.blocked_reason', 'پس از تایید مالی')
+            ->assertJsonPath('data.invoice.stages.4.remaining_amount', 800800000)
+            ->assertJsonPath('data.invoice.stages_progress.total', 5);
 
         // A pending payment below 70% asks for more uploads.
         $paymentId = $this->postJson("/admin/pre-invoices/{$id}/payments", [
@@ -1326,7 +1476,90 @@ class PreInvoiceTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.invoice.stages.3.state', 'done')
             ->assertJsonPath('data.invoice.stages.3.state_label', 'انجام شده')
+            ->assertJsonPath('data.invoice.stages.4.key', 'settlement')
+            ->assertJsonPath('data.invoice.stages.4.state', 'pending')
+            ->assertJsonPath('data.invoice.stages.4.can_act', true)
+            ->assertJsonPath('data.invoice.stages.4.next_action', 'add_payment')
+            ->assertJsonPath('data.invoice.stages.4.next_action_label', 'ثبت پرداخت')
+            ->assertJsonPath('data.invoice.stages.4.remaining_amount', 800800000)
             ->assertJsonPath('data.invoice.stages_progress.done', 2);
+    }
+
+    public function test_settlement_stage_is_done_when_fully_paid(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $id = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        Invoice::findOrFail($id)->update(['status' => 'finance_approved']);
+
+        InvoicePayment::create([
+            'invoice_id' => $id,
+            'role' => 'settlement',
+            'method' => 'cash',
+            'amount' => 800800000,
+            'status' => 'paid',
+            'source' => 'manual',
+            'paid_at' => now(),
+        ]);
+
+        $this->getJson("/admin/pre-invoices/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.invoice.stages.4.state', 'done')
+            ->assertJsonPath('data.invoice.stages.4.state_label', 'تسویه شده')
+            ->assertJsonPath('data.invoice.stages.4.can_act', false)
+            ->assertJsonPath('data.invoice.stages.4.next_action', null)
+            ->assertJsonPath('data.invoice.stages.4.remaining_amount', 0)
+            ->assertJsonPath('data.invoice.stages_progress.done', 4)
+            ->assertJsonPath('data.invoice.stages_progress.total', 5);
+    }
+
+    public function test_settlement_stage_is_cancelled_for_cancelled_orders(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $id = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        Invoice::findOrFail($id)->update(['status' => 'cancelled']);
+
+        $this->getJson("/admin/pre-invoices/{$id}")
+            ->assertOk()
+            ->assertJsonCount(5, 'data.invoice.stages')
+            ->assertJsonPath('data.invoice.stages.4.key', 'settlement')
+            ->assertJsonPath('data.invoice.stages.4.state', 'cancelled')
+            ->assertJsonPath('data.invoice.stages.4.state_label', 'لغو شده')
+            ->assertJsonPath('data.invoice.stages.4.can_act', false)
+            ->assertJsonPath('data.invoice.stages.4.next_action', null)
+            ->assertJsonPath('data.invoice.stages.4.next_action_label', null)
+            ->assertJsonPath('data.invoice.stages.4.blocked_reason', 'سفارش لغو شده است.')
+            ->assertJsonPath('data.invoice.stages.4.remaining_amount', 800800000)
+            ->assertJsonPath('data.invoice.stages_progress.total', 5);
+    }
+
+    public function test_payment_can_be_added_after_conversion(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $id = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        Invoice::findOrFail($id)->update(['status' => 'supply']);
+
+        $this->postJson("/admin/pre-invoices/{$id}/payments", [
+            'amount' => 100000000,
+            'method' => 'bank_transfer',
+            'receipt_media_id' => $this->makeMedia(),
+        ])->assertOk()
+            ->assertJsonPath('data.invoice.stages.4.key', 'settlement')
+            ->assertJsonPath('data.invoice.stages.4.can_act', true);
     }
 
     public function test_resolves_lead_from_code_with_customer_and_bundles(): void

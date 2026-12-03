@@ -120,6 +120,10 @@ waiting_for_warehouse_receipt
 ```
 
 - Requires the batch to be `waiting_for_warehouse_receipt`.
+- Requires the order's **design brief to be approved**. If the invoice item has a
+  `design_final_briefs` row with `approved_at = null`, returns `422`
+  `errors.brief` (`بریف اجرایی هنوز تایید نشده است.`); this runs before the stock
+  checks. Orders without a brief row are not blocked.
 - Every batch item must be fully covered by stock **reserved for this invoice**
   (stock already in the warehouse or received from a supply order), else `422`.
 - `accepted_quantity + missing_quantity + damaged_quantity` must equal the
@@ -349,7 +353,7 @@ Returns completed batches with `target_quantity`, `healthy_quantity`,
 
 | Action | Requires |
 |---|---|
-| `approve-items` | batch in `waiting_for_warehouse_receipt`; every item reserved for the invoice |
+| `approve-items` | batch in `waiting_for_warehouse_receipt`; design brief approved; every item reserved for the invoice |
 | `line` | batch in `waiting_for_production_line` (not enforced yet) |
 | `start` | batch in `waiting_for_start` |
 | `qc-scan` | batch `started`; unit `assembled` (or already `qc_passed`) |

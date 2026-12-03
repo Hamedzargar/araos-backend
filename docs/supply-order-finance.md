@@ -253,6 +253,11 @@ without reopening finance approval.
 
 ## 5. Frontend notes
 
+> **Parent invoice cancelling:** while the parent invoice has a pending
+> cancellation request (or is cancelled), all supply-order and finance
+> payment-request mutations are blocked with `422` (`errors.invoice`). Only the
+> explicit supply-order `cancel` action is allowed.
+
 ### Buying checklist
 
 - Add a **finance approval part** inside the `buying` checklist.

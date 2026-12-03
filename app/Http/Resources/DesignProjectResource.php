@@ -31,7 +31,7 @@ class DesignProjectResource extends JsonResource
             'delivery_date' => JalaliDate::toJalaliDate($this->invoiceItem?->delivery_date),
             'progress' => ['approved' => $approved, 'total' => $total],
             'parts' => $this->parts(),
-            'items' => InvoiceItemComponentResource::collection($this->whenLoaded('items')),
+            'items' => DesignProjectItemResource::collection($this->whenLoaded('items')),
             'final_brief' => new DesignFinalBriefResource($this->whenLoaded('finalBrief')),
             'approved_at' => JalaliDate::toJalaliDateTime($this->approved_at),
         ];
@@ -78,7 +78,7 @@ class DesignProjectResource extends JsonResource
             ],
             'status' => $status->value,
             'status_label' => $status->label(),
-            'action' => $this->partAction($status),
+            'action' => $status->action(),
             'done' => in_array($status, [DesignPartStatus::SupplierApproved, DesignPartStatus::NotApplicable], true),
         ];
     }
@@ -101,7 +101,7 @@ class DesignProjectResource extends JsonResource
             'progress' => ['approved' => $approved ? 1 : 0, 'total' => 1],
             'status' => $status->value,
             'status_label' => $status->label(),
-            'action' => $this->partAction($status),
+            'action' => $status->action(),
             'done' => $approved,
         ];
     }
@@ -144,18 +144,5 @@ class DesignProjectResource extends JsonResource
         }
 
         return DesignPartStatus::NotStarted;
-    }
-
-    /**
-     * @return array{key: string, label: string}
-     */
-    protected function partAction(DesignPartStatus $status): array
-    {
-        return match ($status) {
-            DesignPartStatus::NotApplicable => ['key' => 'none', 'label' => '—'],
-            DesignPartStatus::NotStarted => ['key' => 'review', 'label' => 'بررسی'],
-            DesignPartStatus::DesignApproved, DesignPartStatus::AwaitingSupplier => ['key' => 'details', 'label' => 'جزئیات'],
-            DesignPartStatus::SupplierApproved, DesignPartStatus::SupplierRejected => ['key' => 'view', 'label' => 'مشاهده'],
-        };
     }
 }

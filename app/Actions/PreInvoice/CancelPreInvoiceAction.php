@@ -8,6 +8,7 @@ use App\Enums\CreditStatus;
 use App\Enums\DesignProjectStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadStage;
+use App\Enums\PaymentStatus;
 use App\Models\DesignProject;
 use App\Models\Invoice;
 use App\Models\RejectionReason;
@@ -34,7 +35,9 @@ class CancelPreInvoiceAction
             ]);
         }
 
-        return DB::transaction(function () use ($invoice, $rejectionReasonId, $notes, $cancellationPenalty, $adminId) {
+        $wasPreInvoice = $invoice->status === InvoiceStatus::PreInvoice;
+
+        return DB::transaction(function () use ($invoice, $rejectionReasonId, $notes, $cancellationPenalty, $adminId, $wasPreInvoice) {
             $invoice = (new TransitionInvoiceStatusAction)->execute($invoice, InvoiceStatus::Cancelled, $adminId);
 
             $reason = RejectionReason::find($rejectionReasonId);
@@ -52,12 +55,19 @@ class CancelPreInvoiceAction
                     'cancelled_at' => now(),
                 ]);
 
+            // A credit payment is dead once the invoice is cancelled: it must not
+            // stay `paid` (it is already excluded from refunds/conversion).
+            $invoice->payments()
+                ->whereNotNull('credit_id')
+                ->whereNotIn('status', [PaymentStatus::Cancelled->value, PaymentStatus::Rejected->value])
+                ->update(['status' => PaymentStatus::Cancelled->value]);
+
+            // Used coupons are cancelled (unusable) and their budget is recharged
+            // (a cancelled coupon no longer counts as reserved/consumed).
             foreach ($invoice->coupons()->where('status', CouponStatus::Used->value)->get() as $coupon) {
                 $coupon->update([
-                    'status' => CouponStatus::Unused->value,
-                    'invoice_id' => null,
-                    'customer_id' => null,
-                    'used_at' => null,
+                    'status' => CouponStatus::Cancelled->value,
+                    'returned_at' => now(),
                 ]);
             }
 
@@ -65,10 +75,21 @@ class CancelPreInvoiceAction
                 ->whereHas('invoiceItem', fn ($query) => $query->where('invoice_id', $invoice->id))
                 ->update(['status' => DesignProjectStatus::Cancelled->value]);
 
-            $invoice->lead?->update([
-                'stage' => LeadStage::Cancelled->value,
-                'entered_stage_at' => now(),
-            ]);
+            // A pre-invoice cancelled before conversion frees the lead's
+            // one-time code so it can be used again. A converted invoice keeps
+            // the lead cancelled.
+            if ($wasPreInvoice) {
+                $invoice->lead?->update([
+                    'stage' => LeadStage::PreInvoice->value,
+                    'entered_stage_at' => now(),
+                    'pre_invoice_created_at' => null,
+                ]);
+            } else {
+                $invoice->lead?->update([
+                    'stage' => LeadStage::Cancelled->value,
+                    'entered_stage_at' => now(),
+                ]);
+            }
 
             $refund = max(0, $invoice->refundablePaidAmount() - max(0, $cancellationPenalty));
 

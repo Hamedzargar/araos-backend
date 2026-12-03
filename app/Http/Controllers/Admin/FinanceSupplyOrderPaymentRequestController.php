@@ -18,6 +18,7 @@ use App\Http\Resources\SupplyOrderResource;
 use App\Models\SupplyOrderPaymentOrder;
 use App\Models\SupplyOrderRequest;
 use App\Support\ApiResponse;
+use App\Support\SupplyOrderWorkflow;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -106,6 +107,8 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
 
     public function paymentOrders(CreateSupplyOrderPaymentOrdersRequest $request, SupplyOrderRequest $supplyOrderRequest): JsonResponse
     {
+        (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrderRequest->supplyOrder);
+
         $orders = (new CreateSupplyOrderPaymentOrdersAction)->execute(
             $supplyOrderRequest,
             $request->validated()['orders'],
@@ -124,6 +127,8 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
 
     public function reject(RejectSupplyOrderRequestRequest $request, SupplyOrderRequest $supplyOrderRequest): JsonResponse
     {
+        (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrderRequest->supplyOrder);
+
         $data = $request->validated();
 
         (new RejectSupplyOrderRequestAction)->execute(
@@ -139,6 +144,8 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
 
     public function payOrder(PaySupplyOrderPaymentOrderRequest $request, SupplyOrderPaymentOrder $paymentOrder): JsonResponse
     {
+        (new SupplyOrderWorkflow)->assertInvoiceActive($paymentOrder->supplyOrder);
+
         $order = (new PaySupplyOrderPaymentOrderAction)->execute(
             $paymentOrder,
             $request->validated(),

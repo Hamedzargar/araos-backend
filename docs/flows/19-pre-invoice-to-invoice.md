@@ -80,18 +80,19 @@ The response includes a sale-side `tracking` block:
 
 ### 1.1 Detailed stages (`stages[]`)
 
-The detail response carries the same **four** checklist steps the sales page
-already renders (`created`, `sla`, `payment`, `finance`). Each row adds the
-derived `state`/`state_label` and the single allowed `next_action`:
+The detail response carries the same **five** checklist steps the sales page
+already renders (`created`, `sla`, `payment`, `finance`, `settlement`). Each row
+adds the derived `state`/`state_label` and the single allowed `next_action`:
 
 ```json
 "stages": [
   { "key": "created", "label": "ثبت پیش‌فاکتور", "state": "done", "state_label": "انجام شده", "next_action": "view_document", "next_action_label": "مشاهده", "can_act": true, "blocked_reason": null },
   { "key": "sla", "label": "بارگذاری SLA توسط مشتری", "state": "pending", "state_label": "در انتظار تایید مشتری", "next_action": "upload_sla", "next_action_label": "بارگذاری SLA", "can_act": true, "blocked_reason": null },
   { "key": "payment", "label": "ثبت پرداخت", "state": "pending", "state_label": "در انتظار پرداخت", "next_action": "add_payment", "next_action_label": "ثبت پرداخت", "can_act": true, "blocked_reason": null, "payments_count": 0 },
-  { "key": "finance", "label": "تایید مالی سفارش", "state": "pending", "state_label": "در انتظار پرداخت", "next_action": "view_document", "next_action_label": "مشاهده", "can_act": false, "blocked_reason": "پرداخت به حد نصاب نرسیده است." }
+  { "key": "finance", "label": "تایید مالی سفارش", "state": "pending", "state_label": "در انتظار پرداخت", "next_action": "view_document", "next_action_label": "مشاهده", "can_act": false, "blocked_reason": "پرداخت به حد نصاب نرسیده است." },
+  { "key": "settlement", "label": "تسویه", "state": "pending", "state_label": "در انتظار تسویه", "next_action": null, "next_action_label": null, "can_act": false, "blocked_reason": "پس از تایید مالی", "remaining_amount": 800800000 }
 ],
-"stages_progress": { "done": 1, "total": 4 }
+"stages_progress": { "done": 1, "total": 5 }
 ```
 
 **Payment step (`payment`) is percentage-driven** (`paid_percent`):
@@ -121,6 +122,26 @@ threshold:**
 | paid ≥ 70%, not approved | `awaiting_finance_approval` | در انتظار تایید مالی | false |
 | converted to invoice | `done` | انجام شده | true |
 
+**Settlement step (`settlement`) tracks the 100% collection of the order:**
+
+| Condition | `state` | `state_label` | `can_act` |
+|---|---|---|---|
+| `status = cancelled` (checked first) | `cancelled` | لغو شده | false (`blocked_reason = "سفارش لغو شده است."`) |
+| `remaining_amount = 0` | `done` | تسویه شده | false |
+| `remaining_amount > 0`, not converted (`is_invoice = false`) | `pending` | در انتظار تسویه | false (`blocked_reason = "پس از تایید مالی"`) |
+| `remaining_amount > 0`, converted (`is_invoice = true`) | `pending` | در انتظار تسویه | true (`next_action = "add_payment"`) |
+
+- A cancelled order always shows `cancelled` (even when `remaining_amount = 0`);
+  it is never `done`/`pending`. The row is kept so the checklist stays 5 rows.
+- `remaining_amount` = `conversion_base_amount - conversion_paid_amount`, clamped
+  to `≥ 0` (the same value as the list card's `remaining_amount`). It is still
+  returned for a cancelled row.
+- `next_action` is `add_payment` / `next_action_label` `ثبت پرداخت` only when
+  `can_act = true`; otherwise both are `null`.
+- `stages_progress.total` is `5`; `stages_progress.done` counts every row whose
+  `state = "done"` (including `settlement` when fully paid). A cancelled
+  settlement row is not counted.
+
 - **Frontend gating:** enable the stage button only when `can_act = true`
   (i.e. `pending`, `payment_rejected`, or `awaiting_upload_completion`); otherwise
   disable it.
@@ -128,7 +149,7 @@ threshold:**
   explains why a row cannot advance.
 - `created` is always done; `sla` is done when `sla_uploaded` (fallback
   `customer_approved`); `finance` is done when `finance_approved` (fallback
-  `is_invoice`).
+  `is_invoice`); `settlement` is done when `remaining_amount = 0`.
 
 ## 2. Upload the signed SLA (customer approval)
 
@@ -178,6 +199,10 @@ Wallet:
 - Cash / bank / check start `pending`; wallet is `paid` immediately and debits
   the wallet.
 - `wallet` amount must be `<=` wallet balance and `<=` remaining payable.
+- **Allowed in every status**, including after conversion (`finance_approved`,
+  `supply`, `production`, `ready_for_delivery`, `completed`), so the remaining
+  unpaid amount can be collected. The `settlement` stage exposes `add_payment`
+  for converted, non-cancelled orders with `remaining_amount > 0`.
 
 ## 4. Coupons (after creation)
 
@@ -215,9 +240,12 @@ Payment-centric: one row per payment, with its order context.
 
 | Query | Notes |
 |---|---|
-| `status` | **payment status**: `pending` \| `paid` \| `rejected` \| `bounced` \| `overdue` |
+| `status` | **payment status**: `pending` \| `paid` \| `rejected` \| `bounced` \| `overdue` \| `cancelled` |
 | `invoice_status` | **order status**: `pre_invoice` \| `finance_approved` \| `supply` \| `production` \| `ready_for_delivery` \| `completed` \| `cancelled` |
 | `per_page` | default `15` |
+
+> Cancelled payments (from invoice cancellation) are dead: they are excluded from
+> the approval queue unless `status=cancelled` is sent explicitly.
 
 The queue includes these payment sources:
 - `manual` — cash / bank / check (`pending`, needs finance approval).
@@ -400,7 +428,7 @@ remaining_amount       = conversion_base_amount - conversion_paid_amount
 | Entity | Values |
 |---|---|
 | Invoice | `pre_invoice`, `finance_approved`, `supply`, `production`, `ready_for_delivery`, `completed`, `cancelled` |
-| Payment | `pending`, `paid`, `rejected`, `bounced`, `overdue` |
+| Payment | `pending`, `paid`, `rejected`, `bounced`, `overdue`, `cancelled` |
 | Payment source | `manual`, `invoice_remaining`, `credit`, `wallet`, `coupon` |
 | Payment method | `cash`, `bank_transfer`, `check`, `credit`, `wallet`, `coupon`, `undetermined` |
 | Credit | `requested`, `customer_confirmed`, `signed_document_uploaded`, `approved`, `rejected`, `consumed`, `paid`, `cancelled` |

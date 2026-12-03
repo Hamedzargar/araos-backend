@@ -17,6 +17,7 @@ use App\Http\Resources\CustomerResource;
 use App\Http\Resources\CustomerScoreResource;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Rules\BooleanInput;
 use App\Rules\JalaliDate as JalaliDateRule;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
@@ -108,7 +109,7 @@ class CustomerController extends Controller
 
             foreach ($purchases as $invoice) {
                 fputcsv($handle, [
-                    'INV-'.$invoice->id,
+                    $invoice->id,
                     $invoice->status?->value,
                     $invoice->status?->label(),
                     (float) $invoice->total,
@@ -127,7 +128,7 @@ class CustomerController extends Controller
     public function leads(Request $request, Customer $customer): JsonResponse
     {
         $request->validate([
-            'active' => ['sometimes', 'boolean'],
+            'active' => ['sometimes', new BooleanInput],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ]);
 

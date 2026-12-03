@@ -550,6 +550,12 @@ When the parent invoice is cancelled, open supply orders are handled by stage:
   `cancellation_requested_at` is set;
 - after warehouse receipt → cannot be cancelled.
 
+While the cancellation is pending finance approval (or after the invoice is
+cancelled), the supply order is **frozen**: every mutation (stage updates,
+buying checklist, delivery date, delay, warehouse approval, payment orders, etc.)
+returns `422` with `errors.invoice`. Only the explicit
+`POST /admin/supply-orders/{order}/cancel` action is allowed.
+
 Admin cancels a flagged order after supplier confirmation:
 
 `POST /admin/supply-orders/{order}/cancel`

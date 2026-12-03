@@ -29,6 +29,9 @@ class UpdateDesignItemRequest extends FormRequest
             'approved' => ['nullable', 'boolean'],
             'media_ids' => ['nullable', 'array'],
             'media_ids.*' => ['integer', 'exists:media,id'],
+            'files' => ['nullable', 'array'],
+            'files.*.snapshot_file_id' => ['required', 'integer'],
+            'files.*.media_id' => ['required', 'integer', 'exists:media,id'],
         ];
     }
 }

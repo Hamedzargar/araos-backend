@@ -165,6 +165,10 @@ class PreInvoiceResource extends JsonResource
                 $stage['payments_count'] = $this->resource->activePaymentCount();
             }
 
+            if ($key === PreInvoiceStageKey::Settlement) {
+                $stage['remaining_amount'] = (int) $this->resource->remainingPayableAmount();
+            }
+
             return $stage;
         })->values()->all();
     }

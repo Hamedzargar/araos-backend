@@ -13,7 +13,7 @@ class CustomerScoreResource extends JsonResource
         return [
             'id' => $this->id,
             'invoice_id' => $this->id,
-            'invoice_number' => 'INV-'.$this->id,
+            'invoice_number' => $this->id,
             'order_title' => $this->orderName(),
             'order_subtitle' => $this->orderSubtitle(),
             'amount' => (float) $this->total,

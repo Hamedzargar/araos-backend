@@ -93,9 +93,14 @@ Component `snapshots`:
 ```
 
 - `files[]` — product files (needs_file part). `title` is **read-only**.
-- `custom_print{}` — frozen box specs (custom_print part).
+- `custom_print{}` — frozen box specs (custom_print part). `box_material` and
+  `box_dimensions` are taken from the effective product's **resolved** values
+  (the variation's own value, falling back to its root parent) at pre-invoice
+  creation — so a variation that inherits its box spec still returns them. The
+  row-level `box_material` / `box_dimensions` columns mirror the same source.
 - `branding{}` — frozen branding specs (branding part).
-- A key is omitted (or null) when not applicable.
+- A key is omitted (or null) when not applicable (e.g. non-custom-print rows have
+  no `custom_print{}`).
 
 The **final brief** carries its own frozen bundle-brief fields
 (`design_final_briefs.snapshots`):
@@ -136,13 +141,24 @@ Paginated `data[]` + `links` + `meta` (with `metrics`). Each row is **light**:
   "product_name": "پک آرامش و تندرستی", "product_type": "odm",
   "customer_name": "دیجی کالا", "order_quantity": 100,
   "delivery_date": "1405/05/17",
-  "progress": { "approved": 1, "total": 5 },
+  "progress": { "approved": 4, "total": 5, "remaining": 1 },
   "action": { "key": "review", "label": "بررسی" },
   "approved_at": null
 }
 ```
 
 - `product_name` = bundle name; `product_type` = bundle_type (`odm`/`oem`).
+- `progress` is **action-based** and includes the final brief as one item:
+  - `total` = every component row + `1` (the final brief).
+  - `remaining` = component rows where design still has to act
+    (`design_review_needed`: the supplier rejected the design, **or** the row is
+    design-first — `is_branding` / `is_custom_print` / `check_mode = mandatory`
+    when the order uses an alternative — and is not yet approved) + `1` when the
+    final brief is not approved. Supply-first rows (`is_cloud`, plain `mandatory`)
+    are **not** counted until the supplier rejects them.
+  - `approved` = `total − remaining` (rows with no design action count as done).
+  - `approved === total` (i.e. `remaining === 0`) means **all done**; otherwise the
+    row needs action. Derive the list status from this, not from `action`.
 - `action` is derived from `status`: `pending` → `review` (بررسی), `in_progress` → `details` (جزییات), `completed` → `view` (مشاهده).
 - Query: `status`, `search` (bundle name), `per_page`, `page`.
 
@@ -186,7 +202,10 @@ Paginated `data[]` + `links` + `meta` (with `metrics`). Each row is **light**:
 ```
 
 - `parts` rolls up progress by the **role flags** (`is_bom` / `is_cloud` / `is_branding` / `is_custom_print`).
-- `items` = the component rows (see §5).
+- `items` = the component rows (see §5). Each row also carries its own
+  `part_key` / `part_status` / `part_action` (and `can_act`) so the deliverables
+  table does not re-derive part membership/status; `parts[]` stays the
+  part-level roll-up.
 
 #### Parts — mapping, status, done & action
 
@@ -257,17 +276,38 @@ No request body. Returns `{ "data": { "project": { ... } } }` (the refreshed pro
 
 ### Part files & notes
 
-- Files attach to a **component row** (`PUT .../items/{item}` with `media_ids`) — the
-  row's `design` media collection. **Upload per row**: a part can hold several rows
+- Files attach to a **component row** via `PUT .../items/{item}` — the row's
+  `design` media collection. **Upload per row**: a part can hold several rows
   that each need a different file (e.g. two custom prints). Do not attach one file to
   every row unless it genuinely applies to all.
-- **Titles are read-only** — the API takes no title; titles come from the frozen
-  `snapshots.files[].title`. Newly uploaded design files have no title — fall back to
-  the media `file_name`.
+- **Replacement mapping (one replacement per product file).** A row can have
+  several frozen product files (`snapshots.files[]`); the frontend shows one slot
+  per file and must tie each uploaded media to the file it replaces. Send either:
+  - **Preferred — explicit mapping:**
+    ```json
+    "files": [
+      { "snapshot_file_id": 91, "media_id": 201 },
+      { "snapshot_file_id": 92, "media_id": 202 }
+    ]
+    ```
+  - **Legacy — ordered `media_ids[]`:** defined as ordered 1:1 with
+    `snapshots.files[]` (the 1st media replaces the 1st product file, etc.). Only
+    the first `count(snapshots.files)` ids are mapped.
+  - If a row has 3 product files, send 3 media ids (3 mappings). Each
+    `snapshot_file_id` must belong to the row and may appear once; each `media_id`
+    may map to only one file. Invalid/duplicate ids return `422` on
+    `files.{index}.snapshot_file_id` / `files.{index}.media_id`.
+  - When `files` is present it wins over `media_ids`. Sending an empty list is a
+    no-op (the collection is left as-is).
+- **Titles are read-only** — the API takes no title; each returned design file's
+  `title` comes from the frozen `snapshots.files[].title` it maps to. Files not
+  tied to a product file (`snapshot_file_id = null`) have `title = null`; fall
+  back to the media `file_name`.
 - The branding textarea maps to the component's **`notes`**; it never overwrites
   `snapshots.branding.description`.
 - Final-brief `media_ids` are **additive** to the brief's `design` collection;
-  `snapshots.brief_gallery` stays read-only.
+  `snapshots.brief_gallery` stays read-only. The final brief has no product-file
+  mapping (`snapshot_file_id` is `null`).
 - Preview/download via the row `files[].url` (`GET .../files/{media}` is the
   authenticated proxy if a direct URL is not usable).
 - `snapshots.files[]` is present on **any** row with product files (not only the
@@ -301,11 +341,14 @@ The shape of each row inside `project.items[]` (also returned by
   "id": 9,
   "product_id": 55,
   "product": { "id": 55, "name": "ماگ چاپی - مشکی" },
+  "bom_product": { "id": 12, "name": "ماگ سرامیکی" },
   "unit_of_measure": { "id": 1, "name": "Count", "symbol": "تعداد" },
   "check_mode": "mandatory",
   "quantity": 100, "ordered_quantity": 100, "delivered_quantity": 0,
   "is_bom": true, "is_branding": false, "is_custom_print": true, "is_cloud": true,
   "kinds": ["bom", "custom_print", "cloud"],
+  "part_key": "custom_print", "part_status": "not_started", "part_status_label": "انجام نشده",
+  "part_action": { "key": "review", "label": "بررسی" }, "can_act": true,
   "design_sync_needed": true, "design_review_needed": true,
   "supplier_design_approved": null, "supplier_approved": false,
   "design_control_status": "unchanged", "design_control_status_label": "بدون تغییر",
@@ -315,12 +358,35 @@ The shape of each row inside `project.items[]` (also returned by
   "snapshots": { "files": [ ... ], "custom_print": { ... }, "branding": { ... } },
   "notes": null, "approved": false, "approved_at": null,
   "rejection_reason_id": null, "rejection_notes": null, "rejection_context": null,
-  "files": [ { "id": 91, "url": "...", "file_name": "die-cut.pdf" } ]
+  "files": [ { "id": 201, "url": "...", "file_name": "die-cut.pdf", "snapshot_file_id": 91, "title": "قالب برش" } ]
 }
 ```
 
 - `kinds` is the component's roles (`bom` / `branding` / `custom_print` / `cloud`).
-- `files` = design media attached to the row.
+- `part_key` is the checklist part this row belongs to: `needs_file` |
+  `custom_print` | `branding`, or `null` for a plain BOM row with no design action.
+  Server-derived from the role flags; membership is mutually exclusive with
+  precedence `branding` → `custom_print` → `needs_file`.
+- `part_status` / `part_status_label` is the **row-level** status, the same enum as
+  `parts[].status` (single-row derivation): `not_started`, `awaiting_supplier`,
+  `supplier_approved`, `supplier_rejected`, or `not_applicable` when `part_key` is
+  `null`. Do not re-derive it on the client.
+- `part_action` is `{ key, label }`, the same shape/mapping as `parts[].action`.
+- `can_act` is `true` when the row belongs to a part and is not yet
+  supplier-approved (so `not_started`, `awaiting_supplier`, and `supplier_rejected`
+  rows are actionable; plain BOM and supplier-approved rows are not).
+- `items[]` is the **dense** deliverable list: one row per effective product
+  (BOM node — main or substituted alternative — plus each needed branding),
+  materialized at pre-invoice creation. The final brief is **not** in `items[]`;
+  it is rendered from `final_brief` + `parts[final_brief]`.
+- `files` = design media attached to the row. Each entry also carries
+  `snapshot_file_id` (the frozen product file `snapshots.files[].id` it replaces,
+  or `null`) and `title` (that product file's read-only title, `null` when
+  unmapped). See «Part files & notes» below for how the replacement is recorded.
+- `bom_product` is the **original BOM product** (`{id, name}`) from
+  `bundle_bom_item.product`. `product` is the **effective/chosen** product (it
+  may be the alternative), so use `bom_product` vs `product` to render
+  «کالای اصلی» vs «کالای جایگزین شده».
 - `substituted_product` is `{id, name}` when a substitution happened (else null).
 - `quantity` is the total for the invoice line; `unit_of_measure` is the product's UOM.
 
@@ -346,9 +412,16 @@ The shape of each row inside `project.items[]` (also returned by
   "has_substituted_goods": true, "substitution_reason": "تغییر رنگ زعفران",
   "notes": "...",
   "approved": true,
-  "media_ids": [91, 92]
+  "files": [
+    { "snapshot_file_id": 91, "media_id": 201 },
+    { "snapshot_file_id": 92, "media_id": 202 }
+  ]
 }
 ```
+
+- `files` is the preferred replacement mapping (one entry per frozen product
+  file). The legacy `media_ids: [201, 202]` is still accepted and treated as
+  ordered 1:1 with `snapshots.files[]`. See «Part files & notes» (§5).
 
 `PUT .../final-brief`:
 ```json

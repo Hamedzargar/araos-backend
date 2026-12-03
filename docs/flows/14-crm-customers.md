@@ -286,7 +286,7 @@ Newest first. Response `200`:
   "data": [
     {
       "id": 4812,
-      "invoice_number": "INV-4812",
+      "invoice_number": 4812,
       "status": "completed",
       "status_label": "????? ???",
       "amount": 20350000000,
@@ -301,7 +301,7 @@ Newest first. Response `200`:
 }
 ```
 
-- `invoice_number` is `INV-{invoice id}`.
+- `invoice_number` is the invoice id (number).
 - `quantity` is the sum of the invoice items' quantities.
 - `sales_expert` is the invoice creator, falling back to the lead's expert.
 - `order_title` is the joined bundle names; `order_subtitle` is the first
@@ -319,10 +319,11 @@ order_title, order_subtitle`. The list endpoint also accepts `format=csv`.
 
 `GET /admin/customers/{customer}/leads`
 
-Query: `active` (boolean), `page`, `per_page` (default `5`, max `100`).
+Query: `active` (boolean: `1`/`0` or `true`/`false`), `page`, `per_page`
+(default `5`, max `100`).
 
-`active=1` excludes terminal stages (`cold_pool`, `death_pool`, `cancelled`,
-`invoiced`). Newest first. Response `200`:
+`active=1` / `active=true` excludes terminal stages (`cold_pool`, `death_pool`,
+`cancelled`, `invoiced`). Newest first. Response `200`:
 
 ```json
 {
@@ -363,7 +364,7 @@ non-null `qualification_average`, newest first.
     {
       "id": 4812,
       "invoice_id": 4812,
-      "invoice_number": "INV-4812",
+      "invoice_number": 4812,
       "order_title": "?? ??? ????",
       "order_subtitle": "?? ????? ??????",
       "amount": 20350000000,

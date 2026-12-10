@@ -258,6 +258,10 @@ production reasons.
 ```json
 {
   "pre_invoice_code": "12345",
+  "legal_name": "شرکت درجی کالا",
+  "national_id": "14008824060",
+  "economic_code": "15698",
+  "postal_code": "1234567890",
   "delivery_method": "ship_to_address",
   "delivery_address_id": 12,
   "delivery_mode": "consolidated",
@@ -286,6 +290,10 @@ Validation:
 | Field | Rules |
 |---|---|
 | `pre_invoice_code` | required, string, exists `leads.pre_invoice_code` |
+| `legal_name` | nullable; required when the customer's `legal_name` is empty |
+| `national_id` | nullable; required when the customer's `national_id` is empty |
+| `economic_code` | nullable; required when the customer's `economic_code` is empty |
+| `postal_code` | nullable; required when the customer's default address has no `postal_code` |
 | `delivery_method` | required, `ship_to_address` \| `customer_pickup` |
 | `delivery_address_id` | nullable, required when `delivery_method = ship_to_address`, exists `customer_addresses.id` |
 | `delivery_mode` | required, `consolidated` \| `split` |
@@ -300,12 +308,19 @@ Validation:
 | `items.*.delivery_date` | nullable, Jalali date |
 | `items.*.selections.*` | see §1; each id must exist |
 
+**Funnel 4 shop data:** `legal_name`, `national_id`, `economic_code` are
+persisted on the customer; `postal_code` is persisted on the customer's
+**default** address (created if missing). Once set, the lead's
+`shop_data_complete` becomes `true`.
+
 Business rules (`422`):
 
 - the code is unknown;
 - the lead is not at `pre_invoice` stage;
 - the lead already has an invoice;
 - the lead is not linked to a customer;
+- a required shop-data field is missing (`legal_name`, `national_id`,
+  `economic_code`, `postal_code`) when the stored value is empty;
 - a bundle is missing;
 - a product has no sale price;
 - `quantity < required_moq`;

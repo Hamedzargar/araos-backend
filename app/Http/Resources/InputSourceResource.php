@@ -14,6 +14,8 @@ class InputSourceResource extends JsonResource
             'name' => $this->name,
             'description' => $this->description,
             'is_active' => $this->is_active,
+            'requires_referrer' => $this->requires_referrer,
+            'requires_other_name' => $this->requires_other_name,
         ];
     }
 }

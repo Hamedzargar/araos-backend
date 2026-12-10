@@ -168,12 +168,18 @@ class PreInvoiceTest extends TestCase
         ]);
     }
 
-    protected function makeLead(string $code = '12345', string $stage = 'pre_invoice'): Lead
+    protected function makeLead(string $code = '12345', string $stage = 'funnel_4'): Lead
     {
         $customer = Customer::create([
             'legal_name' => 'Darji Kala',
             'national_id' => '14008824060',
             'economic_code' => '15698',
+        ]);
+
+        $customer->addresses()->create([
+            'address_name' => 'Default',
+            'postal_code' => '1234567890',
+            'is_default' => true,
         ]);
 
         $user = User::create([
@@ -195,7 +201,7 @@ class PreInvoiceTest extends TestCase
             'customer_id' => $customer->id,
             'customer_user_id' => $customerUser->id,
             'stage' => $stage,
-            'pre_invoice_code' => $code,
+            'lead_code' => $code,
         ]);
     }
 
@@ -245,6 +251,104 @@ class PreInvoiceTest extends TestCase
         ]);
 
         $this->assertNotNull($lead->fresh()->pre_invoice_created_at);
+    }
+
+    public function test_checkout_persists_funnel_4_shop_data(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+
+        $customer = Customer::create([
+            'legal_name' => 'placeholder',
+            'national_id' => null,
+            'economic_code' => null,
+        ]);
+
+        $user = User::create([
+            'first_name' => 'HR',
+            'last_name' => 'Manager',
+            'phone_number' => '0912'.random_int(1000000, 9999999),
+            'email' => 'hr'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        $customerUser = CustomerUser::create([
+            'customer_id' => $customer->id,
+            'user_id' => $user->id,
+            'organizational_unit' => 'hr',
+            'organizational_position' => 'manager',
+        ]);
+
+        $lead = Lead::create([
+            'customer_id' => $customer->id,
+            'customer_user_id' => $customerUser->id,
+            'stage' => 'funnel_4',
+            'lead_code' => '12345',
+        ]);
+
+        $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], [
+            'legal_name' => 'شرکت جدید',
+            'national_id' => '14008824060',
+            'economic_code' => '15698',
+            'postal_code' => '1234567890',
+        ]))->assertOk();
+
+        $this->assertDatabaseHas('customers', [
+            'id' => $customer->id,
+            'legal_name' => 'شرکت جدید',
+            'national_id' => '14008824060',
+            'economic_code' => '15698',
+        ]);
+
+        $this->assertDatabaseHas('customer_addresses', [
+            'customer_id' => $customer->id,
+            'postal_code' => '1234567890',
+            'is_default' => true,
+        ]);
+
+        $this->getJson("/admin/leads/{$lead->id}")
+            ->assertOk()
+            ->assertJsonPath('data.shop_data_complete', true);
+    }
+
+    public function test_checkout_requires_missing_shop_data(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+
+        $customer = Customer::create([
+            'legal_name' => 'placeholder',
+            'national_id' => null,
+            'economic_code' => null,
+        ]);
+
+        $user = User::create([
+            'first_name' => 'HR',
+            'last_name' => 'Manager',
+            'phone_number' => '0912'.random_int(1000000, 9999999),
+            'email' => 'hr'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        $customerUser = CustomerUser::create([
+            'customer_id' => $customer->id,
+            'user_id' => $user->id,
+            'organizational_unit' => 'hr',
+            'organizational_position' => 'manager',
+        ]);
+
+        Lead::create([
+            'customer_id' => $customer->id,
+            'customer_user_id' => $customerUser->id,
+            'stage' => 'funnel_4',
+            'lead_code' => '12345',
+        ]);
+
+        $this->postJson('/admin/pre-invoices', $this->payload($bundle))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['national_id', 'economic_code', 'postal_code']);
     }
 
     public function test_selections_change_the_unit_price(): void
@@ -1064,7 +1168,7 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.invoice.status', 'cancelled');
 
         $lead->refresh();
-        $this->assertSame('pre_invoice', $lead->stage->value);
+        $this->assertSame('funnel_4', $lead->stage->value);
         $this->assertNull($lead->pre_invoice_created_at);
 
         // The code resolves again and is not flagged as already invoiced.
@@ -1295,7 +1399,7 @@ class PreInvoiceTest extends TestCase
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         [$bundle] = $this->makeBundle();
-        $this->makeLead('99999', 'sale_assigned');
+        $this->makeLead('99999', 'funnel_3_1');
 
         $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], ['pre_invoice_code' => '99999']))
             ->assertStatus(422);
@@ -1568,7 +1672,7 @@ class PreInvoiceTest extends TestCase
 
         [$bundle] = $this->makeBundle();
         $lead = $this->makeLead();
-        $lead->bundles()->create(['bundle_id' => $bundle->id, 'quantity' => 20]);
+        $lead->items()->create(['type' => 'bundle', 'bundle_id' => $bundle->id, 'quantity' => 20]);
 
         $this->getJson('/admin/pre-invoices/lead?pre_invoice_code=12345')
             ->assertOk()
@@ -1615,21 +1719,21 @@ class PreInvoiceTest extends TestCase
         ]);
     }
 
-    public function test_resolve_lead_returns_jalali_bundle_needed_date(): void
+    public function test_resolve_lead_returns_bundles(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         [$bundle] = $this->makeBundle();
         $lead = $this->makeLead();
-        $lead->bundles()->create([
+        $lead->items()->create([
+            'type' => 'bundle',
             'bundle_id' => $bundle->id,
             'quantity' => 20,
-            'bundle_needed_date' => '1405/09/01',
         ]);
 
         $this->getJson('/admin/pre-invoices/lead?pre_invoice_code=12345')
             ->assertOk()
-            ->assertJsonPath('data.bundles.0.bundle_needed_date', '1405/09/01');
+            ->assertJsonPath('data.bundles.0.bundle_id', $bundle->id);
     }
 
     public function test_resolve_lead_returns_404_for_unknown_code(): void

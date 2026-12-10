@@ -64,8 +64,8 @@ class CreditTest extends TestCase
         $lead = Lead::create([
             'customer_id' => $customer->id,
             'customer_user_id' => $customerUser->id,
-            'stage' => 'pre_invoice',
-            'pre_invoice_code' => (string) random_int(10000, 99999),
+            'stage' => 'funnel_4',
+            'lead_code' => (string) random_int(10000, 99999),
         ]);
 
         $bundle = Bundle::create([
@@ -78,7 +78,7 @@ class CreditTest extends TestCase
 
         $invoice = Invoice::create([
             'lead_id' => $lead->id,
-            'pre_invoice_code' => $lead->pre_invoice_code,
+            'pre_invoice_code' => $lead->lead_code,
             'customer_id' => $customer->id,
             'customer_user_id' => $customerUser->id,
             'status' => 'pre_invoice',

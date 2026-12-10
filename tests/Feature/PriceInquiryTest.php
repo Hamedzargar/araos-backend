@@ -5,14 +5,19 @@ namespace Tests\Feature;
 use App\Actions\Inquiry\SaveSupplierQuoteAction;
 use App\Models\Admin;
 use App\Models\Brand;
+use App\Models\Bundle;
 use App\Models\Color;
+use App\Models\Customer;
+use App\Models\CustomerUser;
 use App\Models\Inquiry;
+use App\Models\Lead;
 use App\Models\PriceInquiryRequest;
 use App\Models\Product;
 use App\Models\ProductPriceHistory;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Models\UnitOfMeasure;
+use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Support\JalaliDate;
@@ -90,6 +95,33 @@ class PriceInquiryTest extends TestCase
             'product_id' => $variation->id,
             'request_code' => Inquiry::generateRequestCode(),
             'status' => 'approved',
+        ]);
+    }
+
+    protected function makeLead(): Lead
+    {
+        $customer = Customer::create(['legal_name' => 'Test Customer']);
+
+        $user = User::create([
+            'first_name' => 'Test',
+            'last_name' => 'User',
+            'phone_number' => '09'.random_int(100000000, 999999999),
+            'email' => 'test'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        $customerUser = CustomerUser::create([
+            'customer_id' => $customer->id,
+            'user_id' => $user->id,
+            'organizational_unit' => 'marketing',
+            'organizational_position' => 'manager',
+        ]);
+
+        return Lead::create([
+            'customer_id' => $customer->id,
+            'customer_user_id' => $customerUser->id,
+            'stage' => 'funnel_3_1',
+            'lead_code' => '12345',
         ]);
     }
 
@@ -473,5 +505,193 @@ class PriceInquiryTest extends TestCase
             ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.source', 'manual')
             ->assertJsonPath('data.1.source', 'systematic');
+    }
+
+    public function test_proceed_creates_inquiry_when_no_valid_price(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $lead = $this->makeLead();
+        $variation = $this->makeVariation('NoPrice');
+
+        $item = $lead->items()->create([
+            'type' => 'product',
+            'product_id' => $variation->id,
+            'quantity' => 100,
+            'status' => 'draft',
+        ]);
+
+        $this->postJson("/admin/leads/{$lead->id}/items/proceed")
+            ->assertOk()
+            ->assertJsonPath('data.price_inquiries', 1)
+            ->assertJsonPath('data.data_entry_requests', 0);
+
+        $this->assertDatabaseHas('price_inquiry_requests', [
+            'product_id' => $variation->id,
+            'lead_item_id' => $item->id,
+            'quantity' => 100,
+        ]);
+    }
+
+    public function test_proceed_creates_inquiry_when_quantity_exceeds_chosen_supplier_max_cap(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $lead = $this->makeLead();
+        $variation = $this->makeVariation('OverCap');
+        $supplier = $this->makeSupplier();
+
+        $this->attachSystematicPrice($variation, $supplier, 100000, JalaliDate::toJalali(now()->addDays(5), 'Y/m/d'));
+        $variation->suppliers()->updateExistingPivot($supplier->id, ['max_capacity' => 50]);
+
+        $lead->items()->create([
+            'type' => 'product',
+            'product_id' => $variation->id,
+            'quantity' => 100,
+            'status' => 'draft',
+        ]);
+
+        $this->postJson("/admin/leads/{$lead->id}/items/proceed")
+            ->assertOk()
+            ->assertJsonPath('data.price_inquiries', 1);
+
+        $this->assertDatabaseHas('price_inquiry_requests', [
+            'product_id' => $variation->id,
+            'quantity' => 100,
+        ]);
+    }
+
+    public function test_proceed_skips_inquiry_when_valid_price_within_max_cap(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $lead = $this->makeLead();
+        $variation = $this->makeVariation('WithinCap');
+        $supplier = $this->makeSupplier();
+
+        $this->attachSystematicPrice($variation, $supplier, 100000, JalaliDate::toJalali(now()->addDays(5), 'Y/m/d'));
+        $variation->suppliers()->updateExistingPivot($supplier->id, ['max_capacity' => 500]);
+
+        $lead->items()->create([
+            'type' => 'product',
+            'product_id' => $variation->id,
+            'quantity' => 100,
+            'status' => 'draft',
+        ]);
+
+        $this->postJson("/admin/leads/{$lead->id}/items/proceed")
+            ->assertOk()
+            ->assertJsonPath('data.price_inquiries', 0);
+
+        $this->assertDatabaseMissing('price_inquiry_requests', [
+            'product_id' => $variation->id,
+        ]);
+    }
+
+    public function test_proceed_counts_bundle_components_over_the_cap(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $lead = $this->makeLead();
+        $bundle = Bundle::create([
+            'name' => 'Bundle',
+            'slug' => 'bundle-'.Str::random(4),
+            'bundle_type' => 'odm',
+        ]);
+
+        $overCap = $this->makeVariation('OverCapPart');
+        $withinCap = $this->makeVariation('WithinCapPart');
+        $supplier = $this->makeSupplier();
+
+        $this->attachSystematicPrice($overCap, $supplier, 100000, JalaliDate::toJalali(now()->addDays(5), 'Y/m/d'));
+        $this->attachSystematicPrice($withinCap, $supplier, 100000, JalaliDate::toJalali(now()->addDays(5), 'Y/m/d'));
+
+        $overCap->suppliers()->updateExistingPivot($supplier->id, ['max_capacity' => 50]);
+        $withinCap->suppliers()->updateExistingPivot($supplier->id, ['max_capacity' => 500]);
+
+        $item = $lead->items()->create([
+            'type' => 'bundle',
+            'bundle_id' => $bundle->id,
+            'quantity' => 10,
+            'status' => 'draft',
+        ]);
+
+        $item->components()->create([
+            'product_id' => $overCap->id,
+            'quantity' => 100,
+            'status' => 'pending_price',
+        ]);
+        $item->components()->create([
+            'product_id' => $withinCap->id,
+            'quantity' => 100,
+            'status' => 'pending_price',
+        ]);
+
+        $this->postJson("/admin/leads/{$lead->id}/items/proceed")
+            ->assertOk()
+            ->assertJsonPath('data.price_inquiries', 1);
+
+        $this->assertDatabaseHas('price_inquiry_requests', ['product_id' => $overCap->id]);
+        $this->assertDatabaseMissing('price_inquiry_requests', ['product_id' => $withinCap->id]);
+    }
+
+    public function test_sales_bundles_include_picker_fields(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $bundle = Bundle::create([
+            'name' => 'Picker Bundle',
+            'slug' => 'picker-bundle-'.Str::random(4),
+            'bundle_type' => 'odm',
+            'minimum_order_quantity' => 10,
+            'moq' => ['level_one' => 10, 'level_two' => 20, 'level_three' => 30],
+            'is_sellable' => true,
+        ]);
+
+        $this->getJson('/admin/sales/bundles')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $bundle->id)
+            ->assertJsonPath('data.0.bundle_type_label', 'ODM')
+            ->assertJsonPath('data.0.minimum_order_quantity', 10)
+            ->assertJsonPath('data.0.moq.level_one', 10)
+            ->assertJsonPath('data.0.featured_image', '');
+    }
+
+    public function test_lead_item_resource_includes_product_bundle_and_custom_images(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $lead = $this->makeLead();
+        $variation = $this->makeVariation('ImageProduct');
+        $bundle = Bundle::create([
+            'name' => 'Image Bundle',
+            'slug' => 'image-bundle-'.Str::random(4),
+            'bundle_type' => 'odm',
+        ]);
+
+        $lead->items()->create([
+            'type' => 'product',
+            'product_id' => $variation->id,
+            'quantity' => 10,
+            'status' => 'draft',
+        ]);
+        $lead->items()->create([
+            'type' => 'bundle',
+            'bundle_id' => $bundle->id,
+            'quantity' => 10,
+            'status' => 'draft',
+        ]);
+        $lead->items()->create([
+            'type' => 'custom_product',
+            'custom_name' => 'Custom',
+            'quantity' => 10,
+            'status' => 'draft',
+        ]);
+
+        $this->getJson("/admin/leads/{$lead->id}/items")
+            ->assertOk()
+            ->assertJsonPath('data.items.0.product.featured_image', null)
+            ->assertJsonPath('data.items.1.bundle.featured_image', '')
+            ->assertJsonPath('data.items.2.custom_photo_url', null);
     }
 }

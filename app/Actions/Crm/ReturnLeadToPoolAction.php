@@ -8,15 +8,13 @@ use Illuminate\Support\Facades\DB;
 
 class ReturnLeadToPoolAction
 {
-    /**
-     * Return a lead to the Base Pool (from "Assigned to Admin" or by recycling
-     * from the Cold Pool). Ownership is cleared.
-     */
     public function execute(Lead $lead): Lead
     {
         return DB::transaction(function () use ($lead) {
+            (new ResolveLeadAssignmentAction)->release($lead, 'manual');
+
             $lead->update([
-                'stage' => LeadStage::BasePool->value,
+                'stage' => LeadStage::Funnel11->value,
                 'admin_id' => null,
                 'entered_stage_at' => now(),
             ]);

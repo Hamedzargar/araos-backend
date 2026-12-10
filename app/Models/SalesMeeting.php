@@ -7,6 +7,7 @@ use App\Enums\SalesMeetingStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 #[Fillable([
     'lead_id',
@@ -16,7 +17,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'time',
     'status',
     'completion_percent',
-    'notes',
     'no_show_reason',
     'result',
 ])]
@@ -36,5 +36,10 @@ class SalesMeeting extends Model
     public function expert(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'expert_id');
+    }
+
+    public function notes(): MorphMany
+    {
+        return $this->morphMany(Note::class, 'notable')->orderByDesc('id');
     }
 }

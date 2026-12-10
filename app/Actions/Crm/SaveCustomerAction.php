@@ -13,16 +13,18 @@ class SaveCustomerAction
      */
     protected const CUSTOMER_COLUMNS = [
         'legal_name',
-        'organization_work_area',
         'organization_type',
         'website',
         'national_id',
         'sepidar_code',
         'trade_name',
         'industry',
+        'other_industry',
+        'organization_size',
         'economic_code',
         'number_of_employees',
-        'is_verified',
+        'email',
+        'is_active',
     ];
 
     /**

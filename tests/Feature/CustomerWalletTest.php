@@ -39,13 +39,13 @@ class CustomerWalletTest extends TestCase
             'organization_name' => 'Wallet Org',
             'phone' => '09120000000',
             'customer_id' => $customer->id,
-            'stage' => 'pre_invoice',
-            'pre_invoice_code' => (string) random_int(10000, 99999),
+            'stage' => 'funnel_4',
+            'lead_code' => (string) random_int(10000, 99999),
         ]);
 
         return Invoice::create([
             'lead_id' => $lead->id,
-            'pre_invoice_code' => $lead->pre_invoice_code,
+            'pre_invoice_code' => $lead->lead_code,
             'customer_id' => $customer->id,
             'status' => 'pre_invoice',
             'delivery_method' => 'customer_pickup',

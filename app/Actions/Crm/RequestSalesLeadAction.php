@@ -10,16 +10,12 @@ use Illuminate\Support\Facades\DB;
 class RequestSalesLeadAction
 {
     /**
-     * A sales admin requests a lead: a random unassigned lead from the sales
-     * queue (Reached to Sale) is assigned to them and moves to "Sale Assigned".
-     *
-     * The lead's sales meetings are handed over to the requesting admin too,
-     * since they are created at the marketing handoff without an expert.
+     * A negotiator claims an unassigned sale lead.
      */
     public function execute(Admin $admin): ?Lead
     {
         return DB::transaction(function () use ($admin) {
-            $lead = Lead::where('stage', LeadStage::ReachedToSale->value)
+            $lead = Lead::whereIn('stage', LeadStage::saleStages())
                 ->whereNull('admin_id')
                 ->inRandomOrder()
                 ->lockForUpdate()
@@ -29,11 +25,18 @@ class RequestSalesLeadAction
                 return null;
             }
 
-            $lead->update([
-                'stage' => LeadStage::SaleAssigned->value,
-                'admin_id' => $admin->id,
-                'entered_stage_at' => now(),
-            ]);
+            (new ResolveLeadAssignmentAction)->assign($lead, $admin, 'negotiator', $lead->stage?->value);
+
+            $unit = $lead->customerUser?->organizational_unit?->value;
+
+            if ($lead->customer_id !== null && $unit !== null) {
+                (new ResolveCustomerUnitNegotiatorAction)->execute(
+                    (int) $lead->customer_id,
+                    $unit,
+                    $admin->id,
+                    $admin->id,
+                );
+            }
 
             $lead->salesMeetings()->update(['expert_id' => $admin->id]);
 

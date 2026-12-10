@@ -48,6 +48,22 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
 
 `GET /admin/permissions` (permission `admins.roles.assign`)
 
+### Marketing funnel v2 additions
+
+- `marketing.leads.prospect` — «پرواسپکتور» (can be assigned / claim marketing leads).
+- `sales.leads.negotiate` — «مذاکره‌کننده» (can be assigned / claim sale leads).
+- `marketing.lead-categories.view/create/edit/delete` — request categories.
+
+`marketing.leads.prospect` and `sales.leads.negotiate` are **mutually exclusive**
+per admin (reject at role/permission assignment if both are present).
+
+### CRM second-lead additions
+
+- `crm.leads.view` — view the second-lead queue / brief / CRM cartable.
+- `crm.leads.create` — CRM add-lead for an existing customer.
+- `crm.leads.manage` — run the second-lead evaluation.
+- `crm.leads.prospect` — «پرواسپکتور CRM» (can be assigned as a CRM prospector).
+
 Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 `id`, `name`, `label`.
 

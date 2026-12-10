@@ -14,12 +14,17 @@ use App\Http\Controllers\Admin\CityController;
 use App\Http\Controllers\Admin\ColorController;
 use App\Http\Controllers\Admin\CouponController;
 use App\Http\Controllers\Admin\CrmDataRuleController;
+use App\Http\Controllers\Admin\CrmLeadCartableController;
 use App\Http\Controllers\Admin\CrmQualificationQuestionController;
+use App\Http\Controllers\Admin\CrmSecondLeadController;
 use App\Http\Controllers\Admin\CrmSlaStageController;
+use App\Http\Controllers\Admin\CustomerAssignmentController;
 use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\CustomerLeadController;
 use App\Http\Controllers\Admin\CustomerNoteController;
 use App\Http\Controllers\Admin\CustomerRejectionReasonController;
 use App\Http\Controllers\Admin\CustomerWalletController;
+use App\Http\Controllers\Admin\DataEntryRequestController;
 use App\Http\Controllers\Admin\DeliveryController;
 use App\Http\Controllers\Admin\DepartmentController;
 use App\Http\Controllers\Admin\DesignProjectController;
@@ -32,7 +37,9 @@ use App\Http\Controllers\Admin\FinanceSupplyOrderPaymentRequestController;
 use App\Http\Controllers\Admin\InputRequestController;
 use App\Http\Controllers\Admin\InputSourceController;
 use App\Http\Controllers\Admin\InquiryController;
+use App\Http\Controllers\Admin\LeadCategoryController;
 use App\Http\Controllers\Admin\LeadController;
+use App\Http\Controllers\Admin\LeadItemController;
 use App\Http\Controllers\Admin\LeadRejectionReasonController;
 use App\Http\Controllers\Admin\MediaController;
 use App\Http\Controllers\Admin\ModuleController;
@@ -349,6 +356,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::prefix('sales')->group(function () {
         Route::get('products', [SalePriceInquiryController::class, 'products'])
             ->middleware('dept.permission:price-inquiries.view');
+        Route::get('bundles', [SalePriceInquiryController::class, 'bundles'])
+            ->middleware('dept.permission:sales.leads.negotiate');
+        Route::get('price-inquiries', [SalePriceInquiryController::class, 'index'])
+            ->middleware('dept.permission:price-inquiries.view');
         Route::get('products/{product}/price-history', [SalePriceInquiryController::class, 'priceHistory'])
             ->whereNumber('product')
             ->middleware('dept.permission:price-inquiries.view');
@@ -482,6 +493,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:crm.customers.view');
         Route::get('{customer}/leads', [CustomerController::class, 'leads'])
             ->middleware('dept.permission:crm.customers.view');
+        Route::get('{customer}/units-with-negotiator', [CustomerLeadController::class, 'unitsWithNegotiator'])
+            ->middleware('dept.permission:crm.leads.view');
+        Route::post('{customer}/leads', [CustomerLeadController::class, 'store'])
+            ->middleware('dept.permission:crm.leads.create');
         Route::get('{customer}/scores', [CustomerController::class, 'scores'])
             ->middleware('dept.permission:crm.customers.view');
         Route::get('{customer}/notes', [CustomerNoteController::class, 'index'])
@@ -498,12 +513,28 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:crm.customers.edit');
         Route::delete('{customer}', [CustomerController::class, 'destroy'])
             ->middleware('dept.permission:crm.customers.delete');
-        Route::post('{customer}/reject', [CustomerController::class, 'reject'])
+        Route::post('{customer}/activate', [CustomerController::class, 'activate'])
             ->middleware('dept.permission:crm.customers.edit');
+        Route::post('{customer}/deactivate', [CustomerController::class, 'deactivate'])
+            ->middleware('dept.permission:crm.customers.edit');
+        Route::get('{customer}/assignments', [CustomerAssignmentController::class, 'index'])
+            ->middleware('dept.permission:crm.customers.view');
         Route::get('{customer}/wallet', [CustomerWalletController::class, 'show'])
             ->middleware('dept.permission:crm.customers.view');
         Route::get('{customer}/wallet/transactions', [CustomerWalletController::class, 'transactions'])
             ->middleware('dept.permission:crm.customers.view');
+    });
+
+    // CRM — second leads
+    Route::prefix('crm')->group(function () {
+        Route::get('second-leads', [CrmSecondLeadController::class, 'index'])
+            ->middleware('dept.permission:crm.leads.view');
+        Route::get('second-leads/{lead}/brief', [CrmSecondLeadController::class, 'brief'])
+            ->middleware('dept.permission:crm.leads.view');
+        Route::post('second-leads/{lead}/evaluate', [CrmSecondLeadController::class, 'evaluate'])
+            ->middleware('dept.permission:crm.leads.manage');
+        Route::get('leads/my', [CrmLeadCartableController::class, 'index'])
+            ->middleware('dept.permission:crm.leads.prospect');
     });
 
     // =====================================================================
@@ -547,6 +578,22 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:marketing.leads.create');
         Route::put('{lead}', [LeadController::class, 'update'])
             ->middleware('dept.permission:marketing.leads.edit');
+        Route::post('{lead}/advance', [LeadController::class, 'advance'])
+            ->middleware('dept.permission:marketing.leads.edit');
+        Route::get('{lead}/items', [LeadItemController::class, 'index'])
+            ->middleware('dept.permission:sales.leads.negotiate');
+        Route::get('{lead}/items/{item}', [LeadItemController::class, 'show'])
+            ->middleware('dept.permission:sales.leads.negotiate');
+        Route::post('{lead}/items', [LeadItemController::class, 'store'])
+            ->middleware('dept.permission:sales.leads.negotiate');
+        Route::put('{lead}/items/{item}', [LeadItemController::class, 'update'])
+            ->middleware('dept.permission:sales.leads.negotiate');
+        Route::delete('{lead}/items/{item}', [LeadItemController::class, 'destroy'])
+            ->middleware('dept.permission:sales.leads.negotiate');
+        Route::post('{lead}/items/proceed', [LeadItemController::class, 'proceed'])
+            ->middleware('dept.permission:sales.leads.negotiate');
+        Route::post('{lead}/items/{item}/sync-price-inquiries', [LeadItemController::class, 'sync'])
+            ->middleware('dept.permission:sales.leads.negotiate');
         Route::delete('{lead}', [LeadController::class, 'destroy'])
             ->middleware('dept.permission:marketing.leads.delete');
         Route::post('{lead}/reject', [LeadController::class, 'reject'])
@@ -569,6 +616,28 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:marketing.leads.view');
         Route::post('{lead}/notes', [LeadController::class, 'notesStore'])
             ->middleware('dept.permission:marketing.leads.edit');
+    });
+
+    Route::prefix('lead-categories')->group(function () {
+        Route::get('/', [LeadCategoryController::class, 'index'])
+            ->middleware('dept.permission:marketing.lead-categories.view');
+        Route::post('/', [LeadCategoryController::class, 'store'])
+            ->middleware('dept.permission:marketing.lead-categories.create');
+        Route::put('{leadCategory}', [LeadCategoryController::class, 'update'])
+            ->middleware('dept.permission:marketing.lead-categories.edit');
+        Route::delete('{leadCategory}', [LeadCategoryController::class, 'destroy'])
+            ->middleware('dept.permission:marketing.lead-categories.delete');
+    });
+
+    Route::prefix('data-entry-requests')->group(function () {
+        Route::get('/', [DataEntryRequestController::class, 'index'])
+            ->middleware('dept.permission:products.view');
+        Route::get('{dataEntryRequest}', [DataEntryRequestController::class, 'show'])
+            ->middleware('dept.permission:products.view');
+        Route::post('{dataEntryRequest}/assign', [DataEntryRequestController::class, 'assign'])
+            ->middleware('dept.permission:products.create');
+        Route::post('{dataEntryRequest}/cancel', [DataEntryRequestController::class, 'cancel'])
+            ->middleware('dept.permission:products.create');
     });
 
     Route::prefix('showroom-slots')->group(function () {
@@ -621,6 +690,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
 
     Route::prefix('input-requests')->group(function () {
         Route::get('/', [InputRequestController::class, 'index'])
+            ->middleware('dept.permission:marketing.leads.view');
+        Route::get('{lead}', [InputRequestController::class, 'show'])
             ->middleware('dept.permission:marketing.leads.view');
         Route::post('{lead}/approve', [InputRequestController::class, 'approve'])
             ->middleware('dept.permission:marketing.leads.evaluate');

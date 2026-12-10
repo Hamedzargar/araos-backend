@@ -2,15 +2,13 @@
 
 namespace App\Actions\Crm;
 
-use App\Models\CrmSlaStage;
 use App\Models\Lead;
 use App\Support\LeadScoreCalculator;
 
 class RecalculateLeadAction
 {
     /**
-     * Recompute the lead's score, stage deadline and remaining SLA minutes.
-     * The pool is assigned explicitly at qualification, not here.
+     * Recompute the lead's score. SLA deadlines live on lead_assignments.
      */
     public function execute(Lead $lead): Lead
     {
@@ -20,11 +18,6 @@ class RecalculateLeadAction
             $lead->entered_stage_at = now();
         }
 
-        $hours = (int) (CrmSlaStage::where('key', $lead->stage->value)->value('deadline_hours') ?? 24);
-        $deadline = $lead->entered_stage_at->copy()->addHours($hours);
-
-        $lead->deadline = $deadline;
-        $lead->sla_minutes = (int) now()->diffInMinutes($deadline, false);
         $lead->save();
 
         return $lead;

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Crm;
 
+use App\Enums\LeadStage;
 use App\Enums\SalesMeetingStatus;
 use App\Models\Lead;
 use Illuminate\Support\Facades\DB;
@@ -10,11 +11,7 @@ use Illuminate\Validation\ValidationException;
 class FinalizeLeadAction
 {
     /**
-     * Finalize a sale: the final budget/volume and products must be present,
-     * then the lead's sales meeting and the lead stage each advance exactly one
-     * step. Reaching the Invoice stage generates the one-time pre-invoice code.
-     *
-     * @throws ValidationException when the lead is not ready to be finalized.
+     * Finalize a sale: advance the lead one funnel step.
      */
     public function execute(Lead $lead): Lead
     {
@@ -23,7 +20,7 @@ class FinalizeLeadAction
         return DB::transaction(function () use ($lead) {
             $this->advanceMeeting($lead);
 
-            return (new AdvanceLeadStageAction)->execute($lead->fresh());
+            return (new AdvanceLeadFunnelAction)->execute($lead->fresh());
         });
     }
 
@@ -41,24 +38,17 @@ class FinalizeLeadAction
             ]);
         }
 
-        if ($lead->bundles()->doesntExist()) {
+        if ($lead->items()->doesntExist()) {
             throw ValidationException::withMessages([
                 'requested_products' => 'حداقل یک محصول باید انتخاب شده باشد.',
             ]);
         }
     }
 
-    /**
-     * Move the lead's sales meeting one step forward (including fast-track,
-     * whose meeting is never recorded as a visit).
-     */
     protected function advanceMeeting(Lead $lead): void
     {
         $meeting = $lead->salesMeetings()
-            ->whereIn('status', [
-                SalesMeetingStatus::PendingDecision->value,
-                SalesMeetingStatus::PreInvoice->value,
-            ])
+            ->where('status', SalesMeetingStatus::Scheduled->value)
             ->latest('id')
             ->first();
 

@@ -14,11 +14,13 @@ class QualifyLeadAction
      * Qualification approve: move the lead into the Base Pool with the chosen
      * pool (1–5).
      */
-    public function approve(Lead $lead, LeadPool $pool): Lead
+    public function approve(Lead $lead, LeadPool $pool, ?int $existingCustomerId = null): Lead
     {
-        return DB::transaction(function () use ($lead, $pool) {
+        return DB::transaction(function () use ($lead, $pool, $existingCustomerId) {
+            (new ResolveEvaluationCustomerAction)->execute($lead, $existingCustomerId);
+
             $lead->update([
-                'stage' => LeadStage::BasePool->value,
+                'stage' => LeadStage::Funnel11->value,
                 'pool' => $pool->value,
                 'entered_stage_at' => now(),
             ]);

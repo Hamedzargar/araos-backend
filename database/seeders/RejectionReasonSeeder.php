@@ -26,6 +26,14 @@ class RejectionReasonSeeder extends Seeder
             ['context' => 'lead', 'title' => 'بودجه کافی ندارد'],
             ['context' => 'lead', 'title' => 'نیاز واقعی ندارد'],
             ['context' => 'lead', 'title' => 'خارج از حوزه فعالیت ماست'],
+            // Lead — 3-1 not interested (informational, not a rejection): product-related
+            ['context' => 'lead_not_interested', 'title' => 'محصولات تنوع ندارد'],
+            ['context' => 'lead_not_interested', 'title' => 'قیمت محصولات مناسب نیست'],
+            ['context' => 'lead_not_interested', 'title' => 'کیفیت محصولات مناسب نیست'],
+            ['context' => 'lead_not_interested', 'title' => 'محصولات مورد نیاز موجود نیست'],
+            ['context' => 'lead_not_interested', 'title' => 'محصولات با نیاز مشتری مطابقت ندارد'],
+            ['context' => 'lead_not_interested', 'title' => 'حداقل سفارش محصولات بالاست'],
+            ['context' => 'lead_not_interested', 'title' => 'زمان تحویل محصولات مناسب نیست'],
             ['context' => 'customer', 'title' => 'اطلاعات شرکت ناقص است'],
             ['context' => 'customer', 'title' => 'مدارک شرکت معتبر نیست'],
             ['context' => 'customer', 'title' => 'سابقه اعتباری نامطلوب است'],
@@ -65,5 +73,15 @@ class RejectionReasonSeeder extends Seeder
                 ['is_active' => true]
             );
         }
+
+        $notInterestedTitles = array_column(
+            array_filter($reasons, fn (array $reason) => $reason['context'] === 'lead_not_interested'),
+            'title'
+        );
+
+        RejectionReason::query()
+            ->where('context', 'lead_not_interested')
+            ->whereNotIn('title', $notInterestedTitles)
+            ->update(['is_active' => false]);
     }
 }

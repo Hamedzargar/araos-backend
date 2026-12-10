@@ -24,7 +24,7 @@ class LeadAssignmentSeeder extends Seeder
 
         $index = 0;
 
-        while (Lead::whereIn('id', $demoLeadIds)->where('stage', LeadStage::BasePool->value)->exists()) {
+        while (Lead::whereIn('id', $demoLeadIds)->where('stage', LeadStage::Funnel11->value)->whereNull('admin_id')->exists()) {
             $admin = $admins[$index % $admins->count()];
             $lead = (new RequestLeadAction)->execute($admin);
 

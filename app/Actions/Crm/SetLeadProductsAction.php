@@ -2,6 +2,7 @@
 
 namespace App\Actions\Crm;
 
+use App\Actions\Lead\CreateLeadItemAction;
 use App\Models\Lead;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -9,11 +10,9 @@ use Illuminate\Validation\ValidationException;
 class SetLeadProductsAction
 {
     /**
-     * Sales adds/modifies the lead's requested products (sale stages only).
+     * Sales adds/modifies the lead's requested bundle items (sale stages only).
      *
      * @param  array<int, array<string, mixed>>  $products
-     *
-     * @throws ValidationException when the lead is not in a sale stage.
      */
     public function execute(Lead $lead, array $products): Lead
     {
@@ -24,7 +23,15 @@ class SetLeadProductsAction
         }
 
         return DB::transaction(function () use ($lead, $products) {
-            (new SyncLeadBundlesAction)->execute($lead, $products);
+            $lead->items()->where('type', 'bundle')->delete();
+
+            foreach ($products as $row) {
+                (new CreateLeadItemAction)->execute($lead, [
+                    'type' => 'bundle',
+                    'bundle_id' => $row['bundle_id'],
+                    'quantity' => $row['quantity'] ?? 1,
+                ]);
+            }
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });

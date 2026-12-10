@@ -9,6 +9,7 @@ use App\Http\Resources\PriceHistoryResource;
 use App\Http\Resources\PriceInquiryRequestResource;
 use App\Http\Resources\SaleProductCardResource;
 use App\Http\Resources\SaleProductResource;
+use App\Models\Bundle;
 use App\Models\PriceInquiryRequest;
 use App\Models\Product;
 use App\Support\ApiResponse;
@@ -47,6 +48,46 @@ class SalePriceInquiryController extends Controller
         $products = $query->paginate((int) ($data['per_page'] ?? 15));
 
         return SaleProductCardResource::collection($products);
+    }
+
+    public function bundles(Request $request): JsonResponse
+    {
+        $bundles = Bundle::query()
+            ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
+            ->orderBy('name')
+            ->paginate($request->integer('per_page', 15));
+
+        return ApiResponse::success(
+            $bundles->getCollection()->map(fn ($bundle) => [
+                'id' => $bundle->id,
+                'name' => $bundle->name,
+                'bundle_type' => $bundle->bundle_type?->value,
+                'bundle_type_label' => $bundle->bundle_type?->label(),
+                'is_sellable' => $bundle->is_sellable,
+                'minimum_order_quantity' => $bundle->minimum_order_quantity,
+                'moq' => $bundle->moq,
+                'featured_image' => $bundle->getFirstMediaUrl('featured_image'),
+                'featured_image_id' => $bundle->getFirstMedia('featured_image')?->getKey(),
+            ])->all(),
+            ApiResponse::paginationMeta($bundles),
+        );
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $requests = PriceInquiryRequest::query()
+            ->with(['product', 'requester', 'quotes.supplier'])
+            ->when($request->filled('lead_id'), fn ($q) => $q->whereHas('leadItem', fn ($i) => $i->where('lead_id', $request->integer('lead_id'))))
+            ->when($request->filled('lead_item_id'), fn ($q) => $q->where('lead_item_id', $request->integer('lead_item_id')))
+            ->when($request->filled('product_id'), fn ($q) => $q->where('product_id', $request->integer('product_id')))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
+            ->orderByDesc('id')
+            ->paginate($request->integer('per_page', 15));
+
+        return ApiResponse::success(
+            PriceInquiryRequestResource::collection($requests),
+            ApiResponse::paginationMeta($requests),
+        );
     }
 
     public function product(Product $product): JsonResponse

@@ -286,8 +286,8 @@ class PreInvoiceController extends Controller
      */
     public function resolveLead(PreInvoiceResolveRequest $request): JsonResponse
     {
-        $lead = Lead::where('pre_invoice_code', $request->validated()['pre_invoice_code'])
-            ->with(['customer.wallet', 'customerUser.user', 'bundles.bundle'])
+        $lead = Lead::where('lead_code', $request->validated()['pre_invoice_code'])
+            ->with(['customer.wallet', 'customerUser.user', 'items.bundle'])
             ->first();
 
         if (! $lead) {
@@ -297,7 +297,7 @@ class PreInvoiceController extends Controller
         return ApiResponse::success([
             'lead' => [
                 'id' => $lead->id,
-                'pre_invoice_code' => $lead->pre_invoice_code,
+                'pre_invoice_code' => $lead->lead_code,
                 'stage' => $lead->stage?->value,
                 'stage_label' => $lead->stage?->label(),
             ],
@@ -306,11 +306,11 @@ class PreInvoiceController extends Controller
             'wallet' => [
                 'balance' => (float) ($lead->customer?->wallet?->balance ?? 0),
             ],
-            'bundles' => $lead->bundles->map(fn ($item) => [
+            'bundles' => $lead->items->where('type', 'bundle')->map(fn ($item) => [
                 'bundle_id' => $item->bundle_id,
                 'name' => $item->bundle?->name,
                 'quantity' => (float) $item->quantity,
-                'bundle_needed_date' => JalaliDate::toJalaliDate($item->bundle_needed_date),
+                'bundle_needed_date' => null,
             ])->values(),
             'already_invoiced' => Invoice::where('lead_id', $lead->id)->blocksLeadCodeReuse()->exists(),
         ]);

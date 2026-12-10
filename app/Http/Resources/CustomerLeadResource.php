@@ -27,10 +27,9 @@ class CustomerLeadResource extends JsonResource
     private function statusTone(): string
     {
         return match ($this->stage?->value) {
-            'lead', 'base_pool', 'assigned_to_admin' => 'slate',
-            'reached_to_sale', 'sale_assigned' => 'blue',
-            'sale_manager' => 'purple',
-            'pre_invoice' => 'amber',
+            'lead', 'funnel_1_1', 'funnel_2_1', 'funnel_2_2' => 'slate',
+            'funnel_3_1', 'funnel_3_2' => 'blue',
+            'funnel_4', 'funnel_5' => 'amber',
             'invoiced' => 'green',
             'cold_pool', 'death_pool', 'cancelled' => 'red',
             default => 'slate',

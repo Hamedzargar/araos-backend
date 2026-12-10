@@ -14,7 +14,6 @@ class LeadEvaluationSeeder extends Seeder
     {
         $leads = Lead::where('stage', LeadStage::Lead->value)
             ->whereHas('customer', fn ($query) => $query
-                ->where('is_verified', true)
                 ->whereIn('legal_name', CrmDemoData::organizationNames()))
             ->orderBy('id')
             ->get();

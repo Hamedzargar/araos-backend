@@ -7,6 +7,21 @@
 - Auth: `auth:admin-api`
 - Permissions: `crm.customers.view`, `crm.customers.create`, `crm.customers.edit`, `crm.customers.delete`
 
+## v2 — Customer lifecycle (implemented)
+
+> Full spec: `docs/plans/marketing-funnel-redesign.md`.
+
+- `is_verified` and reject are removed. Customers have `is_active`
+  (activate/deactivate). Deactivation blocks new leads/assignments only.
+- `POST /admin/customers/{customer}/activate` / `deactivate`.
+- New fields: `other_industry` (`Industry`), `organization_size` (`OrderSize`,
+  NOT NULL), `email`. Removed: `organization_work_area`, `rejection_*`.
+- `trade_name` is the display name; search `trade_name` then `legal_name`.
+- Assignment history: `GET /admin/customers/{customer}/assignments?role=&organization_unit=&released_reason=`.
+
+> **Legacy sections below are superseded by v2.** `POST /customers/{customer}/reject`,
+> `is_verified`, and the old create payload are removed.
+
 ## Purpose
 
 A customer is the organization behind a lead. Leads link to a customer and one of its contact persons. A customer must be **verified** before its leads appear in the evaluation queue.
@@ -27,7 +42,12 @@ A customer is the organization behind a lead. Leads link to a customer and one o
 
 Excludes rejected customers (`rejection_reason_id` null).
 
-Query: `search`, `page`, `per_page`.
+Query: `search`, `page`, `per_page`, `exclude_id`.
+
+- `exclude_id` — optional integer. When present, the customer with that id is
+  omitted from `data` and from `meta.total`. When absent, the list is unchanged.
+  Used by the lead-evaluation customer search to hide the lead's own
+  auto-created customer.
 
 Response `200`:
 
@@ -396,6 +416,9 @@ customer notes and the customer's lead notes (call results), newest first.
       "id": 1,
       "key": "customer_note:1",
       "body": "????? ????? ????? ??? ?????.",
+      "side": "crm",
+      "stage": null,
+      "lead_code": null,
       "author": "????? ????????",
       "created_at": "1405/12/07 12:24",
       "source": "customer_note",
@@ -408,6 +431,10 @@ customer notes and the customer's lead notes (call results), newest first.
 ```
 
 - `source` is `customer_note` or `lead_note`.
+- `side` is `crm` for customer notes; `marketing` / `sale` for lead notes.
+- `stage` is `null` for CRM notes; `lead_create` / `evaluation` / the funnel
+  stage for lead notes.
+- `lead_code` is the lead's code for lead notes; `null` for customer notes.
 - `editable` is `true` only for `customer_note`.
 - `key` is unique across both sources (`{source}:{id}`); use it as the list key.
 - Lead notes are read-only in this feed and are written through the lead notes

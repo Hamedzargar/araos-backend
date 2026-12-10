@@ -7,6 +7,7 @@ use App\Enums\OrganizationalUnit;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'customer_id',
@@ -34,5 +35,10 @@ class CustomerUser extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function phones(): HasMany
+    {
+        return $this->hasMany(CustomerUserPhone::class);
     }
 }

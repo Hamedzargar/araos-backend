@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Crm\AdvanceLeadFunnelAction;
 use App\Actions\Crm\CompleteLeadAction;
+use App\Actions\Crm\CreateSecondLeadAction;
 use App\Actions\Crm\FinalizeLeadAction;
 use App\Actions\Crm\InvoiceLeadAction;
 use App\Actions\Crm\RejectLeadAction;
@@ -17,6 +19,7 @@ use App\Actions\Crm\SetLeadFinalInfoAction;
 use App\Actions\Crm\SetLeadProductsAction;
 use App\Enums\LeadStage;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Lead\AdvanceLeadRequest;
 use App\Http\Requests\Lead\CompleteLeadRequest;
 use App\Http\Requests\Lead\RejectLeadRequest;
 use App\Http\Requests\Lead\ReviveLeadRequest;
@@ -28,6 +31,7 @@ use App\Http\Requests\Sales\UpdateSalesLeadFinalInfoRequest;
 use App\Http\Requests\Sales\UpdateSalesLeadProductsRequest;
 use App\Http\Resources\LeadNoteResource;
 use App\Http\Resources\LeadResource;
+use App\Models\Customer;
 use App\Models\Lead;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
@@ -61,7 +65,7 @@ class LeadController extends Controller
         $adminFilter = $adminId ?? ($request->filled('admin_id') ? $request->integer('admin_id') : null);
 
         $leads = Lead::query()
-            ->with(['inputSource', 'admin', 'customer', 'customerUser.user', 'bundles.bundle'])
+            ->with(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle'])
             ->when($cartable, fn ($q) => $q->whereIn('stage', LeadStage::marketingStages()))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->whereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"))
@@ -70,10 +74,10 @@ class LeadController extends Controller
                     ->orWhere('last_name', 'like', "%{$request->search}%")
                     ->orWhere('phone_number', 'like', "%{$request->search}%"))))
             ->when($request->filled('stage'), fn ($q) => $q->where('stage', $request->stage))
+            ->when($request->filled('exclude_stage'), fn ($q) => $q->where('stage', '!=', $request->input('exclude_stage')))
             ->when($request->filled('pool'), fn ($q) => $q->where('pool', $request->input('pool')))
             ->when($adminFilter !== null, fn ($q) => $q->where('admin_id', $adminFilter))
             ->when($request->filled('input_source_id'), fn ($q) => $q->where('input_source_id', $request->integer('input_source_id')))
-            ->when($request->filled('is_outbound'), fn ($q) => $q->where('is_outbound', $request->boolean('is_outbound')))
             ->orderBy($sortBy, $sortDir)
             ->paginate($request->integer('per_page', 15));
 
@@ -86,7 +90,7 @@ class LeadController extends Controller
     public function show(Lead $lead): JsonResponse
     {
         $lead->load([
-            'inputSource', 'admin', 'customer', 'customerUser.user', 'bundles.bundle', 'notes.noter',
+            'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle', 'notes.author',
             'salesMeetings.expert', 'showroomSlot', 'customerSiteAddress',
         ]);
 
@@ -95,16 +99,32 @@ class LeadController extends Controller
 
     public function store(StoreLeadRequest $request): JsonResponse
     {
-        $lead = (new SaveLeadAction)->execute($request->validated());
+        $data = $request->validated();
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        $customer = Customer::where('trade_name', $data['trade_name'])->first();
+        $unit = $data['organizational_unit'];
+
+        if ($customer && $customer->unitNegotiators()->where('organization_unit', $unit)->exists()) {
+            $lead = (new CreateSecondLeadAction)->execute($customer, $data, auth('admin-api')->id());
+        } else {
+            $lead = (new SaveLeadAction)->execute($data);
+        }
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     public function update(UpdateLeadRequest $request, Lead $lead): JsonResponse
     {
         $lead = (new SaveLeadAction)->execute($request->validated(), $lead);
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+    }
+
+    public function advance(AdvanceLeadRequest $request, Lead $lead): JsonResponse
+    {
+        $lead = (new AdvanceLeadFunnelAction)->execute($lead, $request->validated());
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     public function destroy(Lead $lead): Response
@@ -158,15 +178,15 @@ class LeadController extends Controller
             $stats['duplicate'] = Lead::where('stage', LeadStage::DeathPool->value)->where('is_duplicate', true)->count();
         } else {
             $scope = fn ($q) => $q
-                ->where('stage', LeadStage::BasePool->value)
+                ->where('stage', LeadStage::Funnel11->value)
                 ->when($pool !== 'pool', fn ($q) => $q->where('pool', $pool));
 
             $stats['total'] = $scope(Lead::query())->count();
             $stats['negotiation'] = Lead::whereIn('stage', [
-                LeadStage::AssignedToAdmin->value,
-                LeadStage::ReachedToSale->value,
-                LeadStage::SaleAssigned->value,
-                LeadStage::SaleManager->value,
+                LeadStage::Funnel21->value,
+                LeadStage::Funnel22->value,
+                LeadStage::Funnel31->value,
+                LeadStage::Funnel32->value,
             ])->count();
         }
 
@@ -184,7 +204,7 @@ class LeadController extends Controller
             return ApiResponse::error('no_leads', 'هیچ لیدی در استخر پایه موجود نیست.', [], 404);
         }
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     /**
@@ -198,7 +218,7 @@ class LeadController extends Controller
             return ApiResponse::error('no_leads', 'هیچ لیدی در صف فروش موجود نیست.', [], 404);
         }
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     /**
@@ -208,7 +228,7 @@ class LeadController extends Controller
     {
         $lead = (new SetLeadFinalInfoAction)->execute($lead, $request->validated());
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     /**
@@ -218,7 +238,7 @@ class LeadController extends Controller
     {
         $lead = (new SetLeadProductsAction)->execute($lead, $request->validated()['requested_products']);
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'bundles.bundle'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle'])));
     }
 
     /**
@@ -229,7 +249,7 @@ class LeadController extends Controller
     {
         $lead = (new FinalizeLeadAction)->execute($lead);
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     /**
@@ -253,7 +273,7 @@ class LeadController extends Controller
     {
         $lead = (new ReturnLeadToPoolAction)->execute($lead);
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     /**
@@ -263,12 +283,12 @@ class LeadController extends Controller
     {
         $lead = (new CompleteLeadAction)->execute($lead, $request->validated());
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     public function finalInfo(Lead $lead): JsonResponse
     {
-        $lead->load('bundles.bundle');
+        $lead->load('items.bundle');
 
         return ApiResponse::success([
             'lead_id' => $lead->id,
@@ -276,15 +296,11 @@ class LeadController extends Controller
             'purchase_volume' => $lead->purchase_volume !== null ? (float) $lead->purchase_volume : null,
             'order_size' => $lead->order_size?->value,
             'purchase_intent' => $lead->purchase_intent?->value,
-            'lead_goal' => $lead->lead_goal,
-            'occasion' => $lead->occasion,
-            'time_lead_needs_to_order' => $lead->time_lead_needs_to_order,
-            'requested_products' => $lead->bundles->map(fn ($item) => [
+            'requested_products' => $lead->items->where('type', 'bundle')->map(fn ($item) => [
                 'bundle_id' => $item->bundle_id,
                 'name' => $item->bundle?->name,
                 'quantity' => (float) $item->quantity,
-                'bundle_needed_date' => JalaliDate::toJalaliDate($item->bundle_needed_date),
-            ])->all(),
+            ])->values()->all(),
         ]);
     }
 
@@ -295,7 +311,7 @@ class LeadController extends Controller
     {
         $lead = (new ScheduleLeadAction)->execute($lead, $request->validated());
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'salesMeetings'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'salesMeetings'])));
     }
 
     public function schedule(Lead $lead): JsonResponse
@@ -306,7 +322,7 @@ class LeadController extends Controller
             'suggested_time' => $lead->customer_site_suggested_time,
             'customer_address' => $lead->customer_site_address,
             'showroom_slot_id' => $lead->showroom_slot_id,
-            'preferred_interaction_type' => $lead->preferred_interaction_type?->value,
+            'connection_type' => $lead->connection_type?->value,
         ]);
     }
 
@@ -317,7 +333,7 @@ class LeadController extends Controller
     {
         $lead = (new InvoiceLeadAction)->execute($lead);
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     public function reject(RejectLeadRequest $request, Lead $lead): Response
@@ -340,25 +356,31 @@ class LeadController extends Controller
             $request->input('notes')
         );
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     public function notesIndex(Lead $lead): JsonResponse
     {
         return ApiResponse::success(
-            LeadNoteResource::collection($lead->notes()->with('noter')->get())
+            LeadNoteResource::collection($lead->notes()->with(['author', 'notable'])->get())
         );
     }
 
     public function notesStore(StoreLeadNoteRequest $request, Lead $lead): JsonResponse
     {
+        $stage = $request->input('lead_stage') ?? $lead->stage?->value;
+        $side = in_array($stage, LeadStage::saleStages(), true) ? 'sale' : 'marketing';
+        $noteStage = $stage === LeadStage::Lead->value ? 'evaluation' : $stage;
+
         $note = $lead->notes()->create([
             'title' => $request->input('title'),
             'body' => $request->input('body'),
-            'lead_stage' => $request->input('lead_stage') ?? $lead->stage?->value,
+            'context' => $stage,
+            'side' => $side,
+            'stage' => $noteStage,
             'noted_by' => auth('admin-api')->id(),
         ]);
 
-        return ApiResponse::success(new LeadNoteResource($note->load('noter')));
+        return ApiResponse::success(new LeadNoteResource($note->load(['author', 'notable'])));
     }
 }

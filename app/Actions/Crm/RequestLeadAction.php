@@ -10,13 +10,13 @@ use Illuminate\Support\Facades\DB;
 class RequestLeadAction
 {
     /**
-     * An admin requests a lead: a random lead from the Base Pool is assigned to
-     * them and moves to "Assigned to Admin".
+     * A prospector claims an unassigned marketing lead.
      */
     public function execute(Admin $admin): ?Lead
     {
         return DB::transaction(function () use ($admin) {
-            $lead = Lead::where('stage', LeadStage::BasePool->value)
+            $lead = Lead::whereIn('stage', LeadStage::marketingStages())
+                ->whereNull('admin_id')
                 ->inRandomOrder()
                 ->lockForUpdate()
                 ->first();
@@ -25,11 +25,7 @@ class RequestLeadAction
                 return null;
             }
 
-            $lead->update([
-                'stage' => LeadStage::AssignedToAdmin->value,
-                'admin_id' => $admin->id,
-                'entered_stage_at' => now(),
-            ]);
+            (new ResolveLeadAssignmentAction)->assign($lead, $admin, 'prospector', $lead->stage?->value);
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });

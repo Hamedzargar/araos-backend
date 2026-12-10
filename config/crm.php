@@ -4,6 +4,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Lead assignment
+    |--------------------------------------------------------------------------
+    |
+    | An unassigned lead reserves its (customer, organization_unit) for this
+    | many days (from the last release, or creation if never assigned).
+    |
+    */
+
+    'lead_unit_reservation_days' => 7,
+
+    'sla' => [
+        'prospector_hours' => 24,
+        'negotiator_hours' => 24,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Customer loyalty tiers
     |--------------------------------------------------------------------------
     |

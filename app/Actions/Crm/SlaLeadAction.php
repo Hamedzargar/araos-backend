@@ -3,46 +3,46 @@
 namespace App\Actions\Crm;
 
 use App\Enums\LeadStage;
-use App\Models\Lead;
-use Illuminate\Support\Carbon;
+use App\Models\LeadAssignment;
 
 class SlaLeadAction
 {
     /**
-     * Apply the stage SLA rules: move overdue leads to their next stage.
-     *
-     *   assigned_to_admin -> base_pool (unassign)
-     *   sale_assigned     -> sale_manager
-     *   sale_manager      -> cold_pool
+     * Release overdue assignments: marketing -> pool, sale -> cold_pool.
      */
     public function execute(): int
     {
         $now = now();
-
-        return $this->move(LeadStage::AssignedToAdmin, LeadStage::BasePool, $now, true)
-            + $this->move(LeadStage::SaleAssigned, LeadStage::SaleManager, $now)
-            + $this->move(LeadStage::SaleManager, LeadStage::ColdPool, $now);
-    }
-
-    protected function move(LeadStage $from, LeadStage $to, Carbon $now, bool $clearAdmin = false): int
-    {
         $count = 0;
 
-        Lead::query()
-            ->where('stage', $from->value)
+        $assignments = LeadAssignment::query()
+            ->whereNull('released_at')
             ->whereNotNull('deadline')
             ->where('deadline', '<', $now)
-            ->get()
-            ->each(function (Lead $lead) use ($to, $clearAdmin, &$count) {
-                $lead->update([
-                    'stage' => $to->value,
-                    'entered_stage_at' => now(),
-                    'admin_id' => $clearAdmin ? null : $lead->admin_id,
-                ]);
+            ->get();
 
-                (new RecalculateLeadAction)->execute($lead->fresh());
-                $count++;
-            });
+        foreach ($assignments as $assignment) {
+            $lead = $assignment->lead;
+
+            if (! $lead) {
+                continue;
+            }
+
+            $assignment->update(['released_at' => $now, 'released_reason' => 'sla']);
+
+            if ($assignment->role === 'prospector') {
+                $lead->update(['admin_id' => null]);
+            } else {
+                $lead->update([
+                    'admin_id' => null,
+                    'stage' => LeadStage::ColdPool->value,
+                    'entered_stage_at' => $now,
+                ]);
+            }
+
+            (new RecalculateLeadAction)->execute($lead->fresh());
+            $count++;
+        }
 
         return $count;
     }

@@ -7,6 +7,15 @@
 - Auth: `auth:admin-api`
 - Permissions: `sales.pre-invoices.manage`, `sales.credits.manage`, `finance.pre-invoices.view`, `finance.pre-invoices.approve`, `finance.credits.view`, `finance.credits.approve`
 
+## v2 — Funnel stages (implemented)
+
+- Lead code is `leads.lead_code` (was `pre_invoice_code`).
+- `POST /admin/pre-invoices` requires the lead at `funnel_4` and moves it to
+  `funnel_5`.
+- Finance approval moves the lead to `invoiced`.
+- Cancellation before conversion reverts the lead to `funnel_4`; after conversion
+  it becomes `cancelled`.
+
 ## Purpose
 
 After the pre-invoice is created (flow 18), sales uploads the signed SLA, adds

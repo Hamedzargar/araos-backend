@@ -7,7 +7,7 @@ use App\Http\Requests\Customer\StoreCustomerNoteRequest;
 use App\Http\Requests\Customer\UpdateCustomerNoteRequest;
 use App\Http\Resources\CustomerNoteResource;
 use App\Models\Customer;
-use App\Models\CustomerNote;
+use App\Models\Note;
 use App\Support\ApiResponse;
 use App\Support\CustomerNotesFeed;
 use Illuminate\Http\JsonResponse;
@@ -35,7 +35,10 @@ class CustomerNoteController extends Controller
     {
         $note = $customer->notes()->create([
             'body' => $request->validated('body'),
-            'created_by' => $request->user()->id,
+            'context' => null,
+            'side' => 'crm',
+            'stage' => null,
+            'noted_by' => $request->user()->id,
         ]);
 
         $note->load('author');
@@ -43,7 +46,7 @@ class CustomerNoteController extends Controller
         return ApiResponse::success(new CustomerNoteResource($note), [], 201);
     }
 
-    public function update(UpdateCustomerNoteRequest $request, Customer $customer, CustomerNote $note): JsonResponse
+    public function update(UpdateCustomerNoteRequest $request, Customer $customer, Note $note): JsonResponse
     {
         $this->ensureOwned($customer, $note);
 
@@ -53,7 +56,7 @@ class CustomerNoteController extends Controller
         return ApiResponse::success(new CustomerNoteResource($note));
     }
 
-    public function destroy(Customer $customer, CustomerNote $note): Response
+    public function destroy(Customer $customer, Note $note): Response
     {
         $this->ensureOwned($customer, $note);
 
@@ -62,8 +65,11 @@ class CustomerNoteController extends Controller
         return response()->noContent();
     }
 
-    protected function ensureOwned(Customer $customer, CustomerNote $note): void
+    protected function ensureOwned(Customer $customer, Note $note): void
     {
-        abort_unless($note->customer_id === $customer->id, 404);
+        abort_unless(
+            $note->notable_type === Customer::class && (int) $note->notable_id === (int) $customer->id,
+            404
+        );
     }
 }

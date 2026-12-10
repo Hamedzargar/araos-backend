@@ -27,9 +27,12 @@ class LeadScoreCalculator
             'coefficient' => 1,
             'weights' => [
                 'marketing_pr' => 10,
+                'marketing' => 10,
                 'hr' => 9,
                 'ceo' => 8,
+                'ceo_office' => 8,
                 'procurement_other' => 4,
+                'procurement' => 4,
             ],
         ],
         'organizational_position' => [

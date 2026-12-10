@@ -16,6 +16,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'description',
     'status',
     'expires_at',
+    'lead_item_id',
+    'lead_item_component_id',
 ])]
 class PriceInquiryRequest extends Model
 {
@@ -38,6 +40,16 @@ class PriceInquiryRequest extends Model
     public function quotes(): HasMany
     {
         return $this->hasMany(PriceInquiryQuote::class);
+    }
+
+    public function leadItem(): BelongsTo
+    {
+        return $this->belongsTo(LeadItem::class);
+    }
+
+    public function leadItemComponent(): BelongsTo
+    {
+        return $this->belongsTo(LeadItemComponent::class);
     }
 
     public function isExpired(): bool

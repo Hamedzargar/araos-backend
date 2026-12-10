@@ -1,0 +1,55 @@
+<?php
+
+namespace App\Actions\Crm;
+
+use App\Enums\LeadStage;
+use App\Models\Admin;
+use App\Models\Lead;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class EvaluateSecondLeadAction
+{
+    /**
+     * CRM second-lead evaluation: pick the prospector + negotiator, bind the
+     * negotiator to the customer's org unit, and start the lead at funnel_2_1.
+     */
+    public function execute(Lead $lead, int $prospectorId, int $negotiatorId, ?int $assignedBy = null): Lead
+    {
+        return DB::transaction(function () use ($lead, $prospectorId, $negotiatorId, $assignedBy) {
+            $unit = $lead->customerUser?->organizational_unit?->value;
+
+            if ($lead->customer_id === null || $unit === null) {
+                throw ValidationException::withMessages([
+                    'lead' => 'این لید به مشتری/واحد سازمانی متصل نیست.',
+                ]);
+            }
+
+            (new ResolveCustomerUnitNegotiatorAction)->execute(
+                (int) $lead->customer_id,
+                $unit,
+                $negotiatorId,
+                $assignedBy,
+            );
+
+            $prospector = Admin::findOrFail($prospectorId);
+
+            (new ResolveLeadAssignmentAction)->assign(
+                $lead,
+                $prospector,
+                'prospector',
+                LeadStage::Funnel21->value,
+                force: true,
+            );
+
+            $lead->update([
+                'stage' => LeadStage::Funnel21->value,
+                'entered_stage_at' => now(),
+                'is_second_lead' => true,
+                'second_lead_evaluated_at' => now(),
+            ]);
+
+            return (new RecalculateLeadAction)->execute($lead->fresh());
+        });
+    }
+}

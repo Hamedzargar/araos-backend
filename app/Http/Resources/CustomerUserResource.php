@@ -23,6 +23,7 @@ class CustomerUserResource extends JsonResource
             'organizational_position_label' => $this->organizational_position?->label(),
             'is_default' => $this->is_default,
             'relationship_description' => $this->relationship_description,
+            'phones' => CustomerUserPhoneResource::collection($this->whenLoaded('phones')),
         ];
     }
 }

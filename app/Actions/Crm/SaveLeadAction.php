@@ -10,25 +10,24 @@ use Illuminate\Support\Facades\DB;
 
 class SaveLeadAction
 {
-    /**
-     * Editable contact/organization fields (pipeline fields are backend-owned).
-     */
     protected const LEAD_COLUMNS = [
         'input_source_id',
-        'is_outbound',
-        // Wizard / funnel data (partial save; no stage change).
+        'lead_type',
+        'interaction_type',
         'order_size',
         'purchase_intent',
         'total_budget',
         'purchase_volume',
-        'lead_goal',
-        'occasion',
-        'time_lead_needs_to_order',
-        'preferred_interaction_type',
+        'connection_type',
         'showroom_slot_id',
         'customer_site_suggested_date',
         'customer_site_suggested_time',
         'customer_site_address',
+        'request_category_id',
+        'request_title',
+        'referrer_name',
+        'referrer_phone',
+        'other_channel_name',
     ];
 
     /**
@@ -38,42 +37,47 @@ class SaveLeadAction
     {
         return DB::transaction(function () use ($data, $lead) {
             $attributes = Arr::only($data, self::LEAD_COLUMNS);
+            $isNew = $lead === null;
 
             if ($lead) {
                 $lead->update($attributes);
             } else {
                 $attributes['stage'] = LeadStage::Lead->value;
                 $attributes['entered_stage_at'] = now();
+                $attributes['created_by'] = auth('admin-api')->id();
                 $lead = Lead::create($attributes);
+                $this->createCustomer($lead, $data);
             }
 
-            $this->linkCustomer($lead, $data);
+            if ($isNew) {
+                $admin = auth('admin-api')->user();
 
-            if (array_key_exists('requested_products', $data)) {
-                (new SyncLeadBundlesAction)->execute($lead, $data['requested_products'] ?? []);
+                if ($admin && $admin->can('marketing.leads.prospect')) {
+                    (new ResolveLeadAssignmentAction)->assign($lead, $admin, 'prospector', LeadStage::Lead->value);
+                }
+            } else {
+                $this->updateContact($lead, $data);
             }
+
+            $this->storeNote($lead, $data);
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });
     }
 
     /**
-     * Resolve the lead's organization to a Customer (explicit id, matched by
-     * legal name, or created when missing) and link it.
-     *
      * @param  array<string, mixed>  $data
      */
-    protected function linkCustomer(Lead $lead, array $data): void
+    protected function createCustomer(Lead $lead, array $data): void
     {
-        $customer = $this->resolveCustomer($lead, $data);
+        $tradeName = trim((string) ($data['trade_name'] ?? ''));
 
-        if (! $customer) {
-            return;
-        }
+        $customer = Customer::create([
+            'legal_name' => $tradeName !== '' ? $tradeName : 'بدون نام',
+            'trade_name' => $tradeName !== '' ? $tradeName : null,
+        ]);
 
-        if ($lead->customer_id !== $customer->id) {
-            $lead->update(['customer_id' => $customer->id, 'customer_user_id' => null]);
-        }
+        $lead->update(['customer_id' => $customer->id]);
 
         $this->linkContact($lead, $customer, $data);
     }
@@ -81,40 +85,49 @@ class SaveLeadAction
     /**
      * @param  array<string, mixed>  $data
      */
-    protected function resolveCustomer(Lead $lead, array $data): ?Customer
+    protected function updateContact(Lead $lead, array $data): void
     {
-        if (! empty($data['customer_id'])) {
-            return Customer::find($data['customer_id']);
+        $keys = [
+            'full_name',
+            'phone',
+            'phone_type',
+            'phone_extension',
+            'phones',
+            'organizational_unit',
+            'organizational_position',
+        ];
+
+        if (! $lead->customer || ! array_intersect($keys, array_keys($data))) {
+            return;
         }
 
-        $name = trim((string) ($data['organization_name'] ?? ''));
-
-        if ($name !== '') {
-            return Customer::whereRaw('LOWER(legal_name) = ?', [mb_strtolower($name)])->first()
-                ?? Customer::create([
-                    'legal_name' => $name,
-                    'industry' => $data['industry'] ?? null,
-                ]);
-        }
-
-        return $lead->customer;
+        $this->linkContact($lead, $lead->customer, $data);
     }
 
     /**
-     * Make the lead's contact person a customer relation (pivot to a User,
-     * matched by phone) and point the lead at it.
-     *
      * @param  array<string, mixed>  $data
      */
     protected function linkContact(Lead $lead, Customer $customer, array $data): void
     {
+        $fullName = trim((string) ($data['full_name'] ?? ''));
         $phone = trim((string) ($data['phone'] ?? ''));
+        $hasPhonePayload = array_key_exists('phones', $data)
+            || array_key_exists('phone_type', $data)
+            || array_key_exists('phone_extension', $data);
 
-        if ($phone === '') {
+        if ($fullName === '' && $phone === '') {
+            if ($hasPhonePayload && $lead->customerUser) {
+                (new SyncContactPhonesAction)->execute($lead->customerUser, $data);
+            }
+
             return;
         }
 
-        $user = (new ResolveContactUserAction)->execute($phone, $data['full_name'] ?? null, $data['email'] ?? null);
+        $user = (new ResolveContactUserAction)->execute(
+            $phone !== '' ? $phone : null,
+            $fullName !== '' ? $fullName : null,
+            $data['email'] ?? null,
+        );
 
         $attributes = Arr::only($data, ['organizational_unit', 'organizational_position']);
 
@@ -132,5 +145,27 @@ class SaveLeadAction
         if ($lead->customer_user_id !== $relation->id) {
             $lead->update(['customer_user_id' => $relation->id]);
         }
+
+        (new SyncContactPhonesAction)->execute($relation, $data);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function storeNote(Lead $lead, array $data): void
+    {
+        $note = trim((string) ($data['note'] ?? ''));
+
+        if ($note === '') {
+            return;
+        }
+
+        $lead->notes()->create([
+            'body' => $note,
+            'context' => $lead->stage?->value,
+            'side' => 'marketing',
+            'stage' => 'lead_create',
+            'noted_by' => auth('admin-api')->id(),
+        ]);
     }
 }

@@ -7,19 +7,35 @@
 - Auth: `auth:admin-api`
 - Permissions: `sales.meetings.view`, `sales.meetings.manage`
 
+## v2 — Meeting statuses (implemented)
+
+`SalesMeetingStatus` is now `scheduled` → `completed` (+ `customer_no_show`,
+`expert_no_show`, `cancelled`). `pending_decision` and `pre_invoice` are removed.
+The lead code is generated at `funnel_3_2 → funnel_4` (not by the meeting).
+The meeting is created at the marketing handoff (`funnel_2_2 → funnel_3_1`).
+
+- At the handoff (`POST /admin/leads/{lead}/advance`) the active prospector
+  assignment is released (`released_reason = 'handoff'`) and `lead.admin_id` is
+  cleared; the meeting is created with `expert_id = null`.
+- `POST /admin/sales/request` claims the lead (negotiator) and sets the meeting
+  `expert_id` to the claiming admin.
+- When the lead advances to `funnel_4` (3-2→4), any `scheduled` meeting is marked
+  `completed` (`completion_percent = 100`) and the showroom slot is booked, so
+  the card is no longer actionable.
+
 ## Purpose
 
 A sales meeting represents the interaction between a delivered lead and a sales expert (showroom visit, customer-site visit, or fast-track).
 
 ## Rules
 
-- Statuses: `pending_decision → pre_invoice → completed`.
-- Terminal/off-track: `customer_no_show`, `expert_no_show`.
-- A meeting is created/updated by `SyncLeadMeetingAction` when the lead is delivered to sales.
+- Statuses: `scheduled → completed` (+ `customer_no_show`, `expert_no_show`,
+  `cancelled`).
+- A meeting is created at the marketing handoff (`funnel_2_2 → funnel_3_1`) with
+  `expert_id = null`; `POST /admin/sales/request` sets `expert_id`.
 - `AdvanceSalesMeetingStatusAction` moves the meeting one step forward.
-- Reaching `pre_invoice` generates the lead's one-time pre-invoice code. The
-  code is freed again if the pre-invoice is cancelled before conversion.
-- Reaching `completed` books the showroom slot.
+- Reaching `funnel_4` (3-2→4) marks any `scheduled` meeting `completed`
+  (`completion_percent = 100`) and books the showroom slot.
 - No-show endpoints mark the meeting as `customer_no_show` or `expert_no_show`.
 
 ## 1. List meetings
@@ -36,17 +52,59 @@ Response `200`:
     {
       "id": 1,
       "lead_id": 1,
-      "expert_id": 2,
+      "lead": {
+        "id": 1,
+        "full_name": "علی رضایی",
+        "organization_name": "شرکت نمونه",
+        "lead_code": "12345",
+        "stage": "funnel_3_1",
+        "stage_label": "قیف ۳-۱"
+      },
+      "expert": { "id": 2, "full_name": "کارشناس فروش" },
       "route": "showroom",
       "date": "1405/08/20",
       "time": "09:00",
-      "status": "pending_decision",
-      "completion_percent": 0
+      "schedule_label": null,
+      "status": "scheduled",
+      "status_label": "زمان‌بندی شده",
+      "completion_percent": 45,
+      "result": null,
+      "no_show_reason": null,
+      "notes": [
+        {
+          "id": 1,
+          "title": null,
+          "body": "یادداشت جلسه",
+          "side": "sale",
+          "stage": "funnel_3_1",
+          "lead_code": "12345",
+          "author": "کارشناس فروش",
+          "created_at": "1405/08/20 10:00"
+        }
+      ]
     }
   ],
   "meta": { "current_page": 1, "last_page": 1, "per_page": 15, "total": 1, "from": 1, "to": 1 }
 }
 ```
+
+- Each row's `lead` block includes `stage` / `stage_label`. Use it to gate the
+  card actions: once the lead is `funnel_4` or later, hide «عدم ملاقات / حضور یافت»
+  and show only «جزئیات».
+- `schedule_label` is a display fallback for the date/time:
+  - `فست‌ترک` when `route = fast_track` (no schedule);
+  - `بدون زمان‌بندی` when `date` and `time` are both `null`;
+  - `null` when a schedule exists — render `date` / `time` instead.
+- `status_label` for a `fast_track` meeting with `status = scheduled` is
+  «در انتظار انجام» (not «زمان‌بندی شده»); a completed fast-track meeting shows
+  «انجام شده».
+- `notes[]` is the meeting's shared notes: `side` (`sale` / `marketing` / `crm`),
+  `stage` (`lead_create` / `evaluation` / funnel stage, `null` for CRM), and
+  `lead_code` for display.
+- `completion_percent` is **synced with the lead's stage completion** (the same
+  value as `LeadResource.completion_percent`): `funnel_3_1` = 45,
+  `funnel_3_2` = 55, `funnel_4` = 75, `funnel_5` = 90, `invoiced` = 100. It
+  reaches 100% only when the pre-invoice is converted to an invoice (`invoiced`).
 
 ## 2. Stats
 
@@ -75,6 +133,9 @@ Response `200`:
 ## Seed data
 
 `LeadDeliverySeeder` creates one meeting per delivered lead (6 meetings in the demo seed).
+`LeadFinalizeSeeder` advances the demo leads to `funnel_4` (generating `lead_code`)
+and marks their meetings `completed` (`completion_percent = 100`). The
+`fast_track` meeting has no `date`/`time` and returns `schedule_label = فست‌ترک`.
 
 ## Current code gaps
 

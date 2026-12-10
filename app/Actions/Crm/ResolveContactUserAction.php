@@ -9,23 +9,30 @@ class ResolveContactUserAction
 {
     /**
      * Resolve a contact person to a User, matched by phone (created if missing).
+     * A contact without a phone is created with a NULL phone_number.
      */
-    public function execute(string $phone, ?string $fullName = null, ?string $email = null): User
+    public function execute(?string $phone, ?string $fullName = null, ?string $email = null): User
     {
-        $phone = trim($phone);
+        $phone = $phone !== null ? trim($phone) : '';
 
-        $user = User::where('phone_number', $phone)->first();
+        if ($phone !== '') {
+            $user = User::where('phone_number', $phone)->first();
 
-        if ($user) {
-            if ($fullName !== null && trim($fullName) !== '') {
-                [$first, $last] = $this->splitName($fullName);
-                $user->update(['first_name' => $first, 'last_name' => $last]);
+            if ($user) {
+                if ($fullName !== null && trim($fullName) !== '') {
+                    [$first, $last] = $this->splitName($fullName);
+                    $user->update(['first_name' => $first, 'last_name' => $last]);
+                }
+
+                return $user;
             }
-
-            return $user;
         }
 
-        [$first, $last] = $this->splitName($fullName !== null && trim($fullName) !== '' ? $fullName : $phone);
+        $name = $fullName !== null && trim($fullName) !== ''
+            ? $fullName
+            : ($phone !== '' ? $phone : 'مخاطب');
+
+        [$first, $last] = $this->splitName($name);
 
         $email = $email !== null && $email !== '' && ! User::where('email', $email)->exists()
             ? $email
@@ -34,7 +41,7 @@ class ResolveContactUserAction
         return User::create([
             'first_name' => $first,
             'last_name' => $last,
-            'phone_number' => $phone,
+            'phone_number' => $phone !== '' ? $phone : null,
             'email' => $email ?: 'user-'.Str::uuid().'@crm.local',
             'password' => bcrypt(Str::random(16)),
         ]);

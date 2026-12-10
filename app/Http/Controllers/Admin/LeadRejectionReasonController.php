@@ -12,8 +12,14 @@ class LeadRejectionReasonController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $request->validate([
+            'context' => ['sometimes', 'string', 'max:100'],
+        ]);
+
+        $context = (string) $request->input('context', 'lead');
+
         $reasons = RejectionReason::query()
-            ->where('context', 'lead')
+            ->where('context', $context)
             ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')), fn ($q) => $q->where('is_active', true))
             ->orderBy('id')
             ->paginate($request->integer('per_page', 100));

@@ -15,10 +15,7 @@ class CompleteLeadAction
         'purchase_intent',
         'total_budget',
         'purchase_volume',
-        'lead_goal',
-        'occasion',
-        'time_lead_needs_to_order',
-        'preferred_interaction_type',
+        'connection_type',
         'showroom_slot_id',
         'customer_site_suggested_date',
         'customer_site_suggested_time',
@@ -26,9 +23,7 @@ class CompleteLeadAction
     ];
 
     /**
-     * Admin completes the lead's data: save the qualification/interaction and
-     * deliver the lead to the sales department. Validation guarantees the data
-     * is complete before this runs.
+     * Marketing handoff: complete the lead data and deliver it to sales.
      *
      * @param  array<string, mixed>  $data
      */
@@ -36,17 +31,16 @@ class CompleteLeadAction
     {
         return DB::transaction(function () use ($lead, $data) {
             $type = PreferredInteractionType::from(
-                $data['preferred_interaction_type']
-                    ?? $lead->preferred_interaction_type?->value
+                $data['connection_type']
+                    ?? $lead->connection_type?->value
                     ?? PreferredInteractionType::CustomerSite->value
             );
 
             $attributes = Arr::only($data, self::COLUMNS);
-            $attributes['preferred_interaction_type'] = $type->value;
-            $attributes['stage'] = LeadStage::ReachedToSale->value;
+            $attributes['connection_type'] = $type->value;
+            $attributes['stage'] = LeadStage::Funnel31->value;
             $attributes['entered_stage_at'] = now();
             $attributes['final_info_submitted_at'] = now();
-            // The lead leaves marketing: ownership is released for the sales side.
             $attributes['admin_id'] = null;
 
             if ($type !== PreferredInteractionType::Showroom) {
@@ -55,9 +49,7 @@ class CompleteLeadAction
 
             $lead->update($attributes);
 
-            if (array_key_exists('requested_products', $data)) {
-                (new SyncLeadBundlesAction)->execute($lead, $data['requested_products'] ?? []);
-            }
+            (new ResolveLeadAssignmentAction)->release($lead, 'handoff');
 
             $this->syncShowroom($lead, $type, $data);
 
@@ -66,9 +58,6 @@ class CompleteLeadAction
     }
 
     /**
-     * Keep the showroom slot and sales meeting aligned with the chosen
-     * interaction type: reserve for a showroom, release otherwise.
-     *
      * @param  array<string, mixed>  $data
      */
     protected function syncShowroom(Lead $lead, PreferredInteractionType $type, array $data): void

@@ -17,6 +17,7 @@ class QualifyLeadRequest extends FormRequest
     {
         return [
             'pool' => ['required', Rule::enum(LeadPool::class)],
+            'existing_customer_id' => ['nullable', 'integer', 'exists:customers,id'],
         ];
     }
 }

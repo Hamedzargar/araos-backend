@@ -30,7 +30,7 @@ class SalesMeetingController extends Controller
     protected function listMeetings(Request $request, ?int $expertId = null): JsonResponse
     {
         $meetings = SalesMeeting::query()
-            ->with(['lead.customer', 'lead.customerUser.user', 'expert'])
+            ->with(['lead.customer', 'lead.customerUser.user', 'expert', 'notes.author'])
             ->when($expertId !== null, fn ($q) => $q->where('expert_id', $expertId))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
             ->when($request->filled('search'), fn ($q) => $q->whereHas('lead', fn ($l) => $l
@@ -55,10 +55,11 @@ class SalesMeetingController extends Controller
             ->pluck('total', 'status');
 
         return ApiResponse::success([
-            'pending_decision' => (int) ($byStatus['pending_decision'] ?? 0),
+            'scheduled' => (int) ($byStatus['scheduled'] ?? 0),
             'completed' => (int) ($byStatus['completed'] ?? 0),
             'customer_no_show' => (int) ($byStatus['customer_no_show'] ?? 0),
             'expert_no_show' => (int) ($byStatus['expert_no_show'] ?? 0),
+            'cancelled' => (int) ($byStatus['cancelled'] ?? 0),
         ]);
     }
 

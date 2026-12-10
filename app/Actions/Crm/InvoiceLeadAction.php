@@ -9,19 +9,15 @@ use Illuminate\Support\Facades\DB;
 class InvoiceLeadAction
 {
     /**
-     * A sale/invoice happened: move the lead to the Invoice stage. The one-time
-     * pre-invoice code is generated earlier (when the meeting reaches the
-     * pre-invoice step) and is kept here.
+     * Move the lead to the pre-invoiced funnel stage.
      */
     public function execute(Lead $lead): Lead
     {
         return DB::transaction(function () use ($lead) {
             $lead->update([
-                'stage' => LeadStage::PreInvoice->value,
+                'stage' => LeadStage::Funnel5->value,
                 'entered_stage_at' => now(),
             ]);
-
-            (new GeneratePreInvoiceCodeAction)->execute($lead);
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });

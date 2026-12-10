@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Customer\Concerns;
 
 use App\Enums\Industry;
+use App\Enums\OrderSize;
 use App\Enums\OrganizationalPosition;
 use App\Enums\OrganizationalUnit;
 use App\Models\CrmDataRule;
@@ -25,7 +26,6 @@ trait ValidatesCustomer
 
         return [
             'legal_name' => array_merge([$required, 'string', 'max:255'], $unique('legal_name')),
-            'organization_work_area' => ['nullable', 'string', 'max:255'],
             'organization_type' => ['nullable', 'string', 'max:255'],
             'website' => ['nullable', 'string', 'max:255'],
             'national_id' => array_merge(['nullable', 'string', 'max:255'], $unique('national_id')),
@@ -35,9 +35,12 @@ trait ValidatesCustomer
             ],
             'trade_name' => array_merge(['nullable', 'string', 'max:255'], $unique('trade_name')),
             'industry' => ['nullable', Rule::enum(Industry::class)],
+            'other_industry' => ['nullable', Rule::enum(Industry::class)],
+            'organization_size' => ['nullable', Rule::enum(OrderSize::class)],
             'economic_code' => ['nullable', 'string', 'max:255'],
             'number_of_employees' => ['nullable', 'integer', 'min:0'],
-            'is_verified' => ['nullable', 'boolean'],
+            'email' => ['nullable', 'email', 'max:255'],
+            'is_active' => ['nullable', 'boolean'],
 
             'addresses' => ['nullable', 'array'],
             'addresses.*.id' => ['nullable', 'integer'],

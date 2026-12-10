@@ -11,7 +11,7 @@ use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\InputSource;
 use App\Models\Lead;
-use App\Models\LeadNote;
+use App\Models\Note;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -179,7 +179,7 @@ class CustomerProfileTest extends TestCase
         $customer = $this->makeCustomer();
         $source = InputSource::create(['name' => 'Phone Call']);
 
-        $active = $this->makeLead($customer, $admin, $source, LeadStage::PreInvoice);
+        $active = $this->makeLead($customer, $admin, $source, LeadStage::Funnel4);
         $this->makeLead($customer, $admin, $source, LeadStage::Cancelled);
 
         $palette = ['blue', 'green', 'amber', 'purple', 'pink', 'teal'];
@@ -190,9 +190,9 @@ class CustomerProfileTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $active->id)
             ->assertJsonPath('data.0.lead_code', 'LID-'.$active->id)
-            ->assertJsonPath('data.0.progress', LeadStage::PreInvoice->completionPercent())
-            ->assertJsonPath('data.0.status', LeadStage::PreInvoice->value)
-            ->assertJsonPath('data.0.status_label', LeadStage::PreInvoice->label())
+            ->assertJsonPath('data.0.progress', LeadStage::Funnel4->completionPercent())
+            ->assertJsonPath('data.0.status', LeadStage::Funnel4->value)
+            ->assertJsonPath('data.0.status_label', LeadStage::Funnel4->label())
             ->assertJsonPath('data.0.expert', 'Sales Expert')
             ->assertJsonPath('data.0.input_source', 'Phone Call')
             ->assertJsonPath('data.0.status_tone', 'amber')
@@ -215,10 +215,11 @@ class CustomerProfileTest extends TestCase
 
         $customer = $this->makeCustomer();
         $source = InputSource::create(['name' => 'Phone Call']);
-        $lead = $this->makeLead($customer, $admin, $source, LeadStage::PreInvoice);
+        $lead = $this->makeLead($customer, $admin, $source, LeadStage::Funnel4);
 
-        LeadNote::create([
-            'lead_id' => $lead->id,
+        Note::create([
+            'notable_type' => \App\Models\Lead::class,
+            'notable_id' => $lead->id,
             'title' => 'Call result',
             'body' => 'Customer asked for a new order.',
             'noted_by' => $admin->id,

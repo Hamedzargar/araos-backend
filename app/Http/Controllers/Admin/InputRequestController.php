@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Crm\BuildLeadEvaluationAction;
 use App\Actions\Crm\QualifyLeadAction;
 use App\Enums\LeadPool;
 use App\Enums\LeadStage;
@@ -18,7 +19,6 @@ use Illuminate\Http\Response;
 
 /**
  * Lead evaluation queue: leads awaiting qualification (the CRM "input requests").
- * Derived from Leads whose customer is accepted in CRM.
  */
 class InputRequestController extends Controller
 {
@@ -27,38 +27,62 @@ class InputRequestController extends Controller
         $leads = Lead::query()
             ->with(['inputSource', 'customer', 'customerUser.user'])
             ->where('stage', LeadStage::Lead->value)
-            ->whereHas('customer', fn ($q) => $q->where('is_verified', true))
+            ->where('is_second_lead', false)
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
+        $action = new BuildLeadEvaluationAction;
+
         return ApiResponse::success(
-            $leads->getCollection()->map(fn (Lead $lead) => [
-                'id' => $lead->id,
-                'name' => $lead->contactName(),
-                'company' => $lead->customer?->legal_name,
-                'organizational_unit' => $lead->customerUser?->organizational_unit?->value,
-                'organizational_unit_label' => $lead->customerUser?->organizational_unit?->label(),
-                'organizational_role' => $lead->customerUser?->organizational_position?->value,
-                'organizational_role_label' => $lead->customerUser?->organizational_position?->label(),
-                'input_source' => $lead->inputSource ? [
-                    'id' => $lead->inputSource->id,
-                    'name' => $lead->inputSource->name,
-                ] : null,
-                'status' => 'pending_approval',
-                'created_at' => JalaliDate::toJalaliDateTime($lead->created_at),
-            ]),
+            $leads->getCollection()->map(function (Lead $lead) use ($action) {
+                $brief = $action->execute($lead);
+
+                return array_merge([
+                    'id' => $lead->id,
+                    'name' => $lead->contactName(),
+                    'company' => $lead->customer?->trade_name ?? $lead->customer?->legal_name,
+                    'organizational_unit' => $lead->customerUser?->organizational_unit?->value,
+                    'organizational_unit_label' => $lead->customerUser?->organizational_unit?->label(),
+                    'organizational_role' => $lead->customerUser?->organizational_position?->value,
+                    'organizational_role_label' => $lead->customerUser?->organizational_position?->label(),
+                    'input_source' => $lead->inputSource ? [
+                        'id' => $lead->inputSource->id,
+                        'name' => $lead->inputSource->name,
+                    ] : null,
+                    'status' => 'pending_approval',
+                    'created_at' => JalaliDate::toJalaliDateTime($lead->created_at),
+                ], [
+                    'new_customer' => $brief['new_customer'],
+                    'similar_customers' => $brief['similar_customers'],
+                    'messages' => $brief['messages'],
+                ]);
+            }),
             ApiResponse::paginationMeta($leads)
         );
     }
 
+    public function show(Lead $lead): JsonResponse
+    {
+        abort_if($lead->is_second_lead, 404);
+
+        return ApiResponse::success((new BuildLeadEvaluationAction)->execute($lead));
+    }
+
     /**
-     * Qualify: move the lead into the Base Pool (FE picks pool 1–5).
+     * Qualify: move the lead into the funnel (FE picks pool 1–5 and optionally an
+     * existing customer).
      */
     public function approve(QualifyLeadRequest $request, Lead $lead): JsonResponse
     {
-        $lead = (new QualifyLeadAction)->approve($lead, LeadPool::from($request->input('pool')));
+        abort_if($lead->is_second_lead, 404);
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user'])));
+        $lead = (new QualifyLeadAction)->approve(
+            $lead,
+            LeadPool::from($request->input('pool')),
+            $request->filled('existing_customer_id') ? $request->integer('existing_customer_id') : null,
+        );
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones'])));
     }
 
     /**
@@ -66,6 +90,8 @@ class InputRequestController extends Controller
      */
     public function reject(RejectLeadRequest $request, Lead $lead): Response
     {
+        abort_if($lead->is_second_lead, 404);
+
         (new QualifyLeadAction)->reject(
             $lead,
             $request->integer('rejection_reason_id'),

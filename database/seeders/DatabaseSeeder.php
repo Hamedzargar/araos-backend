@@ -38,6 +38,7 @@ class DatabaseSeeder extends Seeder
             StateSeeder::class,
             CitySeeder::class,
             InputSourceSeeder::class,
+            LeadCategorySeeder::class,
             CrmSlaStageSeeder::class,
             CrmDataRuleSeeder::class,
             CrmQualificationQuestionSeeder::class,

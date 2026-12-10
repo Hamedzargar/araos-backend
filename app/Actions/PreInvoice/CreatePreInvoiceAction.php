@@ -43,6 +43,8 @@ class CreatePreInvoiceAction
         $resolvedCoupons = (new ResolveCouponCodesAction)->execute($data['coupon_codes'] ?? []);
 
         return DB::transaction(function () use ($data, $lead, $createdBy, $saleMethod, $resolvedCoupons) {
+            $this->persistShopData($lead, $data);
+
             $items = $this->buildItems($data['items']);
 
             $totals = (new PreInvoiceTotalsCalculator)->calculate($items, $saleMethod, $resolvedCoupons['discount_amount']);
@@ -55,7 +57,7 @@ class CreatePreInvoiceAction
 
             $invoice = Invoice::create([
                 'lead_id' => $lead->id,
-                'pre_invoice_code' => $lead->pre_invoice_code,
+                'pre_invoice_code' => $lead->lead_code,
                 'customer_id' => $lead->customer_id,
                 'customer_user_id' => $lead->customer_user_id,
                 'status' => InvoiceStatus::PreInvoice->value,
@@ -126,7 +128,11 @@ class CreatePreInvoiceAction
                 );
             }
 
-            $lead->update(['pre_invoice_created_at' => now()]);
+            $lead->update([
+                'pre_invoice_created_at' => now(),
+                'stage' => LeadStage::Funnel5->value,
+                'entered_stage_at' => now(),
+            ]);
 
             return $invoice->load([
                 'lead', 'customer', 'customerUser.user', 'deliveryAddress',
@@ -140,7 +146,7 @@ class CreatePreInvoiceAction
      */
     protected function resolveLead(string $code): Lead
     {
-        $lead = Lead::where('pre_invoice_code', $code)->first();
+        $lead = Lead::where('lead_code', $code)->first();
 
         if (! $lead) {
             throw ValidationException::withMessages([
@@ -148,7 +154,7 @@ class CreatePreInvoiceAction
             ]);
         }
 
-        if ($lead->stage !== LeadStage::PreInvoice) {
+        if ($lead->stage !== LeadStage::Funnel4) {
             throw ValidationException::withMessages([
                 'pre_invoice_code' => 'این لید هنوز به مرحله پیش‌فاکتور نرسیده است.',
             ]);
@@ -167,6 +173,45 @@ class CreatePreInvoiceAction
         }
 
         return $lead;
+    }
+
+    /**
+     * Persist the funnel_4 shop data captured at checkout.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function persistShopData(Lead $lead, array $data): void
+    {
+        $customer = $lead->customer;
+
+        if (! $customer) {
+            return;
+        }
+
+        $attributes = [];
+
+        foreach (['legal_name', 'national_id', 'economic_code'] as $field) {
+            if (array_key_exists($field, $data) && filled($data[$field])) {
+                $attributes[$field] = $data[$field];
+            }
+        }
+
+        if ($attributes !== []) {
+            $customer->update($attributes);
+        }
+
+        if (array_key_exists('postal_code', $data) && filled($data['postal_code'])) {
+            $address = $customer->addresses()->where('is_default', true)->first();
+
+            if ($address) {
+                $address->update(['postal_code' => $data['postal_code']]);
+            } else {
+                $customer->addresses()->create([
+                    'postal_code' => $data['postal_code'],
+                    'is_default' => true,
+                ]);
+            }
+        }
     }
 
     /**

@@ -16,8 +16,8 @@ class CustomerVerificationSeeder extends Seeder
 
         foreach (CrmDemoData::leads() as $index => $definition) {
             $customer = Customer::whereRaw(
-                'LOWER(legal_name) = ?',
-                [mb_strtolower($definition['organization_name'])]
+                'LOWER(trade_name) = ?',
+                [mb_strtolower($definition['trade_name'])]
             )->first();
 
             if (! $customer) {
@@ -32,10 +32,12 @@ class CustomerVerificationSeeder extends Seeder
                 'legal_name' => $definition['organization_name'],
                 'trade_name' => $definition['trade_name'],
                 'industry' => $definition['industry'],
+                'organization_size' => $definition['organization_size'],
+                'email' => 'info'.($index + 1).'@demo.test',
                 'national_id' => '10'.str_pad((string) ($index + 1), 9, '0', STR_PAD_LEFT),
                 'economic_code' => '20'.str_pad((string) ($index + 1), 10, '0', STR_PAD_LEFT),
                 'number_of_employees' => 50 + ($index * 25),
-                'is_verified' => true,
+                'is_active' => true,
                 'addresses' => [[
                     'id' => $existingAddress?->getKey(),
                     'address_name' => 'دفتر مرکزی',

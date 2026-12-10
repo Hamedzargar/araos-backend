@@ -4,9 +4,11 @@ namespace App\Models;
 
 use App\Casts\JalaliDate;
 use App\Casts\JalaliDateTime;
+use App\Enums\InteractionType;
 use App\Enums\LeadLevel;
 use App\Enums\LeadPool;
 use App\Enums\LeadStage;
+use App\Enums\LeadType;
 use App\Enums\OrderSize;
 use App\Enums\PreferredInteractionType;
 use App\Enums\PurchaseIntent;
@@ -16,6 +18,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
@@ -26,33 +29,41 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'pool',
     'score',
     'entered_stage_at',
-    'deadline',
-    'sla_minutes',
-    'is_outbound',
     'admin_id',
     'order_size',
     'total_budget',
     'purchase_volume',
     'purchase_intent',
-    'lead_goal',
-    'occasion',
-    'time_lead_needs_to_order',
-    'preferred_interaction_type',
-    'interaction_status',
+    'connection_type',
     'showroom_slot_id',
     'customer_site_suggested_date',
     'customer_site_suggested_time',
     'customer_site_address',
     'customer_site_address_id',
-    'pre_invoice_code',
+    'lead_code',
     'pre_invoice_created_at',
     'final_info_submitted_at',
     'follow_up_at',
     'is_duplicate',
     'is_correctable',
+    'is_second_lead',
+    'customer_locked',
+    'second_lead_evaluated_at',
     'rejection_reason_id',
     'rejection_reason_title',
     'rejection_notes',
+    'not_interested_reason_id',
+    'not_interested_notes',
+    'information_discrepancy',
+    'information_discrepancy_notes',
+    'created_by',
+    'lead_type',
+    'interaction_type',
+    'request_category_id',
+    'request_title',
+    'referrer_name',
+    'referrer_phone',
+    'other_channel_name',
 ])]
 class Lead extends Model
 {
@@ -63,19 +74,22 @@ class Lead extends Model
         'pool' => LeadPool::class,
         'order_size' => OrderSize::class,
         'purchase_intent' => PurchaseIntent::class,
-        'preferred_interaction_type' => PreferredInteractionType::class,
+        'connection_type' => PreferredInteractionType::class,
+        'lead_type' => LeadType::class,
+        'interaction_type' => InteractionType::class,
         'score' => 'integer',
-        'sla_minutes' => 'integer',
-        'is_outbound' => 'boolean',
         'is_duplicate' => 'boolean',
         'is_correctable' => 'boolean',
+        'is_second_lead' => 'boolean',
+        'customer_locked' => 'boolean',
+        'information_discrepancy' => 'boolean',
         'total_budget' => 'decimal:2',
         'purchase_volume' => 'decimal:2',
         'customer_site_suggested_date' => JalaliDate::class,
         'entered_stage_at' => JalaliDateTime::class,
-        'deadline' => JalaliDateTime::class,
         'pre_invoice_created_at' => JalaliDateTime::class,
         'final_info_submitted_at' => JalaliDateTime::class,
+        'second_lead_evaluated_at' => JalaliDateTime::class,
         'follow_up_at' => JalaliDateTime::class,
     ];
 
@@ -94,6 +108,30 @@ class Lead extends Model
         return $this->belongsTo(CustomerUser::class);
     }
 
+    public function leadCategory(): BelongsTo
+    {
+        return $this->belongsTo(LeadCategory::class, 'request_category_id');
+    }
+
+    public function notInterestedReason(): BelongsTo
+    {
+        return $this->belongsTo(RejectionReason::class, 'not_interested_reason_id');
+    }
+
+    public function unitNegotiator(): ?CustomerUnitNegotiator
+    {
+        $unit = $this->customerUser?->organizational_unit?->value;
+
+        if ($this->customer_id === null || $unit === null) {
+            return null;
+        }
+
+        return CustomerUnitNegotiator::query()
+            ->where('customer_id', $this->customer_id)
+            ->where('organization_unit', $unit)
+            ->first();
+    }
+
     /**
      * Full name of the lead's contact person (derived from the customer side).
      */
@@ -102,6 +140,21 @@ class Lead extends Model
         $user = $this->customerUser?->user;
 
         return $user ? trim($user->first_name.' '.$user->last_name) : null;
+    }
+
+    /**
+     * The contact's default phone row (falls back to the first phone).
+     */
+    public function primaryPhone(): ?CustomerUserPhone
+    {
+        $customerUser = $this->customerUser;
+
+        if (! $customerUser || ! $customerUser->relationLoaded('phones')) {
+            return null;
+        }
+
+        return $customerUser->phones->firstWhere('is_default', true)
+            ?? $customerUser->phones->first();
     }
 
     /**
@@ -127,14 +180,19 @@ class Lead extends Model
         return $this->belongsTo(CustomerAddress::class, 'customer_site_address_id');
     }
 
-    public function notes(): HasMany
+    public function notes(): MorphMany
     {
-        return $this->hasMany(LeadNote::class)->orderByDesc('id');
+        return $this->morphMany(Note::class, 'notable')->orderByDesc('id');
     }
 
-    public function bundles(): HasMany
+    public function items(): HasMany
     {
-        return $this->hasMany(LeadBundle::class);
+        return $this->hasMany(LeadItem::class);
+    }
+
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(LeadAssignment::class);
     }
 
     public function salesMeetings(): HasMany

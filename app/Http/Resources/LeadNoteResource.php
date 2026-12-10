@@ -14,12 +14,14 @@ class LeadNoteResource extends JsonResource
             'id' => $this->id,
             'title' => $this->title,
             'body' => $this->body,
-            'lead_stage' => $this->lead_stage?->value,
-            'lead_stage_label' => $this->lead_stage?->label(),
+            'context' => $this->context,
+            'side' => $this->side,
+            'stage' => $this->stage,
+            'lead_code' => $this->whenLoaded('notable', fn () => $this->notable?->lead_code),
             'noted_by' => $this->noted_by,
-            'noter' => $this->whenLoaded('noter', fn () => $this->noter ? [
-                'id' => $this->noter->id,
-                'full_name' => trim($this->noter->first_name.' '.$this->noter->last_name),
+            'author' => $this->whenLoaded('author', fn () => $this->author ? [
+                'id' => $this->author->id,
+                'full_name' => trim($this->author->first_name.' '.$this->author->last_name),
             ] : null),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];

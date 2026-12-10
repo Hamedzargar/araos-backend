@@ -24,7 +24,7 @@ class SalesAssignmentSeeder extends Seeder
 
         $index = 0;
 
-        while (Lead::whereIn('id', $demoLeadIds)->where('stage', LeadStage::ReachedToSale->value)->exists()) {
+        while (Lead::whereIn('id', $demoLeadIds)->where('stage', LeadStage::Funnel31->value)->whereNull('admin_id')->exists()) {
             $admin = $admins[$index % $admins->count()];
             $lead = (new RequestSalesLeadAction)->execute($admin);
 

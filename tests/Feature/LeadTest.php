@@ -5,9 +5,15 @@ namespace Tests\Feature;
 use App\Actions\Crm\SlaLeadAction;
 use App\Models\Admin;
 use App\Models\Bundle;
+use App\Models\City;
+use App\Models\Customer;
+use App\Models\InputSource;
 use App\Models\Lead;
+use App\Models\LeadAssignment;
 use App\Models\RejectionReason;
 use App\Models\ShowroomSlot;
+use App\Models\State;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
@@ -35,13 +41,19 @@ class LeadTest extends TestCase
 
     protected function createLead(array $overrides = []): Lead
     {
+        $source = InputSource::firstOrCreate(
+            ['name' => 'Test Source'],
+            ['is_active' => true],
+        );
+
         $this->postJson('/admin/leads', array_merge([
+            'trade_name' => 'شرکت '.Str::random(5),
+            'organizational_unit' => 'marketing',
             'full_name' => 'علی رضایی',
-            'organization_name' => 'شرکت '.Str::random(5),
             'phone' => '0912'.random_int(1000000, 9999999),
-            'industry' => 'it_tech',
-            'organizational_unit' => 'marketing_pr',
-            'organizational_position' => 'manager',
+            'lead_type' => 'pull',
+            'interaction_type' => 'phone',
+            'input_source_id' => $source->id,
         ], $overrides))->assertOk();
 
         return Lead::latest('id')->firstOrFail();
@@ -49,9 +61,25 @@ class LeadTest extends TestCase
 
     protected function makeLead(string $stage, array $overrides = []): Lead
     {
+        $customer = Customer::create(['legal_name' => 'شرکت '.Str::random(6)]);
+        $user = User::create([
+            'first_name' => 'Test',
+            'last_name' => 'User',
+            'phone_number' => '09'.random_int(100000000, 999999999),
+            'email' => 'test'.random_int(100000, 999999).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $customerUser = $customer->customerUsers()->create([
+            'user_id' => $user->id,
+            'organizational_unit' => 'marketing',
+            'is_default' => true,
+        ]);
+
         return Lead::create(array_merge([
+            'customer_id' => $customer->id,
+            'customer_user_id' => $customerUser->id,
             'stage' => $stage,
-            'pool' => in_array($stage, ['lead', 'cold_pool', 'death_pool', 'pre_invoice', 'invoiced'], true) ? null : 'second_pool',
+            'pool' => in_array($stage, ['lead', 'cold_pool', 'death_pool', 'funnel_4', 'funnel_5', 'invoiced'], true) ? null : 'second_pool',
         ], $overrides));
     }
 
@@ -64,47 +92,42 @@ class LeadTest extends TestCase
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
+        $source = InputSource::create(['name' => 'Test Source', 'is_active' => true]);
+
         $this->postJson('/admin/leads', [
+            'trade_name' => 'شرکت الف',
+            'organizational_unit' => 'marketing',
             'full_name' => 'علی رضایی',
-            'organization_name' => 'شرکت الف',
             'phone' => '09120000000',
-            'industry' => 'it_tech',
-            'organizational_unit' => 'marketing_pr',
-            'organizational_position' => 'manager',
+            'lead_type' => 'pull',
+            'interaction_type' => 'phone',
+            'input_source_id' => $source->id,
         ])
             ->assertOk()
             ->assertJsonPath('data.stage', 'lead')
             ->assertJsonPath('data.pool', null)
-            // 2*6 + 1*10 + 2*10 = 42
-            ->assertJsonPath('data.score', 42)
+            ->assertJsonPath('data.score', 10)
             ->assertJsonPath('data.customer.legal_name', 'شرکت الف');
 
         $lead = Lead::firstOrFail();
-        $this->assertNotNull($lead->deadline);
         $this->assertNotNull($lead->customer_id);
         $this->assertDatabaseHas('customers', ['legal_name' => 'شرکت الف']);
         $this->assertDatabaseHas('users', ['phone_number' => '09120000000']);
         $this->assertDatabaseHas('customer_user', ['customer_id' => $lead->customer_id]);
     }
 
-    public function test_qualification_lists_only_accepted_customers_and_approve_assigns_pool(): void
+    public function test_qualification_lists_leads_and_approve_assigns_pool(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
-        $lead = $this->createLead(['organization_name' => 'شرکت تأییدشده']);
-
-        // Not accepted -> not listed.
-        $this->getJson('/admin/input-requests')->assertOk()->assertJsonCount(0, 'data');
-
-        $lead->customer->update(['is_verified' => true]);
+        $lead = $this->createLead(['trade_name' => 'شرکت تأییدشده']);
 
         $this->getJson('/admin/input-requests')
             ->assertOk()
-            ->assertJsonPath('data.0.id', $lead->id)
-            ->assertJsonPath('data.0.status', 'pending_approval');
+            ->assertJsonPath('data.0.id', $lead->id);
 
         $this->postJson("/admin/input-requests/{$lead->id}/approve", ['pool' => 'second_pool'])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'base_pool')
+            ->assertJsonPath('data.stage', 'funnel_1_1')
             ->assertJsonPath('data.pool', 'second_pool');
     }
 
@@ -121,15 +144,15 @@ class LeadTest extends TestCase
         $this->assertDatabaseHas('leads', ['id' => $lead->id, 'stage' => 'death_pool']);
     }
 
-    public function test_request_lead_assigns_a_base_pool_lead_to_admin(): void
+    public function test_request_lead_assigns_a_funnel_1_1_lead_to_admin(): void
     {
         $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
-        $lead = $this->makeLead('base_pool');
+        $lead = $this->makeLead('funnel_1_1');
 
         $this->postJson('/admin/leads/request')
             ->assertOk()
             ->assertJsonPath('data.id', $lead->id)
-            ->assertJsonPath('data.stage', 'assigned_to_admin')
+            ->assertJsonPath('data.stage', 'funnel_1_1')
             ->assertJsonPath('data.admin_id', $admin->id);
     }
 
@@ -137,37 +160,29 @@ class LeadTest extends TestCase
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $assigned = $this->makeLead('assigned_to_admin', ['admin_id' => $this->makeAdmin('b@example.com')->id]);
+        $assigned = $this->makeLead('funnel_1_1', ['admin_id' => $this->makeAdmin('b@example.com')->id]);
         $this->postJson("/admin/leads/{$assigned->id}/return-to-pool")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'base_pool');
+            ->assertJsonPath('data.stage', 'funnel_1_1');
         $this->assertDatabaseHas('leads', ['id' => $assigned->id, 'admin_id' => null]);
 
-        $assigned2 = $this->makeLead('assigned_to_admin');
+        $assigned2 = $this->makeLead('funnel_1_1');
 
-        // Partial payloads are accepted; the interaction type falls back to customer_site.
         $this->postJson("/admin/leads/{$assigned2->id}/complete", [
             'order_size' => 'large',
             'purchase_intent' => 'approved_budget_defined_time',
-        ])->assertOk()->assertJsonPath('data.stage', 'reached_to_sale');
-
-        // Showroom requires a slot.
-        $this->postJson("/admin/leads/{$assigned2->id}/complete", [
-            'order_size' => 'large',
-            'purchase_intent' => 'approved_budget_defined_time',
-            'preferred_interaction_type' => 'showroom',
-        ])->assertStatus(422)->assertJsonValidationErrors('showroom_slot_id');
+        ])->assertOk()->assertJsonPath('data.stage', 'funnel_3_1');
 
         $slot = ShowroomSlot::create(['date' => '1405/02/01', 'start_time' => '09:00', 'end_time' => '10:00', 'status' => 'available']);
 
         $this->postJson("/admin/leads/{$assigned2->id}/complete", [
             'order_size' => 'large',
             'purchase_intent' => 'approved_budget_defined_time',
-            'preferred_interaction_type' => 'showroom',
+            'connection_type' => 'showroom',
             'showroom_slot_id' => $slot->id,
         ])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'reached_to_sale');
+            ->assertJsonPath('data.stage', 'funnel_3_1');
 
         $this->assertDatabaseHas('showroom_slots', ['id' => $slot->id, 'status' => 'reserved']);
         $this->assertDatabaseHas('sales_meetings', ['lead_id' => $assigned2->id, 'route' => 'showroom']);
@@ -180,26 +195,25 @@ class LeadTest extends TestCase
         $slot = ShowroomSlot::create([
             'date' => '1405/01/01', 'start_time' => '09:00', 'end_time' => '10:00', 'status' => 'available',
         ]);
-        $lead = $this->makeLead('reached_to_sale');
+        $lead = $this->makeLead('funnel_3_1');
 
         $this->postJson("/admin/leads/{$lead->id}/schedule", ['showroom_slot_id' => $slot->id])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'reached_to_sale');
+            ->assertJsonPath('data.stage', 'funnel_3_1');
         $this->assertDatabaseHas('showroom_slots', ['id' => $slot->id, 'status' => 'reserved']);
 
         $this->postJson("/admin/leads/{$lead->id}/invoice")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'pre_invoice');
-        $this->assertNotNull($lead->fresh()->pre_invoice_code);
+            ->assertJsonPath('data.stage', 'funnel_5');
 
         $reason = $this->makeReason();
-        $rejectable = $this->makeLead('assigned_to_admin');
+        $rejectable = $this->makeLead('funnel_1_1');
         $this->postJson("/admin/leads/{$rejectable->id}/reject", ['rejection_reason_id' => $reason->id])->assertNoContent();
         $this->assertDatabaseHas('leads', ['id' => $rejectable->id, 'stage' => 'cold_pool']);
 
         $this->postJson("/admin/leads/{$rejectable->id}/revive", ['contact_result' => 'پاسخ داد'])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'base_pool');
+            ->assertJsonPath('data.stage', 'funnel_1_1');
     }
 
     public function test_switching_interaction_type_releases_the_showroom_slot(): void
@@ -207,10 +221,10 @@ class LeadTest extends TestCase
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $slot = ShowroomSlot::create(['date' => '1405/02/01', 'start_time' => '09:00', 'end_time' => '10:00', 'status' => 'available']);
-        $lead = $this->makeLead('reached_to_sale');
+        $lead = $this->makeLead('funnel_3_1');
 
         $this->postJson("/admin/leads/{$lead->id}/schedule", [
-            'preferred_interaction_type' => 'showroom',
+            'connection_type' => 'showroom',
             'showroom_slot_id' => $slot->id,
         ])->assertOk()->assertJsonPath('data.showroom_slot_id', $slot->id);
 
@@ -218,7 +232,7 @@ class LeadTest extends TestCase
         $this->assertDatabaseHas('sales_meetings', ['lead_id' => $lead->id, 'route' => 'showroom']);
 
         $this->postJson("/admin/leads/{$lead->id}/schedule", [
-            'preferred_interaction_type' => 'customer_site',
+            'connection_type' => 'customer_site',
             'suggested_date' => '1405/02/05',
             'suggested_time' => '11:00',
             'customer_address' => 'خیابان آزادی',
@@ -229,86 +243,502 @@ class LeadTest extends TestCase
         $this->assertDatabaseHas('sales_meetings', ['lead_id' => $lead->id, 'route' => 'customer_site', 'date' => '1405/02/05', 'time' => '11:00']);
     }
 
-    public function test_rescheduling_showroom_releases_the_previous_slot(): void
+    public function test_lead_contact_phone_type_and_extension(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $first = ShowroomSlot::create(['date' => '1405/02/04', 'start_time' => '09:00', 'end_time' => '10:00', 'status' => 'available']);
-        $second = ShowroomSlot::create(['date' => '1405/02/04', 'start_time' => '10:00', 'end_time' => '11:00', 'status' => 'available']);
-        $lead = $this->makeLead('reached_to_sale');
+        $source = InputSource::create(['name' => 'Test Source', 'is_active' => true]);
 
-        $this->postJson("/admin/leads/{$lead->id}/schedule", [
-            'preferred_interaction_type' => 'showroom',
-            'showroom_slot_id' => $first->id,
-        ])->assertOk();
+        $this->postJson('/admin/leads', [
+            'trade_name' => 'شرکت تلفن',
+            'organizational_unit' => 'marketing',
+            'full_name' => 'علی رضایی',
+            'phone_type' => 'fixed',
+            'phone' => '02112345678',
+            'phone_extension' => '123',
+            'lead_type' => 'pull',
+            'interaction_type' => 'phone',
+            'input_source_id' => $source->id,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.phone', '02112345678')
+            ->assertJsonPath('data.phone_type', 'fixed')
+            ->assertJsonPath('data.phone_type_label', 'ثابت')
+            ->assertJsonPath('data.phone_extension', '123');
 
-        $this->postJson("/admin/leads/{$lead->id}/schedule", [
-            'preferred_interaction_type' => 'showroom',
-            'showroom_slot_id' => $second->id,
-        ])->assertOk()->assertJsonPath('data.showroom_slot_id', $second->id);
+        $lead = Lead::firstOrFail();
 
-        $this->assertDatabaseHas('showroom_slots', ['id' => $first->id, 'status' => 'available']);
-        $this->assertDatabaseHas('showroom_slots', ['id' => $second->id, 'status' => 'reserved']);
+        $this->assertDatabaseHas('customer_user_phones', [
+            'customer_user_id' => $lead->customer_user_id,
+            'type' => 'fixed',
+            'number' => '02112345678',
+            'extension' => '123',
+            'is_default' => true,
+        ]);
     }
 
-    public function test_cannot_book_a_slot_that_is_not_available(): void
+    public function test_lead_contact_phone_extension_requires_fixed_type(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $blocked = ShowroomSlot::create(['date' => '1405/02/02', 'start_time' => '09:00', 'end_time' => '10:00', 'status' => 'blocked']);
-        $lead = $this->makeLead('reached_to_sale');
+        $source = InputSource::create(['name' => 'Test Source', 'is_active' => true]);
 
-        $this->postJson("/admin/leads/{$lead->id}/schedule", [
-            'preferred_interaction_type' => 'showroom',
-            'showroom_slot_id' => $blocked->id,
-        ])->assertStatus(422)->assertJsonValidationErrors('showroom_slot_id');
-
-        $slot = ShowroomSlot::create(['date' => '1405/02/03', 'start_time' => '09:00', 'end_time' => '10:00', 'status' => 'available']);
-
-        $leadA = $this->makeLead('reached_to_sale');
-        $this->postJson("/admin/leads/{$leadA->id}/schedule", [
-            'preferred_interaction_type' => 'showroom',
-            'showroom_slot_id' => $slot->id,
-        ])->assertOk();
-
-        $leadB = $this->makeLead('reached_to_sale');
-        $this->postJson("/admin/leads/{$leadB->id}/schedule", [
-            'preferred_interaction_type' => 'showroom',
-            'showroom_slot_id' => $slot->id,
-        ])->assertStatus(422)->assertJsonValidationErrors('showroom_slot_id');
+        $this->postJson('/admin/leads', [
+            'trade_name' => 'شرکت تلفن',
+            'organizational_unit' => 'marketing',
+            'full_name' => 'علی رضایی',
+            'phone_type' => 'phone',
+            'phone' => '09120000000',
+            'phone_extension' => '123',
+            'lead_type' => 'pull',
+            'interaction_type' => 'phone',
+            'input_source_id' => $source->id,
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('phone_extension');
     }
 
-    public function test_sla_auto_moves(): void
+    public function test_lead_update_syncs_additional_phones(): void
     {
-        $past = now()->subHour();
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->createLead();
 
-        $assigned = $this->makeLead('assigned_to_admin', ['admin_id' => $this->makeAdmin('c@example.com')->id, 'deadline' => $past]);
-        $saleAssigned = $this->makeLead('sale_assigned', ['deadline' => $past]);
-        $manager = $this->makeLead('sale_manager', ['deadline' => $past]);
+        $this->putJson("/admin/leads/{$lead->id}", [
+            'phone_type' => 'phone',
+            'phone' => '09120000000',
+            'phones' => [
+                ['type' => 'phone', 'number' => '09120000001'],
+                ['type' => 'fixed', 'number' => '02112345678', 'extension' => '456'],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.phone_type', 'phone')
+            ->assertJsonCount(3, 'data.phones');
+
+        $this->assertDatabaseHas('customer_user_phones', [
+            'customer_user_id' => $lead->fresh()->customer_user_id,
+            'type' => 'fixed',
+            'number' => '02112345678',
+            'extension' => '456',
+            'is_default' => false,
+        ]);
+    }
+
+    public function test_funnel_1_1_advance_saves_contact_customer_and_address(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_1_1');
+
+        $state = State::create(['name' => 'تهران']);
+        $city = City::create(['state_id' => $state->id, 'name' => 'تهران']);
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'phone' => '02112345678',
+            'phone_type' => 'fixed',
+            'phone_extension' => '123',
+            'organizational_position' => 'manager',
+            'contact_email' => 'contact@example.com',
+            'industry' => 'other',
+            'other_industry' => 'it_tech',
+            'organization_size' => 'medium',
+            'number_of_employees' => 50,
+            'organization_email' => 'org@example.com',
+            'city_id' => $city->id,
+            'address_detail' => 'خیابان ولیعصر، پلاک ۱',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_2_1');
+
+        $lead->refresh();
+        $customer = $lead->customer;
+        $contactUser = $lead->customerUser->user;
+
+        $this->assertSame('other', $customer->industry->value);
+        $this->assertSame('it_tech', $customer->other_industry->value);
+        $this->assertSame('medium', $customer->organization_size->value);
+        $this->assertSame(50, $customer->number_of_employees);
+        $this->assertSame('org@example.com', $customer->email);
+
+        $this->assertSame('02112345678', $contactUser->phone_number);
+        $this->assertSame('contact@example.com', $contactUser->email);
+        $this->assertSame('manager', $lead->customerUser->organizational_position->value);
+
+        $this->assertDatabaseHas('customer_addresses', [
+            'customer_id' => $customer->id,
+            'state_id' => $state->id,
+            'city_id' => $city->id,
+            'address_detail' => 'خیابان ولیعصر، پلاک ۱',
+            'is_default' => true,
+        ]);
+
+        $this->assertDatabaseHas('customer_user_phones', [
+            'customer_user_id' => $lead->customer_user_id,
+            'type' => 'fixed',
+            'number' => '02112345678',
+            'extension' => '123',
+            'is_default' => true,
+        ]);
+    }
+
+    public function test_funnel_1_1_advance_requires_other_industry_when_industry_is_other(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_1_1');
+
+        $state = State::create(['name' => 'تهران']);
+        $city = City::create(['state_id' => $state->id, 'name' => 'تهران']);
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'phone' => '09120000000',
+            'organizational_position' => 'manager',
+            'industry' => 'other',
+            'organization_size' => 'medium',
+            'city_id' => $city->id,
+            'address_detail' => 'آدرس',
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('other_industry');
+    }
+
+    public function test_funnel_1_1_advance_requires_core_fields(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_1_1');
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'phone',
+                'organizational_position',
+                'industry',
+                'organization_size',
+                'city_id',
+                'address_detail',
+            ]);
+    }
+
+    public function test_funnel_1_1_advance_ignores_null_contact_email(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_1_1');
+
+        $state = State::create(['name' => 'تهران']);
+        $city = City::create(['state_id' => $state->id, 'name' => 'تهران']);
+
+        $originalEmail = $lead->customerUser->user->email;
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'phone' => '09120000000',
+            'organizational_position' => 'manager',
+            'contact_email' => null,
+            'industry' => 'it_tech',
+            'organization_size' => 'medium',
+            'city_id' => $city->id,
+            'address_detail' => 'آدرس',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_2_1');
+
+        $this->assertSame($originalEmail, $lead->fresh()->customerUser->user->email);
+    }
+
+    public function test_funnel_2_1_advance_requires_order_size_and_request_title(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_2_1');
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['order_size', 'request_title']);
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'order_size' => 'large',
+            'request_title' => 'کمپین تبلیغاتی',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_2_2');
+
+        $this->assertDatabaseHas('leads', ['id' => $lead->id, 'order_size' => 'large']);
+    }
+
+    public function test_lead_rejection_reasons_support_not_interested_context(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        RejectionReason::create(['context' => 'lead_not_interested', 'title' => 'مشتری علاقه‌ای ندارد', 'is_active' => true]);
+        RejectionReason::create(['context' => 'lead', 'title' => 'دلیل لید', 'is_active' => true]);
+
+        $this->getJson('/admin/lead-rejection-reasons?context=lead_not_interested')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.title', 'مشتری علاقه‌ای ندارد');
+    }
+
+    public function test_funnel_3_1_advance_stores_not_interested_reason_without_rejecting(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3_1');
+
+        $reason = RejectionReason::create([
+            'context' => 'lead_not_interested',
+            'title' => 'مشتری علاقه‌ای ندارد',
+            'is_active' => true,
+        ]);
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'not_interested_reason_id' => $reason->id,
+            'not_interested_notes' => 'تماس گرفته شد',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_3_2')
+            ->assertJsonPath('data.not_interested_reason.id', $reason->id)
+            ->assertJsonPath('data.not_interested_notes', 'تماس گرفته شد');
+
+        $this->assertDatabaseHas('leads', [
+            'id' => $lead->id,
+            'stage' => 'funnel_3_2',
+            'not_interested_reason_id' => $reason->id,
+            'not_interested_notes' => 'تماس گرفته شد',
+        ]);
+    }
+
+    public function test_funnel_3_1_advance_stores_information_discrepancy(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3_1');
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'information_discrepancy' => true,
+            'information_discrepancy_notes' => 'اطلاعات محصولات با سفارش مطابقت ندارد.',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_3_2')
+            ->assertJsonPath('data.information_discrepancy', true)
+            ->assertJsonPath('data.information_discrepancy_notes', 'اطلاعات محصولات با سفارش مطابقت ندارد.');
+
+        $this->assertDatabaseHas('leads', [
+            'id' => $lead->id,
+            'stage' => 'funnel_3_2',
+            'information_discrepancy' => true,
+            'information_discrepancy_notes' => 'اطلاعات محصولات با سفارش مطابقت ندارد.',
+        ]);
+    }
+
+    public function test_funnel_3_1_advance_requires_notes_when_discrepancy_is_true(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3_1');
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'information_discrepancy' => true,
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('information_discrepancy_notes');
+    }
+
+    public function test_funnel_3_1_advance_clears_notes_when_no_discrepancy(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3_1');
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'information_discrepancy' => false,
+            'information_discrepancy_notes' => 'این یادداشت باید پاک شود.',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_3_2')
+            ->assertJsonPath('data.information_discrepancy', false)
+            ->assertJsonPath('data.information_discrepancy_notes', null);
+
+        $this->assertDatabaseHas('leads', [
+            'id' => $lead->id,
+            'information_discrepancy' => false,
+            'information_discrepancy_notes' => null,
+        ]);
+    }
+
+    public function test_funnel_3_1_advance_rejects_reason_from_wrong_context(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3_1');
+
+        $reason = RejectionReason::create([
+            'context' => 'lead',
+            'title' => 'دلیل لید',
+            'is_active' => true,
+        ]);
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'not_interested_reason_id' => $reason->id,
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('not_interested_reason_id');
+    }
+
+    public function test_funnel_3_2_advance_no_longer_requires_order_size(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3_2');
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'purchase_volume' => 100,
+            'total_budget' => 5000000,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_4');
+    }
+
+    public function test_funnel_3_2_advance_requires_purchase_volume_and_total_budget(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3_2');
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['purchase_volume', 'total_budget']);
+    }
+
+    public function test_advancing_to_funnel_4_completes_the_scheduled_meeting(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3_2');
+
+        $meeting = $lead->salesMeetings()->create([
+            'route' => 'customer_site',
+            'status' => 'scheduled',
+        ]);
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'order_size' => 'large',
+            'purchase_volume' => 100,
+            'total_budget' => 5000000,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_4');
+
+        $this->assertDatabaseHas('sales_meetings', [
+            'id' => $meeting->id,
+            'status' => 'completed',
+            'completion_percent' => 100,
+        ]);
+
+        $this->getJson('/admin/sales-meetings')
+            ->assertOk()
+            ->assertJsonPath('data.0.lead.stage', 'funnel_4')
+            ->assertJsonPath('data.0.lead.stage_label', 'قیف ۴');
+    }
+
+    public function test_sales_meeting_schedule_label(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3_1');
+
+        $fastTrack = $lead->salesMeetings()->create([
+            'route' => 'fast_track',
+            'status' => 'scheduled',
+        ]);
+
+        $fastTrackCompleted = $lead->salesMeetings()->create([
+            'route' => 'fast_track',
+            'status' => 'completed',
+            'completion_percent' => 100,
+        ]);
+
+        $scheduled = $lead->salesMeetings()->create([
+            'route' => 'customer_site',
+            'date' => '1405/02/05',
+            'time' => '11:00',
+            'status' => 'scheduled',
+        ]);
+
+        $unscheduled = $lead->salesMeetings()->create([
+            'route' => 'customer_site',
+            'status' => 'scheduled',
+        ]);
+
+        $this->getJson('/admin/sales-meetings')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $fastTrack->id, 'schedule_label' => 'فست‌ترک', 'status_label' => 'در انتظار انجام'])
+            ->assertJsonFragment(['id' => $fastTrackCompleted->id, 'status_label' => 'انجام شده'])
+            ->assertJsonFragment(['id' => $scheduled->id, 'schedule_label' => null])
+            ->assertJsonFragment(['id' => $unscheduled->id, 'schedule_label' => 'بدون زمان‌بندی']);
+    }
+
+    public function test_sales_meeting_completion_percent_matches_lead_stage(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $marketingLead = $this->makeLead('funnel_2_2');
+        $marketingMeeting = $marketingLead->salesMeetings()->create([
+            'route' => 'customer_site',
+            'status' => 'scheduled',
+        ]);
+
+        $saleLead = $this->makeLead('funnel_3_1');
+        $scheduled = $saleLead->salesMeetings()->create([
+            'route' => 'customer_site',
+            'status' => 'scheduled',
+        ]);
+        $completed = $saleLead->salesMeetings()->create([
+            'route' => 'showroom',
+            'status' => 'completed',
+            'completion_percent' => 100,
+        ]);
+
+        $preInvoiceLead = $this->makeLead('funnel_5');
+        $preInvoiceMeeting = $preInvoiceLead->salesMeetings()->create([
+            'route' => 'customer_site',
+            'status' => 'completed',
+            'completion_percent' => 100,
+        ]);
+
+        $invoicedLead = $this->makeLead('invoiced');
+        $invoicedMeeting = $invoicedLead->salesMeetings()->create([
+            'route' => 'customer_site',
+            'status' => 'completed',
+            'completion_percent' => 100,
+        ]);
+
+        $this->getJson('/admin/sales-meetings')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $marketingMeeting->id, 'completion_percent' => 30])
+            ->assertJsonFragment(['id' => $scheduled->id, 'completion_percent' => 45])
+            ->assertJsonFragment(['id' => $completed->id, 'completion_percent' => 45])
+            ->assertJsonFragment(['id' => $preInvoiceMeeting->id, 'completion_percent' => 90])
+            ->assertJsonFragment(['id' => $invoicedMeeting->id, 'completion_percent' => 100]);
+    }
+
+    public function test_sla_releases_overdue_assignments(): void
+    {
+        $admin = $this->makeAdmin('c@example.com');
+        $lead = $this->makeLead('funnel_1_1', ['admin_id' => $admin->id]);
+
+        LeadAssignment::create([
+            'lead_id' => $lead->id,
+            'customer_id' => $lead->customer_id,
+            'admin_id' => $admin->id,
+            'role' => 'prospector',
+            'stage' => 'funnel_1_1',
+            'assigned_at' => now()->subDays(2),
+            'deadline' => now()->subHour(),
+        ]);
 
         $moved = (new SlaLeadAction)->execute();
 
-        $this->assertSame(3, $moved);
-        $this->assertSame('base_pool', $assigned->fresh()->stage->value);
-        $this->assertNull($assigned->fresh()->admin_id);
-        $this->assertSame('sale_manager', $saleAssigned->fresh()->stage->value);
-        $this->assertSame('cold_pool', $manager->fresh()->stage->value);
+        $this->assertSame(1, $moved);
+        $this->assertNull($lead->fresh()->admin_id);
     }
 
     public function test_stats_notes_and_rejection_reasons(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
-        $lead = $this->makeLead('base_pool');
+        $lead = $this->makeLead('funnel_1_1');
         $this->makeReason();
 
         $this->getJson('/admin/leads/stats')
             ->assertOk()
-            ->assertJsonPath('data.base_pool', 1)
+            ->assertJsonPath('data.funnel_1_1', 1)
             ->assertJsonPath('data.total', 1);
-
-        $this->getJson('/admin/leads/pool-stats?pool=pool')
-            ->assertOk()
-            ->assertJsonStructure(['data' => ['total', 'negotiation', 'revivable', 'follow_up_this_week', 'refollowable', 'correctable', 'duplicate']]);
 
         $this->postJson("/admin/leads/{$lead->id}/notes", ['body' => 'یادداشت'])->assertOk();
         $this->getJson("/admin/leads/{$lead->id}/notes")->assertOk()->assertJsonPath('data.0.body', 'یادداشت');
@@ -316,74 +746,197 @@ class LeadTest extends TestCase
         $this->getJson('/admin/lead-rejection-reasons')->assertOk()->assertJsonCount(1, 'data');
     }
 
+    public function test_lead_notes_capture_side_stage_and_lead_code(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $marketingLead = $this->makeLead('funnel_1_1');
+        $marketingLead->update(['lead_code' => '11111']);
+
+        $this->postJson("/admin/leads/{$marketingLead->id}/notes", ['body' => 'یادداشت بازاریابی'])
+            ->assertOk()
+            ->assertJsonPath('data.side', 'marketing')
+            ->assertJsonPath('data.stage', 'funnel_1_1')
+            ->assertJsonPath('data.lead_code', '11111');
+
+        $saleLead = $this->makeLead('funnel_3_1');
+        $saleLead->update(['lead_code' => '22222']);
+
+        $this->postJson("/admin/leads/{$saleLead->id}/notes", ['body' => 'یادداشت فروش'])
+            ->assertOk()
+            ->assertJsonPath('data.side', 'sale')
+            ->assertJsonPath('data.stage', 'funnel_3_1')
+            ->assertJsonPath('data.lead_code', '22222');
+
+        $evaluationLead = $this->makeLead('lead');
+
+        $this->postJson("/admin/leads/{$evaluationLead->id}/notes", ['body' => 'یادداشت ارزیابی'])
+            ->assertOk()
+            ->assertJsonPath('data.side', 'marketing')
+            ->assertJsonPath('data.stage', 'evaluation');
+    }
+
+    public function test_lead_creation_note_is_marked_lead_create(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $source = InputSource::create(['name' => 'Test Source', 'is_active' => true]);
+
+        $this->postJson('/admin/leads', [
+            'trade_name' => 'شرکت یادداشت',
+            'organizational_unit' => 'marketing',
+            'full_name' => 'علی رضایی',
+            'phone' => '09120000000',
+            'lead_type' => 'pull',
+            'interaction_type' => 'phone',
+            'input_source_id' => $source->id,
+            'note' => 'یادداشت ایجاد',
+        ])->assertOk();
+
+        $note = Lead::latest('id')->firstOrFail()->notes()->firstOrFail();
+
+        $this->assertSame('marketing', $note->side);
+        $this->assertSame('lead_create', $note->stage);
+    }
+
+    public function test_sales_meeting_exposes_notes_with_side_stage_and_lead_code(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $lead = $this->makeLead('funnel_3_1');
+        $lead->update(['lead_code' => '33333']);
+
+        $meeting = $lead->salesMeetings()->create([
+            'route' => 'customer_site',
+            'status' => 'scheduled',
+        ]);
+
+        $meeting->notes()->create([
+            'body' => 'یادداشت جلسه',
+            'side' => 'sale',
+            'stage' => 'funnel_3_1',
+            'noted_by' => $this->makeAdmin('note@example.com')->id,
+        ]);
+
+        $this->getJson('/admin/sales-meetings')
+            ->assertOk()
+            ->assertJsonPath('data.0.notes.0.side', 'sale')
+            ->assertJsonPath('data.0.notes.0.stage', 'funnel_3_1')
+            ->assertJsonPath('data.0.notes.0.lead_code', '33333');
+    }
+
     public function test_my_leads_only_returns_leads_assigned_to_me(): void
     {
         $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
         $other = $this->makeAdmin('other@example.com');
 
-        $mine = $this->makeLead('assigned_to_admin', ['admin_id' => $admin->id]);
-        $this->makeLead('assigned_to_admin', ['admin_id' => $other->id]);
-        $this->makeLead('base_pool');
+        $mine = $this->makeLead('funnel_2_1', ['admin_id' => $admin->id]);
+        $this->makeLead('funnel_2_1', ['admin_id' => $other->id]);
+        $this->makeLead('funnel_1_1');
 
         $this->getJson('/admin/leads/my')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $mine->id);
-
-        // Same filters as the index.
-        $this->getJson('/admin/leads/my?stage=base_pool')
-            ->assertOk()
-            ->assertJsonCount(0, 'data');
     }
 
-    public function test_my_leads_excludes_leads_sent_to_sale(): void
+    public function test_my_leads_can_exclude_unevaluated_leads(): void
     {
         $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
 
-        $assigned = $this->makeLead('assigned_to_admin', ['admin_id' => $admin->id]);
-        $this->makeLead('reached_to_sale', ['admin_id' => $admin->id]);
-        $this->makeLead('sale_assigned', ['admin_id' => $admin->id]);
+        $this->makeLead('lead', ['admin_id' => $admin->id]);
+        $evaluated = $this->makeLead('funnel_1_1', ['admin_id' => $admin->id]);
 
         $this->getJson('/admin/leads/my')
             ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->getJson('/admin/leads/my?exclude_stage=lead')
+            ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $assigned->id);
+            ->assertJsonPath('data.0.id', $evaluated->id);
     }
 
     public function test_completing_a_lead_clears_marketing_ownership(): void
     {
         $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
-        $lead = $this->makeLead('assigned_to_admin', ['admin_id' => $admin->id]);
+        $lead = $this->makeLead('funnel_1_1', ['admin_id' => $admin->id]);
 
         $this->postJson("/admin/leads/{$lead->id}/complete", [
             'order_size' => 'large',
             'purchase_intent' => 'approved_budget_defined_time',
-            'preferred_interaction_type' => 'customer_site',
-        ])->assertOk()->assertJsonPath('data.stage', 'reached_to_sale');
+            'connection_type' => 'customer_site',
+        ])->assertOk()->assertJsonPath('data.stage', 'funnel_3_1');
 
-        $this->assertDatabaseHas('leads', ['id' => $lead->id, 'stage' => 'reached_to_sale', 'admin_id' => null]);
+        $this->assertDatabaseHas('leads', ['id' => $lead->id, 'stage' => 'funnel_3_1', 'admin_id' => null]);
     }
 
-    public function test_sales_request_assigns_a_reached_to_sale_lead(): void
+    public function test_sales_request_assigns_a_funnel_3_1_lead(): void
     {
         $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
 
-        $lead = $this->makeLead('reached_to_sale');
-        $this->makeLead('assigned_to_admin', ['admin_id' => $this->makeAdmin('b@example.com')->id]);
+        $lead = $this->makeLead('funnel_3_1');
+        $this->makeLead('funnel_1_1', ['admin_id' => $this->makeAdmin('b@example.com')->id]);
 
         $this->postJson('/admin/sales/request')
             ->assertOk()
             ->assertJsonPath('data.id', $lead->id)
-            ->assertJsonPath('data.stage', 'sale_assigned')
+            ->assertJsonPath('data.stage', 'funnel_3_1')
             ->assertJsonPath('data.admin_id', $admin->id);
+    }
 
-        $this->assertDatabaseHas('leads', ['id' => $lead->id, 'stage' => 'sale_assigned', 'admin_id' => $admin->id]);
+    public function test_marketing_handoff_releases_prospector_and_sales_request_claims(): void
+    {
+        $this->actingAs($marketing = $this->makeAdmin('marketing@example.com'), 'admin-api');
+        $lead = $this->makeLead('funnel_2_2', ['admin_id' => $marketing->id]);
+
+        LeadAssignment::create([
+            'lead_id' => $lead->id,
+            'customer_id' => $lead->customer_id,
+            'customer_user_id' => $lead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $marketing->id,
+            'role' => 'prospector',
+            'stage' => 'funnel_2_2',
+            'assigned_at' => now(),
+        ]);
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'connection_type' => 'customer_site',
+            'customer_site_suggested_date' => '1405/02/05',
+            'customer_site_suggested_time' => '11:00',
+            'customer_site_address' => 'خیابان آزادی',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_3_1')
+            ->assertJsonPath('data.admin_id', null);
+
+        $assignment = LeadAssignment::where('lead_id', $lead->id)->where('role', 'prospector')->firstOrFail();
+        $this->assertNotNull($assignment->released_at);
+        $this->assertSame('handoff', $assignment->released_reason);
+
+        $meeting = $lead->salesMeetings()->firstOrFail();
+        $this->assertNull($meeting->expert_id);
+
+        $this->actingAs($sales = $this->makeAdmin('sales@example.com'), 'admin-api');
+
+        $this->postJson('/admin/sales/request')
+            ->assertOk()
+            ->assertJsonPath('data.id', $lead->id)
+            ->assertJsonPath('data.admin_id', $sales->id);
+
+        $this->assertDatabaseHas('lead_assignments', [
+            'lead_id' => $lead->id,
+            'role' => 'negotiator',
+            'admin_id' => $sales->id,
+        ]);
+        $this->assertSame($sales->id, $lead->salesMeetings()->firstOrFail()->expert_id);
     }
 
     public function test_sales_final_info_can_be_set_on_a_sale_stage_lead(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
-        $lead = $this->makeLead('reached_to_sale');
+        $lead = $this->makeLead('funnel_3_1');
 
         $this->postJson("/admin/sales/leads/{$lead->id}/final-info", [
             'total_budget' => 5000000,
@@ -396,7 +949,7 @@ class LeadTest extends TestCase
     public function test_sales_final_info_is_rejected_outside_sale_stages(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
-        $lead = $this->makeLead('assigned_to_admin');
+        $lead = $this->makeLead('funnel_2_1');
 
         $this->postJson("/admin/sales/leads/{$lead->id}/final-info", [
             'total_budget' => 5000000,
@@ -407,7 +960,7 @@ class LeadTest extends TestCase
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
         $bundle = Bundle::create(['name' => 'Bundle', 'slug' => 'bundle-'.Str::random(5)]);
-        $lead = $this->makeLead('reached_to_sale');
+        $lead = $this->makeLead('funnel_3_1');
 
         $this->postJson("/admin/sales/leads/{$lead->id}/products", [
             'requested_products' => [
@@ -415,24 +968,13 @@ class LeadTest extends TestCase
             ],
         ])->assertOk();
 
-        $this->assertDatabaseHas('lead_bundles', ['lead_id' => $lead->id, 'bundle_id' => $bundle->id, 'quantity' => 2]);
-    }
-
-    public function test_sales_products_are_rejected_outside_sale_stages(): void
-    {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
-        $bundle = Bundle::create(['name' => 'Bundle', 'slug' => 'bundle-'.Str::random(5)]);
-        $lead = $this->makeLead('assigned_to_admin');
-
-        $this->postJson("/admin/sales/leads/{$lead->id}/products", [
-            'requested_products' => [['bundle_id' => $bundle->id, 'quantity' => 1]],
-        ])->assertStatus(422)->assertJsonValidationErrors('lead');
+        $this->assertDatabaseHas('lead_items', ['lead_id' => $lead->id, 'bundle_id' => $bundle->id, 'quantity' => 2]);
     }
 
     public function test_finalize_requires_budget_volume_and_products(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
-        $lead = $this->makeLead('reached_to_sale');
+        $lead = $this->makeLead('funnel_3_1');
 
         $this->postJson("/admin/sales/leads/{$lead->id}/finalize")
             ->assertStatus(422)
@@ -442,7 +984,7 @@ class LeadTest extends TestCase
     public function test_sales_reject_sends_lead_to_cold_pool(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
-        $lead = $this->makeLead('reached_to_sale');
+        $lead = $this->makeLead('funnel_3_1');
         $reason = $this->makeReason();
 
         $this->postJson("/admin/sales/leads/{$lead->id}/reject", [
@@ -455,16 +997,5 @@ class LeadTest extends TestCase
             'stage' => 'cold_pool',
             'rejection_reason_id' => $reason->id,
         ]);
-    }
-
-    public function test_sales_reject_is_rejected_outside_sale_stages(): void
-    {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
-        $lead = $this->makeLead('assigned_to_admin');
-        $reason = $this->makeReason();
-
-        $this->postJson("/admin/sales/leads/{$lead->id}/reject", [
-            'rejection_reason_id' => $reason->id,
-        ])->assertStatus(422)->assertJsonValidationErrors('lead');
     }
 }

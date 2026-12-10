@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Admin;
 use App\Models\RejectionReason;
+use Database\Seeders\RejectionReasonSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -90,5 +91,39 @@ class RejectionReasonTest extends TestCase
         $this->deleteJson("/admin/rejection-reasons/{$reason->id}")->assertOk();
 
         $this->assertDatabaseMissing('rejection_reasons', ['id' => $reason->id]);
+    }
+
+    public function test_seeder_provides_product_related_not_interested_reasons(): void
+    {
+        $this->seed(RejectionReasonSeeder::class);
+
+        $titles = RejectionReason::query()
+            ->where('context', 'lead_not_interested')
+            ->where('is_active', true)
+            ->pluck('title')
+            ->all();
+
+        $this->assertContains('محصولات تنوع ندارد', $titles);
+        $this->assertContains('قیمت محصولات مناسب نیست', $titles);
+        $this->assertContains('کیفیت محصولات مناسب نیست', $titles);
+        $this->assertContains('محصولات مورد نیاز موجود نیست', $titles);
+        $this->assertContains('محصولات با نیاز مشتری مطابقت ندارد', $titles);
+        $this->assertNotContains('مشتری علاقه‌ای به ادامه ندارد', $titles);
+    }
+
+    public function test_seeder_deactivates_stale_not_interested_reasons(): void
+    {
+        $stale = RejectionReason::create([
+            'context' => 'lead_not_interested',
+            'title' => 'دلیل قدیمی',
+            'is_active' => true,
+        ]);
+
+        $this->seed(RejectionReasonSeeder::class);
+
+        $this->assertDatabaseHas('rejection_reasons', [
+            'id' => $stale->id,
+            'is_active' => false,
+        ]);
     }
 }

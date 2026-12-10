@@ -3,17 +3,17 @@
 namespace App\Models;
 
 use App\Enums\Industry;
+use App\Enums\OrderSize;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
     'legal_name',
-    'organization_work_area',
     'organization_type',
     'website',
     'national_id',
@@ -22,10 +22,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'industry',
     'economic_code',
     'number_of_employees',
-    'is_verified',
-    'rejection_reason_id',
-    'rejection_reason_title',
-    'rejection_notes',
+    'is_active',
+    'other_industry',
+    'organization_size',
+    'email',
 ])]
 class Customer extends Model
 {
@@ -33,8 +33,10 @@ class Customer extends Model
 
     protected $casts = [
         'industry' => Industry::class,
+        'other_industry' => Industry::class,
+        'organization_size' => OrderSize::class,
         'number_of_employees' => 'integer',
-        'is_verified' => 'boolean',
+        'is_active' => 'boolean',
     ];
 
     public function addresses(): HasMany
@@ -57,18 +59,23 @@ class Customer extends Model
         return $this->hasMany(Invoice::class);
     }
 
-    public function rejectionReason(): BelongsTo
-    {
-        return $this->belongsTo(RejectionReason::class);
-    }
-
     public function wallet(): HasOne
     {
         return $this->hasOne(CustomerWallet::class);
     }
 
-    public function notes(): HasMany
+    public function notes(): MorphMany
     {
-        return $this->hasMany(CustomerNote::class)->orderByDesc('id');
+        return $this->morphMany(Note::class, 'notable')->orderByDesc('id');
+    }
+
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(LeadAssignment::class);
+    }
+
+    public function unitNegotiators(): HasMany
+    {
+        return $this->hasMany(CustomerUnitNegotiator::class);
     }
 }

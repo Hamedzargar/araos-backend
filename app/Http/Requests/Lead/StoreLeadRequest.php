@@ -2,14 +2,18 @@
 
 namespace App\Http\Requests\Lead;
 
-use App\Enums\Industry;
-use App\Enums\OrganizationalPosition;
+use App\Enums\InteractionType;
+use App\Enums\LeadType;
 use App\Enums\OrganizationalUnit;
+use App\Http\Requests\Lead\Concerns\ValidatesContactPhone;
+use App\Models\InputSource;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class StoreLeadRequest extends FormRequest
 {
+    use ValidatesContactPhone;
+
     public function authorize(): bool
     {
         return true;
@@ -17,22 +21,25 @@ class StoreLeadRequest extends FormRequest
 
     public function rules(): array
     {
+        $source = $this->input_source_id ? InputSource::find($this->input_source_id) : null;
+        $requiresReferrer = (bool) $source?->requires_referrer;
+        $requiresOther = (bool) $source?->requires_other_name;
+
         return [
-            // Link to an existing customer, or provide the organization name
-            // so the backend can resolve/create one.
-            'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
-            'organization_name' => ['nullable', 'required_without:customer_id', 'string', 'max:255'],
-            'industry' => ['nullable', Rule::enum(Industry::class)],
-
-            // Contact person (added to the customer).
-            'full_name' => ['nullable', 'string', 'max:255'],
+            // Organization info
+            'trade_name' => ['required', 'string', 'max:255'],
+            'organizational_unit' => ['required', Rule::enum(OrganizationalUnit::class)],
+            'full_name' => ['required', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:30'],
-            'email' => ['nullable', 'email', 'max:255'],
-            'organizational_unit' => ['nullable', Rule::enum(OrganizationalUnit::class)],
-            'organizational_position' => ['nullable', Rule::enum(OrganizationalPosition::class)],
 
-            'input_source_id' => ['nullable', 'integer', 'exists:input_sources,id'],
-            'is_outbound' => ['nullable', 'boolean'],
-        ];
+            // Lead info
+            'lead_type' => ['required', Rule::enum(LeadType::class)],
+            'interaction_type' => ['required', Rule::enum(InteractionType::class)],
+            'input_source_id' => ['required', 'integer', 'exists:input_sources,id'],
+            'referrer_name' => ['nullable', 'string', 'max:255', Rule::requiredIf($requiresReferrer)],
+            'referrer_phone' => ['nullable', 'string', 'max:30', Rule::requiredIf($requiresReferrer)],
+            'other_channel_name' => ['nullable', 'string', 'max:255', Rule::requiredIf($requiresOther)],
+            'note' => ['nullable', 'string'],
+        ] + $this->contactPhoneRules();
     }
 }

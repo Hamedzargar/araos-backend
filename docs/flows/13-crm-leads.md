@@ -5,7 +5,519 @@
 - Audience: Admin frontend
 - Base path: `/admin/leads`
 - Auth: `auth:admin-api`
-- Permissions: `marketing.leads.*`, `marketing.leads.evaluate`, `sales.input-requests.*`, `sales.meetings.*`
+- Permissions: `marketing.leads.*`, `marketing.leads.evaluate`, `marketing.leads.prospect`, `sales.input-requests.*`, `sales.leads.negotiate`, `sales.meetings.*`
+
+## v2 — Marketing funnel redesign (implemented)
+
+> This supersedes the stage list below. Full spec:
+> `docs/plans/marketing-funnel-redesign.md`.
+
+### Stages
+`lead` → `funnel_1_1` → `funnel_2_1` → `funnel_2_2` → `funnel_3_1` →
+`funnel_3_2` → `funnel_4` → `funnel_5` → `invoiced` (+ `cold_pool`,
+`death_pool`, `cancelled`).
+
+Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
+`funnel_3_1`, `funnel_3_2`, `funnel_4`, `funnel_5`, `invoiced` = Sale.
+
+### Actions
+- `POST /admin/leads/{lead}/advance` — advance one funnel step (data completion).
+- `POST /admin/input-requests/{lead}/approve` — evaluation → `funnel_1_1`
+  (accepts `existing_customer_id` to assign an existing customer).
+- `POST /admin/pre-invoices` — create pre-invoice (`funnel_4` → `funnel_5`).
+- Finance approval → `invoiced`.
+
+### Assignment & binding
+- `prospector` (`marketing.leads.prospect`) / `negotiator`
+  (`sales.leads.negotiate`) are permissions; mutually exclusive per admin.
+- One active admin per `(customer, organization_unit)`; reservation window
+  `config('crm.lead_unit_reservation_days')` (default 7) from last release.
+- `POST /admin/leads/request` (prospector) / `POST /admin/sales/request`
+  (negotiator) claim an unassigned lead.
+- **Handoff (2-2 → 3-1):** the active prospector assignment is released with
+  `released_reason = 'handoff'` and `admin_id` is cleared, so the lead becomes
+  claimable by a negotiator. See **Funnel 2-2 → 3-1** below.
+- History: `GET /admin/customers/{customer}/assignments?role=&organization_unit=&released_reason=`.
+
+### Second lead (existing customer + org unit)
+
+A **second lead** is a new lead for an existing customer whose organization unit
+already has a negotiator. It bypasses marketing evaluation and starts at
+`funnel_2_1`.
+
+**Detection**
+- Marketing create (`POST /admin/leads`): if a customer with the same
+  `trade_name` exists and its org unit has a negotiator binding, the lead is
+  created as a second lead (`is_second_lead = true`, `customer_locked = true`).
+- If the customer exists but the org unit has **no** negotiator, the lead is
+  **not** a second lead (`is_second_lead = false`) and still goes through
+  evaluation. A new customer record is created for the lead; the evaluation
+  brief lists the existing customer under `similar_customers` so the evaluator
+  can assign it (`existing_customer_id`).
+- CRM add-lead: `POST /admin/customers/{customer}/leads` (see below).
+
+**CRM add-lead**
+- `GET /admin/customers/{customer}/units-with-negotiator` → org units that have a
+  negotiator binding (`organization_unit`, `admin { id, full_name }`).
+- `POST /admin/customers/{customer}/leads` — same fields as create-lead, with
+  `organizational_unit` required (must be a unit with a negotiator). Creates the
+  lead at `lead` stage with `is_second_lead = true`, `customer_locked = true`.
+
+**Second-lead evaluation (CRM)**
+- `GET /admin/crm/second-leads` — queue of second leads not yet evaluated.
+- `GET /admin/crm/second-leads/{lead}/brief` — returns the lead + `brief`:
+  - `prospectors[]` — admins with `crm.leads.prospect`.
+  - `negotiators[]` — admins with `sales.leads.negotiate`.
+  - Prospector row: `{ id, full_name, completed_leads, customer_history }`.
+    - `completed_leads` — **global** total of leads the admin completed as a
+      prospector (a prospector assignment released with
+      `released_reason = "handoff"`).
+    - `customer_history` — scoped to the lead's customer:
+      `{ leads, completed_leads, last_activity_at }`. `leads` = leads the admin
+      handled as a prospector for this customer; `completed_leads` = the subset
+      handed off; `last_activity_at` = latest assignment activity (Jalali
+      datetime, nullable).
+  - Negotiator row: `{ id, full_name, meetings, pre_invoices, sales, customer_history }`.
+    - `meetings` / `pre_invoices` / `sales` — **global** totals (completed
+      meetings as expert; pre-invoices created; non-pre-invoice, non-cancelled
+      invoices created).
+    - `customer_history` — scoped to the lead's customer with the same fields
+      plus `last_activity_at` (latest meeting/invoice activity, Jalali datetime,
+      nullable).
+- `POST /admin/crm/second-leads/{lead}/evaluate`:
+  ```json
+  { "prospector_id": 5, "negotiator_id": 7 }
+  ```
+  - upserts the persistent negotiator binding (`customer_unit_negotiators`) for
+    the customer + org unit;
+  - assigns the prospector;
+  - moves the lead to `funnel_2_1` and stamps `second_lead_evaluated_at`.
+
+**CRM lead cartable**
+- `GET /admin/crm/leads/my` — second leads assigned to the acting prospector in
+  `funnel_2_1` / `funnel_2_2`. No «request lead».
+
+**Handoff (2-2→3-1)**
+- If a negotiator binding exists for the customer + org unit, the lead is
+  assigned to that negotiator (`admin_id`) and the meeting is created with
+  `expert_id = negotiator`. Otherwise the lead stays unassigned (claimable via
+  `POST /admin/sales/request`).
+
+**Customer lock (concept 2)**
+- `customer_locked = true` when the lead is linked to an **existing** customer:
+  a second lead, or a lead whose evaluation assigned an existing customer
+  (`POST /admin/input-requests/{lead}/approve` with `existing_customer_id`). It
+  is independent of `is_second_lead`.
+- When locked, the 1-1→2-1 advance does **not** update customer/address fields;
+  only the contact person fields (phone, position, email) are editable. The
+  customer-level fields (`industry`, `other_industry`, `organization_size`,
+  `number_of_employees`, `organization_email`, `city_id`, `address_detail`,
+  `address_name`, `postal_code`) are optional on the wire and ignored.
+
+**Negotiator binding**
+- `customer_unit_negotiators` (`customer_id`, `organization_unit`, `admin_id`,
+  `assigned_by`, `assigned_at`) is the single source of truth. It is upserted by
+  `POST /admin/sales/request` (when a negotiator claims a lead) and by the
+  second-lead evaluation.
+
+### Cartable (`GET /admin/leads/my`)
+
+The acting admin's marketing cartable: leads assigned to them in the marketing
+stages (`lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2`).
+
+Query: `stage`, `exclude_stage`, `pool`, `admin_id`, `search`, `page`, `per_page`.
+
+- `exclude_stage` — optional stage value. When present, that stage is omitted.
+  Pass `exclude_stage=lead` to hide not-yet-evaluated leads (they stay in the
+  evaluation queue, `GET /admin/input-requests`).
+
+### New lead fields
+`lead_type` (`pull`/`push`), `interaction_type` (`phone`/`in_person`/`direct`),
+`connection_type` (`showroom`/`customer_site`/`fast_track`), `request_category`
+(`lead_categories`), `request_title`, `lead_code`, `referrer_name`,
+`referrer_phone`, `other_channel_name`, `created_by`.
+Removed: `is_outbound`, `interaction_status`, `lead_goal`, `occasion`,
+`time_lead_needs_to_order`, `deadline`, `sla_minutes`.
+`pre_invoice_code` → `lead_code`.
+
+### Funnel 3-1 — product/goods completion
+- `GET /admin/leads/{lead}/items?type=` — tabbed listing + `summary`.
+- `GET /admin/leads/{lead}/items/{item}` — single row (bundle components).
+- `POST /admin/leads/{lead}/items` — add a draft row
+  (`type`: `product`|`bundle`|`custom_product`|`blueroom`).
+- `PUT/DELETE /admin/leads/{lead}/items/{item}`.
+- `POST /admin/leads/{lead}/items/proceed` — batch-create price inquiries +
+  data entry requests. An inquiry is created when a part has no valid supply
+  price **or** its quantity exceeds the chosen supplier's max cap — see
+  [`25-price-inquiries.md`](25-price-inquiries.md) §Proceed rules.
+- `POST /admin/leads/{lead}/items/{item}/sync-price-inquiries` — retry.
+- `GET /admin/sales/bundles` — bundle select.
+- `GET /admin/sales/price-inquiries?lead_id=&lead_item_id=&product_id=&status=` — results.
+- Data entry: `GET /admin/data-entry-requests`, `POST .../{id}/assign`,
+  `POST .../{id}/cancel`.
+- `GET/POST/PUT/DELETE /admin/lead-categories`.
+
+### 3-1 not interested (informational)
+
+When no items are added, the sales person can record a «customer not interested»
+reason. This is **information only** — it does not reject the lead or change the
+stage; the lead advances to `funnel_3_2` normally.
+
+Reason list: `GET /admin/lead-rejection-reasons?context=lead_not_interested`
+→ `{ id, title }[]` (active reasons). The seeded reasons are **product-related**:
+«محصولات تنوع ندارد», «قیمت محصولات مناسب نیست», «کیفیت محصولات مناسب نیست»,
+«محصولات مورد نیاز موجود نیست», «محصولات با نیاز مشتری مطابقت ندارد»,
+«حداقل سفارش محصولات بالاست», «زمان تحویل محصولات مناسب نیست».
+
+Save on the 3-1→3-2 advance:
+
+`POST /admin/leads/{lead}/advance`
+
+```json
+{
+  "not_interested_reason_id": 12,
+  "not_interested_notes": "تماس گرفته شد، علاقه‌ای نداشت",
+  "information_discrepancy": true,
+  "information_discrepancy_notes": "اطلاعات محصولات با سفارش مطابقت ندارد."
+}
+```
+
+- `not_interested_reason_id` — nullable, must be an active `rejection_reasons`
+  row with `context = lead_not_interested`.
+- `not_interested_notes` — nullable string.
+- `information_discrepancy` — optional boolean (default `false`). When `true`,
+  `information_discrepancy_notes` is **required** (string, max 2000). When
+  `false`, the notes are cleared to `null`.
+- Stored on `leads.not_interested_reason_id` / `leads.not_interested_notes` and
+  `leads.information_discrepancy` / `leads.information_discrepancy_notes`.
+- The lead still moves to `funnel_3_2`; no rejection/cold-pool stage is set and
+  the discrepancy does **not** block the advance.
+- `LeadResource` returns `not_interested_reason { id, title } | null`,
+  `not_interested_notes`, `information_discrepancy` (bool) and
+  `information_discrepancy_notes` (string|null).
+
+### Request bodies (v2)
+
+`POST /admin/leads` / `PUT /admin/leads/{lead}`:
+```json
+{
+  "trade_name": "شرکت الف",
+  "organizational_unit": "marketing",
+  "full_name": "علی رضایی",
+  "phone_type": "phone",
+  "phone": "09120000000",
+  "phone_extension": null,
+  "phones": [
+    { "type": "fixed", "number": "02112345678", "extension": "123" }
+  ],
+  "lead_type": "pull",
+  "interaction_type": "phone",
+  "input_source_id": 1,
+  "referrer_name": null,
+  "referrer_phone": null,
+  "other_channel_name": null,
+  "note": "یادداشت اختیاری"
+}
+```
+- **Required:** `trade_name`, `organizational_unit`, `full_name`, `lead_type`,
+  `interaction_type`, `input_source_id`.
+- **Conditional:** `referrer_name` + `referrer_phone` when the channel has
+  `requires_referrer`; `other_channel_name` when `requires_other_name`.
+- **Optional:** `phone_type`, `phone`, `phone_extension`, `phones[]`, `note`
+  (creates a `Note` row).
+- **Server-set:** `created_at`, `id` (lead number), `created_by` (enterer).
+- The customer is created with `trade_name` (`legal_name = trade_name` placeholder;
+  the legal name is completed in the shop step).
+
+### Contact phone (type + extension)
+
+The lead's contact person (`customer_user`) can have one **primary** phone plus
+any number of **additional** phones. Each phone is stored in
+`customer_user_phones` with `type`, `number`, and an optional `extension`.
+
+`POST /admin/leads` / `PUT /admin/leads/{lead}` accept:
+
+| Field | Type | Rules |
+|---|---|---|
+| `phone_type` | string | optional, `phone` (همراه/mobile) or `fixed` (ثابت/landline). Defaults to `phone` when `phone` is sent without a type. |
+| `phone` | string | optional on create / `sometimes` required on update, max 30. The primary phone number. |
+| `phone_extension` | string | optional, max 20. **Only allowed when `phone_type = fixed`**; omit or send `null` for `phone`. |
+| `phones` | array | optional. Additional phones for the same contact (the primary is the flat fields above). |
+| `phones[].type` | string | required, `phone` or `fixed`. |
+| `phones[].number` | string | required, max 30. |
+| `phones[].extension` | string | optional, max 20. **Only allowed when `phones[].type = fixed`**. |
+
+Rules:
+
+- `phone_type` / `phone` / `phone_extension` describe the **primary/default**
+  phone. It is upserted on the contact's `customer_user_phones` row
+  (`is_default = true`) and mirrored to `users.phone_number` for search.
+- `phones[]` is the **additional** phone set. When sent, it **replaces** the
+  contact's non-default phones (the primary is untouched). Omit it to leave the
+  additional phones unchanged.
+- `phone_extension` is nullable even for `fixed`; send `null`/omit when there is
+  no extension.
+- `referrer_phone` is **not** part of this contract: it stays a single string
+  with no type/extension.
+- Example (fixed primary + one additional mobile + one additional fixed):
+
+  ```json
+  {
+    "full_name": "علی رضایی",
+    "phone_type": "fixed",
+    "phone": "02112345678",
+    "phone_extension": "123",
+    "phones": [
+      { "type": "phone", "number": "09120000000" },
+      { "type": "fixed", "number": "02187654321", "extension": "456" }
+    ]
+  }
+  ```
+
+- Validation errors:
+  - `422 phone_extension` when `phone_extension` is sent and `phone_type` is not
+    `fixed`.
+  - `422 phones.{index}.extension` when an additional phone's extension is sent
+    and its `type` is not `fixed`.
+
+`POST /admin/leads/{lead}/advance` (stage-specific fields):
+- 1-1→2-1: contact + customer + address (see **Funnel 1-1 → 2-1** below).
+- 2-1→2-2: `order_size` (**required**), `purchase_intent`, `request_category_id`,
+  `request_title` (**required**).
+- 2-2→3-1: `connection_type`, `customer_site_suggested_date/time`,
+  `customer_site_address`, `showroom_slot_id`.
+- 3-1→3-2: `not_interested_reason_id`, `not_interested_notes`,
+  `information_discrepancy`, `information_discrepancy_notes` (informational;
+  product/goods completion is via `/items`).
+- 3-2→4: `purchase_volume` (**required**, numeric, ≥ 0), `total_budget`
+  (**required**, numeric, ≥ 0) — missing keys return `422` (generates
+  `lead_code`; marks any `scheduled` sales meeting `completed` — see
+  [`16-sales-meetings.md`](16-sales-meetings.md)).
+
+### Funnel 1-1 → 2-1 (data completion)
+
+Endpoint: `POST /admin/leads/{lead}/advance` (combined payload; the backend
+writes the lead's contact, customer and default address in one transaction).
+`PUT /admin/leads/{lead}` + `PUT /admin/customers/{customer}` are **not** used
+for this step.
+
+Payload:
+
+| Field | Maps to | Rules |
+|---|---|---|
+| `phone` | contact `users.phone_number` + default `customer_user_phones` | required, string, max 30, unique per user (ignores the current contact). |
+| `phone_type` | default `customer_user_phones.type` | optional, `phone` (همراه) or `fixed` (ثابت); defaults to `phone`. |
+| `phone_extension` | default `customer_user_phones.extension` | optional, max 20; **only when `phone_type = fixed`**. |
+| `phones[]` | additional `customer_user_phones` rows | optional; each `{type, number, extension}`; replaces non-default phones. |
+| `organizational_position` | contact `customer_user.organizational_position` | required, `OrganizationalPosition` enum. |
+| `contact_email` | contact `users.email` | optional, email, max 255, unique per user (ignores the current contact). |
+| `industry` | `customers.industry` | required, `Industry` enum. |
+| `other_industry` | `customers.other_industry` | **required when `industry = other`**; nullable otherwise (cleared when not `other`). |
+| `organization_size` | `customers.organization_size` | required, `OrderSize` enum. |
+| `number_of_employees` | `customers.number_of_employees` | optional, integer, min 0. |
+| `organization_email` | `customers.email` | optional, email, max 255. |
+| `city_id` | default address `city_id` | required, exists `cities.id`. |
+| `address_detail` | default address `address_detail` | required, string. |
+| `address_name` | default address `address_name` | optional, max 255. |
+| `postal_code` | default address `postal_code` | optional, max 20. |
+
+Rules:
+
+- **Locked customer:** when `customer_locked = true`, the customer/address fields
+  (`industry`, `other_industry`, `organization_size`, `number_of_employees`,
+  `organization_email`, `city_id`, `address_detail`, `address_name`,
+  `postal_code`) are **not required** and are ignored; only `phone`,
+  `organizational_position` (and optional `contact_email` / `phones[]`) are
+  written.
+- **Address mapping:** the backend derives `state_id` from `city_id` and updates
+  the customer's **default** address (`is_default = true`). If the customer has
+  no default address, a new one is created with `is_default = true` and any
+  previous default is cleared. `address_name` / `postal_code` fall back to the
+  existing default address when omitted.
+- **Contact phone:** the primary phone is upserted on the contact's
+  `customer_user_phones` row (`is_default = true`) and mirrored to
+  `users.phone_number`. `phones[]` is the additional set and replaces non-default
+  rows when sent.
+- **Receipt date / receiver:** these are **system-captured** (lead `created_at`,
+  `created_by`, assignment history) and are **not** payload fields.
+- **Moved fields:** `order_size` is captured at **2-1→2-2** (not 1-1);
+  `purchase_intent` at **2-1→2-2**; `connection_type`,
+  `customer_site_suggested_date/time`, `customer_site_address` and
+  `showroom_slot_id` at **2-2→3-1**.
+- **422 keys:** `phone`, `organizational_position`, `industry`,
+  `other_industry` (when `industry = other`), `organization_size`, `city_id`,
+  `address_detail`; plus `phone_extension` / `phones.{index}.extension` when an
+  extension is sent with a non-`fixed` type.
+
+### Funnel 2-2 → 3-1 (marketing handoff)
+
+Endpoint: `POST /admin/leads/{lead}/advance`.
+
+Payload: `connection_type`, `customer_site_suggested_date`,
+`customer_site_suggested_time`, `customer_site_address`, `showroom_slot_id`.
+
+Side effects (all in the same transaction):
+
+- The active marketing assignment (`lead_assignments`, role `prospector`) is
+  released: `released_at = now()`, `released_reason = 'handoff'`.
+- `leads.admin_id = null`; the lead stays in `funnel_3_1` and is **claimable**.
+- `leads.final_info_submitted_at = now()`.
+- A `sales_meetings` row is created (`route = connection_type`, `date`, `time`,
+  `status = scheduled`, `expert_id = null`). See
+  [`16-sales-meetings.md`](16-sales-meetings.md).
+
+After the handoff, marketing has no further action. The lead leaves the
+marketing cartable and appears in the sales queue.
+
+### Sales claim (negotiator)
+
+`POST /admin/sales/request` claims a random unassigned lead in a sale stage
+(`funnel_3_1` … `invoiced`) with `admin_id = null`:
+
+- creates a `lead_assignments` row with role `negotiator` and sets
+  `leads.admin_id` to the claiming admin;
+- sets `expert_id` on the lead's sales meeting(s) to the claiming admin.
+
+The «درخواست لید» button on `/dashboard/sales/meetings` calls this endpoint.
+See [`16-sales-meetings.md`](16-sales-meetings.md).
+
+`POST /admin/input-requests/{lead}/approve`:
+```json
+{ "pool": "second_pool", "existing_customer_id": null }
+```
+
+`POST /admin/leads/{lead}/items`:
+```json
+{ "type": "product", "product_id": 55, "quantity": 100 }
+{ "type": "bundle", "bundle_id": 7, "quantity": 100 }
+{ "type": "custom_product", "custom_name": "ماگ لوگو", "custom_photo_media_id": 91, "quantity": 100 }
+{ "type": "blueroom", "quantity": 1 }
+```
+`POST /admin/leads/{lead}/items/proceed` → `{ "data": { "price_inquiries": 9, "data_entry_requests": 1 } }`.
+
+`POST /admin/lead-categories`:
+```json
+{ "name": "کمپین تبلیغاتی", "is_active": true }
+```
+
+### Response envelopes (v2)
+
+All success responses use `{ "data": ... }`. Item / data-entry / category
+endpoints wrap the resource under a **keyed** object.
+
+| Endpoint | Status | Response |
+|---|---|---|
+| `POST /admin/leads` | 200 | `{ "data": LeadResource }` |
+| `PUT /admin/leads/{lead}` | 200 | `{ "data": LeadResource }` |
+| `POST /admin/leads/{lead}/advance` | 200 | `{ "data": LeadResource }` |
+| `POST /admin/input-requests/{lead}/approve` | 200 | `{ "data": LeadResource }` |
+| `POST /admin/leads/{lead}/items` | 201 | `{ "data": { "item": LeadItemResource } }` |
+| `GET /admin/leads/{lead}/items?type=` | 200 | `{ "data": { "items": [LeadItemResource], "summary": { "products", "bundles", "custom_products", "pending_price", "awaiting_data_entry" } } }` |
+| `GET /admin/leads/{lead}/items/{item}` | 200 | `{ "data": { "item": LeadItemResource } }` |
+| `PUT /admin/leads/{lead}/items/{item}` | 200 | `{ "data": { "item": LeadItemResource } }` |
+| `DELETE /admin/leads/{lead}/items/{item}` | 200 | `{ "data": { "message": "حذف شد" } }` |
+| `POST /admin/leads/{lead}/items/proceed` | 200 | `{ "data": { "price_inquiries": int, "data_entry_requests": int } }` |
+| `POST /admin/leads/{lead}/items/{item}/sync-price-inquiries` | 200 | `{ "data": { "item": LeadItemResource } }` |
+| `GET /admin/data-entry-requests` | 200 | `{ "data": [DataEntryRequestResource], "meta": {...} }` |
+| `GET /admin/data-entry-requests/{request}` | 200 | `{ "data": { "data_entry_request": DataEntryRequestResource } }` |
+| `POST /admin/data-entry-requests/{request}/assign` | 200 | `{ "data": { "data_entry_request": DataEntryRequestResource } }` |
+| `POST /admin/data-entry-requests/{request}/cancel` | 200 | `{ "data": { "data_entry_request": DataEntryRequestResource } }` |
+| `GET /admin/lead-categories` | 200 | `{ "data": [LeadCategoryResource] }` |
+| `POST /admin/lead-categories` | 201 | `{ "data": { "lead_category": LeadCategoryResource } }` |
+| `PUT /admin/lead-categories/{leadCategory}` | 200 | `{ "data": { "lead_category": LeadCategoryResource } }` |
+| `DELETE /admin/lead-categories/{leadCategory}` | 200 | `{ "data": { "message": "حذف شد" } }` |
+
+### `LeadResource` — contact phone fields
+
+The lead list/show and every lead mutation return the saved phone type and
+extension so the edit view can restore the toggle:
+
+| Field | Meaning |
+|---|---|
+| `phone` | primary phone number (`users.phone_number`, mirrored from the default phone). |
+| `phone_type` | `phone` (همراه) or `fixed` (ثابت); `null` when no phone is saved. |
+| `phone_type_label` | localized label (`همراه` / `ثابت`). |
+| `phone_extension` | primary phone extension, or `null`. |
+| `phones[]` | all saved phones for the contact: `{ id, type, type_label, number, extension, is_default }`. The default (primary) phone is included; `is_default = true` marks it. |
+
+`phones[]` is returned when the contact's phones are loaded (lead list/show and
+all lead mutations). `phone` / `phone_type` / `phone_extension` are the primary
+phone convenience fields.
+
+`LeadResource` also returns `not_interested_reason { id, title } | null`,
+`not_interested_notes`, `information_discrepancy` (bool) and
+`information_discrepancy_notes` (string|null) (the 3-1 informational reason and
+discrepancy).
+
+`LeadItemResource`: `id, type, product{id,name,featured_image}|null,
+bundle{id,name,featured_image}|null, custom_name, custom_photo_media_id,
+custom_photo_url, quantity, status, price_status, components[],
+data_entry_request|null`.
+`LeadItemComponentResource`: `id, product{id,name,featured_image}|null, quantity, status, price_status`.
+`DataEntryRequestResource`: `id, name, photo_media_id, quantity, status,
+product{id,name}|null, assigned_to`.
+`LeadCategoryResource`: `id, name, slug, is_active`.
+
+- `product.featured_image` / `bundle.featured_image` are the row image URLs
+  (`null` / `""` when none).
+- `custom_photo_url` is the uploaded custom-product photo URL (`null` when none).
+
+### Evaluation brief (v2)
+
+`GET /admin/input-requests` (list) and `GET /admin/input-requests/{lead}` (show)
+return the evaluation brief. Each list row includes `new_customer`,
+`similar_customers`, and `messages`; the show returns the full brief.
+
+> **Second leads are excluded.** `GET /admin/input-requests` only lists
+> `is_second_lead = false` leads at `stage = lead`. CRM-created second leads
+> (`is_second_lead = true`) are evaluated via `GET /admin/crm/second-leads`;
+> `GET /admin/input-requests/{lead}` and the approve/reject actions return `404`
+> for a second lead.
+
+```json
+{
+  "lead": { "id": 1, "trade_name": "...", "contact_name": "...", "phone": "...",
+            "organizational_unit": "marketing", "organizational_unit_label": "مارکتینگ",
+            "input_source": { "id": 1, "name": "..." } },
+  "new_customer": { "id": 10, "legal_name": "...", "trade_name": "...", "is_active": true },
+  "similar_customers": [
+    {
+      "customer": { "id": 4, "legal_name": "...", "trade_name": "...", "industry": "...",
+                    "organization_size": "...", "is_active": true },
+      "match": ["trade_name", "national_id"],
+      "units": [
+        { "organization_unit": "marketing", "organization_unit_label": "مارکتینگ",
+          "available": false, "reason": "active_admin",
+          "assigned_admin": { "id": 5, "full_name": "..." } }
+      ],
+      "leads_count": 3,
+      "last_lead_at": "2026-..."
+    }
+  ],
+  "messages": [
+    { "code": "similar_found", "message": "..." },
+    { "code": "unit_unavailable", "message": "...", "customer_id": 4,
+      "organization_unit": "marketing", "reason": "active_admin" }
+  ]
+}
+```
+
+- `similar_customers` matched by **token/partial** `trade_name`/`legal_name`
+  (e.g. «بهار الماس» matches «بهار» and «مواد غذایی بهار»), plus exact
+  `national_id`, contact `phone`, `email`.
+- `units[].available` / `reason` (`active_admin` | `reserved` | null) come from the
+  assignment binding rule.
+- `messages` are advisory rows; the evaluator **manually selects** a customer.
+- **Manual selection is always allowed**, even when `similar_customers` is empty:
+  search any customer with `GET /admin/customers?search=` and send its id as
+  `existing_customer_id`.
+- Approve with `existing_customer_id` to assign an existing customer (backend
+  re-checks unit availability), or omit it to keep the new customer.
+
+> **Legacy sections below are superseded by v2.** Do not use the old stage table
+> or the old create/complete payloads (`is_outbound`, `lead_goal`, `occasion`,
+> `time_lead_needs_to_order`, `deadline`, `sla_minutes`, `base_pool`,
+> `reached_to_sale`, `pre_invoice`).
 
 ## Purpose
 
@@ -87,7 +599,7 @@ Response `201`:
 
 `GET /admin/leads`
 
-Query: `stage`, `pool`, `admin_id`, `search`, `page`, `per_page`.
+Query: `stage`, `exclude_stage`, `pool`, `admin_id`, `search`, `page`, `per_page`.
 
 Response `200`:
 
@@ -219,9 +731,33 @@ Side effects:
 ## 12. Notes
 
 - `GET /admin/leads/{lead}/notes`
-- `POST /admin/leads/{lead}/notes` → `{ "title": "...", "body": "..." }`
+- `POST /admin/leads/{lead}/notes` → `{ "title": "...", "body": "...", "lead_stage": "funnel_1_1" }`
+
+Each note carries:
+
+| Field | Meaning |
+|---|---|
+| `side` | `marketing` or `sale` (derived from the lead stage at creation). |
+| `stage` | `lead_create` (note added at lead creation), `evaluation` (note added while the lead is at `lead`), or the funnel stage value (`funnel_1_1` … `funnel_5`). |
+| `lead_code` | the lead's code (for display). |
+
+- `lead_stage` is optional; when omitted, the lead's current stage is used.
+- Notes created at lead creation (`POST /admin/leads` with `note`) get
+  `side = marketing`, `stage = lead_create`.
 
 ## Seed data
+
+`LeadCategorySeeder` creates the 5 request categories (`lead_categories`):
+
+| Name |
+|---|
+| جذب مشتری |
+| تعامل برند |
+| حفظ و وفادارسازی |
+| روابط استراتژیک |
+| فعال‌سازی رویداد |
+
+Slugs are generated with `Str::slug(name)` (same as `POST /admin/lead-categories`).
 
 `LeadSeeder` creates 6 leads (customers unverified), each linked to a bundle:
 
@@ -240,8 +776,16 @@ Then:
 - `LeadAssignmentSeeder` assigns them to marketing admins.
 - `LeadDeliverySeeder` delivers them to sales.
 - `SalesAssignmentSeeder` assigns sales experts.
-- `LeadFinalizeSeeder` finalizes them to `pre_invoice`.
+- `LeadFinalizeSeeder` advances them to `funnel_4` (generates `lead_code`) and
+  completes their sales meetings.
 
 ## Current code gaps
 
-None.
+Fixed:
+- Lead contact phone type/extension: `phone_type` + `phone_extension` (primary)
+  and `phones[]` (additional) are persisted to `customer_user_phones` and
+  returned by `LeadResource`. `referrer_phone` stays a single string.
+- Funnel 1-1 → 2-1 is a combined `POST /admin/leads/{lead}/advance` payload that
+  writes the contact (phone/position/email), customer (industry/other industry/
+  organization size/employees/email) and the default address in one transaction.
+  `order_size` moved to 2-1 → 2-2.

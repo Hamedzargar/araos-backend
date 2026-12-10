@@ -10,10 +10,7 @@ use Illuminate\Validation\ValidationException;
 class ScheduleLeadAction
 {
     /**
-     * Schedule a showroom/meeting for a lead delivered to sales: save the
-     * interaction and keep the showroom slot and sales meeting in sync with the
-     * chosen interaction type. The lead stage is not changed (the interaction
-     * type is not a stage).
+     * Schedule a showroom/meeting for a lead delivered to sales.
      *
      * @param  array<string, mixed>  $data
      */
@@ -37,7 +34,7 @@ class ScheduleLeadAction
             }
 
             $lead->update([
-                'preferred_interaction_type' => $type?->value,
+                'connection_type' => $type?->value,
                 'customer_site_suggested_date' => $data['suggested_date'] ?? null,
                 'customer_site_suggested_time' => $data['suggested_time'] ?? null,
                 'customer_site_address' => $data['customer_address'] ?? null,
@@ -62,14 +59,14 @@ class ScheduleLeadAction
      */
     protected function resolveType(Lead $lead, array $data): ?PreferredInteractionType
     {
-        if (! empty($data['preferred_interaction_type'])) {
-            return PreferredInteractionType::from($data['preferred_interaction_type']);
+        if (! empty($data['connection_type'])) {
+            return PreferredInteractionType::from($data['connection_type']);
         }
 
         if (! empty($data['showroom_slot_id'])) {
             return PreferredInteractionType::Showroom;
         }
 
-        return $lead->preferred_interaction_type;
+        return $lead->connection_type;
     }
 }

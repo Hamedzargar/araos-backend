@@ -10,6 +10,12 @@
   - `finance.pre-invoices.view` / `finance.pre-invoices.approve` (finance decision)
   - `production.supply-orders.manage` (cancel a flagged supply order)
 
+## v2 — Lead stage on cancellation (implemented)
+
+- Before conversion: lead reverts to `funnel_4` (code reusable).
+- After conversion: lead becomes `cancelled`.
+- `leads.lead_code` replaces `pre_invoice_code`.
+
 ## Purpose
 
 Cancellation is a **finance-approved request** for invoices that have already

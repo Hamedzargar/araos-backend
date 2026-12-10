@@ -5,12 +5,13 @@ namespace App\Enums;
 enum LeadStage: string
 {
     case Lead = 'lead';
-    case BasePool = 'base_pool';
-    case AssignedToAdmin = 'assigned_to_admin';
-    case ReachedToSale = 'reached_to_sale';
-    case SaleAssigned = 'sale_assigned';
-    case SaleManager = 'sale_manager';
-    case PreInvoice = 'pre_invoice';
+    case Funnel11 = 'funnel_1_1';
+    case Funnel21 = 'funnel_2_1';
+    case Funnel22 = 'funnel_2_2';
+    case Funnel31 = 'funnel_3_1';
+    case Funnel32 = 'funnel_3_2';
+    case Funnel4 = 'funnel_4';
+    case Funnel5 = 'funnel_5';
     case Invoiced = 'invoiced';
     case ColdPool = 'cold_pool';
     case DeathPool = 'death_pool';
@@ -20,12 +21,13 @@ enum LeadStage: string
     {
         return match ($this) {
             self::Lead => 'لید',
-            self::BasePool => 'استخر پایه',
-            self::AssignedToAdmin => 'تخصیص‌یافته به ادمین',
-            self::ReachedToSale => 'رسیده به واحد فروش',
-            self::SaleAssigned => 'تخصیص‌یافته به فروش',
-            self::SaleManager => 'مدیر فروش',
-            self::PreInvoice => 'پیش‌فاکتور',
+            self::Funnel11 => 'قیف ۱-۱',
+            self::Funnel21 => 'قیف ۲-۱',
+            self::Funnel22 => 'قیف ۲-۲',
+            self::Funnel31 => 'قیف ۳-۱',
+            self::Funnel32 => 'قیف ۳-۲',
+            self::Funnel4 => 'قیف ۴',
+            self::Funnel5 => 'قیف ۵',
             self::Invoiced => 'فاکتور شده',
             self::ColdPool => 'استخر سرد',
             self::DeathPool => 'استخر مرگ',
@@ -40,39 +42,38 @@ enum LeadStage: string
     {
         return match ($this) {
             self::Lead => 0,
-            self::BasePool => 10,
-            self::AssignedToAdmin => 30,
-            self::ReachedToSale => 50,
-            self::SaleAssigned => 60,
-            self::SaleManager => 70,
-            self::PreInvoice => 90,
+            self::Funnel11 => 10,
+            self::Funnel21 => 20,
+            self::Funnel22 => 30,
+            self::Funnel31 => 45,
+            self::Funnel32 => 55,
+            self::Funnel4 => 75,
+            self::Funnel5 => 90,
             self::Invoiced => 100,
             self::ColdPool, self::DeathPool, self::Cancelled => 0,
         };
     }
 
     /**
-     * The next stage in the linear pipeline, or null for terminal/off-track
-     * stages. `sale_manager` is reached via SLA (not linearly) but finalizing it
-     * still produces a pre-invoice. `pre_invoice` becomes `invoiced` when the
-     * order is confirmed (not via finalize).
+     * The next stage in the linear pipeline, or null for terminal stages.
      */
     public function next(): ?self
     {
         return match ($this) {
-            self::Lead => self::BasePool,
-            self::BasePool => self::AssignedToAdmin,
-            self::AssignedToAdmin => self::ReachedToSale,
-            self::ReachedToSale => self::SaleAssigned,
-            self::SaleAssigned => self::PreInvoice,
-            self::SaleManager => self::PreInvoice,
-            self::PreInvoice, self::Invoiced, self::ColdPool, self::DeathPool, self::Cancelled => null,
+            self::Lead => self::Funnel11,
+            self::Funnel11 => self::Funnel21,
+            self::Funnel21 => self::Funnel22,
+            self::Funnel22 => self::Funnel31,
+            self::Funnel31 => self::Funnel32,
+            self::Funnel32 => self::Funnel4,
+            self::Funnel4 => self::Funnel5,
+            self::Funnel5 => self::Invoiced,
+            self::Invoiced, self::ColdPool, self::DeathPool, self::Cancelled => null,
         };
     }
 
     /**
-     * Stages owned by the marketing department (the admin cartable). Once a
-     * lead reaches sale it leaves this set.
+     * Stages owned by the marketing department.
      *
      * @return array<int, string>
      */
@@ -80,29 +81,30 @@ enum LeadStage: string
     {
         return [
             self::Lead->value,
-            self::BasePool->value,
-            self::AssignedToAdmin->value,
+            self::Funnel11->value,
+            self::Funnel21->value,
+            self::Funnel22->value,
         ];
     }
 
     /**
-     * Stages owned by the sales department (after marketing hands the lead over).
+     * Stages owned by the sales department.
      *
      * @return array<int, string>
      */
     public static function saleStages(): array
     {
         return [
-            self::ReachedToSale->value,
-            self::SaleAssigned->value,
-            self::SaleManager->value,
-            self::PreInvoice->value,
+            self::Funnel31->value,
+            self::Funnel32->value,
+            self::Funnel4->value,
+            self::Funnel5->value,
             self::Invoiced->value,
         ];
     }
 
     /**
-     * Active (non-terminal) stages that carry an SLA deadline.
+     * Active (non-terminal) stages that can carry an assignment.
      *
      * @return array<int, string>
      */
@@ -110,11 +112,13 @@ enum LeadStage: string
     {
         return [
             self::Lead->value,
-            self::BasePool->value,
-            self::AssignedToAdmin->value,
-            self::ReachedToSale->value,
-            self::SaleAssigned->value,
-            self::SaleManager->value,
+            self::Funnel11->value,
+            self::Funnel21->value,
+            self::Funnel22->value,
+            self::Funnel31->value,
+            self::Funnel32->value,
+            self::Funnel4->value,
+            self::Funnel5->value,
         ];
     }
 }

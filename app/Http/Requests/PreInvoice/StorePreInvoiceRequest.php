@@ -6,6 +6,7 @@ use App\Enums\DeliveryMethod;
 use App\Enums\DeliveryMode;
 use App\Enums\SaleMethod;
 use App\Http\Requests\PreInvoice\Concerns\ValidatesPreInvoiceSelections;
+use App\Models\Lead;
 use App\Rules\JalaliDate;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -21,8 +22,29 @@ class StorePreInvoiceRequest extends FormRequest
 
     public function rules(): array
     {
+        $lead = Lead::where('lead_code', $this->input('pre_invoice_code'))->first();
+        $customer = $lead?->customer;
+        $defaultAddress = $customer?->addresses()->where('is_default', true)->first();
+
         return array_merge($this->cartItemRules(), $this->selectionRules(), [
-            'pre_invoice_code' => ['required', 'string', 'exists:leads,pre_invoice_code'],
+            'pre_invoice_code' => ['required', 'string', 'exists:leads,lead_code'],
+
+            'legal_name' => [
+                'nullable', 'string', 'max:255',
+                Rule::requiredIf(fn () => blank($customer?->legal_name)),
+            ],
+            'national_id' => [
+                'nullable', 'string', 'max:255',
+                Rule::requiredIf(fn () => blank($customer?->national_id)),
+            ],
+            'economic_code' => [
+                'nullable', 'string', 'max:255',
+                Rule::requiredIf(fn () => blank($customer?->economic_code)),
+            ],
+            'postal_code' => [
+                'nullable', 'string', 'max:20',
+                Rule::requiredIf(fn () => blank($defaultAddress?->postal_code)),
+            ],
 
             'delivery_method' => ['required', Rule::enum(DeliveryMethod::class)],
             'delivery_address_id' => ['nullable', 'required_if:delivery_method,ship_to_address', 'integer', 'exists:customer_addresses,id'],

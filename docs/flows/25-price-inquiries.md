@@ -8,6 +8,71 @@
 - Permissions: `price-inquiries.view`, `price-inquiries.request`,
   `price-inquiries.manage`
 
+## v2 — Funnel 3-1 links (implemented)
+
+- `GET /admin/sales/price-inquiries?lead_id=&lead_item_id=&product_id=&status=`
+  — sale-side result listing.
+- `GET /admin/sales/bundles?search=` — bundle select for the row editor.
+- `price_inquiry_requests` now carry `lead_item_id` and `lead_item_component_id`.
+- Creation is batched via `POST /admin/leads/{lead}/items/proceed`.
+
+## Proceed rules (funnel 3-1)
+
+`POST /admin/leads/{lead}/items/proceed` creates a price inquiry for each
+product/bundle part (BOM, alternative, branding) when **either**:
+
+1. the part has **no valid systematic supply price** (no chosen supplier, no
+   price, or an expired `price_ttl`); or
+2. it has a valid supply price but the requested quantity is **higher than the
+   chosen (primary) supplier's `max_capacity`**. Only the max cap is considered
+   (`used_capacity` / remaining are ignored) and only the chosen supplier.
+
+Otherwise no inquiry is created. An active (pending/quoted, unexpired) inquiry
+for the same product is reused (not duplicated).
+
+The response counts reflect the created rows:
+
+```json
+{ "data": { "price_inquiries": 2, "data_entry_requests": 1 } }
+```
+
+- `price_inquiries` = number of `price_inquiry_requests` created in this call
+  (one per part that met rule 1 or 2; bundle parts are counted per component).
+- `data_entry_requests` = number of `data_entry_requests` created for
+  `custom_product` rows.
+
+> The 3-1 «customer not interested» reason is **not** part of proceed; it is
+> saved on the 3-1→3-2 advance (`not_interested_reason_id` /
+> `not_interested_notes`) — see `13-crm-leads.md` §3-1 not interested.
+
+## Bundle picker (`GET /admin/sales/bundles`)
+
+`GET /admin/sales/bundles?search=&per_page=15`
+
+Returns the bundle cards for the 3-1 «افزودن کالا/محصول» picker:
+
+```json
+{
+  "data": [
+    {
+      "id": 7,
+      "name": "پک شب یلدا",
+      "bundle_type": "odm",
+      "bundle_type_label": "ODM",
+      "is_sellable": true,
+      "minimum_order_quantity": 100,
+      "moq": { "level_one": 100, "level_two": 200, "level_three": 300 },
+      "featured_image": "https://.../featured.jpg",
+      "featured_image_id": 91
+    }
+  ],
+  "meta": { "current_page": 1, "last_page": 1, "per_page": 15, "total": 1, "from": 1, "to": 1 }
+}
+```
+
+- `featured_image` is the bundle's featured media URL (`""` when none).
+- `minimum_order_quantity` / `moq` drive the picker's quantity hint.
+
 ## Purpose
 
 An inform-only, 24h price quote for a product variation that has no valid

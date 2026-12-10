@@ -2,12 +2,10 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Actions\Crm\RejectCustomerAction;
 use App\Actions\Crm\SaveCustomerAction;
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadStage;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Customer\RejectCustomerRequest;
 use App\Http\Requests\Customer\StoreCustomerRequest;
 use App\Http\Requests\Customer\UpdateCustomerRequest;
 use App\Http\Resources\CustomerLeadResource;
@@ -32,19 +30,23 @@ class CustomerController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $request->validate([
+            'exclude_id' => ['sometimes', 'integer', 'min:1'],
+        ]);
+
         $sortBy = in_array($request->input('sort_by'), ['id', 'legal_name', 'created_at'])
             ? $request->input('sort_by')
             : 'id';
         $sortDir = $request->input('sort_dir') === 'asc' ? 'asc' : 'desc';
 
         $customers = Customer::query()
-            ->whereNull('rejection_reason_id')
+            ->when($request->filled('exclude_id'), fn ($q) => $q->where('id', '!=', $request->integer('exclude_id')))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('legal_name', 'like', "%{$request->search}%")
                 ->orWhere('trade_name', 'like', "%{$request->search}%")
                 ->orWhere('national_id', 'like', "%{$request->search}%")
                 ->orWhere('sepidar_code', 'like', "%{$request->search}%")))
-            ->when($request->filled('is_verified'), fn ($q) => $q->where('is_verified', $request->boolean('is_verified')))
+            ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
             ->when($request->filled('industry'), fn ($q) => $q->where('industry', $request->industry))
             ->orderBy($sortBy, $sortDir)
             ->paginate($request->integer('per_page', 15));
@@ -189,15 +191,18 @@ class CustomerController extends Controller
         return response()->noContent();
     }
 
-    public function reject(RejectCustomerRequest $request, Customer $customer): Response
+    public function activate(Customer $customer): JsonResponse
     {
-        (new RejectCustomerAction)->execute(
-            $customer,
-            $request->integer('rejection_reason_id'),
-            $request->input('rejection_notes')
-        );
+        $customer->update(['is_active' => true]);
 
-        return response()->noContent();
+        return ApiResponse::success(new CustomerResource($customer));
+    }
+
+    public function deactivate(Customer $customer): JsonResponse
+    {
+        $customer->update(['is_active' => false]);
+
+        return ApiResponse::success(new CustomerResource($customer));
     }
 
     protected function validatePurchaseFilters(Request $request): void

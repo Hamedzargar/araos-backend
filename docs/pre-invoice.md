@@ -213,6 +213,10 @@ The full per-line error contract (`exceeds_capacity`, `capacity_shortfalls`,
 ```json
 {
   "pre_invoice_code": "12345",
+  "legal_name": "شرکت درجی کالا",
+  "national_id": "14008824060",
+  "economic_code": "15698",
+  "postal_code": "1234567890",
   "delivery_method": "ship_to_address",
   "delivery_address_id": 12,
   "delivery_mode": "consolidated",
@@ -238,6 +242,11 @@ The full per-line error contract (`exceeds_capacity`, `capacity_shortfalls`,
 Notes:
 
 - `delivery_address_id` is **required** when `delivery_method = "ship_to_address"`.
+- **Funnel 4 shop data:** `legal_name`, `national_id`, `economic_code` are
+  persisted on the customer; `postal_code` is persisted on the customer's
+  **default** address (created if missing). They are optional on the wire but
+  required when the stored value is empty (`422` on the matching key). Once set,
+  the lead's `shop_data_complete` becomes `true`.
 - Dates are **Jalali** (`1405/07/28`) - see §14. The API accepts and returns Jalali; you never convert.
 - Creation does **not** create a payment or receipt. Add payments afterwards via
   §9.1. `payment_mode` is no longer sent; the server stores `full` for backward

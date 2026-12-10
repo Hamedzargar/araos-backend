@@ -6,7 +6,6 @@ use App\Models\Admin;
 use App\Models\City;
 use App\Models\CrmDataRule;
 use App\Models\Customer;
-use App\Models\Lead;
 use App\Models\RejectionReason;
 use App\Models\State;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -42,10 +41,10 @@ class CustomerTest extends TestCase
 
         $payload = [
             'legal_name' => 'شرکت الف',
-            'organization_work_area' => 'فناوری اطلاعات',
             'industry' => 'it_tech',
+            'organization_size' => 'medium',
+            'email' => 'info@example.com',
             'number_of_employees' => 10,
-            'is_verified' => true,
             'addresses' => [[
                 'address_name' => 'دفتر مرکزی',
                 'state_id' => $state->id,
@@ -59,7 +58,7 @@ class CustomerTest extends TestCase
                 'full_name' => 'علی رضایی',
                 'phone' => '09120000000',
                 'email' => 'ali@example.com',
-                'organizational_unit' => 'marketing_pr',
+                'organizational_unit' => 'marketing',
                 'organizational_position' => 'manager',
                 'is_default' => true,
                 'relationship_description' => 'مدیر بازاریابی',
@@ -69,7 +68,7 @@ class CustomerTest extends TestCase
         $this->postJson('/admin/customers', $payload)
             ->assertOk()
             ->assertJsonPath('data.legal_name', 'شرکت الف')
-            ->assertJsonPath('data.organization_work_area', 'فناوری اطلاعات')
+            ->assertJsonPath('data.organization_size', 'medium')
             ->assertJsonPath('data.addresses.0.is_default', true)
             ->assertJsonPath('data.relations.0.phone', '09120000000');
 
@@ -88,6 +87,39 @@ class CustomerTest extends TestCase
             ->assertJsonPath('data.legal_name', 'شرکت ب');
 
         $this->deleteJson("/admin/customers/{$customer->id}")->assertNoContent();
+    }
+
+    public function test_customer_index_can_exclude_a_customer(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $keep = Customer::create(['legal_name' => 'شرکت نگه‌داشته']);
+        $excluded = Customer::create(['legal_name' => 'شرکت حذف‌شده']);
+
+        $this->getJson('/admin/customers')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2);
+
+        $this->getJson("/admin/customers?exclude_id={$excluded->id}")
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $keep->id);
+
+        $this->getJson('/admin/customers?exclude_id=not-an-int')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('exclude_id');
+    }
+
+    public function test_customer_note_is_marked_crm(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $customer = Customer::create(['legal_name' => 'شرکت یادداشت']);
+
+        $this->postJson("/admin/customers/{$customer->id}/notes", ['body' => 'یادداشت CRM'])
+            ->assertCreated()
+            ->assertJsonPath('data.side', 'crm')
+            ->assertJsonPath('data.stage', null)
+            ->assertJsonPath('data.lead_code', null);
     }
 
     public function test_customer_uniqueness_follows_data_rules(): void
@@ -130,48 +162,21 @@ class CustomerTest extends TestCase
         ])->assertStatus(422)->assertJsonValidationErrors('addresses');
     }
 
-    public function test_rejecting_customer_moves_all_its_leads_to_death_pool(): void
+    public function test_deactivating_customer_blocks_new_leads(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $customer = Customer::create(['legal_name' => 'شرکت رد', 'is_verified' => true]);
+        $customer = Customer::create(['legal_name' => 'شرکت غیرفعال']);
 
-        $active = Lead::create([
-            'customer_id' => $customer->id,
-            'stage' => 'base_pool',
-        ]);
-
-        $invoiced = Lead::create([
-            'customer_id' => $customer->id,
-            'stage' => 'pre_invoice',
-        ]);
-
-        $reason = RejectionReason::create(['context' => 'customer', 'title' => 'اطلاعات شرکت ناقص است', 'is_active' => true]);
-
-        $this->postJson("/admin/customers/{$customer->id}/reject", [
-            'rejection_reason_id' => $reason->id,
-            'rejection_notes' => 'توضیح رد',
-        ])->assertNoContent();
-
-        $this->assertDatabaseHas('customers', [
-            'id' => $customer->id,
-            'is_verified' => false,
-            'rejection_reason_id' => $reason->id,
-            'rejection_reason_title' => $reason->title,
-        ]);
-
-        foreach ([$active, $invoiced] as $lead) {
-            $this->assertDatabaseHas('leads', [
-                'id' => $lead->id,
-                'stage' => 'death_pool',
-                'rejection_reason_id' => $reason->id,
-                'rejection_notes' => 'توضیح رد',
-            ]);
-        }
-
-        $this->getJson('/admin/customers')
+        $this->postJson("/admin/customers/{$customer->id}/deactivate")
             ->assertOk()
-            ->assertJsonCount(0, 'data');
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertDatabaseHas('customers', ['id' => $customer->id, 'is_active' => false]);
+
+        $this->postJson("/admin/customers/{$customer->id}/activate")
+            ->assertOk()
+            ->assertJsonPath('data.is_active', true);
     }
 
     public function test_customer_rejection_reasons_are_scoped_to_customer_context(): void

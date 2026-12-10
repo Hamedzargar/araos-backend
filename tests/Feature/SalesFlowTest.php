@@ -34,10 +34,16 @@ class SalesFlowTest extends TestCase
 
     protected function createLead(): Lead
     {
+        $source = \App\Models\InputSource::firstOrCreate(['name' => 'Test Source'], ['is_active' => true]);
+
         $this->postJson('/admin/leads', [
+            'trade_name' => 'شرکت '.Str::random(5),
+            'organizational_unit' => 'marketing',
             'full_name' => 'علی رضایی',
-            'organization_name' => 'شرکت '.Str::random(5),
             'phone' => '0912'.random_int(1000000, 9999999),
+            'lead_type' => 'pull',
+            'interaction_type' => 'phone',
+            'input_source_id' => $source->id,
         ])->assertOk();
 
         return Lead::latest('id')->firstOrFail();
@@ -51,30 +57,28 @@ class SalesFlowTest extends TestCase
 
         $lead = $this->createLead();
         $lead->update([
-            'stage' => 'sale_assigned',
+            'stage' => 'funnel_3_1',
             'pool' => 'first_pool',
-            'preferred_interaction_type' => 'showroom',
+            'connection_type' => 'showroom',
             'total_budget' => 5000000,
             'purchase_volume' => 100,
         ]);
-        $lead->bundles()->create(['bundle_id' => $bundle->id, 'quantity' => 1]);
+        $lead->items()->create(['type' => 'bundle', 'bundle_id' => $bundle->id, 'quantity' => 1]);
 
-        $meeting = SalesMeeting::create(['lead_id' => $lead->id, 'status' => 'pending_decision']);
+        $meeting = SalesMeeting::create(['lead_id' => $lead->id, 'status' => 'scheduled']);
 
         $this->getJson('/admin/sales-meetings/stats')
             ->assertOk()
-            ->assertJsonPath('data.pending_decision', 1);
+            ->assertJsonPath('data.scheduled', 1);
 
-        // sale_assigned -> pre_invoice; the meeting steps to pre_invoice and the
-        // one-time pre-invoice code is generated.
+        // funnel_3_1 -> funnel_3_2; the meeting is completed.
         $this->postJson("/admin/sales/leads/{$lead->id}/finalize")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'pre_invoice');
+            ->assertJsonPath('data.stage', 'funnel_3_2');
 
-        $this->assertNotNull($lead->fresh()->pre_invoice_code);
-        $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'pre_invoice']);
+        $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'completed']);
 
-        $noShow = SalesMeeting::create(['lead_id' => $lead->id, 'status' => 'pending_decision']);
+        $noShow = SalesMeeting::create(['lead_id' => $lead->id, 'status' => 'scheduled']);
         $this->postJson("/admin/sales-meetings/{$noShow->id}/no-show", ['who' => 'expert'])->assertNoContent();
         $this->assertDatabaseHas('sales_meetings', ['id' => $noShow->id, 'status' => 'expert_no_show']);
     }
@@ -84,7 +88,6 @@ class SalesFlowTest extends TestCase
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $lead = $this->createLead();
-        $lead->customer->update(['is_verified' => true]);
 
         $this->getJson('/admin/input-requests')
             ->assertOk()
@@ -93,11 +96,10 @@ class SalesFlowTest extends TestCase
 
         $this->postJson("/admin/input-requests/{$lead->id}/approve", ['pool' => 'third_pool'])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'base_pool')
+            ->assertJsonPath('data.stage', 'funnel_1_1')
             ->assertJsonPath('data.pool', 'third_pool');
 
         $other = $this->createLead();
-        $other->customer->update(['is_verified' => true]);
         $reason = RejectionReason::create(['context' => 'lead', 'title' => 'نامعتبر', 'is_active' => true]);
 
         $this->postJson("/admin/input-requests/{$other->id}/reject", [
@@ -112,19 +114,20 @@ class SalesFlowTest extends TestCase
         $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
 
         $lead = $this->createLead();
-        $lead->update(['stage' => 'reached_to_sale', 'admin_id' => null]);
+        $lead->assignments()->whereNull('released_at')->update(['released_at' => now(), 'released_reason' => 'test']);
+        $lead->update(['stage' => 'funnel_3_1', 'admin_id' => null]);
 
         $meeting = SalesMeeting::create([
             'lead_id' => $lead->id,
             'expert_id' => null,
             'route' => 'showroom',
-            'status' => 'pending_decision',
+            'status' => 'scheduled',
         ]);
 
         $this->postJson('/admin/sales/request')
             ->assertOk()
             ->assertJsonPath('data.id', $lead->id)
-            ->assertJsonPath('data.stage', 'sale_assigned')
+            ->assertJsonPath('data.stage', 'funnel_3_1')
             ->assertJsonPath('data.admin_id', $admin->id);
 
         $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'expert_id' => $admin->id]);
@@ -143,25 +146,25 @@ class SalesFlowTest extends TestCase
 
         $lead = $this->createLead();
         $lead->update([
-            'stage' => 'sale_manager',
+            'stage' => 'funnel_3_2',
             'pool' => 'first_pool',
-            'preferred_interaction_type' => 'fast_track',
+            'connection_type' => 'fast_track',
             'total_budget' => 5000000,
             'purchase_volume' => 100,
         ]);
-        $lead->bundles()->create(['bundle_id' => $bundle->id, 'quantity' => 1]);
+        $lead->items()->create(['type' => 'bundle', 'bundle_id' => $bundle->id, 'quantity' => 1]);
 
         $meeting = SalesMeeting::create([
             'lead_id' => $lead->id,
             'route' => 'fast_track',
-            'status' => 'pending_decision',
+            'status' => 'scheduled',
         ]);
 
         $this->postJson("/admin/sales/leads/{$lead->id}/finalize")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'pre_invoice');
+            ->assertJsonPath('data.stage', 'funnel_4');
 
-        $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'pre_invoice']);
+        $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'completed']);
     }
 
     public function test_my_meetings_only_returns_meetings_assigned_to_me(): void
@@ -171,8 +174,8 @@ class SalesFlowTest extends TestCase
 
         $lead = $this->createLead();
 
-        $mine = SalesMeeting::create(['lead_id' => $lead->id, 'expert_id' => $admin->id, 'status' => 'pending_decision']);
-        SalesMeeting::create(['lead_id' => $lead->id, 'expert_id' => $other->id, 'status' => 'pending_decision']);
+        $mine = SalesMeeting::create(['lead_id' => $lead->id, 'expert_id' => $admin->id, 'status' => 'scheduled']);
+        SalesMeeting::create(['lead_id' => $lead->id, 'expert_id' => $other->id, 'status' => 'scheduled']);
 
         $this->getJson('/admin/sales-meetings/my')
             ->assertOk()

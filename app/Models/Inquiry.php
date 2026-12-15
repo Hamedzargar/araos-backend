@@ -93,15 +93,14 @@ class Inquiry extends Model
 
         $hasSuppliers = $suppliers->isNotEmpty();
 
-        $resolved = $hasSuppliers && $suppliers->every(fn ($supplier) => ! $supplier->pivot->inquiries_enabled
-            || $quotes->has($supplier->id));
-
         $priced = $suppliers->contains(fn ($supplier) => $supplier->pivot->inquiries_enabled
             && ($quote = $quotes->get($supplier->id))
             && $quote->can_supply
             && $quote->offered_price !== null);
 
-        $pricingDone = $resolved && $priced;
+        // At least one valid quote is enough; unanswered suppliers may stay
+        // assigned without blocking approval.
+        $pricingDone = $priced;
 
         $approved = $this->status->value === InquiryStatus::Approved->value;
         $rejected = $this->status->value === InquiryStatus::Rejected->value;

@@ -18,36 +18,23 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 #[Fillable([
     'name',
     'legal_name',
+    'supplier_name',
     'email',
-    'phone',
     'is_active',
     'status',
-    'address',
     'nature',
-    'company_name',
+    'contact_name',
+    'head_office_address',
     'registration_number',
     'national_id',
-    'economic_code',
-    'supplier_name',
     'national_code',
-    'head_office_address',
+    'economic_code',
     'warehouse_address',
     'landline',
-    'mobile',
-    'second_landline',
-    'manager_name',
-    'manager_mobile',
-    'sales_contact_name',
-    'sales_contact_mobile',
-    'supplier_marketer_id',
     'financial_manager_name',
     'financial_manager_mobile',
-    'account_holder',
-    'account_number',
-    'card_number',
-    'sheba_number',
-    'vat_status',
-    'department_id',
+    'is_profile_completed',
+    'supplier_marketer_id',
     'created_by',
     'rating',
 ])]
@@ -59,7 +46,7 @@ class Supplier extends Model implements Approvable, HasMedia
     {
         return [
             'is_active' => 'boolean',
-            'address' => 'array',
+            'is_profile_completed' => 'boolean',
             'status' => SupplierStatus::class,
             'rating' => 'decimal:1',
         ];
@@ -88,6 +75,31 @@ class Supplier extends Model implements Approvable, HasMedia
     public function workAreas(): BelongsToMany
     {
         return $this->belongsToMany(SupplierWorkArea::class, 'supplier_work_area', 'supplier_id', 'work_area_id');
+    }
+
+    public function categories(): BelongsToMany
+    {
+        return $this->belongsToMany(SupplierCategory::class, 'supplier_supplier_category', 'supplier_id', 'supplier_category_id');
+    }
+
+    public function phones(): HasMany
+    {
+        return $this->hasMany(SupplierPhone::class);
+    }
+
+    public function bankAccounts(): HasMany
+    {
+        return $this->hasMany(SupplierBankAccount::class);
+    }
+
+    public function defaultPhone(): ?SupplierPhone
+    {
+        return $this->phones->firstWhere('is_default', true) ?? $this->phones->first();
+    }
+
+    public function defaultBankAccount(): ?SupplierBankAccount
+    {
+        return $this->bankAccounts->firstWhere('is_default', true) ?? $this->bankAccounts->first();
     }
 
     public function documents(): HasMany
@@ -120,11 +132,6 @@ class Supplier extends Model implements Approvable, HasMedia
     public function marketer(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'supplier_marketer_id');
-    }
-
-    public function department(): BelongsTo
-    {
-        return $this->belongsTo(Department::class);
     }
 
     /**

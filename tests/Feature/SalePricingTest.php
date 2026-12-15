@@ -47,7 +47,7 @@ class SalePricingTest extends TestCase
 
     protected function makeSupplier(): Supplier
     {
-        return Supplier::create(['name' => 'Supplier', 'status' => 'approved', 'is_active' => true]);
+        return Supplier::create(['name' => 'Supplier', 'status' => 'approved', 'is_active' => true, 'is_profile_completed' => true]);
     }
 
     protected function makeVariation(): Product

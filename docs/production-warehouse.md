@@ -1062,7 +1062,17 @@ list of orders whose supplier announced a delivery date and that are not yet app
 {
   "id": 4,
   "supplier_id": 3,
-  "supplier": { "id": 3, "name": "تأمین‌کننده نمونه" },
+  "supplier": {
+    "id": 3,
+    "name": "تأمین‌کننده نمونه",
+    "legal_name": "شرکت تأمین‌کننده نمونه",
+    "national_id": "10101010101",
+    "is_profile_completed": true,
+    "account_holder": "شرکت تأمین‌کننده نمونه",
+    "account_number": "1234567890",
+    "card_number": "6037991234567890",
+    "sheba_number": "IR123456789012345678901234"
+  },
   "warehouse_id": 1,
   "warehouse": { "id": 1, "name": "انبار مرکزی" },
   "invoice_id": 88,
@@ -1140,7 +1150,10 @@ Each order's `component` also carries the specs grid:
 
 The **list row** also carries `products` (distinct product names) and `total_quantity`
 (Σ `ordered_quantity`). The `supplier` block carries the prefilled bank details:
-`legal_name`, `national_id`, `account_holder`, `account_number`, `card_number`, `sheba_number`.
+`legal_name`, `national_id`, `is_profile_completed`, `account_holder`,
+`account_number`, `card_number`, `sheba_number`. `is_profile_completed` is the
+supplier's profile-completion flag (the same value used by the payment-request
+gate), so the list badge does not need to fall back to the suppliers list.
 
 ### 16.5 Supplier approval (two steps)
 Each component is approved by the supplier in up to two steps. Components that require design sync (branding, custom print, cloud, or mandatory) go through step 1.
@@ -1283,6 +1296,13 @@ feeds it.
 > (خرید کالا) checklist and uses the Payment Request / Payment Order flow in
 > [`docs/supply-order-finance.md`](supply-order-finance.md). The endpoints below
 > are kept as legacy compatibility routes.
+>
+> **Supplier profile gate:** manual receipt-upload payment requests
+> (`POST .../payment-requests`, `POST .../delayed-receipt`, legacy
+> `POST .../requests`) require `supplier.is_profile_completed = true`, otherwise
+> `422` `errors.supplier`. The automatic `not_required` request is not gated.
+> Bank details are chosen from the supplier's saved accounts or entered as plain
+> text (snapshotted only). See `docs/flows/11-suppliers.md` §10–11.
 
 A supply order is **per product**. The supplier accepts it, then uploads the
 purchase invoice **and** states the amount in one action; finance approves and pays.

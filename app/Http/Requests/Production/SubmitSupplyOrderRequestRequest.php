@@ -17,6 +17,8 @@ class SubmitSupplyOrderRequestRequest extends FormRequest
             'invoice_media_id' => ['nullable', 'integer', 'exists:media,id'],
             'document_amount' => ['nullable', 'numeric', 'min:0'],
             'requested_amount' => ['nullable', 'numeric', 'min:0'],
+            'supplier_bank_account_id' => ['nullable', 'integer', 'exists:supplier_bank_accounts,id'],
+            'bank_name' => ['nullable', 'string', 'max:255'],
             'bank_account_holder' => ['nullable', 'string', 'max:255'],
             'bank_account_number' => ['nullable', 'string', 'max:255'],
             'bank_card_number' => ['nullable', 'string', 'max:255'],

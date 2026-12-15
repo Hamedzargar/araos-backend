@@ -67,7 +67,7 @@ class PreInvoiceTest extends TestCase
         $parent = Product::create(['name' => $name.' Parent', 'slug' => Str::slug($name).'-p-'.Str::random(4)]);
         $variation = Product::create(['name' => $name, 'slug' => Str::slug($name).'-'.Str::random(4), 'parent_id' => $parent->id]);
 
-        $supplier = Supplier::create(['name' => 'Sup '.Str::random(4), 'status' => 'approved', 'is_active' => true]);
+        $supplier = Supplier::create(['name' => 'Sup '.Str::random(4), 'status' => 'approved', 'is_active' => true, 'is_profile_completed' => true]);
 
         $variation->suppliers()->syncWithoutDetaching([
             $supplier->id => ['is_primary' => true, 'inquiries_enabled' => true],

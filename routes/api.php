@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\AdminPermissionController;
 use App\Http\Controllers\Admin\ApprovalRequestController;
+use App\Http\Controllers\Admin\AppSettingController;
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\BrandController;
 use App\Http\Controllers\Admin\BundleBadgeController;
@@ -39,6 +40,7 @@ use App\Http\Controllers\Admin\InputSourceController;
 use App\Http\Controllers\Admin\InquiryController;
 use App\Http\Controllers\Admin\LeadCategoryController;
 use App\Http\Controllers\Admin\LeadController;
+use App\Http\Controllers\Admin\LeadImportController;
 use App\Http\Controllers\Admin\LeadItemController;
 use App\Http\Controllers\Admin\LeadRejectionReasonController;
 use App\Http\Controllers\Admin\MediaController;
@@ -68,7 +70,11 @@ use App\Http\Controllers\Admin\ShowroomScheduleController;
 use App\Http\Controllers\Admin\ShowroomSlotController;
 use App\Http\Controllers\Admin\StateController;
 use App\Http\Controllers\Admin\SupplierAccountingController;
+use App\Http\Controllers\Admin\SupplierBankAccountController;
+use App\Http\Controllers\Admin\SupplierCategoryController;
 use App\Http\Controllers\Admin\SupplierController;
+use App\Http\Controllers\Admin\SupplierImportController;
+use App\Http\Controllers\Admin\SupplierPhoneController;
 use App\Http\Controllers\Admin\SupplierWorkAreaController;
 use App\Http\Controllers\Admin\SupplyOrderController;
 use App\Http\Controllers\Admin\SupplyPriceInquiryController;
@@ -166,7 +172,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('can:unit-of-measures.delete');
 
     // Suppliers - Department-scoped
-    // Work areas (taxonomy) must be registered before {supplier} routes.
+    // Taxonomies must be registered before {supplier} routes.
     Route::get('suppliers/work-areas', [SupplierWorkAreaController::class, 'index'])
         ->middleware('dept.permission:suppliers.view');
     Route::post('suppliers/work-areas', [SupplierWorkAreaController::class, 'store'])
@@ -176,6 +182,21 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::delete('suppliers/work-areas/{workArea}', [SupplierWorkAreaController::class, 'destroy'])
         ->middleware('dept.permission:suppliers.edit');
 
+    Route::get('suppliers/categories', [SupplierCategoryController::class, 'index'])
+        ->middleware('dept.permission:suppliers.view');
+    Route::post('suppliers/categories', [SupplierCategoryController::class, 'store'])
+        ->middleware('dept.permission:suppliers.edit');
+    Route::put('suppliers/categories/{category}', [SupplierCategoryController::class, 'update'])
+        ->middleware('dept.permission:suppliers.edit');
+    Route::delete('suppliers/categories/{category}', [SupplierCategoryController::class, 'destroy'])
+        ->middleware('dept.permission:suppliers.edit');
+
+    // Supplier bulk import (must be registered before {supplier} routes)
+    Route::get('suppliers/import/template', [SupplierImportController::class, 'template'])
+        ->middleware('dept.permission:suppliers.create');
+    Route::post('suppliers/import', [SupplierImportController::class, 'import'])
+        ->middleware('dept.permission:suppliers.create');
+
     Route::apiResource('suppliers', SupplierController::class)
         ->middleware('dept.permission:suppliers.view'); // index, show
     Route::post('suppliers', [SupplierController::class, 'store'])
@@ -184,6 +205,26 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('dept.permission:suppliers.edit');
     Route::delete('suppliers/{supplier}', [SupplierController::class, 'destroy'])
         ->middleware('dept.permission:suppliers.delete');
+
+    // Supplier phones
+    Route::get('suppliers/{supplier}/phones', [SupplierPhoneController::class, 'index'])
+        ->middleware('dept.permission:suppliers.view');
+    Route::post('suppliers/{supplier}/phones', [SupplierPhoneController::class, 'store'])
+        ->middleware('dept.permission:suppliers.edit');
+    Route::put('suppliers/{supplier}/phones/{phone}', [SupplierPhoneController::class, 'update'])
+        ->middleware('dept.permission:suppliers.edit');
+    Route::delete('suppliers/{supplier}/phones/{phone}', [SupplierPhoneController::class, 'destroy'])
+        ->middleware('dept.permission:suppliers.edit');
+
+    // Supplier bank accounts
+    Route::get('suppliers/{supplier}/bank-accounts', [SupplierBankAccountController::class, 'index'])
+        ->middleware('dept.permission:suppliers.view');
+    Route::post('suppliers/{supplier}/bank-accounts', [SupplierBankAccountController::class, 'store'])
+        ->middleware('dept.permission:suppliers.edit');
+    Route::put('suppliers/{supplier}/bank-accounts/{account}', [SupplierBankAccountController::class, 'update'])
+        ->middleware('dept.permission:suppliers.edit');
+    Route::delete('suppliers/{supplier}/bank-accounts/{account}', [SupplierBankAccountController::class, 'destroy'])
+        ->middleware('dept.permission:suppliers.edit');
 
     // Supplier connected goods
     Route::get('suppliers/{supplier}/goods', [SupplierController::class, 'indexGoods'])
@@ -196,6 +237,20 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     // Full quote history of one connected product for this supplier.
     Route::get('suppliers/{supplier}/products/{product}', [SupplierController::class, 'productQuoteHistory'])
         ->middleware('dept.permission:suppliers.view');
+
+    // App settings (DB-backed, overlaid onto config at boot)
+    Route::prefix('settings')->group(function () {
+        Route::get('/', [AppSettingController::class, 'index'])
+            ->middleware('dept.permission:settings.view');
+        Route::get('{group}', [AppSettingController::class, 'show'])
+            ->middleware('dept.permission:settings.view');
+        Route::put('{group}', [AppSettingController::class, 'updateGroup'])
+            ->middleware('dept.permission:settings.manage');
+        Route::put('{group}/{key}', [AppSettingController::class, 'updateKey'])
+            ->middleware('dept.permission:settings.manage');
+        Route::post('{group}/reset', [AppSettingController::class, 'reset'])
+            ->middleware('dept.permission:settings.manage');
+    });
 
     // Media (general upload — returns media id for later attachment)
     Route::post('media/upload', [MediaController::class, 'upload'])
@@ -572,6 +627,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:marketing.leads.view');
         Route::post('request', [LeadController::class, 'requestLead'])
             ->middleware('dept.permission:marketing.leads.evaluate');
+        Route::get('import/template', [LeadImportController::class, 'template'])
+            ->middleware('dept.permission:marketing.leads.create');
+        Route::post('import', [LeadImportController::class, 'import'])
+            ->middleware('dept.permission:marketing.leads.create');
         Route::get('{lead}', [LeadController::class, 'show'])
             ->middleware('dept.permission:marketing.leads.view');
         Route::post('/', [LeadController::class, 'store'])

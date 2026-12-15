@@ -5,6 +5,7 @@ namespace App\Actions\Supplier;
 use App\Enums\SupplierStatus;
 use App\Models\Supplier;
 use App\Services\ApprovalService;
+use App\Support\SupplierProfileCompleteness;
 use Illuminate\Support\Facades\DB;
 
 class UpdateSupplierAction
@@ -18,14 +19,46 @@ class UpdateSupplierAction
     {
         return DB::transaction(function () use ($supplier, $data) {
             $workAreaIds = $data['work_area_ids'] ?? null;
+            $categoryIds = $data['category_ids'] ?? null;
+            $phones = $data['phones'] ?? null;
+            $contactMobile = $data['contact_mobile'] ?? null;
+            $bankAccounts = $data['bank_accounts'] ?? null;
             $connectedGoods = $data['connected_goods'] ?? null;
             $documents = $data['documents'] ?? null;
-            unset($data['work_area_ids'], $data['connected_goods'], $data['documents']);
+
+            unset(
+                $data['work_area_ids'],
+                $data['category_ids'],
+                $data['phones'],
+                $data['contact_mobile'],
+                $data['bank_accounts'],
+                $data['connected_goods'],
+                $data['documents'],
+                $data['request_type'],
+            );
+
+            if (array_key_exists('legal_name', $data) || array_key_exists('supplier_name', $data)) {
+                $data['name'] = $data['legal_name'] ?? $data['supplier_name'] ?? $supplier->name;
+            }
 
             $supplier->update($data);
 
             if ($workAreaIds !== null) {
                 $this->syncWorkAreas($supplier, $workAreaIds);
+            }
+
+            if ($categoryIds !== null) {
+                $this->syncCategories($supplier, $categoryIds);
+            }
+
+            if ($phones !== null) {
+                $this->syncPhones($supplier, $phones);
+            } elseif ($contactMobile !== null) {
+                $this->updateDefaultPhone($supplier, $contactMobile);
+            }
+
+            if ($bankAccounts !== null) {
+                $this->syncBankAccounts($supplier, $bankAccounts);
             }
 
             if ($connectedGoods !== null) {
@@ -36,11 +69,39 @@ class UpdateSupplierAction
                 $this->syncDocuments($supplier, $documents);
             }
 
+            (new SupplierProfileCompleteness)->sync($supplier);
+
             // A changed supplier must be reviewed again: reset its approval request.
             (new ApprovalService)->resetRequest($supplier);
             $supplier->update(['status' => SupplierStatus::PendingApproval->value]);
 
-            return $supplier->load(['workAreas', 'connectedGoods', 'documents', 'approvalRequests.steps']);
+            return $supplier->load([
+                'workAreas',
+                'categories',
+                'phones',
+                'bankAccounts',
+                'connectedGoods',
+                'documents',
+                'approvalRequests.steps',
+            ]);
         });
+    }
+
+    private function updateDefaultPhone(Supplier $supplier, string $number): void
+    {
+        $phone = $supplier->phones()->where('is_default', true)->first()
+            ?? $supplier->phones()->orderBy('id')->first();
+
+        if ($phone) {
+            $phone->update(['number' => $number]);
+
+            return;
+        }
+
+        $supplier->phones()->create([
+            'type' => 'phone',
+            'number' => $number,
+            'is_default' => true,
+        ]);
     }
 }

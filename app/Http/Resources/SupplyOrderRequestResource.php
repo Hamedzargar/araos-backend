@@ -78,10 +78,11 @@ class SupplyOrderRequestResource extends JsonResource
                 'legal_name' => $order->supplier->legal_name,
                 'national_id' => $order->supplier->national_id,
                 'economic_code' => $order->supplier->economic_code,
-                'account_holder' => $order->supplier->account_holder,
-                'account_number' => $order->supplier->account_number,
-                'card_number' => $order->supplier->card_number,
-                'sheba_number' => $order->supplier->sheba_number,
+                'is_profile_completed' => (bool) $order->supplier->is_profile_completed,
+                'account_holder' => $order->supplier->defaultBankAccount()?->account_holder,
+                'account_number' => $order->supplier->defaultBankAccount()?->account_number,
+                'card_number' => $order->supplier->defaultBankAccount()?->card_number,
+                'sheba_number' => $order->supplier->defaultBankAccount()?->sheba_number,
             ] : null,
 
             'supply_order' => $order ? [

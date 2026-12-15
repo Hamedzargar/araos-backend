@@ -48,9 +48,11 @@ class SaveSupplierQuoteAction
                 ? $this->normalizeLeadTimes($previous->leadTimes->toArray())
                 : [];
 
-            // A change to the CHOSEN supplier's price or lead time needs sale review.
-            $chosenChanged = $isPrimary
-                && ($this->priceDiffers($previous?->offered_price, $newPrice) || $previousLeadTimes !== $newLeadTimes);
+            // A change to the CHOSEN supplier's price needs sale review; a
+            // lead-time-only change flags review but does not reopen approval.
+            $priceChanged = $isPrimary && $this->priceDiffers($previous?->offered_price, $newPrice);
+            $leadTimeChanged = $isPrimary && $previousLeadTimes !== $newLeadTimes;
+            $chosenChanged = $priceChanged || $leadTimeChanged;
 
             $quote = SupplierQuote::updateOrCreate(
                 [
@@ -128,7 +130,7 @@ class SaveSupplierQuoteAction
                 ]);
             }
 
-            $regress = $isPrimary && in_array($inquiry->status->value, [
+            $regress = $priceChanged && in_array($inquiry->status->value, [
                 InquiryStatus::Review->value,
                 InquiryStatus::Approved->value,
             ]);

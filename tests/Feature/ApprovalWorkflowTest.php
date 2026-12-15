@@ -37,12 +37,13 @@ class ApprovalWorkflowTest extends TestCase
     {
         return array_merge([
             'nature' => 'legal',
-            'company_name' => 'شرکت نمونه',
+            'legal_name' => 'شرکت نمونه',
+            'contact_name' => 'علی رضایی',
+            'head_office_address' => 'تهران، خیابان نمونه، پلاک ۱',
+            'contact_mobile' => '09120000000',
             'registration_number' => '12345',
             'national_id' => '111111111111',
             'economic_code' => '222222222',
-            'name' => 'تأمین‌کننده نمونه',
-            'vat_status' => 'yes',
             'work_area_ids' => [],
             'connected_goods' => [],
             'documents' => [],
@@ -208,7 +209,7 @@ class ApprovalWorkflowTest extends TestCase
             ->assertJsonPath('data.id', $request->id)
             ->assertJsonPath('data.department.slug', 'supply')
             ->assertJsonPath('data.approvable.id', $supplier->id)
-            ->assertJsonPath('data.approvable.name', 'تأمین‌کننده نمونه')
+            ->assertJsonPath('data.approvable.name', 'شرکت نمونه')
             ->assertJsonCount(3, 'data.steps')
             ->assertJsonPath('data.steps.0.step_title', 'اطلاعات هویتی')
             ->assertJsonPath('data.steps.0.fields.0', 'nature')

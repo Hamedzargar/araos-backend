@@ -22,14 +22,15 @@ An inquiry is a **variation-scoped** sourcing request. It collects supplier quot
 - Status derivation:
   - no suppliers attached → `supplier_assignment`
   - every supplier declined → `rejected`
-  - any supplier without a quote → `pricing`
-  - all resolved + valid primary → `approved`
+  - valid primary → `approved` (even if other suppliers have not answered)
+  - any supplier without a quote (and no valid primary) → `pricing`
   - all resolved, no primary → `review`
   - a completed step reopened → `pending`
 - Only `approved` + `is_active` suppliers can be assigned.
 - Pricing fields: `can_supply`, `offered_price`, `unit_of_measure_id`, `lead_time_ranges[]`, `price_ttl`, `notes`, `not_suppliable_reason`.
-- Finalize requires every assigned supplier to have answered (price or `can_supply = false`).
+- Finalize requires every assigned supplier to have answered (price or `can_supply = false`). Approval does **not**: a chosen supplier with a valid quote can be approved while other suppliers stay unanswered.
 - Approve requires a supplier with `can_supply = true` and a non-null `offered_price`; that supplier becomes primary.
+- Unanswered suppliers may stay assigned; they do not block approval and are shown as `assigned` with `pricing = null`.
 - Reject is allowed in `pending` / `review` / `approved`. Rejecting an `approved` inquiry clears the chosen (primary) supplier and recalculates bundle prices.
 - Sale price is set in rial; dollar is derived and is the calculation source.
 - `need_sale_review` is server-owned (the FE does not send it):
@@ -191,7 +192,7 @@ event for the inquiry, or `null` when nothing has happened yet.
 
 | `code` | `message` | Trigger |
 |---|---|---|
-| `supplier_added` | تامین کننده جدید | a supplier is added to the inquiry (stage 1) |
+| `supplier_added` | تامین کننده جدید | a supplier is added to the inquiry (stage 1) **or** a supplier is connected to the product from the supplier profile (`POST /admin/suppliers/{supplier}/goods`) |
 | `quote_submitted` | پاسخ جدید | a supplier submits a quote for the first time (stage 2) |
 | `quote_updated` | تغییر پاسخ | an existing quote is saved again, chosen or not (stage 2) |
 
@@ -278,6 +279,10 @@ Validation:
 | `price_ttl` | required when `can_supply = true`, Jalali datetime |
 | `notes` | nullable, string |
 | `not_suppliable_reason` | required when `can_supply = false` |
+
+Status rule: saving a quote for a **non-chosen** supplier never reopens approval. Re-saving the **chosen** supplier's quote with the same price and lead times also keeps the inquiry `approved`. Only a change to the chosen supplier's **price** (or `can_supply`) reopens the approval step (`pending`); a lead-time-only change keeps the inquiry `approved` but sets `need_sale_review`.
+
+A valid chosen (primary) supplier keeps the inquiry `approved` even if other assigned suppliers have not answered. Without a valid primary, unanswered suppliers park the inquiry in `pricing`. The primary is cleared only when it is actually invalid (no quote / disabled / cannot supply), the inquiry is rejected, or it has no suppliers. The `pricing` checklist step is done when at least one supplier has a valid quote; the `approval` step is `done` when the inquiry is `approved`, `current` when a supplier must be chosen, and `pending` while no valid quote exists.
 
 Response `200`:
 

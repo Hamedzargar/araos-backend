@@ -5,6 +5,8 @@ namespace App\Actions\Supply;
 use App\Enums\SupplyOrderRequestStatus;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderRequest;
+use App\Support\SupplierBankSnapshot;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The supplier submits a request: uploads the purchase invoice **and** states the
@@ -17,18 +19,17 @@ class SubmitSupplyOrderRequestAction
      */
     public function execute(SupplyOrder $order, array $data): SupplyOrderRequest
     {
-        $supplier = $order->supplier;
+        if (! $order->supplier?->is_profile_completed) {
+            throw ValidationException::withMessages([
+                'supplier' => 'پروفایل تامین‌کننده تکمیل نشده است.',
+            ]);
+        }
 
         return $order->requests()->create([
             'invoice_media_id' => $data['invoice_media_id'] ?? null,
             'document_amount' => $data['document_amount'] ?? null,
             'requested_amount' => $data['requested_amount'] ?? null,
-            'bank_snapshot' => [
-                'account_holder' => $data['bank_account_holder'] ?? $supplier?->account_holder,
-                'account_number' => $data['bank_account_number'] ?? $supplier?->account_number,
-                'card_number' => $data['bank_card_number'] ?? $supplier?->card_number,
-                'sheba_number' => $data['bank_sheba_number'] ?? $supplier?->sheba_number,
-            ],
+            'bank_snapshot' => (new SupplierBankSnapshot)->resolve($order->supplier, $data),
             'notes' => $data['notes'] ?? null,
             'status' => SupplyOrderRequestStatus::Pending->value,
         ]);

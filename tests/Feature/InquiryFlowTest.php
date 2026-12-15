@@ -42,6 +42,7 @@ class InquiryFlowTest extends TestCase
             'name' => $name,
             'status' => $status,
             'is_active' => true,
+            'is_profile_completed' => true,
         ]);
     }
 
@@ -114,6 +115,34 @@ class InquiryFlowTest extends TestCase
             ->assertJsonPath('data.0.id', $approved->id)
             ->assertJsonPath('data.0.name', 'تأمین‌کننده تأییدشده')
             ->assertJsonStructure(['data' => [['id', 'name', 'rating', 'specialist']]]);
+    }
+
+    public function test_attaching_supplier_to_product_records_inquiry_activity(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $parent = Product::create([
+            'name' => 'ماگ سرامیکی',
+            'slug' => 'ceramic-mug-parent-'.Str::random(4),
+        ]);
+        $product = Product::create([
+            'name' => 'ماگ سرامیکی - مشکی',
+            'slug' => 'ceramic-mug-'.Str::random(4),
+            'parent_id' => $parent->id,
+        ]);
+        $supplier = $this->makeSupplier('تأمین‌کننده');
+        $inquiry = $this->makeInquiry($product);
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/goods", [
+            'goods_ids' => [$product->id],
+        ])->assertOk();
+
+        $this->assertDatabaseHas('inquiry_activities', [
+            'inquiry_id' => $inquiry->id,
+            'type' => 'supplier_added',
+            'supplier_id' => $supplier->id,
+        ]);
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'pricing']);
     }
 
     public function test_assign_suppliers_is_idempotent(): void
@@ -523,6 +552,143 @@ class InquiryFlowTest extends TestCase
             'product_id' => $product->id,
             'supplier_id' => $supplierB->id,
             'offered_price' => 130000,
+        ]);
+    }
+
+    public function test_saving_unchanged_picked_supplier_quote_keeps_approval(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('تأمین‌کننده');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
+
+        // Re-saving the same quote for the picked supplier must not reopen approval.
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom))->assertOk();
+
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'is_primary' => true,
+        ]);
+    }
+
+    public function test_lead_time_only_change_keeps_approval_but_flags_sale_review(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('تأمین‌کننده');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplier->id])->assertOk();
+
+        $payload = $this->pricingPayload($uom);
+        $payload['lead_time_ranges'] = [
+            ['max_quantity' => 100, 'normal_days' => 9, 'vip_days' => 4],
+        ];
+
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $payload)->assertOk();
+
+        $this->assertDatabaseHas('inquiries', [
+            'id' => $inquiry->id,
+            'status' => 'approved',
+            'need_sale_review' => true,
+        ]);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplier->id,
+            'is_primary' => true,
+        ]);
+    }
+
+    public function test_attaching_supplier_then_quoting_it_keeps_chosen_supplier(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $parent = Product::create([
+            'name' => 'ماگ سرامیکی',
+            'slug' => 'ceramic-mug-parent-'.Str::random(4),
+        ]);
+        $product = Product::create([
+            'name' => 'ماگ سرامیکی - مشکی',
+            'slug' => 'ceramic-mug-'.Str::random(4),
+            'parent_id' => $parent->id,
+        ]);
+
+        $supplierA = $this->makeSupplier('تأمین‌کننده الف');
+        $supplierB = $this->makeSupplier('تأمین‌کننده ب');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplierA->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
+
+        // Connect supplier B to the product from the supplier profile.
+        $this->postJson("/admin/suppliers/{$supplierB->id}/goods", [
+            'goods_ids' => [$product->id],
+        ])->assertOk();
+
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierA->id,
+            'is_primary' => true,
+        ]);
+
+        // Add a quote for the newly connected supplier.
+        $this->putJson($this->pricingUrl($inquiry, $supplierB), $this->pricingPayload($uom, 120000))->assertOk();
+
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierA->id,
+            'is_primary' => true,
+        ]);
+    }
+
+    public function test_unanswered_supplier_does_not_block_chosen_supplier(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplierA = $this->makeSupplier('تأمین‌کننده الف');
+        $supplierB = $this->makeSupplier('تأمین‌کننده ب');
+        $uom = $this->makeUom();
+        $inquiry = $this->makeInquiry($product, [$supplierA->id, $supplierB->id]);
+
+        $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom))->assertOk();
+        $this->postJson("/admin/inquiries/{$inquiry->id}/approve", ['supplier_id' => $supplierA->id])->assertOk();
+
+        // Re-saving the chosen supplier's quote while B has not answered keeps
+        // the inquiry approved and A as the chosen supplier.
+        $this->putJson($this->pricingUrl($inquiry, $supplierA), $this->pricingPayload($uom))->assertOk();
+
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierA->id,
+            'is_primary' => true,
+        ]);
+
+        // B can stay unanswered; adding its quote later changes nothing.
+        $this->putJson($this->pricingUrl($inquiry, $supplierB), $this->pricingPayload($uom, 120000))->assertOk();
+
+        $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'status' => 'approved']);
+        $this->assertDatabaseHas('product_supplier', [
+            'product_id' => $product->id,
+            'supplier_id' => $supplierA->id,
+            'is_primary' => true,
         ]);
     }
 

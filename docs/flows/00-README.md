@@ -42,6 +42,7 @@ Canonical, frontend-readable flow documentation for the AraOS API.
 | 26 | Operation decisions & delays | `production.operation-decisions` | draft |
 | 27 | Invoice cancellation | `sales.invoice-cancellation` | canonical |
 | 28 | Supplier accounting | `supply.supplier-accounting` | draft |
+| 29 | App settings | `settings.app-settings` | canonical |
 
 ## Conventions
 

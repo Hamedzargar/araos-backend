@@ -35,7 +35,7 @@ class InquiryProductScopingTest extends TestCase
 
     protected function makeSupplier(string $name = 'Supplier'): Supplier
     {
-        return Supplier::create(['name' => $name, 'status' => 'approved', 'is_active' => true]);
+        return Supplier::create(['name' => $name, 'status' => 'approved', 'is_active' => true, 'is_profile_completed' => true]);
     }
 
     protected function makeVariation(): Product

@@ -76,7 +76,7 @@ class ProductionWarehouseTest extends TestCase
         $parent = Product::create(['name' => $name.' Parent', 'slug' => Str::slug($name).'-p-'.Str::random(4)]);
         $variation = Product::create(['name' => $name, 'slug' => Str::slug($name).'-'.Str::random(4), 'parent_id' => $parent->id]);
 
-        $supplier = Supplier::create(['name' => 'Sup '.Str::random(4), 'status' => 'approved', 'is_active' => true]);
+        $supplier = Supplier::create(['name' => 'Sup '.Str::random(4), 'status' => 'approved', 'is_active' => true, 'is_profile_completed' => true]);
 
         $variation->suppliers()->syncWithoutDetaching([
             $supplier->id => ['is_primary' => true, 'inquiries_enabled' => true, 'max_capacity' => 100000, 'used_capacity' => 0],
@@ -5530,7 +5530,7 @@ class ProductionWarehouseTest extends TestCase
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
-        $supplier = Supplier::create(['name' => 'Warehouse Supplier', 'status' => 'approved', 'is_active' => true]);
+        $supplier = Supplier::create(['name' => 'Warehouse Supplier', 'status' => 'approved', 'is_active' => true, 'is_profile_completed' => true]);
 
         $base = [
             'supplier_id' => $supplier->id,

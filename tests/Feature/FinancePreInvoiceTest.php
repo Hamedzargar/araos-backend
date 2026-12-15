@@ -711,7 +711,7 @@ class FinancePreInvoiceTest extends TestCase
             'status' => 'approved',
         ]);
 
-        $supplier = Supplier::create(['name' => 'Detail Supplier', 'status' => 'approved', 'is_active' => true]);
+        $supplier = Supplier::create(['name' => 'Detail Supplier', 'status' => 'approved', 'is_active' => true, 'is_profile_completed' => true]);
         $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
 
         $inProgress = SupplyOrder::create([

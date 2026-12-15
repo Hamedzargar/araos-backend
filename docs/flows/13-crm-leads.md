@@ -745,6 +745,88 @@ Each note carries:
 - Notes created at lead creation (`POST /admin/leads` with `note`) get
   `side = marketing`, `stage = lead_create`.
 
+## Bulk import (Excel)
+
+Bulk-create marketing leads from an Excel sheet. Leads follow the **normal
+add-lead path**, so they are **not bypassing evaluation**. An existing customer
+whose organization unit already has a negotiator becomes a **second lead**
+(`is_second_lead = true`), exactly like `POST /admin/leads`.
+
+- Permission: `marketing.leads.create`
+- File: `.xlsx` only, max `5 MB`
+- Duplicates are **skipped** (same `trade_name` + `organizational_unit` + contact `full_name`).
+- Rows are independent: one bad row does not abort the file (partial success).
+
+### Download the template
+
+`GET /admin/leads/import/template`
+
+Returns `lead-import-template.xlsx` with three sheets:
+
+| Sheet | Purpose |
+|---|---|
+| `لیدها` | Header row + sample rows (yellow) — replace them with real data |
+| `راهنما` | Field guide + notes |
+| `مقادیر مجاز` | Allowed enum values + input source names |
+
+> Delete the sample rows before uploading; otherwise they are imported like any
+> other row.
+
+### Import a file
+
+`POST /admin/leads/import`
+
+`multipart/form-data`:
+
+| Field | Type | Notes |
+|---|---|---|
+| `file` | file | required, `.xlsx`, max `5 MB` |
+
+The first sheet is read. The header row is detected by matching either the
+English keys or the Persian labels below; data starts on the next row.
+
+Accepted columns:
+
+| English key | Persian label | Required | Notes |
+|---|---|---|---|
+| `trade_name` | نام تجاری | yes | brand/organization name |
+| `organizational_unit` | واحد سازمانی | yes | enum value or Persian label |
+| `full_name` | نام و نام خانوادگی رابط | yes | contact full name |
+| `phone` | شماره تماس رابط | no | contact phone |
+| `lead_type` | نوع لید | yes | `pull`/`push` or `دریافت`/`ارسال` |
+| `interaction_type` | نوع تعامل | yes | `phone`/`in_person`/`direct` or labels |
+| `input_source` | کانال ورودی | yes | input source **name** (or id) |
+| `note` | یادداشت | no | creates a `Note` (`stage = lead_create`) |
+| `referrer_name` | معرف | conditional | required when the channel `requires_referrer` |
+| `referrer_phone` | شماره تماس معرف | conditional | required when the channel `requires_referrer` |
+| `other_channel_name` | نام کانال دیگر | conditional | required when the channel `requires_other_name` |
+
+Response `200`:
+
+```json
+{
+  "data": {
+    "total_rows": 4,
+    "created": 2,
+    "skipped": 1,
+    "failed": 1,
+    "rows": [
+      { "row": 2, "status": "created", "lead_id": 10, "trade_name": "شرکت آزمون الف", "is_second_lead": false },
+      { "row": 3, "status": "created", "lead_id": 11, "trade_name": "استارتاپ آزمون", "is_second_lead": false },
+      { "row": 4, "status": "skipped", "reason": "duplicate", "trade_name": "شرکت آزمون الف" },
+      { "row": 5, "status": "failed", "trade_name": null, "errors": { "trade_name": ["The trade name field is required."] } }
+    ]
+  }
+}
+```
+
+- `status` per row: `created` | `skipped` | `failed`.
+- `skipped.reason` is `duplicate`.
+- `failed.errors` is keyed by field (or `row` for unexpected errors).
+- `is_second_lead` tells the frontend whether the row went to the CRM second-lead
+  queue instead of evaluation.
+- A missing header row returns `422` with `errors.file`.
+
 ## Seed data
 
 `LeadCategorySeeder` creates the 5 request categories (`lead_categories`):

@@ -24,6 +24,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             PermissionSeeder::class,
             AdminSeeder::class,
+            AppSettingSeeder::class,
             UnitOfMeasureSeeder::class,
             CategorySeeder::class,
             BundleCategorySeeder::class,
@@ -47,6 +48,8 @@ class DatabaseSeeder extends Seeder
 
             // Products, suppliers, pricing & bundles
             ProductSeeder::class,
+            SupplierCategorySeeder::class,
+            SupplierWorkAreaSeeder::class,
             SupplierSeeder::class,
             SupplierApprovalSeeder::class,
             ProductPricingSeeder::class,

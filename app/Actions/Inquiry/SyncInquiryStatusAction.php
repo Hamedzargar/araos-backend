@@ -49,11 +49,45 @@ class SyncInquiryStatusAction
             return;
         }
 
-        if ($derived !== InquiryStatus::Approved) {
+        // An unanswered supplier parks the inquiry in `pricing`, but it must not
+        // clear a still-valid chosen supplier. Only clear the primary when it is
+        // actually invalid (or the inquiry is rejected / has no suppliers).
+        if ($derived === InquiryStatus::Pricing) {
+            if (! $this->primaryValid($product)) {
+                $this->clearPrimary($product);
+            }
+
+            $inquiry->update(['status' => $derived->value]);
+
+            return;
+        }
+
+        if (in_array($derived, [
+            InquiryStatus::Review,
+            InquiryStatus::SupplierAssignment,
+        ], true)) {
             $this->clearPrimary($product);
         }
 
         $inquiry->update(['status' => $derived->value]);
+    }
+
+    /**
+     * Whether the current primary supplier still has a valid quote.
+     */
+    private function primaryValid(Product $product): bool
+    {
+        $primary = $product->suppliers->first(fn ($supplier) => (bool) $supplier->pivot->is_primary);
+
+        if (! $primary || ! $primary->pivot->inquiries_enabled) {
+            return false;
+        }
+
+        $quote = $product->latestQuotes()->firstWhere('supplier_id', $primary->getKey());
+
+        return $quote !== null
+            && $quote->can_supply
+            && $quote->offered_price !== null;
     }
 
     /**
@@ -78,10 +112,6 @@ class SyncInquiryStatusAction
             return InquiryStatus::Rejected;
         }
 
-        if (! $suppliers->every($resolved)) {
-            return InquiryStatus::Pricing;
-        }
-
         $primary = $suppliers->first(fn ($supplier) => (bool) $supplier->pivot->is_primary);
 
         $primaryValid = $primary
@@ -90,7 +120,17 @@ class SyncInquiryStatusAction
             && $quote->can_supply
             && $quote->offered_price !== null;
 
-        return $primaryValid ? InquiryStatus::Approved : InquiryStatus::Review;
+        // A valid chosen supplier is enough to approve; other suppliers may
+        // remain unanswered (they are kept assigned but do not block approval).
+        if ($primaryValid) {
+            return InquiryStatus::Approved;
+        }
+
+        if (! $suppliers->every($resolved)) {
+            return InquiryStatus::Pricing;
+        }
+
+        return InquiryStatus::Review;
     }
 
     protected function openInquiry(Product $product): ?Inquiry

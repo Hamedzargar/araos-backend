@@ -17,6 +17,12 @@ class UpdateDelayedSupplyOrderReceiptAction
      */
     public function execute(SupplyOrder $order, array $data): SupplyOrder
     {
+        if (! $order->supplier?->is_profile_completed) {
+            throw ValidationException::withMessages([
+                'supplier' => 'پروفایل تامین‌کننده تکمیل نشده است.',
+            ]);
+        }
+
         if ($order->label() !== 'delayed') {
             throw ValidationException::withMessages([
                 'supply_order' => 'این سفارش تاخیری نیست.',

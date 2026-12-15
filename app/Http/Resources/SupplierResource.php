@@ -14,35 +14,25 @@ class SupplierResource extends JsonResource
             'id' => $this->id,
             'nature' => $this->nature,
             'name' => $this->name,
-            'company_name' => $this->company_name,
+            'legal_name' => $this->legal_name,
+            'supplier_name' => $this->supplier_name,
+            'email' => $this->email,
+            'contact_name' => $this->contact_name,
+            'contact_mobile' => $this->whenLoaded('phones', fn () => $this->defaultPhone()?->number),
+            'head_office_address' => $this->head_office_address,
             'registration_number' => $this->registration_number,
             'national_id' => $this->national_id,
-            'economic_code' => $this->economic_code,
-            'supplier_name' => $this->supplier_name,
             'national_code' => $this->national_code,
-            'legal_name' => $this->legal_name,
-            'email' => $this->email,
-            'phone' => $this->phone,
-            'head_office_address' => $this->head_office_address,
+            'economic_code' => $this->economic_code,
             'warehouse_address' => $this->warehouse_address,
             'landline' => $this->landline,
-            'mobile' => $this->mobile,
-            'second_landline' => $this->second_landline,
-            'manager_name' => $this->manager_name,
-            'manager_mobile' => $this->manager_mobile,
-            'sales_contact_name' => $this->sales_contact_name,
-            'sales_contact_mobile' => $this->sales_contact_mobile,
-            'supplier_marketer_id' => $this->supplier_marketer_id,
             'financial_manager_name' => $this->financial_manager_name,
             'financial_manager_mobile' => $this->financial_manager_mobile,
-            'account_holder' => $this->account_holder,
-            'account_number' => $this->account_number,
-            'card_number' => $this->card_number,
-            'sheba_number' => $this->sheba_number,
-            'vat_status' => $this->vat_status,
+            'is_profile_completed' => (bool) $this->is_profile_completed,
             'is_active' => $this->is_active,
             'status' => $this->status->value,
             'rating' => $this->rating(),
+            'supplier_marketer_id' => $this->supplier_marketer_id,
             'specialist' => $this->whenLoaded('marketer', function () {
                 $marketer = $this->marketer;
 
@@ -56,11 +46,40 @@ class SupplierResource extends JsonResource
 
                 return $request ? new ApprovalRequestResource($request) : null;
             }),
+            'categories' => $this->whenLoaded('categories', function () {
+                return $this->categories->map(fn ($category) => [
+                    'id' => $category->id,
+                    'name' => $category->name,
+                    'slug' => $category->slug,
+                    'is_active' => (bool) $category->is_active,
+                ]);
+            }),
             'work_areas' => $this->whenLoaded('workAreas', function () {
                 return $this->workAreas->map(fn ($area) => [
                     'id' => $area->id,
                     'name' => $area->name,
                     'slug' => $area->slug,
+                ]);
+            }),
+            'phones' => $this->whenLoaded('phones', function () {
+                return $this->phones->map(fn ($phone) => [
+                    'id' => $phone->id,
+                    'type' => $phone->type,
+                    'number' => $phone->number,
+                    'extension' => $phone->extension,
+                    'label' => $phone->label,
+                    'is_default' => (bool) $phone->is_default,
+                ]);
+            }),
+            'bank_accounts' => $this->whenLoaded('bankAccounts', function () {
+                return $this->bankAccounts->map(fn ($account) => [
+                    'id' => $account->id,
+                    'bank_name' => $account->bank_name,
+                    'account_holder' => $account->account_holder,
+                    'account_number' => $account->account_number,
+                    'card_number' => $account->card_number,
+                    'sheba_number' => $account->sheba_number,
+                    'is_default' => (bool) $account->is_default,
                 ]);
             }),
             'connected_goods' => $this->whenLoaded('connectedGoods', function () {

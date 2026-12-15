@@ -41,6 +41,8 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
 - `scope` is `all` (no suffix) or `own` (`.own` suffix).
 - The `settings` module covers global settings and audit logs:
   `settings.view`, `settings.manage`, `audit-logs.view`.
+  `settings.view` / `settings.manage` gate `/admin/settings` (see
+  `docs/flows/29-app-settings.md`).
 - The `sales` module includes the shop: `sales.shop.view`, `sales.shop.manage`.
 - Audit logs are protected by `audit-logs.view` (super-admin bypasses).
 
@@ -185,9 +187,9 @@ Fixed seeded list:
 }
 ```
 
-- `department_id` remains on `suppliers` and `approval_requests` for filtering.
-- `GET /admin/suppliers?department_id=` filters by department.
-- `POST /admin/suppliers` accepts optional `department_id` (grouping label).
+- `department_id` remains on `approval_requests` for filtering. It was removed
+  from `suppliers`; suppliers are grouped by their categories/work areas instead.
+- `GET /admin/suppliers` no longer accepts `department_id`.
 
 ## 6. Admin assignment
 

@@ -66,6 +66,7 @@ class PriceInquiryTest extends TestCase
             'name' => 'Supplier '.Str::random(4),
             'status' => 'approved',
             'is_active' => true,
+            'is_profile_completed' => true,
         ]);
     }
 

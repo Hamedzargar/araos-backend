@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Crm\AdvanceLeadFunnelAction;
 use App\Actions\Crm\CompleteLeadAction;
-use App\Actions\Crm\CreateSecondLeadAction;
+use App\Actions\Crm\CreateLeadAction;
 use App\Actions\Crm\FinalizeLeadAction;
 use App\Actions\Crm\InvoiceLeadAction;
 use App\Actions\Crm\RejectLeadAction;
@@ -31,7 +31,6 @@ use App\Http\Requests\Sales\UpdateSalesLeadFinalInfoRequest;
 use App\Http\Requests\Sales\UpdateSalesLeadProductsRequest;
 use App\Http\Resources\LeadNoteResource;
 use App\Http\Resources\LeadResource;
-use App\Models\Customer;
 use App\Models\Lead;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
@@ -99,16 +98,7 @@ class LeadController extends Controller
 
     public function store(StoreLeadRequest $request): JsonResponse
     {
-        $data = $request->validated();
-
-        $customer = Customer::where('trade_name', $data['trade_name'])->first();
-        $unit = $data['organizational_unit'];
-
-        if ($customer && $customer->unitNegotiators()->where('organization_unit', $unit)->exists()) {
-            $lead = (new CreateSecondLeadAction)->execute($customer, $data, auth('admin-api')->id());
-        } else {
-            $lead = (new SaveLeadAction)->execute($data);
-        }
+        $lead = (new CreateLeadAction)->execute($request->validated());
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }

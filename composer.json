@@ -15,6 +15,7 @@
         "laravel/tinker": "^3.0",
         "morilog/jalali": "3.*",
         "mpdf/mpdf": "^8.3",
+        "phpoffice/phpspreadsheet": "^5.13",
         "spatie/laravel-medialibrary": "^11.23",
         "spatie/laravel-permission": "^8.3"
     },

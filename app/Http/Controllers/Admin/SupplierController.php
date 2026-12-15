@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Inquiry\SyncInquiryStatusAction;
 use App\Actions\Supplier\CreateSupplierAction;
 use App\Actions\Supplier\UpdateSupplierAction;
+use App\Enums\InquiryActivityType;
+use App\Enums\InquiryStatus;
 use App\Events\SupplierGoodsDetached;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Supplier\AttachSupplierGoodsRequest;
@@ -13,6 +16,8 @@ use App\Http\Requests\Supplier\UpdateSupplierRequest;
 use App\Http\Resources\ProductResource;
 use App\Http\Resources\SupplierQuoteHistoryResource;
 use App\Http\Resources\SupplierResource;
+use App\Models\Inquiry;
+use App\Models\InquiryActivity;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierQuoteHistory;
@@ -29,15 +34,14 @@ class SupplierController extends Controller
         $this->authorize('viewAny', Supplier::class);
 
         $suppliers = $this->scopeFor(Supplier::query(), Supplier::class)
-            ->with(['workAreas', 'marketer', 'approvalRequests'])
+            ->with(['categories', 'workAreas', 'phones', 'marketer', 'approvalRequests'])
             ->when($request->filled('nature'), fn ($q) => $q->where('nature', $request->string('nature')))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
-                ->orWhere('company_name', 'like', "%{$request->search}%")
+                ->orWhere('legal_name', 'like', "%{$request->search}%")
                 ->orWhere('supplier_name', 'like', "%{$request->search}%")
                 ->orWhere('national_code', 'like', "%{$request->search}%")))
             ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
-            ->when($request->filled('department_id'), fn ($q) => $q->where('department_id', $request->integer('department_id')))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
@@ -48,7 +52,16 @@ class SupplierController extends Controller
     {
         $this->authorize('view', $supplier);
 
-        $supplier->load(['workAreas', 'connectedGoods.parent', 'documents.media', 'marketer', 'approvalRequests.steps']);
+        $supplier->load([
+            'categories',
+            'workAreas',
+            'phones',
+            'bankAccounts',
+            'connectedGoods.parent',
+            'documents.media',
+            'marketer',
+            'approvalRequests.steps',
+        ]);
 
         return new SupplierResource($supplier);
     }
@@ -133,11 +146,62 @@ class SupplierController extends Controller
     {
         $this->authorize('update', $supplier);
 
-        $supplier->connectedGoods()->syncWithoutDetaching($request->validated()['goods_ids']);
+        $goodsIds = $request->validated()['goods_ids'];
+        $existingIds = $supplier->connectedGoods()->pluck('products.id')->all();
+        $addedIds = array_values(array_diff($goodsIds, $existingIds));
+
+        $supplier->connectedGoods()->syncWithoutDetaching($goodsIds);
+
+        $this->recordInquirySupplierAdded($supplier, $addedIds);
 
         return ApiResponse::success([
             'connected_goods' => $supplier->connectedGoods()->pluck('products.id')->toArray(),
         ]);
+    }
+
+    /**
+     * Connecting a supplier to a product also makes it available to that
+     * product's open inquiries, so record the same "supplier added" activity the
+     * inquiry assignment endpoint records.
+     *
+     * @param  array<int, int>  $productIds
+     */
+    private function recordInquirySupplierAdded(Supplier $supplier, array $productIds): void
+    {
+        if ($productIds === []) {
+            return;
+        }
+
+        $inquiries = Inquiry::query()
+            ->whereIn('product_id', $productIds)
+            ->whereNotIn('status', [
+                InquiryStatus::Cancelled->value,
+                InquiryStatus::Expired->value,
+            ])
+            ->with('product')
+            ->get();
+
+        foreach ($inquiries as $inquiry) {
+            InquiryActivity::create([
+                'inquiry_id' => $inquiry->id,
+                'type' => InquiryActivityType::SupplierAdded->value,
+                'supplier_id' => $supplier->id,
+                'actor_id' => auth('admin-api')->id(),
+                'metadata' => ['supplier_name' => $supplier->name],
+            ]);
+
+            if ($inquiry->product) {
+                $hasPrimary = $inquiry->product->suppliers()
+                    ->wherePivot('is_primary', true)
+                    ->exists();
+
+                // Adding a supplier while one is already chosen must not clear
+                // the chosen supplier or regress the inquiry.
+                if (! $hasPrimary) {
+                    (new SyncInquiryStatusAction)->execute($inquiry->product);
+                }
+            }
+        }
     }
 
     public function detachGood(DetachSupplierGoodsRequest $request, Supplier $supplier, Product $product): JsonResponse

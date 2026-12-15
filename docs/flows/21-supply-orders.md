@@ -182,10 +182,22 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 `POST /admin/supply-orders/{order}/payment-requests`
 
 ```json
-{ "receipt_media_id": 91, "document_amount": 1200000, "requested_amount": 1000000 }
+{
+  "receipt_media_id": 91,
+  "document_amount": 1200000,
+  "requested_amount": 1000000,
+  "supplier_bank_account_id": 3
+}
 ```
 
 - Requires `requires_finance_approval = true` and feasibility done.
+- **Supplier profile gate:** the supplier must have `is_profile_completed = true`,
+  otherwise `422` `errors.supplier`. The automatic `not_required` request is not
+  gated.
+- **Bank selection:** `supplier_bank_account_id` (saved account) or plain-text
+  `bank_name` / `bank_account_holder` / `bank_account_number` /
+  `bank_card_number` / `bank_sheba_number` (snapshotted only). See
+  `docs/flows/11-suppliers.md` §11.
 - Creating a payment request **auto-accepts the order** if it was not accepted
   yet (`supplier_accepted_at` set, `buying` stage → `in_progress`), so the
   stage reflects the finance work instead of staying "در انتظار پذیرش".

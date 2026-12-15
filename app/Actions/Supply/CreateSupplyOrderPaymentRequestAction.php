@@ -6,6 +6,7 @@ use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderRequestStatus;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderRequest;
+use App\Support\SupplierBankSnapshot;
 use App\Support\SupplyOrderAmountGuard;
 use App\Support\SupplyOrderSystemAmount;
 use Illuminate\Validation\ValidationException;
@@ -17,6 +18,12 @@ class CreateSupplyOrderPaymentRequestAction
         if ($order->requires_finance_approval !== true) {
             throw ValidationException::withMessages([
                 'payment_request' => 'این سفارش نیاز به تایید مالی ندارد.',
+            ]);
+        }
+
+        if (! $order->supplier?->is_profile_completed) {
+            throw ValidationException::withMessages([
+                'supplier' => 'پروفایل تامین‌کننده تکمیل نشده است.',
             ]);
         }
 
@@ -52,6 +59,7 @@ class CreateSupplyOrderPaymentRequestAction
             'system_amount' => (new SupplyOrderSystemAmount)->calculate($order),
             'approval_mode' => 'manual',
             'status' => SupplyOrderRequestStatus::Pending->value,
+            'bank_snapshot' => (new SupplierBankSnapshot)->resolve($order->supplier, $data),
             'created_by' => $adminId,
         ]);
 

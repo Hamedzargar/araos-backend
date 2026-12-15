@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Approval\DecideApprovalRequestRequest;
 use App\Http\Resources\ApprovalRequestResource;
 use App\Models\ApprovalRequest;
+use App\Models\Supplier;
 use App\Support\ApiResponse;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -36,6 +37,19 @@ class ApprovalRequestController extends Controller
     public function show(ApprovalRequest $approvalRequest): JsonResponse
     {
         $approvalRequest->load(['department', 'steps', 'approvable']);
+
+        if ($approvalRequest->approvable instanceof Supplier) {
+            $approvalRequest->approvable->load([
+                'categories',
+                'workAreas',
+                'phones',
+                'bankAccounts',
+                'connectedGoods.parent',
+                'documents.media',
+                'marketer',
+                'approvalRequests.steps',
+            ]);
+        }
 
         return ApiResponse::success(new ApprovalRequestResource($approvalRequest));
     }

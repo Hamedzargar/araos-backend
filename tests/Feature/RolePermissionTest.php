@@ -224,6 +224,7 @@ class RolePermissionTest extends TestCase
             'name' => 'Own Supplier',
             'status' => 'approved',
             'is_active' => true,
+            'is_profile_completed' => true,
             'created_by' => $admin->id,
         ]);
 
@@ -231,6 +232,7 @@ class RolePermissionTest extends TestCase
             'name' => 'Other Supplier',
             'status' => 'approved',
             'is_active' => true,
+            'is_profile_completed' => true,
             'created_by' => $other->id,
         ]);
 

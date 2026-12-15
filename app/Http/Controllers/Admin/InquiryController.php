@@ -98,7 +98,7 @@ class InquiryController extends Controller
             ->with('marketer')
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
-                ->orWhere('company_name', 'like', "%{$request->search}%")
+                ->orWhere('legal_name', 'like', "%{$request->search}%")
                 ->orWhere('supplier_name', 'like', "%{$request->search}%")))
             ->orderBy('name')
             ->paginate($request->integer('per_page', 15));

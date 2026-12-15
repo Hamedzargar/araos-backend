@@ -17,6 +17,7 @@ use App\Listeners\AuditListener;
 use App\Models\Admin;
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalRequestStep;
+use App\Models\AppSetting;
 use App\Models\Brand;
 use App\Models\Bundle;
 use App\Models\BundleBadge;
@@ -145,6 +146,7 @@ class AppServiceProvider extends ServiceProvider
         SupplierDocument::observe(AuditObserver::class);
         ApprovalRequest::observe(AuditObserver::class);
         ApprovalRequestStep::observe(AuditObserver::class);
+        AppSetting::observe(AuditObserver::class);
         RejectionReason::observe(AuditObserver::class);
     }
 }

@@ -4,6 +4,7 @@ namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderRequestStatus;
 use App\Models\SupplyOrderRequest;
+use App\Support\SupplierBankSnapshot;
 use App\Support\SupplyOrderAmountGuard;
 use Illuminate\Validation\ValidationException;
 
@@ -27,13 +28,34 @@ class UpdateSupplyOrderPaymentRequestReceiptAction
 
         SupplyOrderAmountGuard::assertRequestedWithinDocument($document, $requested);
 
+        $bankSnapshot = $request->bank_snapshot;
+
+        if ($this->hasBankInput($data)) {
+            $bankSnapshot = (new SupplierBankSnapshot)->resolve($request->supplyOrder->supplier, $data);
+        }
+
         $request->update([
             'invoice_media_id' => $data['receipt_media_id'] ?? $request->invoice_media_id,
             'document_amount' => $data['document_amount'] ?? $request->document_amount,
             'requested_amount' => $requested,
+            'bank_snapshot' => $bankSnapshot,
             'status' => SupplyOrderRequestStatus::Pending->value,
         ]);
 
         return $request->fresh(['invoiceMedia']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function hasBankInput(array $data): bool
+    {
+        foreach (['supplier_bank_account_id', 'bank_name', 'bank_account_holder', 'bank_account_number', 'bank_card_number', 'bank_sheba_number'] as $key) {
+            if (! empty($data[$key])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

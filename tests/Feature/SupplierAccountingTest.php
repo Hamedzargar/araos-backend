@@ -47,6 +47,7 @@ class SupplierAccountingTest extends TestCase
             'name' => $name.' '.Str::random(4),
             'status' => 'approved',
             'is_active' => true,
+            'is_profile_completed' => true,
         ]);
     }
 

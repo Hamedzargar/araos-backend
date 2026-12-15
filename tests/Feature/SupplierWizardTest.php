@@ -6,6 +6,7 @@ use App\Models\Admin;
 use App\Models\AuditLog;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Models\SupplierCategory;
 use App\Models\SupplierWorkArea;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -75,12 +76,24 @@ class SupplierWizardTest extends TestCase
     {
         return array_merge([
             'nature' => 'legal',
-            'company_name' => 'شرکت نمونه',
+            'legal_name' => 'شرکت نمونه',
+            'contact_name' => 'علی رضایی',
+            'head_office_address' => 'تهران، خیابان نمونه، پلاک ۱',
+            'contact_mobile' => '09120000000',
             'registration_number' => '12345',
             'national_id' => '111111111111',
             'economic_code' => '222222222',
-            'name' => 'تأمین‌کننده نمونه',
-            'vat_status' => 'yes',
+            'landline' => '021-12345678',
+            'warehouse_address' => 'تهران، شهرک صنعتی نمونه',
+            'financial_manager_name' => 'رضا کریمی',
+            'financial_manager_mobile' => '09120000001',
+            'bank_accounts' => [[
+                'bank_name' => 'بانک ملت',
+                'account_holder' => 'شرکت نمونه',
+                'account_number' => '1234567890',
+                'card_number' => '6037991234567890',
+                'sheba_number' => 'IR123456789012345678901234',
+            ]],
             'connected_goods' => [],
             'documents' => [],
         ], $overrides);
@@ -93,18 +106,23 @@ class SupplierWizardTest extends TestCase
         $product = $this->makeProduct('جعبه مقوایی');
         $mediaId = $this->makeMedia();
         $area = $this->makeWorkArea('تولید مقوا');
+        $category = SupplierCategory::create(['name' => 'بسته‌بندی', 'slug' => 'bastebandi']);
 
         $supplierId = $this->postJson('/admin/suppliers', $this->wizardPayload([
             'work_area_ids' => [$area->id],
+            'category_ids' => [$category->id],
             'connected_goods' => [['id' => $product->id]],
             'documents' => [['kind' => 'contract', 'media_id' => $mediaId, 'file_name' => 'contract.pdf']],
         ]))->assertCreated()->json('data.id');
 
-        $this->assertDatabaseHas('suppliers', ['nature' => 'legal', 'company_name' => 'شرکت نمونه']);
+        $this->assertDatabaseHas('suppliers', ['nature' => 'legal', 'legal_name' => 'شرکت نمونه']);
         $this->assertDatabaseHas('work_areas', ['name' => 'تولید مقوا', 'slug' => 'tolyd-mkoa']);
         $this->assertDatabaseHas('supplier_work_area', ['supplier_id' => $supplierId, 'work_area_id' => $area->id]);
         $this->assertDatabaseHas('product_supplier', ['supplier_id' => $supplierId, 'product_id' => $product->id]);
         $this->assertDatabaseHas('supplier_documents', ['kind' => 'contract', 'media_id' => $mediaId]);
+        $this->assertDatabaseHas('supplier_phones', ['supplier_id' => $supplierId, 'number' => '09120000000', 'is_default' => true]);
+        $this->assertDatabaseHas('supplier_bank_accounts', ['supplier_id' => $supplierId, 'bank_name' => 'بانک ملت']);
+        $this->assertDatabaseHas('suppliers', ['id' => $supplierId, 'is_profile_completed' => true]);
     }
 
     public function test_nature_conditional_validation(): void
@@ -114,7 +132,7 @@ class SupplierWizardTest extends TestCase
         // Natural supplier must provide supplier_name + national_code
         $this->postJson('/admin/suppliers', $this->wizardPayload([
             'nature' => 'natural',
-            'company_name' => null,
+            'legal_name' => null,
             'registration_number' => null,
             'national_id' => null,
             'economic_code' => null,
@@ -129,19 +147,15 @@ class SupplierWizardTest extends TestCase
         $this->postJson('/admin/suppliers', $this->wizardPayload([
             'supplier_name' => null,
             'national_code' => null,
-            'sales_contact_mobile' => null,
         ]))->assertCreated();
 
         // Natural supplier: legal-only fields sent as null must be accepted
         $this->postJson('/admin/suppliers', $this->wizardPayload([
             'nature' => 'natural',
-            'company_name' => null,
+            'legal_name' => null,
             'registration_number' => null,
             'national_id' => null,
             'economic_code' => null,
-            'manager_name' => null,
-            'manager_mobile' => null,
-            'second_landline' => null,
             'supplier_name' => 'تأمین‌کننده حقیقی',
             'national_code' => '1234567890',
         ]))->assertCreated();
@@ -157,7 +171,6 @@ class SupplierWizardTest extends TestCase
         $this->putJson("/admin/suppliers/{$supplier->id}", $this->wizardPayload([
             'supplier_name' => null,
             'national_code' => null,
-            'sales_contact_mobile' => null,
         ]))->assertOk();
     }
 
@@ -181,13 +194,13 @@ class SupplierWizardTest extends TestCase
 
         // Update: replace work area, switch connected good, drop documents
         $this->putJson("/admin/suppliers/{$supplier->id}", $this->wizardPayload([
-            'name' => 'تأمین‌کننده به‌روزرسانی',
+            'legal_name' => 'تأمین‌کننده به‌روزرسانی',
             'work_area_ids' => [$newArea->id],
             'connected_goods' => [['id' => $productB->id]],
             'documents' => [],
         ]))->assertOk();
 
-        $this->assertDatabaseHas('suppliers', ['id' => $supplier->id, 'name' => 'تأمین‌کننده به‌روزرسانی']);
+        $this->assertDatabaseHas('suppliers', ['id' => $supplier->id, 'legal_name' => 'تأمین‌کننده به‌روزرسانی']);
 
         // The old area row persists in the shared taxonomy; only the pivot link is replaced.
         $this->assertDatabaseMissing('supplier_work_area', ['supplier_id' => $supplier->id, 'work_area_id' => $oldArea->id]);

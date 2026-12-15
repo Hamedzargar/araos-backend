@@ -115,13 +115,16 @@ No finance gate at creation. `buying` stage is pending.
 {
   "receipt_media_id": 91,
   "document_amount": 1200000,
-  "requested_amount": 1000000
+  "requested_amount": 1000000,
+  "supplier_bank_account_id": 3
 }
 ```
 
 - `document_amount` is the stated total.
 - `requested_amount` can be from 1 upward, independent of `system_amount`.
 - Request status becomes `pending`; supply order `finance_status = pending_finance`.
+- **Supplier profile gate:** the order's supplier must have `is_profile_completed = true`, otherwise `422` with `errors.supplier` («پروفایل تامین‌کننده تکمیل نشده است.»). The automatic `not_required` request (credit/no-gate path) is **not** gated.
+- **Bank selection:** send `supplier_bank_account_id` (an account saved on the supplier) **or** plain-text `bank_name` / `bank_account_holder` / `bank_account_number` / `bank_card_number` / `bank_sheba_number`. Plain text is snapshotted on the request (`bank_snapshot`) and is **not** saved to the supplier. If neither is sent, the supplier's default account is snapshotted. See `docs/flows/11-suppliers.md` §11.
 
 Credit/term orders auto-create a `not_required` payment request. When the
 invoice is uploaded in stage 4, the same request is updated with the real
@@ -243,11 +246,16 @@ is per payment order (same as cash).
 `PUT /admin/supply-orders/{order}/payment-requests/{request}/receipt`
 
 ```json
-{ "receipt_media_id": 91, "document_amount": 1200000 }
+{
+  "receipt_media_id": 91,
+  "document_amount": 1200000,
+  "supplier_bank_account_id": 3
+}
 ```
 
 Only allowed for `not_required` requests. It updates the real total/receipt
-without reopening finance approval.
+without reopening finance approval. Bank selection is optional (same rules as
+§4.3); plain text is snapshotted only.
 
 ---
 
@@ -355,9 +363,12 @@ finance must select a **mismatch type** on each payment order:
 {
   "receipt_media_id": null,
   "document_amount": null,
-  "requested_amount": 1000000
+  "requested_amount": 1000000,
+  "supplier_bank_account_id": 3
 }
 ```
+
+`supplier_bank_account_id` (or plain-text bank fields) is optional; see §4.3.
 
 ### Payment order creation
 
@@ -408,7 +419,7 @@ plus `supply_order` product/supplier summary when loaded.
 
 `GET /admin/finance/supply-order-payment-requests/{request}` returns:
 
-- `supplier { id, name, legal_name, national_id, economic_code, account_holder, account_number, card_number, sheba_number }`
+- `supplier { id, name, legal_name, national_id, economic_code, is_profile_completed, account_holder, account_number, card_number, sheba_number }`
 - `supply_order { id, product { id, name, sku }, invoice_number (invoice id), pre_invoice_code, invoice_type, invoice_type_label, net_total, tax_amount, final_amount, payment_execution, payment_execution_label, delivery_date, lead_time_normal, net_need, claimed_price, reference_invoice_number, reference_invoice_amount, invoice_media { id, url, file_name } }`
 - `payments[] { id, amount, method, method_label, paid_at, reference, receipt_url, created_at }`
 - `payment_orders[]` (full payment-order resource)

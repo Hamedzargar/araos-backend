@@ -4,6 +4,8 @@
 .env.backup
 .env.production
 .env.*.local
+/deploy/docker/.env
+/deploy/docker/nginx/certs/
 .phpactor.json
 .phpunit.result.cache
 /.codex

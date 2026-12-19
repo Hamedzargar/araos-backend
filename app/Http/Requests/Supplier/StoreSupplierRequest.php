@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Supplier;
 
+use App\Rules\AdminInSameDepartment;
 use App\Support\ProductRules;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -37,7 +38,7 @@ class StoreSupplierRequest extends FormRequest
 
             'email' => ['nullable', 'email', 'max:255'],
             'registration_number' => ['nullable', 'string', 'max:255'],
-            'supplier_marketer_id' => ['nullable', 'integer', 'exists:admins,id'],
+            'supplier_marketer_id' => ['nullable', 'integer', 'exists:admins,id', new AdminInSameDepartment],
             'is_active' => ['nullable', 'boolean'],
 
             'national_id' => ['nullable', 'string', 'max:255'],

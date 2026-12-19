@@ -164,7 +164,9 @@ Fixed seeded list:
 `product`, `supply`, `warehouse`, `design`, `production`, `operation`,
 `marketing`, `sale`, `finance`, `crm`, `hr`, `management`.
 
-- Departments are grouping + filtering only. No permission effect.
+- Departments are grouping + filtering only. No permission effect, **except**
+  warehouse-user and supplier-marketer assignment, which are restricted to
+  admins sharing a department with the acting admin (super-admins bypass).
 - `GET /admin/departments/{department}` returns the department plus `roles[]`,
   each with the users who have that role:
 

@@ -21,6 +21,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'document_amount',
     'requested_amount',
     'system_amount',
+    'mismatch_type',
     'approval_mode',
     'status',
     'bank_snapshot',

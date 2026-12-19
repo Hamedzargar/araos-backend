@@ -232,22 +232,40 @@ Decision endpoints:
 
 ## 9. Customer debt listing
 
-Customer-scoped debt listing:
+Customer-scoped debt listing. One row per customer; the detail breaks the debt
+down per order.
 
-- `GET /admin/finance/customer-debts`
-  - one row per customer: `total_debt`, `overdue_debt`,
-    `decision_required_count`, `next_due_date`, `last_payment_date`,
-    `wallet_balance`
+- `GET /admin/finance/customer-debts?search=&per_page=`
+  - `customer { id, name, legal_name, trade_name }` (`name` = `trade_name ?? legal_name`)
+  - `orders_count`
+  - `total_debt`
+  - `last_payment_date`
+  - `wallet_balance`
 - `GET /admin/finance/customer-debts/{customer}`
-  - customer detail with wallet, invoices, payments, debt amounts and
-    cancellation penalties.
+  - `data.customer { id, name, legal_name, trade_name, national_id, wallet { balance } }`
+  - `data.customer.summary { orders_count, total_debt, last_payment_date }`
+  - `data.customer.orders[]`:
+    - `order_id` (invoice id), `order_number` (string id), `pre_invoice_code`
+    - `status`, `status_label`
+    - `total`, `paid_amount`, `debt_amount`, `cancellation_penalty`
+    - `created_at`, `payments[]`
 
 Debt calculation:
 
 ```text
-active invoice:    debt = max(0, conversion_base_amount - refundable_paid)
+active invoice:    debt = max(0, conversion_base_amount - conversion_paid_amount)
 cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
 ```
+
+- `conversion_paid_amount` counts paid non-coupon payments **and** consumed/paid
+  credits, so credit-paid orders are not counted as debt.
+- `paid_amount` on an order row is the invoice's total paid (all paid payments,
+  including coupons and credits); `total - paid_amount = debt_amount` for active
+  orders.
+- There is no `overdue_debt`, `decision_required_count`, or `next_due_date` on
+  this screen: those are payment-queue concepts, not debt. Use
+  `GET /admin/finance/payments?decision_required=1` for payments awaiting a
+  finance decision.
 
 ## 10. Frontend brief
 

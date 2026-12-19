@@ -121,6 +121,15 @@ Failure:
 - Slugs are unique (soft-delete aware).
 - Clients do not send `slug`.
 
+### Digits
+
+- Clients may send Persian (`۰-۹`), Arabic-Indic (`٠-٩`), or fullwidth (`０-９`)
+  digits anywhere.
+- The API normalizes every Unicode decimal digit (`\p{Nd}`) to ASCII `0-9`
+  before validation and storage (global `NormalizeDigits` middleware).
+- See `docs/digit-normalization.md` for the covered fields and the one-time
+  cleanup command.
+
 ### Permissions
 
 | Entity | View | Create | Edit | Delete |

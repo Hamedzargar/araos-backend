@@ -109,10 +109,15 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
     {
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrderRequest->supplyOrder);
 
+        $data = $request->validated();
+        $mismatchType = $data['mismatch_type']
+            ?? collect($data['orders'])->pluck('mismatch_type')->filter()->first();
+
         $orders = (new CreateSupplyOrderPaymentOrdersAction)->execute(
             $supplyOrderRequest,
-            $request->validated()['orders'],
+            $data['orders'],
             auth('admin-api')->id(),
+            $mismatchType,
         );
 
         $orders = collect($orders)->map(fn (SupplyOrderPaymentOrder $order) => $order->load($this->paymentOrderRelations()));

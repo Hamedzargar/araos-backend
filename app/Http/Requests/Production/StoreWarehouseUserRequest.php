@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Production;
 
+use App\Rules\AdminInSameDepartment;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreWarehouseUserRequest extends FormRequest
@@ -14,7 +15,7 @@ class StoreWarehouseUserRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'admin_id' => ['required', 'integer', 'exists:admins,id'],
+            'admin_id' => ['required', 'integer', 'exists:admins,id', new AdminInSameDepartment],
         ];
     }
 }

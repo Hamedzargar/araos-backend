@@ -17,7 +17,7 @@ class CreateSupplyOrderPaymentOrdersAction
      * @param  array<int, array<string, mixed>>  $orders
      * @return array<int, SupplyOrderPaymentOrder>
      */
-    public function execute(SupplyOrderRequest $request, array $orders, ?int $adminId = null): array
+    public function execute(SupplyOrderRequest $request, array $orders, ?int $adminId = null, ?string $mismatchType = null): array
     {
         if (! in_array($request->status, [SupplyOrderRequestStatus::Pending, SupplyOrderRequestStatus::Approved], true)) {
             throw ValidationException::withMessages([
@@ -48,7 +48,13 @@ class CreateSupplyOrderPaymentOrdersAction
         // The sum of active payment orders may never exceed the request cap.
         SupplyOrderPaymentOrderGuard::assert($request, $orders);
 
-        return DB::transaction(function () use ($request, $orders, $adminId) {
+        return DB::transaction(function () use ($request, $orders, $adminId, $mismatchType) {
+            // The mismatch type is request-scoped: store it once, on the first
+            // payment-order creation.
+            if ($request->mismatch_type === null && $mismatchType !== null) {
+                $request->update(['mismatch_type' => $mismatchType]);
+            }
+
             $created = [];
 
             foreach ($orders as $row) {
@@ -63,8 +69,6 @@ class CreateSupplyOrderPaymentOrdersAction
                     'reference' => $row['reference'] ?? null,
                     'bank_snapshot' => $row['bank_snapshot'] ?? null,
                     'notes' => $row['notes'] ?? null,
-                    'mismatch_type' => $row['mismatch_type'] ?? null,
-                    'mismatch_acknowledged' => isset($row['mismatch_type']) && $row['mismatch_type'] !== null,
                     'created_by' => $adminId,
                 ]);
             }

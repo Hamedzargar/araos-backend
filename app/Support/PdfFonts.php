@@ -24,18 +24,18 @@ class PdfFonts
 
         $fontdata = $defaultFontConfig['fontdata'] + [
             'yekanbakh' => [
-                'R' => 'YEKANBAKH-REGULAR.TTF',
-                'B' => 'YEKANBAKH-BOLD.TTF',
-                'I' => 'YEKANBAKH-REGULAR.TTF',
-                'BI' => 'YEKANBAKH-BOLD.TTF',
+                'R' => 'YEKANBAKHFANUM-REGULAR.TTF',
+                'B' => 'YEKANBAKHFANUM-BOLD.TTF',
+                'I' => 'YEKANBAKHFANUM-REGULAR.TTF',
+                'BI' => 'YEKANBAKHFANUM-BOLD.TTF',
                 'useOTL' => 0xFF,
                 'useKashida' => 75,
             ],
             'yekanbakh_semibold' => [
-                'R' => 'YEKANBAKH-SEMIBOLD.TTF',
-                'B' => 'YEKANBAKH-BOLD.TTF',
-                'I' => 'YEKANBAKH-SEMIBOLD.TTF',
-                'BI' => 'YEKANBAKH-BOLD.TTF',
+                'R' => 'YEKANBAKHFANUM-SEMIBOLD.TTF',
+                'B' => 'YEKANBAKHFANUM-BOLD.TTF',
+                'I' => 'YEKANBAKHFANUM-SEMIBOLD.TTF',
+                'BI' => 'YEKANBAKHFANUM-BOLD.TTF',
                 'useOTL' => 0xFF,
                 'useKashida' => 75,
             ],

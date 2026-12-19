@@ -11,10 +11,10 @@ use Illuminate\Validation\Validator;
  * Cross-field guard for supply-order payment orders: the sum of all active
  * payment orders on a request may never exceed the request's cap.
  *
- * The cap depends on the settlement method and the invoice state:
- *  - cash:   requested amount
- *  - credit: system amount before the invoice is uploaded, requested amount
- *            after the invoice is uploaded.
+ * The cap is the total stated on the receipt/invoice (`document_amount`), so
+ * the sum of payment orders can never exceed what the supplier is owed. Before
+ * a credit invoice is uploaded (`document_amount` is null) the systematic amount
+ * is the cap.
  */
 class SupplyOrderPaymentOrderGuard
 {
@@ -23,16 +23,12 @@ class SupplyOrderPaymentOrderGuard
      */
     public static function capFor(SupplyOrderRequest $request): ?float
     {
-        $order = $request->supplyOrder;
-
-        if ($order?->settlement_method === 'cash') {
-            return $request->requested_amount !== null ? (float) $request->requested_amount : null;
+        if ($request->document_amount !== null) {
+            return (float) $request->document_amount;
         }
 
-        // Credit: before the invoice is uploaded the systematic amount is the
-        // cap; after the upload the supplier's requested amount is the cap.
-        if ($request->document_amount === null) {
-            return $request->system_amount !== null ? (float) $request->system_amount : null;
+        if ($request->system_amount !== null) {
+            return (float) $request->system_amount;
         }
 
         return $request->requested_amount !== null ? (float) $request->requested_amount : null;

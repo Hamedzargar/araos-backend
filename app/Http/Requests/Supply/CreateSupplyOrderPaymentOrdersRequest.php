@@ -20,6 +20,7 @@ class CreateSupplyOrderPaymentOrdersRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'mismatch_type' => ['nullable', Rule::in(array_keys(config('supply_order.mismatch_types', [])))],
             'orders' => ['required', 'array', 'min:1'],
             'orders.*.amount' => ['required', 'numeric', 'min:0.01'],
             'orders.*.due_date' => ['nullable', new JalaliDate],
@@ -71,22 +72,23 @@ class CreateSupplyOrderPaymentOrdersRequest extends FormRequest
                     && $request->document_amount !== null
                     && (float) $request->document_amount !== (float) $request->system_amount;
 
-                foreach ($this->input('orders', []) as $index => $order) {
-                    $type = $order['mismatch_type'] ?? null;
+                // The mismatch type belongs to the payment request and is stored
+                // once (on the first payment-order creation). Later payment orders
+                // do not need it.
+                $topLevelType = $this->input('mismatch_type');
+                $orderType = collect($this->input('orders', []))
+                    ->pluck('mismatch_type')
+                    ->filter()
+                    ->first();
+                $providedType = $topLevelType ?? $orderType;
+                $errorKey = $topLevelType !== null ? 'mismatch_type' : 'orders.0.mismatch_type';
 
-                    if ($hasMismatch && $type === null) {
-                        $validator->errors()->add(
-                            "orders.{$index}.mismatch_type",
-                            'نوع مغایرت الزامی است.',
-                        );
-                    }
+                if ($hasMismatch && $request->mismatch_type === null && $providedType === null) {
+                    $validator->errors()->add($errorKey, 'نوع مغایرت الزامی است.');
+                }
 
-                    if (! $hasMismatch && $type !== null) {
-                        $validator->errors()->add(
-                            "orders.{$index}.mismatch_type",
-                            'این سفارش مغایرت ندارد؛ نوع مغایرت نباید ثبت شود.',
-                        );
-                    }
+                if (! $hasMismatch && $providedType !== null) {
+                    $validator->errors()->add($errorKey, 'این سفارش مغایرت ندارد؛ نوع مغایرت نباید ثبت شود.');
                 }
 
                 SupplyOrderPaymentOrderGuard::validate(

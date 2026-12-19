@@ -296,23 +296,17 @@ class Invoice extends Model
     }
 
     /**
-     * Customer debt for this invoice. Active invoices use the conversion base;
-     * cancelled invoices use the finance-approved cancellation penalty.
+     * Customer debt for this invoice. Active invoices use the remaining payable
+     * amount (credits count as paid); cancelled invoices use the finance-approved
+     * cancellation penalty.
      */
     public function customerDebtAmount(): float
     {
-        $base = $this->status === InvoiceStatus::Cancelled
-            ? $this->cancellationPenaltyAmount()
-            : $this->conversionBaseAmount();
+        if ($this->status === InvoiceStatus::Cancelled) {
+            return max(0, $this->cancellationPenaltyAmount() - $this->refundablePaidAmount());
+        }
 
-        return max(0, $base - $this->refundablePaidAmount());
-    }
-
-    public function overdueDebtAmount(): float
-    {
-        return (float) $this->payments()
-            ->whereIn('status', [PaymentStatus::Bounced->value, PaymentStatus::Overdue->value])
-            ->sum('amount');
+        return $this->remainingPayableAmount();
     }
 
     public function approvedCreditsAmount(): float

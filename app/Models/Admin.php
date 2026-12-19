@@ -6,6 +6,7 @@ use App\Casts\JalaliDateTime;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -94,6 +95,28 @@ class Admin extends Authenticatable implements HasMedia
     public function departments(): BelongsToMany
     {
         return $this->belongsToMany(Department::class, 'department_admin')->withTimestamps();
+    }
+
+    /**
+     * Restrict the query to admins sharing at least one department with the
+     * actor. Super-admins and actors without departments are not restricted.
+     */
+    public function scopeInSameDepartmentsAs(Builder $query, Admin $actor): Builder
+    {
+        if ($actor->hasRole('super-admin')) {
+            return $query;
+        }
+
+        $departmentIds = $actor->departments()->pluck('departments.id');
+
+        if ($departmentIds->isEmpty()) {
+            return $query;
+        }
+
+        return $query->whereHas(
+            'departments',
+            fn (Builder $department) => $department->whereIn('departments.id', $departmentIds),
+        );
     }
 
     /**

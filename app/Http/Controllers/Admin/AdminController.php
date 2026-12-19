@@ -10,16 +10,23 @@ use App\Http\Resources\AdminResource;
 use App\Models\Admin;
 use App\Support\AuditContext;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Hash;
 
 class AdminController extends Controller
 {
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
+        $actor = $request->user();
+
         $admins = Admin::with(['globalRoles', 'directPermissions', 'departments'])
+            ->when(
+                $request->boolean('same_department') && $actor instanceof Admin,
+                fn ($query) => $query->inSameDepartmentsAs($actor),
+            )
             ->orderByDesc('id')
-            ->paginate(request()->integer('per_page', 15));
+            ->paginate($request->integer('per_page', 15));
 
         return AdminResource::collection($admins);
     }

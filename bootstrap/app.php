@@ -14,6 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
         apiPrefix: '',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->prepend(\App\Http\Middleware\NormalizeDigits::class);
         $middleware->redirectGuestsTo(fn () => null);
         $middleware->alias([
             'dept.permission' => \App\Http\Middleware\DepartmentPermissionMiddleware::class,

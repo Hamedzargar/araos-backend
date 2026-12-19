@@ -50,6 +50,10 @@ class SupplyOrderRequestResource extends JsonResource
             'system_amount' => $this->system_amount !== null ? (float) $this->system_amount : null,
             'mismatch_amount' => $mismatchAmount,
             'has_mismatch' => $mismatchAmount !== null && abs($mismatchAmount) > 0.0,
+            'mismatch_type' => $this->mismatch_type,
+            'mismatch_type_label' => $this->mismatch_type
+                ? (config('supply_order.mismatch_types', [])[$this->mismatch_type] ?? null)
+                : null,
             'mismatch_types' => $mismatchAmount !== null && abs($mismatchAmount) > 0.0
                 ? collect(config('supply_order.mismatch_types', []))
                     ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])

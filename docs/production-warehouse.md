@@ -927,8 +927,15 @@ Base: `/admin/warehouses` · `auth:admin-api` · permission `production.warehous
 ### 15.2 Warehouse users (assigned admins)
 
 A warehouse user is an **existing admin** assigned to the warehouse (pivot
-`warehouse_admin`). There is no free-form name/phone — admins are managed in the
+`warehouse_admin`). There is no free-form name/phone - admins are managed in the
 admin module, so there is **no `PUT`** here.
+
+- **Department filter:** the acting admin can only assign admins who share at
+  least one of their departments. The picker uses
+  `GET /admin/admins?same_department=1`; the assignment returns `422` on
+  `admin_id` when the selected admin is outside the acting admin's departments.
+  Super-admins bypass the check; an acting admin with no departments is not
+  restricted.
 
 `GET /admin/warehouses/{warehouse}/users?page&per_page&search`
 

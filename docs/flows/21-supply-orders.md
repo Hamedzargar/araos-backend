@@ -238,9 +238,11 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 - Payment orders: `POST .../{request}/payment-orders` with `orders[]`.
   Creating the first order approves the request and marks the order
   finance-approved, but **does not complete `buying`**.
-- When the request has a mismatch (`has_mismatch = true`), every payment order
-  must include `mismatch_type` from `config/supply_order.php`
-  (`WE` | `WS` | `BS`). No mismatch  omit it.
+- The mismatch type is stored once on the **payment request**, not per payment
+  order. On the first payment-order creation, when `has_mismatch = true` and no
+  type is stored yet, send `mismatch_type` (top-level, or on the first order
+  row) from `config/supply_order.php` (`WE` | `WS` | `BS`). Later payment orders
+  omit it. No mismatch -> omit it.
 - Options: `GET /admin/finance/supply-order-payment-requests/mismatch-types`.
 
 ### 3.4b1 Amount guards
@@ -267,11 +269,11 @@ field that was not sent.
 When adding payment orders to a request, the sum of all active (non-rejected,
 non-cancelled) payment orders may never exceed the request cap:
 
-| Settlement | Cap |
+| State | Cap |
 |---|---|
-| `cash` | `requested_amount` |
-| `credit` before invoice upload (`document_amount` null) | `system_amount` |
-| `credit` after invoice upload | `requested_amount` |
+| `document_amount` set (cash, or credit after invoice upload) | `document_amount` |
+| credit before invoice upload (`document_amount` null) | `system_amount` |
+| fallback | `requested_amount` |
 
 Returns `422` on `orders` when the sum would exceed the cap. The check counts
 existing active orders plus the incoming rows, so multiple batches cannot

@@ -69,6 +69,12 @@ Suppliers provide product components. A supplier must be **approved** before it 
 
 `email`, `registration_number`, `supplier_marketer_id`, `documents[]`, extra phone rows, extra bank accounts.
 
+`supplier_marketer_id` must be an admin who shares at least one department with
+the acting admin (super-admins bypass; an acting admin with no departments is not
+restricted). The picker uses `GET /admin/admins?same_department=1`; the request
+returns `422` on `supplier_marketer_id` when the selected admin is outside the
+acting admin's departments.
+
 ### Removed fields
 
 `company_name`, `phone`, `vat_status`, `second_landline`, `manager_name`, `manager_mobile`, `sales_contact_name`, `sales_contact_mobile`, `mobile`, `address`, `department_id`, `request_type` (supplier payload).

@@ -551,13 +551,15 @@ class FinancePreInvoiceTest extends TestCase
 
         $this->getJson('/admin/finance/customer-debts')
             ->assertOk()
-            ->assertJsonPath('data.0.id', $invoice->customer_id)
+            ->assertJsonPath('data.0.customer.id', $invoice->customer_id)
             ->assertJsonPath('data.0.total_debt', 600);
 
         $this->getJson("/admin/finance/customer-debts/{$invoice->customer_id}")
             ->assertOk()
-            ->assertJsonPath('data.customer.total_debt', 600)
-            ->assertJsonPath('data.customer.invoices.0.debt_amount', 600);
+            ->assertJsonPath('data.customer.id', $invoice->customer_id)
+            ->assertJsonPath('data.customer.summary.total_debt', 600)
+            ->assertJsonPath('data.customer.orders.0.order_id', $invoice->id)
+            ->assertJsonPath('data.customer.orders.0.debt_amount', 600);
     }
 
     public function test_cancellation_is_blocked_after_production_starts(): void

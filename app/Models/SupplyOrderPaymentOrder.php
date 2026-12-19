@@ -32,8 +32,6 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'reference',
     'bank_snapshot',
     'notes',
-    'mismatch_type',
-    'mismatch_acknowledged',
     'created_by',
 ])]
 class SupplyOrderPaymentOrder extends Model
@@ -47,7 +45,6 @@ class SupplyOrderPaymentOrder extends Model
         'rejected_at' => JalaliDateTime::class,
         'payment_date' => JalaliDate::class,
         'bank_snapshot' => 'array',
-        'mismatch_acknowledged' => 'boolean',
     ];
 
     public function supplyOrder(): BelongsTo

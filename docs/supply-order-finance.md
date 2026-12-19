@@ -184,10 +184,15 @@ its first payment order (see 4.5).
 
 - Allowed for a `pending` or `approved` request.
 - Creates payment-order rows with status `pending`.
-- When the payment request has a **mismatch** (`has_mismatch = true`), every
-  payment order must include `mismatch_type` from
-  `config/supply_order.php` (`WE` | `WS` | `BS`). When there is no mismatch,
-  `mismatch_type` must be omitted.
+- The **mismatch type** belongs to the payment request, not the payment order.
+  When the request has a mismatch (`has_mismatch = true`) and no type is stored
+  yet, the first payment-order creation must send `mismatch_type` (top-level, or
+  on the first order row) from `config/supply_order.php` (`WE` | `WS` | `BS`).
+  It is stored once on the request; later payment orders do not need it. When
+  there is no mismatch, `mismatch_type` must be omitted.
+- The cap is the request total: the sum of active payment orders may not exceed
+  `document_amount` (the receipt/invoice total). Before a credit invoice is
+  uploaded (`document_amount` is null) the cap is `system_amount`.
 - Creating the first payment order derives approval: the request becomes
   `approved` (`approved_by` / `approved_at` set) and the supply order
   `finance_status = approved`.
@@ -343,15 +348,16 @@ Additional payment-request metrics:
 
 Mismatch is computed as `document_amount - system_amount` (positive = the
 uploaded receipt states more than the calculated quote + tax). When it exists,
-finance must select a **mismatch type** on each payment order:
+finance selects a **mismatch type** once, on the first payment order:
 
 - Config: `config/supply_order.php` → `mismatch_types` (`WE`, `WS`, `BS`).
 - Endpoint: `GET /admin/finance/supply-order-payment-requests/mismatch-types`
   → `{ "data": { "mismatch_types": [ { "value": "WE", "label": "کد WE" }, ... ] } }`.
-- The payment-request resource also returns `mismatch_types` when
-  `has_mismatch = true`.
-- `mismatch_type` is stored on the payment order with
-  `mismatch_acknowledged = true`.
+- The payment-request resource returns `mismatch_types` when
+  `has_mismatch = true`, and `mismatch_type` / `mismatch_type_label` once stored.
+- `mismatch_type` is stored on the **payment request**
+  (`supply_order_requests.mismatch_type`), not on the payment order. The listing
+  shows `mismatch_type_label` next to the «مغایرت» badge.
 
 ## 7. Frontend payload/response additions
 
@@ -372,7 +378,8 @@ finance must select a **mismatch type** on each payment order:
 
 ### Payment order creation
 
-Each order accepts:
+The payload accepts an optional top-level `mismatch_type` (preferred) and the
+legacy per-order `orders[].mismatch_type`:
 
 ```json
 {
@@ -384,8 +391,10 @@ Each order accepts:
 }
 ```
 
-`mismatch_type` is required only when the payment request has a mismatch; it
-must be one of the configured values (`WE`, `WS`, `BS`).
+`mismatch_type` is required only on the **first** payment-order creation when
+the request has a mismatch and no type is stored yet. It is stored once on the
+payment request; later payment orders omit it. It must be one of the configured
+values (`WE`, `WS`, `BS`).
 
 ### Paying a payment order
 
@@ -426,6 +435,8 @@ plus `supply_order` product/supplier summary when loaded.
 - `payment_orders_total`, `payment_orders_count`, `paid_amount`, `remaining_amount`
 - `mismatch_amount` (`document_amount - system_amount`, null when either is missing)
 - `has_mismatch` (boolean)
+- `mismatch_type` (`WE` | `WS` | `BS` | null) - stored once on the request
+- `mismatch_type_label`
 - `mismatch_types[] { value, label }` — only when `has_mismatch = true`
 - `can_create_payment_orders` (boolean) — `pending` or `approved`
 - `can_reject` (boolean) — request `pending` and no active payment order
@@ -434,9 +445,6 @@ plus `supply_order` product/supplier summary when loaded.
 
 Payment-order resource additions:
 
-- `mismatch_type` (`WE` | `WS` | `BS` | null)
-- `mismatch_type_label`
-- `mismatch_acknowledged` (boolean)
 - `supplier_approved_at`, `supplier_approved_by`, `is_supplier_approved`
 - `is_rejected`, `rejection_reason_id`, `rejection_reason_title`,
   `rejection_notes`, `rejected_at`, `rejected_by`

@@ -4172,9 +4172,7 @@ class ProductionWarehouseTest extends TestCase
         ])->assertOk()->json('data.payment_orders');
 
         $this->assertCount(2, $orders);
-        $this->assertSame('WE', $orders[0]['mismatch_type']);
-        $this->assertSame('کد WE', $orders[0]['mismatch_type_label']);
-        $this->assertTrue($orders[0]['mismatch_acknowledged']);
+        $this->assertSame('WE', SupplyOrderRequest::find($paymentRequest['id'])->mismatch_type);
         $this->assertSame('approved', SupplyOrderRequest::find($paymentRequest['id'])->status->value);
         $this->assertSame('approved', $order->fresh()->finance_status->value);
         $this->assertDatabaseHas('supply_order_stages', [
@@ -4191,6 +4189,8 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.payment_request.payment_orders_total', 1000)
             ->assertJsonPath('data.payment_request.mismatch_amount', 200)
             ->assertJsonPath('data.payment_request.has_mismatch', true)
+            ->assertJsonPath('data.payment_request.mismatch_type', 'WE')
+            ->assertJsonPath('data.payment_request.mismatch_type_label', config('supply_order.mismatch_types')['WE'])
             ->assertJsonPath('data.payment_request.remaining_amount', 1200);
 
         $this->getJson('/admin/finance/supply-order-payment-requests')
@@ -5247,7 +5247,7 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonValidationErrors(['requested_amount']);
     }
 
-    public function test_payment_orders_cannot_exceed_requested_amount(): void
+    public function test_payment_orders_cannot_exceed_document_amount(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -5264,7 +5264,7 @@ class ProductionWarehouseTest extends TestCase
             'requested_amount' => 1000,
         ])->assertOk()->json('data.payment_request');
 
-        // First batch fills the cap.
+        // First batch fills the requested amount but not the document amount.
         $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/payment-orders", [
             'orders' => [
                 ['amount' => 600, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash', 'mismatch_type' => 'WE'],
@@ -5272,10 +5272,17 @@ class ProductionWarehouseTest extends TestCase
             ],
         ])->assertOk();
 
-        // A second batch would exceed the requested amount.
+        // The cap is the document amount (1200), so 200 more is still allowed.
         $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/payment-orders", [
             'orders' => [
-                ['amount' => 1, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash', 'mismatch_type' => 'WE'],
+                ['amount' => 200, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash'],
+            ],
+        ])->assertOk();
+
+        // Exceeding the document amount is rejected.
+        $this->postJson("/admin/finance/supply-order-payment-requests/{$paymentRequest['id']}/payment-orders", [
+            'orders' => [
+                ['amount' => 1, 'due_date' => JalaliDate::toJalaliDate(now()), 'method' => 'cash'],
             ],
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['orders']);

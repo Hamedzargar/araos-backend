@@ -22,7 +22,7 @@ class SupplierSeeder extends Seeder
     public function run(): void
     {
         $admin = Admin::where('email', 'superadmin@ara.com')->first() ?? Admin::first();
-        $marketer = Admin::where('email', 'tester@ara.com')->first() ?? $admin;
+        $assignedAdmin = Admin::where('email', 'tester@ara.com')->first() ?? $admin;
 
         if (! $admin) {
             return;
@@ -49,7 +49,7 @@ class SupplierSeeder extends Seeder
             $definition['name'] = $definition['legal_name'] ?? $definition['supplier_name'];
             $definition['status'] = SupplierStatus::PendingApproval->value;
             $definition['is_active'] = true;
-            $definition['supplier_marketer_id'] = $marketer?->getKey();
+            $definition['assigned_admin_id'] = $assignedAdmin?->getKey();
             $definition['created_by'] = $admin->getKey();
             $definition['rating'] = 4.2 + (($index % 8) / 10);
 

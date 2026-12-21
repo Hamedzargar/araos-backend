@@ -88,7 +88,7 @@ class AssignInquirySuppliersAction
             // Adding a supplier while one is already chosen leaves the chosen
             // supplier, the status and the sale-review flag untouched.
 
-            return $inquiry->fresh()->load('product.suppliers.marketer');
+            return $inquiry->fresh()->load('product.suppliers.assignedAdmin');
         });
     }
 }

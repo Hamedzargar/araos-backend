@@ -64,11 +64,11 @@ class CreateSupplierAction
                 ]);
             }
 
-            if ($supplier->supplier_marketer_id) {
-                $marketer = Admin::find($supplier->supplier_marketer_id);
+            if ($supplier->assigned_admin_id) {
+                $assignedAdmin = Admin::find($supplier->assigned_admin_id);
 
-                if ($marketer) {
-                    $marketer->notify(new SupplierCreatedNotification($supplier, auth('admin-api')->user()));
+                if ($assignedAdmin) {
+                    $assignedAdmin->notify(new SupplierCreatedNotification($supplier, auth('admin-api')->user()));
                 }
             }
 
@@ -79,6 +79,7 @@ class CreateSupplierAction
                 'bankAccounts',
                 'connectedGoods',
                 'documents',
+                'assignedAdmin',
                 'approvalRequests.steps',
             ]);
         });

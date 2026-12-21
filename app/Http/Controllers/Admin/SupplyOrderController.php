@@ -47,12 +47,15 @@ use App\Http\Requests\Supply\UpdateDelayedSupplyOrderReceiptRequest;
 use App\Http\Requests\Supply\UpdateSupplyOrderPaymentRequestReceiptRequest;
 use App\Http\Resources\SupplyOrderRequestResource;
 use App\Http\Resources\SupplyOrderResource;
+use App\Models\Admin;
 use App\Models\InvoiceItemComponent;
+use App\Models\Supplier;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderPaymentOrder;
 use App\Models\SupplyOrderRequest;
 use App\Models\Warehouse;
 use App\Support\ApiResponse;
+use App\Support\SupplyAccess;
 use App\Support\SupplyOrderWorkflow;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -65,7 +68,11 @@ class SupplyOrderController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
-        $orders = SupplyOrder::query()
+        $this->authorize('viewAny', SupplyOrder::class);
+
+        $actor = $request->user();
+
+        $orders = SupplyAccess::scopeSupplyOrders(SupplyOrder::query(), $actor)
             ->with($this->relations())
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', $request->integer('supplier_id')))
@@ -93,7 +100,7 @@ class SupplyOrderController extends Controller
             ->paginate($request->integer('per_page', 15));
 
         return SupplyOrderResource::collection($orders)->additional([
-            'meta' => array_merge(ApiResponse::paginationMeta($orders), ['metrics' => $this->metrics()]),
+            'meta' => array_merge(ApiResponse::paginationMeta($orders), ['metrics' => $this->metrics($actor)]),
         ]);
     }
 
@@ -153,27 +160,30 @@ class SupplyOrderController extends Controller
      *
      * @return array<string, int>
      */
-    protected function metrics(): array
+    protected function metrics(Admin $actor): array
     {
+        $base = SupplyAccess::scopeSupplyOrders(SupplyOrder::query(), $actor);
         $buying = fn ($status) => fn ($q) => $q->where('key', SupplyOrderStageKey::Buying->value)->where('status', $status);
         $settled = fn ($q) => $q->where('key', SupplyOrderStageKey::FinalSettlement->value)->where('status', SupplyOrderStageStatus::Done->value);
 
         return [
-            'new' => SupplyOrder::whereHas('stages', $buying(SupplyOrderStageStatus::Pending->value))->count(),
-            'in_progress' => SupplyOrder::whereHas('stages', $buying(SupplyOrderStageStatus::InProgress->value))->count(),
-            'awaiting_supplier' => SupplyOrder::whereHas('stages', $buying(SupplyOrderStageStatus::Done->value))
+            'new' => (clone $base)->whereHas('stages', $buying(SupplyOrderStageStatus::Pending->value))->count(),
+            'in_progress' => (clone $base)->whereHas('stages', $buying(SupplyOrderStageStatus::InProgress->value))->count(),
+            'awaiting_supplier' => (clone $base)->whereHas('stages', $buying(SupplyOrderStageStatus::Done->value))
                 ->whereDoesntHave('stages', $settled)
                 ->count(),
-            'awaiting_warehouse_approval' => SupplyOrder::query()
+            'awaiting_warehouse_approval' => (clone $base)
                 ->whereNotNull('promised_delivery_date')
                 ->whereNull('warehouse_status')
                 ->count(),
-            'completed' => SupplyOrder::whereHas('stages', $settled)->count(),
+            'completed' => (clone $base)->whereHas('stages', $settled)->count(),
         ];
     }
 
     public function show(SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->authorize('view', $supplyOrder);
+
         return ApiResponse::success([
             'supply_order' => new SupplyOrderResource($supplyOrder->load($this->relations())),
         ]);
@@ -181,7 +191,15 @@ class SupplyOrderController extends Controller
 
     public function store(StoreSupplyOrderRequest $request): JsonResponse
     {
+        $this->authorize('create', SupplyOrder::class);
+
         $data = $request->validated();
+        $supplier = Supplier::find($data['supplier_id']);
+
+        if ($supplier && ! SupplyAccess::canActOnSupplier($request->user(), $supplier)) {
+            abort(403, 'شما به این تامین‌کننده دسترسی ندارید.');
+        }
+
         $warehouseId = $data['warehouse_id'] ?? Warehouse::main()?->id;
 
         if (! $warehouseId) {
@@ -217,6 +235,7 @@ class SupplyOrderController extends Controller
      */
     public function update(UpdateSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
 
         $supplyOrder->update($request->validated());
@@ -232,6 +251,7 @@ class SupplyOrderController extends Controller
      */
     public function updateStage(UpdateSupplyOrderStageRequest $request, SupplyOrder $supplyOrder, string $stage): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
 
         $key = SupplyOrderStageKey::tryFrom($stage);
@@ -345,6 +365,7 @@ class SupplyOrderController extends Controller
      */
     public function accept(SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
 
         (new AcceptSupplyOrderAction)->execute($supplyOrder);
@@ -354,6 +375,7 @@ class SupplyOrderController extends Controller
 
     public function setFinanceRequirement(SetSupplyOrderFinanceRequirementRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         (new SupplyOrderWorkflow)->assertFeasibilityApproved($supplyOrder);
 
@@ -368,6 +390,7 @@ class SupplyOrderController extends Controller
 
     public function createPaymentRequest(StoreSupplyOrderPaymentRequestRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         (new SupplyOrderWorkflow)->assertFeasibilityApproved($supplyOrder);
 
@@ -387,6 +410,7 @@ class SupplyOrderController extends Controller
 
     public function updatePaymentRequestReceipt(UpdateSupplyOrderPaymentRequestReceiptRequest $request, SupplyOrder $supplyOrder, SupplyOrderRequest $supplyOrderRequest): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         $this->assertRequestBelongs($supplyOrder, $supplyOrderRequest);
 
@@ -408,6 +432,7 @@ class SupplyOrderController extends Controller
      */
     public function updateDelayedReceipt(UpdateDelayedSupplyOrderReceiptRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         (new UpdateDelayedSupplyOrderReceiptAction)->execute($supplyOrder, $request->validated());
 
@@ -419,6 +444,7 @@ class SupplyOrderController extends Controller
      */
     public function submitRequest(SubmitSupplyOrderRequestRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         (new SubmitSupplyOrderRequestAction)->execute($supplyOrder, $request->validated());
 
@@ -430,6 +456,7 @@ class SupplyOrderController extends Controller
      */
     public function approveRequest(SupplyOrder $supplyOrder, SupplyOrderRequest $supplyOrderRequest): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         $this->assertRequestBelongs($supplyOrder, $supplyOrderRequest);
 
@@ -443,6 +470,7 @@ class SupplyOrderController extends Controller
      */
     public function rejectRequest(RejectSupplyOrderRequestRequest $request, SupplyOrder $supplyOrder, SupplyOrderRequest $supplyOrderRequest): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         $this->assertRequestBelongs($supplyOrder, $supplyOrderRequest);
 
@@ -464,6 +492,7 @@ class SupplyOrderController extends Controller
      */
     public function recordPayment(RecordSupplyOrderPaymentRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         (new SupplyOrderWorkflow)->assertFinanceApproved($supplyOrder);
 
@@ -477,6 +506,7 @@ class SupplyOrderController extends Controller
      */
     public function rejectStage(RejectSupplyOrderStageRequest $request, SupplyOrder $supplyOrder, string $stage): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
 
         $key = SupplyOrderStageKey::tryFrom($stage);
@@ -500,6 +530,7 @@ class SupplyOrderController extends Controller
      */
     public function setDeliveryDate(SetSupplyOrderDeliveryDateRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         (new SupplyOrderWorkflow)->assertBuyingComplete($supplyOrder);
 
@@ -513,6 +544,7 @@ class SupplyOrderController extends Controller
      */
     public function delay(DelaySupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         (new DelaySupplyOrderAction)->execute($supplyOrder, $request->validated(), auth('admin-api')->id());
 
@@ -553,6 +585,7 @@ class SupplyOrderController extends Controller
      */
     public function decideIssue(DecideSupplyOrderIssueRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
 
         $data = $request->validated();
@@ -571,6 +604,7 @@ class SupplyOrderController extends Controller
      */
     public function approveDesign(ApproveSupplyComponentDesignRequest $request, SupplyOrder $supplyOrder, InvoiceItemComponent $component): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         $this->assertComponentBelongs($supplyOrder, $component);
         (new SupplyOrderWorkflow)->assertDesignApproved($supplyOrder, $component);
@@ -602,6 +636,7 @@ class SupplyOrderController extends Controller
      */
     public function approve(ApproveSupplyComponentRequest $request, SupplyOrder $supplyOrder, InvoiceItemComponent $component): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         $this->assertComponentBelongs($supplyOrder, $component);
         (new SupplyOrderWorkflow)->assertSupplierDesignApproved($supplyOrder, $component);
@@ -625,6 +660,7 @@ class SupplyOrderController extends Controller
      */
     public function approvePaymentOrder(SupplyOrder $supplyOrder, SupplyOrderPaymentOrder $paymentOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         abort_unless($paymentOrder->supply_order_id === $supplyOrder->id, 404);
 
@@ -642,6 +678,7 @@ class SupplyOrderController extends Controller
         SupplyOrder $supplyOrder,
         SupplyOrderPaymentOrder $paymentOrder,
     ): JsonResponse {
+        $this->assertCanAct($supplyOrder);
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         abort_unless($paymentOrder->supply_order_id === $supplyOrder->id, 404);
 
@@ -663,9 +700,15 @@ class SupplyOrderController extends Controller
      */
     public function cancel(SupplyOrder $supplyOrder): JsonResponse
     {
+        $this->assertCanAct($supplyOrder);
         (new CancelSupplyOrderAction)->execute($supplyOrder, true);
 
         return $this->respond($supplyOrder);
+    }
+
+    protected function assertCanAct(SupplyOrder $order): void
+    {
+        $this->authorize('act', $order);
     }
 
     protected function respond(SupplyOrder $order): JsonResponse

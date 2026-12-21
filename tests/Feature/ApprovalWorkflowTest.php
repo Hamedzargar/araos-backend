@@ -10,6 +10,7 @@ use App\Models\ApprovalRequest;
 use App\Models\Department;
 use App\Models\Supplier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -33,6 +34,27 @@ class ApprovalWorkflowTest extends TestCase
         return $admin;
     }
 
+    protected function makeSupplyOfficer(): Admin
+    {
+        $permission = Permission::firstOrCreate([
+            'name' => 'supply.officer',
+            'guard_name' => 'admin-api',
+        ]);
+
+        $admin = Admin::firstOrCreate(
+            ['email' => 'officer@example.com'],
+            [
+                'first_name' => 'Supply',
+                'last_name' => 'Officer',
+                'password' => bcrypt('password'),
+            ],
+        );
+
+        $admin->givePermissionTo($permission);
+
+        return $admin;
+    }
+
     protected function wizardPayload(array $overrides = []): array
     {
         return array_merge([
@@ -44,6 +66,7 @@ class ApprovalWorkflowTest extends TestCase
             'registration_number' => '12345',
             'national_id' => '111111111111',
             'economic_code' => '222222222',
+            'assigned_admin_id' => $this->makeSupplyOfficer()->id,
             'work_area_ids' => [],
             'connected_goods' => [],
             'documents' => [],

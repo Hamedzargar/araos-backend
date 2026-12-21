@@ -32,7 +32,7 @@ class SalePricingController extends Controller
                 'product.category',
                 'product.brand',
                 'product.unitOfMeasure',
-                'product.suppliers.marketer',
+                'product.suppliers.assignedAdmin',
             ])
             ->when($request->filled('search'), fn ($q) => $q->whereHas('product', fn ($p) => $p
                 ->where('name', 'like', "%{$request->search}%")

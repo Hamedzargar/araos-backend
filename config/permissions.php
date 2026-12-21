@@ -96,6 +96,15 @@ $catalog = [
             'suppliers.delete' => 'حذف تامین‌کننده',
         ],
     ],
+    'supply' => [
+        'label' => 'تامین',
+        'permissions' => [
+            'supply.officer' => 'کارشناس تامین',
+            'supply.printed-officer' => 'کارشناس چاپ',
+            'supply.manager' => 'مدیر تامین',
+            'supply.printed-manager' => 'مدیر چاپ',
+        ],
+    ],
     'supplier-accounting' => [
         'label' => 'حسابداری تامین‌کنندگان',
         'permissions' => [

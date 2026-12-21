@@ -33,7 +33,7 @@ class FinalizeInquiryPricingAction
 
             $sync->execute($product);
 
-            return $inquiry->fresh()->load('product.suppliers.marketer');
+            return $inquiry->fresh()->load('product.suppliers.assignedAdmin');
         });
     }
 }

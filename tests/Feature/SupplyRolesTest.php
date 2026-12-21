@@ -1,0 +1,348 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Admin;
+use App\Models\Inquiry;
+use App\Models\InvoiceItemComponent;
+use App\Models\Product;
+use App\Models\Supplier;
+use App\Models\SupplyOrder;
+use App\Models\UnitOfMeasure;
+use App\Models\Warehouse;
+use App\Services\ApprovalService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class SupplyRolesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function makeAdmin(array $permissions, ?string $email = null): Admin
+    {
+        $admin = Admin::create([
+            'first_name' => 'Supply',
+            'last_name' => Str::random(4),
+            'email' => $email ?? 'supply'.Str::random(6).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        foreach ($permissions as $permission) {
+            $admin->givePermissionTo(Permission::firstOrCreate([
+                'name' => $permission,
+                'guard_name' => 'admin-api',
+            ]));
+        }
+
+        return $admin;
+    }
+
+    protected function makeSuperAdmin(): Admin
+    {
+        $role = Role::firstOrCreate(['name' => 'super-admin', 'guard_name' => 'admin-api']);
+
+        $admin = Admin::create([
+            'first_name' => 'Super',
+            'last_name' => 'Admin',
+            'email' => 'super'.Str::random(6).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        $admin->assignRole($role);
+
+        return $admin;
+    }
+
+    protected function makeSupplier(string $name, bool $printed = false, ?int $assignedAdminId = null): Supplier
+    {
+        return Supplier::create([
+            'name' => $name,
+            'status' => 'approved',
+            'is_active' => true,
+            'is_profile_completed' => true,
+            'is_printed_only' => $printed,
+            'assigned_admin_id' => $assignedAdminId,
+        ]);
+    }
+
+    protected function makeProduct(string $name, string $type = 'general'): Product
+    {
+        $parent = Product::create([
+            'name' => $name,
+            'slug' => Str::slug($name).'-parent-'.Str::random(4),
+            'product_type' => $type,
+        ]);
+
+        return Product::create([
+            'name' => 'Variation',
+            'slug' => Str::slug($name).'-variation-'.Str::random(4),
+            'parent_id' => $parent->id,
+            'product_type' => $type,
+        ]);
+    }
+
+    protected function makeInquiry(Product $product, array $suppliers): Inquiry
+    {
+        $inquiry = Inquiry::create([
+            'product_id' => $product->id,
+            'request_code' => Inquiry::generateRequestCode(),
+            'status' => 'supplier_assignment',
+        ]);
+
+        foreach ($suppliers as $supplier) {
+            $product->suppliers()->syncWithoutDetaching([
+                $supplier->id => ['is_primary' => false, 'inquiries_enabled' => true],
+            ]);
+        }
+
+        return $inquiry;
+    }
+
+    protected function makeSupplyOrder(Supplier $supplier, Product $product): SupplyOrder
+    {
+        $warehouse = Warehouse::firstOrCreate(
+            ['is_main' => true],
+            ['name' => 'Main'],
+        );
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => 'ordered',
+            'ordered_at' => now(),
+        ]);
+
+        $component = InvoiceItemComponent::create([
+            'product_id' => $product->id,
+            'supply_order_id' => $order->id,
+            'quantity' => 1,
+            'ordered_quantity' => 1,
+        ]);
+
+        $order->update(['invoice_item_component_id' => $component->id]);
+
+        return $order->fresh();
+    }
+
+    protected function makeUom(): UnitOfMeasure
+    {
+        return UnitOfMeasure::create(['name' => 'Count', 'symbol' => 'تعداد']);
+    }
+
+    public function test_supplier_visibility_and_officer_edit_scope(): void
+    {
+        $manager = $this->makeAdmin(['supply.manager']);
+        $printedManager = $this->makeAdmin(['supply.printed-manager']);
+        $officer = $this->makeAdmin(['supply.officer']);
+        $printedOfficer = $this->makeAdmin(['supply.printed-officer']);
+
+        $normal = $this->makeSupplier('Normal', false, $officer->id);
+        $printed = $this->makeSupplier('Printed', true, $printedOfficer->id);
+        $this->makeSupplier('Unassigned', false, null);
+
+        $this->actingAs($manager, 'admin-api');
+        $this->getJson('/admin/suppliers')->assertOk()->assertJsonCount(3, 'data');
+
+        $this->actingAs($printedManager, 'admin-api');
+        $this->getJson('/admin/suppliers')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $printed->id);
+
+        $this->actingAs($officer, 'admin-api');
+        $this->getJson('/admin/suppliers')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $normal->id);
+
+        $this->actingAs($printedOfficer, 'admin-api');
+        $this->getJson('/admin/suppliers')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $printed->id);
+
+        $this->actingAs($officer, 'admin-api');
+        $this->putJson("/admin/suppliers/{$normal->id}", [
+            'name' => 'Normal Updated',
+            'assigned_admin_id' => $officer->id,
+        ])->assertOk();
+
+        $this->putJson("/admin/suppliers/{$printed->id}", [
+            'name' => 'Should Fail',
+            'assigned_admin_id' => $printedOfficer->id,
+        ])->assertForbidden();
+    }
+
+    public function test_inquiry_stage_permissions_and_officer_supplier_filtering(): void
+    {
+        $manager = $this->makeAdmin(['supply.manager']);
+        $officerA = $this->makeAdmin(['supply.officer']);
+        $officerB = $this->makeAdmin(['supply.officer']);
+
+        $product = $this->makeProduct('General', 'general');
+        $supplierA = $this->makeSupplier('A', false, $officerA->id);
+        $supplierB = $this->makeSupplier('B', false, $officerB->id);
+        $inquiry = $this->makeInquiry($product, [$supplierA, $supplierB]);
+        $uom = $this->makeUom();
+
+        $this->actingAs($officerA, 'admin-api');
+        $this->getJson("/admin/inquiries/{$inquiry->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.inquiry_suppliers')
+            ->assertJsonPath('data.inquiry_suppliers.0.supplier_id', $supplierA->id)
+            ->assertJsonPath('data.checklist.steps.0.can_act', false)
+            ->assertJsonPath('data.checklist.steps.1.can_act', true)
+            ->assertJsonPath('data.checklist.steps.2.can_act', false);
+
+        $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
+            'supplier_ids' => [$supplierA->id],
+        ])->assertForbidden();
+
+        $this->putJson("/admin/inquiries/{$inquiry->id}/suppliers/{$supplierB->id}/pricing", [
+            'can_supply' => true,
+            'offered_price' => 100000,
+            'unit_of_measure_id' => $uom->id,
+            'lead_time_ranges' => [
+                ['max_quantity' => 100, 'normal_days' => 7, 'vip_days' => 3],
+            ],
+            'price_ttl' => '1405/06/15',
+        ])->assertForbidden();
+
+        $this->putJson("/admin/inquiries/{$inquiry->id}/suppliers/{$supplierA->id}/pricing", [
+            'can_supply' => true,
+            'offered_price' => 100000,
+            'unit_of_measure_id' => $uom->id,
+            'lead_time_ranges' => [
+                ['max_quantity' => 100, 'normal_days' => 7, 'vip_days' => 3],
+            ],
+            'price_ttl' => '1405/06/15',
+        ])->assertOk();
+
+        $this->actingAs($manager, 'admin-api');
+        $this->getJson("/admin/inquiries/{$inquiry->id}")
+            ->assertOk()
+            ->assertJsonCount(2, 'data.inquiry_suppliers')
+            ->assertJsonPath('data.checklist.steps.0.can_act', true)
+            ->assertJsonPath('data.checklist.steps.1.can_act', false)
+            ->assertJsonPath('data.checklist.steps.2.can_act', true);
+
+        $this->putJson("/admin/inquiries/{$inquiry->id}/suppliers/{$supplierA->id}/pricing", [
+            'can_supply' => true,
+            'offered_price' => 100000,
+            'unit_of_measure_id' => $uom->id,
+            'lead_time_ranges' => [
+                ['max_quantity' => 100, 'normal_days' => 7, 'vip_days' => 3],
+            ],
+            'price_ttl' => '1405/06/15',
+        ])->assertForbidden();
+    }
+
+    public function test_approval_requests_are_manager_only_and_require_assigned_admin(): void
+    {
+        $manager = $this->makeAdmin(['supply.manager']);
+        $printedManager = $this->makeAdmin(['supply.printed-manager']);
+        $officer = $this->makeAdmin(['supply.officer']);
+
+        $supplier = $this->makeSupplier('Pending', false, null);
+        $request = (new ApprovalService)->createRequest($supplier);
+
+        $printedSupplier = $this->makeSupplier('Pending Printed', true, null);
+        $printedRequest = (new ApprovalService)->createRequest($printedSupplier);
+
+        $this->actingAs($officer, 'admin-api');
+        $this->getJson('/admin/approval-requests')->assertForbidden();
+
+        $this->actingAs($manager, 'admin-api');
+        $this->getJson('/admin/approval-requests')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $decisions = $request->steps()->get()->map(fn ($step) => [
+            'step_id' => $step->id,
+            'action' => 'approve',
+        ])->all();
+
+        $this->postJson("/admin/approval-requests/{$request->id}/decide", [
+            'decisions' => $decisions,
+        ])->assertStatus(422)->assertJsonValidationErrors('assigned_admin_id');
+
+        $this->postJson("/admin/approval-requests/{$request->id}/decide", [
+            'decisions' => $decisions,
+            'assigned_admin_id' => $officer->id,
+        ])->assertOk();
+
+        $this->assertSame($officer->id, $supplier->fresh()->assigned_admin_id);
+
+        $this->actingAs($printedManager, 'admin-api');
+        $this->getJson('/admin/approval-requests')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $printedRequest->id);
+    }
+
+    public function test_supply_orders_manager_read_only_and_officer_acts_own(): void
+    {
+        $manager = $this->makeAdmin(['supply.manager']);
+        $officerA = $this->makeAdmin(['supply.officer']);
+        $officerB = $this->makeAdmin(['supply.officer']);
+
+        $product = $this->makeProduct('General', 'general');
+        $supplierA = $this->makeSupplier('A', false, $officerA->id);
+        $supplierB = $this->makeSupplier('B', false, $officerB->id);
+        $orderA = $this->makeSupplyOrder($supplierA, $product);
+        $orderB = $this->makeSupplyOrder($supplierB, $product);
+
+        $this->actingAs($manager, 'admin-api');
+        $this->getJson('/admin/supply-orders')->assertOk()->assertJsonCount(2, 'data');
+        $this->putJson("/admin/supply-orders/{$orderA->id}", [])->assertForbidden();
+
+        $this->actingAs($officerA, 'admin-api');
+        $this->getJson('/admin/supply-orders')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $orderA->id);
+        $this->getJson("/admin/supply-orders/{$orderB->id}")->assertForbidden();
+        $this->putJson("/admin/supply-orders/{$orderA->id}", [])->assertOk();
+    }
+
+    public function test_supplier_accounting_visibility(): void
+    {
+        $manager = $this->makeAdmin(['supply.manager']);
+        $printedManager = $this->makeAdmin(['supply.printed-manager']);
+        $officerA = $this->makeAdmin(['supply.officer']);
+        $officerB = $this->makeAdmin(['supply.officer']);
+        $printedOfficer = $this->makeAdmin(['supply.printed-officer']);
+
+        $supplierA = $this->makeSupplier('A', false, $officerA->id);
+        $supplierB = $this->makeSupplier('B', false, $officerB->id);
+        $printed = $this->makeSupplier('Printed', true, $printedOfficer->id);
+
+        $this->actingAs($manager, 'admin-api');
+        $this->getJson('/admin/supplier-accounting')->assertOk()->assertJsonCount(3, 'data');
+
+        $this->actingAs($printedManager, 'admin-api');
+        $this->getJson('/admin/supplier-accounting')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.supplier.id', $printed->id);
+
+        $this->actingAs($officerA, 'admin-api');
+        $this->getJson('/admin/supplier-accounting')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.supplier.id', $supplierA->id);
+
+        $this->getJson("/admin/supplier-accounting/{$supplierB->id}")->assertForbidden();
+        $this->getJson("/admin/supplier-accounting/{$supplierA->id}")->assertOk();
+    }
+
+    public function test_permission_catalog_contains_supply_permissions(): void
+    {
+        $this->actingAs($this->makeSuperAdmin(), 'admin-api');
+
+        $this->getJson('/admin/permissions')
+            ->assertOk()
+            ->assertJsonFragment(['key' => 'supply'])
+            ->assertJsonFragment(['name' => 'supply.officer', 'label' => 'کارشناس تامین'])
+            ->assertJsonFragment(['name' => 'supply.printed-officer', 'label' => 'کارشناس چاپ'])
+            ->assertJsonFragment(['name' => 'supply.manager', 'label' => 'مدیر تامین'])
+            ->assertJsonFragment(['name' => 'supply.printed-manager', 'label' => 'مدیر چاپ']);
+    }
+}

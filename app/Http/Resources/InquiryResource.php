@@ -2,9 +2,11 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Admin;
 use App\Models\SupplierQuoteHistory;
 use App\Support\JalaliDate;
 use App\Support\Price;
+use App\Support\SupplyAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -30,7 +32,22 @@ class InquiryResource extends JsonResource
             'rejection_notes' => $this->rejection_notes,
             'submitted_at' => JalaliDate::toJalaliDateTime($this->submitted_at),
             'inquiry_suppliers' => $this->whenLoaded('product', fn () => $this->derivedSuppliers()),
-            'checklist' => $this->whenLoaded('product', fn () => $this->checklist()),
+            'checklist' => $this->whenLoaded('product', function () {
+                $checklist = $this->checklist();
+                $actor = auth('admin-api')->user();
+
+                if ($actor instanceof Admin) {
+                    $checklist['steps'] = collect($checklist['steps'])
+                        ->map(function (array $step) use ($actor) {
+                            $step['can_act'] = SupplyAccess::canActOnInquiryStage($actor, $this->resource, $step['key']);
+
+                            return $step;
+                        })
+                        ->all();
+                }
+
+                return $checklist;
+            }),
             'last_activity' => $this->whenLoaded('lastActivity', fn () => $this->lastActivity ? [
                 'code' => $this->lastActivity->type?->value,
                 'message' => $this->lastActivity->type?->label(),
@@ -53,17 +70,28 @@ class InquiryResource extends JsonResource
             return [];
         }
 
+        $suppliers = $product->suppliers;
+        $actor = auth('admin-api')->user();
+
+        if ($actor instanceof Admin
+            && SupplyAccess::hasAny($actor)
+            && ! SupplyAccess::isSupplyManager($actor)) {
+            $suppliers = $suppliers->filter(
+                fn ($supplier) => $supplier->assigned_admin_id === $actor->id,
+            );
+        }
+
         $quotes = $product->latestQuotes()->keyBy('supplier_id');
 
         $histories = SupplierQuoteHistory::query()
             ->where('product_id', $product->getKey())
-            ->whereIn('supplier_id', $product->suppliers->pluck('id'))
+            ->whereIn('supplier_id', $suppliers->pluck('id'))
             ->whereNotNull('offered_price')
             ->orderByDesc('id')
             ->get(['id', 'supplier_id', 'offered_price'])
             ->groupBy('supplier_id');
 
-        return $product->suppliers->map(function ($supplier) use ($quotes, $histories) {
+        return $suppliers->map(function ($supplier) use ($quotes, $histories) {
             $quote = $quotes->get($supplier->id);
             $isPrimary = (bool) $supplier->pivot->is_primary;
 
@@ -86,7 +114,7 @@ class InquiryResource extends JsonResource
                 'is_primary' => $isPrimary,
                 'inquiries_enabled' => (bool) $supplier->pivot->inquiries_enabled,
                 'rating' => $supplier->rating(),
-                'specialist' => $this->specialist($supplier),
+                'assigned_admin' => $this->assignedAdmin($supplier),
                 'pricing' => $pricing,
                 'rejection_reason_id' => $this->rejection_reason_id,
                 'rejection_reason_title' => $this->rejection_reason_title,
@@ -96,13 +124,13 @@ class InquiryResource extends JsonResource
         })->values()->all();
     }
 
-    protected function specialist($supplier): ?array
+    protected function assignedAdmin($supplier): ?array
     {
-        $marketer = $supplier->marketer;
+        $admin = $supplier->assignedAdmin;
 
-        return $marketer ? [
-            'id' => $marketer->id,
-            'full_name' => $marketer->first_name.' '.$marketer->last_name,
+        return $admin ? [
+            'id' => $admin->id,
+            'full_name' => $admin->first_name.' '.$admin->last_name,
         ] : null;
     }
 }

@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/inquiries`
 - Auth: `auth:admin-api`
-- Permissions: `inquiries.view`, `inquiries.create`, `inquiries.edit`, `inquiries.delete`, `inquiries.submit`, `inquiries.cancel`, `sale-pricing.view`, `sale-pricing.edit`
+- Permissions: `inquiries.view`, `inquiries.create`, `inquiries.edit`, `inquiries.delete`, `inquiries.submit`, `inquiries.cancel`, `sale-pricing.view`, `sale-pricing.edit`, plus the supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`.
 
 ## Purpose
 
@@ -38,6 +38,15 @@ An inquiry is a **variation-scoped** sourcing request. It collects supplier quot
   - set when the primary supplier changes
   - cleared by saving the sale price
 - `inquiry_suppliers[].id` equals `supplier_id` (supplier id, not a pivot id).
+- Supply-role access:
+  - `supply.manager` sees all inquiries; `supply.printed-manager` sees only printed product inquiries.
+  - `supply.officer` sees only inquiries where at least one supplier with `assigned_admin_id = current admin` is attached; `supply.printed-officer` sees the same for printed products only.
+  - Officers see only their own supplier quote card in `inquiry_suppliers`; they must not see other suppliers.
+  - Stage 1 `assign_suppliers` and stage 3 `approval` are manager-only. Officers see those checklist steps as visible but cannot open/act (`can_act = false`).
+  - Stage 2 `pricing` is officer-only. Managers see the step as visible but cannot open/act (`can_act = false`).
+  - `finalize-pricing` is officer-only; `reject-all` and `cancel` are manager-only.
+  - Printed product: both printed and non-printed officer/manager can see and manage. Non-printed product: only non-printed officer/manager can see and edit. Printed roles can only access printed products.
+  - Manual 24h `price-inquiries` are out of scope for this rule.
 
 ## Bundle sellability
 
@@ -90,9 +99,9 @@ Response `200`:
         "total": 3,
         "done": 2,
         "steps": [
-          { "key": "assign_suppliers", "done": true, "status": "done" },
-          { "key": "pricing", "done": true, "status": "done" },
-          { "key": "approval", "done": false, "status": "current" }
+          { "key": "assign_suppliers", "done": true, "status": "done", "can_act": true },
+          { "key": "pricing", "done": true, "status": "done", "can_act": false },
+          { "key": "approval", "done": false, "status": "current", "can_act": true }
         ]
       },
       "last_activity": {
@@ -143,7 +152,7 @@ Response `200`:
         "is_primary": false,
         "inquiries_enabled": true,
         "rating": 4.2,
-        "specialist": { "id": 2, "full_name": "تستر ادمین" },
+        "assigned_admin": { "id": 2, "full_name": "تستر ادمین" },
         "pricing": {
           "can_supply": true,
           "offered_price": 1200000,
@@ -163,9 +172,9 @@ Response `200`:
       "total": 3,
       "done": 2,
       "steps": [
-        { "key": "assign_suppliers", "done": true, "status": "done" },
-        { "key": "pricing", "done": true, "status": "done" },
-        { "key": "approval", "done": false, "status": "current" }
+        { "key": "assign_suppliers", "done": true, "status": "done", "can_act": true },
+        { "key": "pricing", "done": true, "status": "done", "can_act": false },
+        { "key": "approval", "done": false, "status": "current", "can_act": true }
       ]
     },
     "last_activity": {
@@ -211,6 +220,8 @@ inform-only, 24h quotes.
 
 `POST /admin/inquiries/{inquiry}/suppliers`
 
+Supply-role access: manager-only (`supply.manager` or `supply.printed-manager`; printed manager only for printed products). Officers cannot open/act this stage.
+
 Payload:
 
 ```json
@@ -240,6 +251,8 @@ Response `200`:
 ## 5. Save supplier pricing
 
 `PUT /admin/inquiries/{inquiry}/suppliers/{supplier}/pricing`
+
+Supply-role access: officer-only (`supply.officer` or `supply.printed-officer`), and the supplier must be assigned to the acting officer (`supplier.assigned_admin_id = current admin`). Managers cannot open/act this stage.
 
 Payload (can supply):
 
@@ -319,6 +332,8 @@ Every supplier quote save is snapshotted into `supplier_quote_histories`
 
 `POST /admin/inquiries/{inquiry}/finalize-pricing`
 
+Supply-role access: officer-only.
+
 Optional: the status is already derived automatically after each supplier answer. The endpoint is kept for API compatibility.
 
 Rules:
@@ -334,6 +349,8 @@ Response `200`:
 ## 7. Approve
 
 `POST /admin/inquiries/{inquiry}/approve`
+
+Supply-role access: manager-only (`supply.manager` or `supply.printed-manager`; printed manager only for printed products).
 
 Payload:
 
@@ -356,6 +373,8 @@ Response `200`:
 ## 8. Reject all
 
 `POST /admin/inquiries/{inquiry}/reject-all`
+
+Supply-role access: manager-only.
 
 Payload:
 
@@ -380,6 +399,8 @@ Response `200`:
 ## 9. Cancel
 
 `POST /admin/inquiries/{inquiry}/cancel`
+
+Supply-role access: manager-only.
 
 Response `200`:
 
@@ -470,4 +491,6 @@ Remaining:
 3. Minimum margin is `config('pricing.bundle_min_profit_margin')` (default 30).
 4. Inquiries are variation-scoped and auto-created by bundles.
 5. Inform-only manual price quotes use the separate price-inquiry flow (flow 25).
+6. Supply-role stage permissions, officer supplier filtering, and printed visibility follow the rules above.
+7. Checklist steps expose `can_act` for frontend gating.
 

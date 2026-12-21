@@ -2,20 +2,19 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Actions\SupplierAccounting\ApplySupplierCreditAction;
 use App\Enums\SupplierCreditStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\SupplierAccounting\ApplySupplierCreditRequest;
 use App\Http\Resources\SupplierAccountingOrderResource;
 use App\Http\Resources\SupplierCreditResource;
-use App\Http\Resources\SupplyOrderPaymentOrderResource;
 use App\Http\Resources\SupplyOrderResource;
+use App\Models\Admin;
 use App\Models\Supplier;
 use App\Models\SupplierCredit;
 use App\Models\SupplyOrder;
 use App\Support\ApiResponse;
+use App\Support\SupplyAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -30,13 +29,19 @@ class SupplierAccountingController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        $suppliers = Supplier::query()
+        $query = Supplier::query()
             ->when(isset($data['search']), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$data['search']}%")
                 ->orWhere('legal_name', 'like', "%{$data['search']}%")
-                ->orWhere('national_id', 'like', "%{$data['search']}%")))
-            ->orderBy('name')
-            ->paginate((int) ($data['per_page'] ?? 15));
+                ->orWhere('national_id', 'like', "%{$data['search']}%")));
+
+        $actor = $request->user();
+
+        if ($actor instanceof Admin) {
+            $query = SupplyAccess::scopeSuppliers($query, $actor);
+        }
+
+        $suppliers = $query->orderBy('name')->paginate((int) ($data['per_page'] ?? 15));
 
         $supplierIds = $suppliers->pluck('id');
 
@@ -67,6 +72,8 @@ class SupplierAccountingController extends Controller
 
     public function show(Request $request, Supplier $supplier): JsonResponse
     {
+        $this->assertCanView($request, $supplier);
+
         $data = $request->validate([
             'settlement_method' => ['nullable', Rule::in(['cash', 'credit'])],
             'status' => ['nullable', Rule::in(['all', 'with_balance', 'overdue', 'settled'])],
@@ -107,8 +114,10 @@ class SupplierAccountingController extends Controller
         ]);
     }
 
-    public function order(Supplier $supplier, SupplyOrder $order): JsonResponse
+    public function order(Request $request, Supplier $supplier, SupplyOrder $order): JsonResponse
     {
+        $this->assertCanView($request, $supplier);
+
         abort_unless($order->supplier_id === $supplier->id, 404);
 
         $order->load([
@@ -121,8 +130,10 @@ class SupplierAccountingController extends Controller
         ]);
     }
 
-    public function credits(Supplier $supplier): JsonResponse
+    public function credits(Request $request, Supplier $supplier): JsonResponse
     {
+        $this->assertCanView($request, $supplier);
+
         $credits = $supplier->credits()->orderByDesc('id')->get();
 
         return ApiResponse::success([
@@ -134,27 +145,13 @@ class SupplierAccountingController extends Controller
         ]);
     }
 
-    public function applyCredit(ApplySupplierCreditRequest $request, SupplierCredit $credit): JsonResponse
+    protected function assertCanView(Request $request, Supplier $supplier): void
     {
-        $order = SupplyOrder::findOrFail($request->integer('supply_order_id'));
+        $actor = $request->user();
 
-        $paymentOrder = (new ApplySupplierCreditAction)->execute(
-            $credit,
-            $order,
-            (float) $request->validated('amount'),
-            auth('admin-api')->id(),
-        );
-
-        return ApiResponse::success([
-            'payment_order' => new SupplyOrderPaymentOrderResource(
-                $paymentOrder->load(['supplyOrder', 'request', 'supplierCredit']),
-            ),
-            'credit' => new SupplierCreditResource($credit->fresh()),
-            'supply_order' => new SupplyOrderResource($order->fresh([
-                'supplier', 'warehouse', 'component.product', 'invoice', 'latestRequest.paymentOrders',
-                'paymentOrders', 'stages', 'payments',
-            ])),
-        ]);
+        if ($actor instanceof Admin && ! SupplyAccess::canViewSupplierAccounting($actor, $supplier)) {
+            abort(403, 'شما به این تامین‌کننده دسترسی ندارید.');
+        }
     }
 
     /**

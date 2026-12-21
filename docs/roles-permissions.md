@@ -59,6 +59,26 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
 `marketing.leads.prospect` and `sales.leads.negotiate` are **mutually exclusive**
 per admin (reject at role/permission assignment if both are present).
 
+### Supply role additions
+
+- `supply.officer` — «کارشناس تامین»
+- `supply.printed-officer` — «کارشناس چاپ»
+- `supply.manager` — «مدیر تامین»
+- `supply.printed-manager` — «مدیر چاپ»
+
+These permissions take precedence over the legacy module permissions for the
+affected supply screens (suppliers, inquiries, approval requests, supply orders,
+supplier accounting). Admins without any new supply permission keep the legacy
+behavior. Existing `.own` permissions remain for other parts.
+
+- Printed roles (`supply.printed-officer`, `supply.printed-manager`) can only
+  access printed items.
+- Non-printed roles can access printed and non-printed items.
+- Assigned-admin picker: `GET /admin/admins?supply_permission=officer|printed_officer`
+  filters by permission, excludes super-admins, and uses no department filter.
+- Supplier assignment validation: printed supplier → `supply.printed-officer`;
+  non-printed supplier → `supply.officer` and not `supply.printed-officer`.
+
 ### CRM second-lead additions
 
 - `crm.leads.view` — view the second-lead queue / brief / CRM cartable.

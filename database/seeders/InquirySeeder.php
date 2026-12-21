@@ -57,7 +57,7 @@ class InquirySeeder extends Seeder
             $review = (new AssignInquirySuppliersAction)->execute($review, $suppliers->pluck('id')->all());
 
             foreach ($suppliers as $index => $supplier) {
-                $review = $review->fresh()->load('product.suppliers.marketer');
+                $review = $review->fresh()->load('product.suppliers.assignedAdmin');
 
                 (new SaveSupplierQuoteAction)->execute($review, $supplier, [
                     'can_supply' => true,
@@ -81,4 +81,3 @@ class InquirySeeder extends Seeder
         return (new GenerateBundleInquiryAction)->execute($product);
     }
 }
-

@@ -34,7 +34,7 @@ class SupplierController extends Controller
         $this->authorize('viewAny', Supplier::class);
 
         $suppliers = $this->scopeFor(Supplier::query(), Supplier::class)
-            ->with(['categories', 'workAreas', 'phones', 'marketer', 'approvalRequests'])
+            ->with(['categories', 'workAreas', 'phones', 'assignedAdmin', 'approvalRequests'])
             ->when($request->filled('nature'), fn ($q) => $q->where('nature', $request->string('nature')))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
@@ -59,7 +59,7 @@ class SupplierController extends Controller
             'bankAccounts',
             'connectedGoods.parent',
             'documents.media',
-            'marketer',
+            'assignedAdmin',
             'approvalRequests.steps',
         ]);
 

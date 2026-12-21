@@ -11,6 +11,7 @@ use App\Models\SupplierWorkArea;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -72,6 +73,27 @@ class SupplierWizardTest extends TestCase
         ]);
     }
 
+    protected function makeSupplyOfficer(): Admin
+    {
+        $permission = Permission::firstOrCreate([
+            'name' => 'supply.officer',
+            'guard_name' => 'admin-api',
+        ]);
+
+        $admin = Admin::firstOrCreate(
+            ['email' => 'officer@example.com'],
+            [
+                'first_name' => 'Supply',
+                'last_name' => 'Officer',
+                'password' => bcrypt('password'),
+            ],
+        );
+
+        $admin->givePermissionTo($permission);
+
+        return $admin;
+    }
+
     protected function wizardPayload(array $overrides = []): array
     {
         return array_merge([
@@ -87,6 +109,7 @@ class SupplierWizardTest extends TestCase
             'warehouse_address' => 'تهران، شهرک صنعتی نمونه',
             'financial_manager_name' => 'رضا کریمی',
             'financial_manager_mobile' => '09120000001',
+            'assigned_admin_id' => $this->makeSupplyOfficer()->id,
             'bank_accounts' => [[
                 'bank_name' => 'بانک ملت',
                 'account_holder' => 'شرکت نمونه',

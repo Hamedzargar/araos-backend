@@ -48,7 +48,7 @@ return [
                     'head_office_address',
                     'warehouse_address',
                     'landline',
-                    'supplier_marketer_id',
+                    'assigned_admin_id',
                 ],
             ],
             [

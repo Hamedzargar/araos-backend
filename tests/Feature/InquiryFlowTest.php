@@ -114,7 +114,7 @@ class InquiryFlowTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $approved->id)
             ->assertJsonPath('data.0.name', 'تأمین‌کننده تأییدشده')
-            ->assertJsonStructure(['data' => [['id', 'name', 'rating', 'specialist']]]);
+            ->assertJsonStructure(['data' => [['id', 'name', 'rating', 'assigned_admin']]]);
     }
 
     public function test_attaching_supplier_to_product_records_inquiry_activity(): void
@@ -473,7 +473,7 @@ class InquiryFlowTest extends TestCase
                         'long_description',
                     ],
                     'inquiry_suppliers' => [
-                        ['id', 'status', 'rating', 'specialist', 'pricing'],
+                        ['id', 'status', 'rating', 'assigned_admin', 'pricing'],
                     ],
                 ],
             ]);

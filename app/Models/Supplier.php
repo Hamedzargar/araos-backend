@@ -34,7 +34,8 @@ use Spatie\MediaLibrary\InteractsWithMedia;
     'financial_manager_name',
     'financial_manager_mobile',
     'is_profile_completed',
-    'supplier_marketer_id',
+    'is_printed_only',
+    'assigned_admin_id',
     'created_by',
     'rating',
 ])]
@@ -47,6 +48,7 @@ class Supplier extends Model implements Approvable, HasMedia
         return [
             'is_active' => 'boolean',
             'is_profile_completed' => 'boolean',
+            'is_printed_only' => 'boolean',
             'status' => SupplierStatus::class,
             'rating' => 'decimal:1',
         ];
@@ -129,9 +131,9 @@ class Supplier extends Model implements Approvable, HasMedia
             ->withTimestamps();
     }
 
-    public function marketer(): BelongsTo
+    public function assignedAdmin(): BelongsTo
     {
-        return $this->belongsTo(Admin::class, 'supplier_marketer_id');
+        return $this->belongsTo(Admin::class, 'assigned_admin_id');
     }
 
     /**

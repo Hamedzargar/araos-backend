@@ -5,7 +5,7 @@
 - Audience: Admin frontend (Supply/Production, Design, Finance)
 - Base path: `/admin/supply-orders`
 - Auth: `auth:admin-api`
-- Permissions: `production.supply-orders.view`, `production.supply-orders.manage`
+- Permissions: `production.supply-orders.view`, `production.supply-orders.manage`, plus the supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`.
 
 ## Purpose
 
@@ -36,6 +36,12 @@ checks the current stage, so the frontend cannot skip steps.
 - Received stock for an invoice-linked order is reserved for that invoice
   (`stock_reservations`) and cannot be consumed by another order. Manual
   (invoice-less) orders are warehouse replenishment and are not reserved.
+- Supply-role access:
+  - `supply.manager` sees all supply orders, read-only.
+  - `supply.printed-manager` sees only printed product supply orders (`component.product.product_type = printed`), read-only.
+  - `supply.officer` / `supply.printed-officer` see only their own supply orders (`supplier.assigned_admin_id = current admin`) and can act on supply-side actions.
+  - Supply-side actions: `index`, `show`, `store`, `update`, stages, `accept`, `payment-requirement`, `payment-requests`, receipt, `requests`, `payments`, payment-order approve/reject, `cancel`, `delivery-date`, `delay`, `decide-issue`, `delayed-receipt`, `design-approve`, `approve`.
+  - Warehouse/production/operations endpoints keep existing permissions: `warehouseIncoming`, `warehouse-approve`, `operation-decision`, `operation-decisions`, `operation-shifts`.
 
 ## 1. Create
 
@@ -925,6 +931,7 @@ None.
    = pending payment orders. The frontend can show `total_payable_amount` as
    the remaining amount owed to the supplier even when no pending payment order
    has been created yet.
+9. Supply-role access: managers are read-only; assigned officers act on their own supply orders; printed managers see only printed products.
 
 ## Frontend brief (invoice upload / final settlement)
 

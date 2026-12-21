@@ -17,9 +17,10 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * Bulk-import suppliers from an .xlsx sheet.
  *
  * Only creation + completion fields are accepted (no profile-only fields).
- * Imported suppliers are created as `approved` and bypass the approval-request
- * workflow. Duplicates are skipped and rows are processed independently, so a
- * bad row never aborts the rest of the file.
+ * Imported suppliers are created as `pending_approval` with an approval request
+ * (assigned admin is left empty and must be set before approval). Duplicates
+ * are skipped and rows are processed independently, so a bad row never aborts
+ * the rest of the file.
  */
 class ImportSuppliersAction
 {
@@ -172,7 +173,7 @@ class ImportSuppliersAction
         }
 
         try {
-            $supplier = (new CreateSupplierAction)->execute($payload, bypassApproval: true);
+            $supplier = (new CreateSupplierAction)->execute($payload);
         } catch (\Throwable $e) {
             return [
                 'status' => 'failed',

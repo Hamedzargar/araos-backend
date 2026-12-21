@@ -82,6 +82,7 @@ class UpdateSupplierAction
                 'bankAccounts',
                 'connectedGoods',
                 'documents',
+                'assignedAdmin',
                 'approvalRequests.steps',
             ]);
         });

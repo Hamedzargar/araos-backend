@@ -29,7 +29,7 @@ class SaveInquirySalePriceAction
 
             $this->recalculateBundles($inquiry->product_id);
 
-            return $inquiry->fresh()->load('product.suppliers.marketer');
+            return $inquiry->fresh()->load('product.suppliers.assignedAdmin');
         });
     }
 

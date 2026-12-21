@@ -4,11 +4,16 @@ namespace App\Policies;
 
 use App\Models\Admin;
 use App\Models\Supplier;
+use App\Support\SupplyAccess;
 
 class SupplierPolicy
 {
     public function viewAny(Admin $user): bool
     {
+        if (SupplyAccess::hasAny($user)) {
+            return SupplyAccess::canViewSuppliers($user);
+        }
+
         return $user->can('suppliers.view') || $user->can('suppliers.view.own');
     }
 
@@ -17,16 +22,28 @@ class SupplierPolicy
      */
     public function supplierBank(Admin $user): bool
     {
+        if (SupplyAccess::hasAny($user)) {
+            return SupplyAccess::isSupplyManager($user);
+        }
+
         return $user->can('inquiries.view') || $user->can('inquiries.view.own');
     }
 
     public function view(Admin $user, Supplier $supplier): bool
     {
+        if (SupplyAccess::hasAny($user)) {
+            return SupplyAccess::canViewSupplier($user, $supplier);
+        }
+
         return $this->allows($user, 'suppliers.view', $supplier->created_by);
     }
 
     public function create(Admin $user): bool
     {
+        if (SupplyAccess::hasAny($user)) {
+            return SupplyAccess::canCreateSupplier($user);
+        }
+
         return $user->can('suppliers.create');
     }
 
@@ -35,21 +52,37 @@ class SupplierPolicy
      */
     public function updateAny(Admin $user): bool
     {
+        if (SupplyAccess::hasAny($user)) {
+            return SupplyAccess::isSupplyManager($user);
+        }
+
         return $user->can('suppliers.edit');
     }
 
     public function deleteAny(Admin $user): bool
     {
+        if (SupplyAccess::hasAny($user)) {
+            return SupplyAccess::isSupplyManager($user);
+        }
+
         return $user->can('suppliers.delete');
     }
 
     public function update(Admin $user, Supplier $supplier): bool
     {
+        if (SupplyAccess::hasAny($user)) {
+            return SupplyAccess::canUpdateSupplier($user, $supplier);
+        }
+
         return $this->allows($user, 'suppliers.edit', $supplier->created_by);
     }
 
     public function delete(Admin $user, Supplier $supplier): bool
     {
+        if (SupplyAccess::hasAny($user)) {
+            return SupplyAccess::canDeleteSupplier($user, $supplier);
+        }
+
         return $this->allows($user, 'suppliers.delete', $supplier->created_by);
     }
 
@@ -70,6 +103,10 @@ class SupplierPolicy
 
     public function scopeForUser($query, Admin $user)
     {
+        if (SupplyAccess::hasAny($user)) {
+            return SupplyAccess::scopeSuppliers($query, $user);
+        }
+
         if ($user->hasRole('super-admin')) {
             return $query;
         }

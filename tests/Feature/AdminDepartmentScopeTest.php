@@ -71,14 +71,16 @@ class AdminDepartmentScopeTest extends TestCase
             ->assertJsonValidationErrors('admin_id');
     }
 
-    public function test_supplier_marketer_must_share_a_department_with_the_actor(): void
+    public function test_supplier_assigned_admin_must_match_printed_permission(): void
     {
-        $supply = $this->makeDepartment('supply');
-        $warehouse = $this->makeDepartment('warehouse');
-
-        $actor = $this->makeAdmin([$supply], ['suppliers.create']);
-        $sameDepartment = $this->makeAdmin([$supply]);
-        $otherDepartment = $this->makeAdmin([$warehouse]);
+        $actor = $this->makeAdmin([], ['supply.manager']);
+        $printedOfficer = $this->makeAdmin([], ['supply.printed-officer']);
+        $normalOfficer = $this->makeAdmin([], ['supply.officer']);
+        $superAdmin = $this->makeAdmin([], []);
+        $superAdmin->assignRole(Role::firstOrCreate([
+            'name' => 'super-admin',
+            'guard_name' => 'admin-api',
+        ]));
 
         $this->actingAs($actor, 'admin-api');
 
@@ -90,15 +92,50 @@ class AdminDepartmentScopeTest extends TestCase
             'contact_mobile' => '09120000000',
         ];
 
-        $this->postJson('/admin/suppliers', $payload + ['supplier_marketer_id' => $sameDepartment->id])
-            ->assertCreated();
+        $this->postJson('/admin/suppliers', $payload + [
+            'is_printed_only' => true,
+            'assigned_admin_id' => $printedOfficer->id,
+        ])->assertCreated();
 
         $this->postJson('/admin/suppliers', $payload + [
-            'legal_name' => 'Other Supplier',
-            'supplier_marketer_id' => $otherDepartment->id,
+            'legal_name' => 'Wrong Printed Supplier',
+            'is_printed_only' => true,
+            'assigned_admin_id' => $normalOfficer->id,
         ])
             ->assertStatus(422)
-            ->assertJsonValidationErrors('supplier_marketer_id');
+            ->assertJsonValidationErrors('assigned_admin_id');
+
+        $this->postJson('/admin/suppliers', $payload + [
+            'legal_name' => 'Normal Supplier',
+            'is_printed_only' => false,
+            'assigned_admin_id' => $normalOfficer->id,
+        ])->assertCreated();
+
+        $this->postJson('/admin/suppliers', $payload + [
+            'legal_name' => 'Wrong Normal Supplier',
+            'is_printed_only' => false,
+            'assigned_admin_id' => $printedOfficer->id,
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('assigned_admin_id');
+
+        $this->postJson('/admin/suppliers', $payload + [
+            'legal_name' => 'Super Admin Supplier',
+            'is_printed_only' => false,
+            'assigned_admin_id' => $superAdmin->id,
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('assigned_admin_id');
+
+        $ids = collect(
+            $this->getJson('/admin/admins?supply_permission=officer&per_page=100')
+                ->assertOk()
+                ->json('data')
+        )->pluck('id');
+
+        $this->assertTrue($ids->contains($normalOfficer->id));
+        $this->assertFalse($ids->contains($printedOfficer->id));
+        $this->assertFalse($ids->contains($superAdmin->id));
     }
 
     public function test_admin_listing_can_be_filtered_to_the_actors_departments(): void

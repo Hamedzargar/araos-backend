@@ -5,7 +5,7 @@
 - Audience: Admin frontend (Supply)
 - Base path: `/admin/supplier-accounting`
 - Auth: `auth:admin-api`
-- Permissions: `supplier-accounting.view`, `supplier-accounting.manage`
+- Permissions: `supplier-accounting.view`, `supplier-accounting.manage`, plus the supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`.
 
 ## Purpose
 
@@ -32,6 +32,11 @@ owns the supplier relationship and the purchase/credit balance.
   (parent + child). Credit mode is already adjusted by the operation decision.
 - Same-supplier complementary (child) orders are free (zero amounts), so they
   add nothing to the debt.
+- Supply-role access:
+  - `supply.manager` sees all suppliers including printed.
+  - `supply.printed-manager` sees only `is_printed_only = true` suppliers.
+  - `supply.officer` / `supply.printed-officer` see only their assigned suppliers (`assigned_admin_id = current admin`).
+  - Supplier accounting is read-only; there is no edit action and the apply-credit endpoint is removed.
 
 ## 1. Supplier list
 
@@ -155,38 +160,10 @@ including payment requests, payment orders, stages and payments).
 }
 ```
 
-## 5. Apply a credit
+## 5. Apply a credit (removed)
 
-`POST /admin/supplier-accounting/credits/{credit}/apply`
-
-```json
-{ "supply_order_id": 20, "amount": 400 }
-```
-
-- Credit must be `open` and belong to the same supplier as the order.
-- Order must not be cancelled and must have a `pending`/`approved` payment
-  request.
-- `amount` must be `> 0`, `<= credit.remaining_amount`, and must not exceed the
-  request cap (`SupplyOrderPaymentOrderGuard`).
-- Creates a `supply_order_payment_order`:
-  - `method = supplier_credit`
-  - `status = paid`
-  - `supplier_approved_at = now()` (auto-approved)
-  - `supplier_credit_id = credit.id`
-- Decrements `credit.remaining_amount`; when it reaches `0`, `status = used`.
-- Runs `syncFinalSettlementStage()` so the order can settle.
-
-Response `200`:
-
-```json
-{
-  "data": {
-    "payment_order": { "...": "..." },
-    "credit": { "...": "..." },
-    "supply_order": { "...": "..." }
-  }
-}
-```
+`POST /admin/supplier-accounting/credits/{credit}/apply` is no longer available.
+Supplier accounting is read-only; credits remain visible in §4.
 
 ## 6. Cancellation credit
 
@@ -211,7 +188,7 @@ supplier credit.
 | 401 | Missing/invalid admin token |
 | 403 | Missing `supplier-accounting.*` |
 | 404 | Supplier / order / credit not found |
-| 422 | Credit not open, supplier mismatch, cancelled order, no active payment request, amount invalid, request cap exceeded |
+| 422 | Invalid filter values |
 
 ## Confirmed decisions
 
@@ -222,3 +199,5 @@ supplier credit.
 4. Cancellation credit = full paid amount (no goods received).
 5. Applying a credit creates a `paid` + auto-approved payment order with
    `method = supplier_credit`, so final settlement is unchanged.
+6. Supplier accounting is read-only; the apply-credit endpoint is removed.
+7. Supply-role visibility follows the printed/assignment rules above.

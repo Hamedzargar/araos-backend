@@ -9,26 +9,65 @@ use App\Http\Requests\Admin\UpdateAdminRequest;
 use App\Http\Resources\AdminResource;
 use App\Models\Admin;
 use App\Support\AuditContext;
+use App\Support\SupplyAccess;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 
 class AdminController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $request->validate([
+            'supply_permission' => ['nullable', Rule::in(['officer', 'printed_officer', 'manager', 'printed_manager'])],
+        ]);
+
         $actor = $request->user();
 
-        $admins = Admin::with(['globalRoles', 'directPermissions', 'departments'])
+        $query = Admin::with(['globalRoles', 'directPermissions', 'departments'])
             ->when(
                 $request->boolean('same_department') && $actor instanceof Admin,
                 fn ($query) => $query->inSameDepartmentsAs($actor),
-            )
-            ->orderByDesc('id')
-            ->paginate($request->integer('per_page', 15));
+            );
+
+        if ($request->filled('supply_permission')) {
+            $query = $this->applySupplyPermissionFilter($query, $request->string('supply_permission')->toString());
+        }
+
+        $admins = $query->orderByDesc('id')->paginate($request->integer('per_page', 15));
 
         return AdminResource::collection($admins);
+    }
+
+    protected function applySupplyPermissionFilter(Builder $query, string $filter): Builder
+    {
+        $map = [
+            'officer' => [SupplyAccess::OFFICER, SupplyAccess::PRINTED_OFFICER],
+            'printed_officer' => [SupplyAccess::PRINTED_OFFICER, null],
+            'manager' => [SupplyAccess::MANAGER, SupplyAccess::PRINTED_MANAGER],
+            'printed_manager' => [SupplyAccess::PRINTED_MANAGER, null],
+        ];
+
+        [$permission, $exclude] = $map[$filter];
+
+        $query->where('is_active', true)
+            ->whereDoesntHave('globalRoles', fn (Builder $role) => $role->where('name', 'super-admin'))
+            ->where(function (Builder $q) use ($permission) {
+                $q->whereHas('directPermissions', fn (Builder $p) => $p->where('name', $permission))
+                    ->orWhereHas('globalRoles.permissions', fn (Builder $p) => $p->where('name', $permission));
+            });
+
+        if ($exclude !== null) {
+            $query->where(function (Builder $q) use ($exclude) {
+                $q->whereDoesntHave('directPermissions', fn (Builder $p) => $p->where('name', $exclude))
+                    ->whereDoesntHave('globalRoles.permissions', fn (Builder $p) => $p->where('name', $exclude));
+            });
+        }
+
+        return $query;
     }
 
     public function store(StoreAdminRequest $request): JsonResponse

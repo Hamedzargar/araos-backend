@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/suppliers`
 - Auth: `auth:admin-api`
-- Permissions: `suppliers.view`, `suppliers.create`, `suppliers.edit`, `suppliers.delete`, `approvals.view`, `approvals.reasons.manage`
+- Permissions: `suppliers.view`, `suppliers.create`, `suppliers.edit`, `suppliers.delete`, `approvals.view`, `approvals.reasons.manage`, plus the supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`.
 
 ## Purpose
 
@@ -14,6 +14,15 @@ Suppliers provide product components. A supplier must be **approved** before it 
 ## Rules
 
 - Supplier status: `pending_approval | approved | rejected`.
+- `is_printed_only` marks a printed-only supplier. `assigned_admin_id` is the supply admin responsible for the supplier (renamed from `supplier_marketer_id`).
+- Supply-role access:
+  - `supply.manager` sees all suppliers; `supply.printed-manager` sees only `is_printed_only = true`.
+  - `supply.officer` sees only suppliers where `assigned_admin_id = current admin`; `supply.printed-officer` sees only assigned printed suppliers.
+  - Officers can create suppliers and edit their assigned suppliers; managers can edit all/printed. Delete is manager-only.
+  - Only managers may change `assigned_admin_id` or `is_printed_only`.
+  - Creating a supplier: `assigned_admin_id` is optional. Editing a supplier as a supply role requires `assigned_admin_id`.
+  - Assigned admin validation: printed supplier → `supply.printed-officer`; non-printed supplier → `supply.officer` and **not** `supply.printed-officer`. Super-admins are excluded.
+  - Picker: `GET /admin/admins?supply_permission=officer|printed_officer` (filters by permission, excludes super-admins).
 - Creating a supplier sets `pending_approval` and creates an approval request with **3 steps**:
   1. اطلاعات هویتی
   2. اطلاعات تماس و موقع
@@ -32,7 +41,7 @@ Suppliers provide product components. A supplier must be **approved** before it 
 - Documents: `official_newspaper`, `vat_cert`, `contract`.
 - Rating is stable per supplier (4.2–4.9).
 - The origin department of the approval request is `supply` (auto-created). `suppliers.department_id` was removed.
-- **Bulk import** (`POST /admin/suppliers/import`) creates suppliers directly as `approved` and **bypasses approval-requests** (no `ApprovalRequest` rows). It accepts only creation + completion fields.
+- **Bulk import** (`POST /admin/suppliers/import`) creates suppliers as `pending_approval` with an approval request (no longer bypasses approval). It accepts only creation + completion fields and **does not accept `assigned_admin_id`**; imported suppliers start with `assigned_admin_id = null` and must have it set before approval.
 
 ### Creation fields
 
@@ -46,6 +55,8 @@ Suppliers provide product components. A supplier must be **approved** before it 
 | `head_office_address` | required |
 | `category_ids[]` | optional at creation; required for `is_profile_completed` |
 | `work_area_ids[]` | optional at creation; required for `is_profile_completed` |
+| `is_printed_only` | optional boolean, default `false` |
+| `assigned_admin_id` | optional at creation; required on edit for supply roles |
 
 ### Completion fields
 
@@ -66,14 +77,15 @@ Suppliers provide product components. A supplier must be **approved** before it 
 | ≥ 1 work area | creation field |
 
 ### Profile optional fields
+`email`, `registration_number`, `documents[]`, extra phone rows, extra bank accounts.
 
-`email`, `registration_number`, `supplier_marketer_id`, `documents[]`, extra phone rows, extra bank accounts.
-
-`supplier_marketer_id` must be an admin who shares at least one department with
-the acting admin (super-admins bypass; an acting admin with no departments is not
-restricted). The picker uses `GET /admin/admins?same_department=1`; the request
-returns `422` on `supplier_marketer_id` when the selected admin is outside the
-acting admin's departments.
+### Assigned admin
+`assigned_admin_id` must be an active admin with the matching supply permission:
+printed supplier → `supply.printed-officer`; non-printed supplier → `supply.officer`
+and not `supply.printed-officer`. Super-admins are excluded. The picker uses
+`GET /admin/admins?supply_permission=officer|printed_officer`; the request
+returns `422` on `assigned_admin_id` when the selected admin does not match.
+It is optional on create and required on edit for supply roles.
 
 ### Removed fields
 
@@ -109,10 +121,12 @@ Response `200`:
       "contact_mobile": "09120001001",
       "head_office_address": "تهران، خیابان نمونه، پلاک ۱",
       "is_profile_completed": true,
+      "is_printed_only": false,
       "is_active": true,
       "status": "approved",
       "rating": 4.6,
-      "specialist": { "id": 2, "full_name": "تستر ادمین" },
+      "assigned_admin_id": 2,
+      "assigned_admin": { "id": 2, "full_name": "تستر ادمین" },
       "approval_request": { "id": 1, "status": "approved" },
       "categories": [{ "id": 1, "name": "چاپ", "slug": "chap", "is_active": true }],
       "work_areas": [{ "id": 1, "name": "چاپ", "slug": "chap" }]
@@ -156,11 +170,12 @@ Response `200`:
     "financial_manager_name": "رضا کریمی",
     "financial_manager_mobile": "09120001003",
     "is_profile_completed": true,
+    "is_printed_only": false,
     "is_active": true,
     "status": "approved",
     "rating": 4.6,
-    "supplier_marketer_id": 2,
-    "specialist": { "id": 2, "full_name": "تستر ادمین" },
+    "assigned_admin_id": 2,
+    "assigned_admin": { "id": 2, "full_name": "تستر ادمین" },
     "approval_request": {
       "id": 1,
       "request_code": "SUPPLIER-20260921103045-Ab3xYz",
@@ -221,7 +236,8 @@ Payload:
   "work_area_ids": [1, 2],
   "email": "arian@supplier.test",
   "registration_number": "123456",
-  "supplier_marketer_id": 2,
+  "is_printed_only": false,
+  "assigned_admin_id": 2,
   "connected_goods": [{ "id": 10 }, { "id": 11 }],
   "documents": [
     { "kind": "official_newspaper", "media_id": 1, "file_name": "sample.svg" },
@@ -240,6 +256,7 @@ Payload:
   ]
   ```
 - `category_ids` / `work_area_ids` are optional at creation but required for `is_profile_completed`.
+- `assigned_admin_id` is optional at creation; it must match the printed permission rule when sent.
 - Completion fields (`national_id`, `economic_code`, `landline`, `warehouse_address`, `financial_manager_name`, `financial_manager_mobile`, `bank_accounts[]`) may be sent on create; they are optional and only affect `is_profile_completed`.
 
 Response `201`:
@@ -253,6 +270,12 @@ Response `201`:
 `PUT /admin/suppliers/{supplier}`
 
 Payload: same as create, all optional. `phones[]` / `bank_accounts[]` replace the set when present. `contact_mobile` updates the default phone.
+
+Supply-role edit rules:
+- `assigned_admin_id` is required when the acting admin has a supply-role permission.
+- Officers can edit only their assigned suppliers; managers can edit all/printed.
+- Only managers may change `assigned_admin_id` or `is_printed_only`.
+- `is_printed_only` changes must keep `assigned_admin_id` compatible with the printed permission rule.
 
 Side effects:
 - latest approval request resets to `pending`
@@ -367,9 +390,15 @@ Returns the full `supplier_quote_histories` snapshots for that supplier + produc
 - `GET /admin/approval-requests/{approvalRequest}`
 - `POST /admin/approval-requests/{approvalRequest}/decide`
 
+Supply-role access:
+- Officers cannot see approval requests at all.
+- `supply.manager` sees all; `supply.printed-manager` sees only requests for `is_printed_only = true` suppliers.
+- `decide` is manager-only.
+- `assigned_admin_id` must be set before a decision. The manager can set it in the decide payload or via supplier edit; otherwise the API returns `422` on `assigned_admin_id`.
+
 The detail response returns the full `SupplierResource` under `approvable`
-(including `categories`, `work_areas`, `phones`, `bank_accounts`, and
-`is_profile_completed`), so the approval drawer always matches the current
+(including `categories`, `work_areas`, `phones`, `bank_accounts`, `is_printed_only`,
+`assigned_admin`, and `is_profile_completed`), so the approval drawer always matches the current
 supplier formation.
 
 Decide payload:
@@ -380,9 +409,12 @@ Decide payload:
     { "step_id": 1, "action": "approve" },
     { "step_id": 2, "action": "approve" },
     { "step_id": 3, "action": "approve" }
-  ]
+  ],
+  "assigned_admin_id": 2
 }
 ```
+
+`assigned_admin_id` is optional when the supplier already has one; it is required when the supplier has none.
 
 Reject one step:
 
@@ -409,11 +441,13 @@ Reject one step:
 ## 15. Bulk import (Excel)
 
 Bulk-create suppliers from an Excel sheet. Imported suppliers are created as
-`approved` and **bypass approval-requests** (no approval request is created).
+`pending_approval` with an approval request (no longer bypasses approval).
 The import accepts **creation + completion fields only**; profile-only fields
-are not part of the sheet.
+are not part of the sheet. `assigned_admin_id` is not accepted; imported
+suppliers start with `assigned_admin_id = null` and must have it set before
+approval.
 
-- Permission: `suppliers.create`
+- Permission: `suppliers.create` or any supply-role permission (`supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`).
 - File: `.xlsx` only, max `5 MB`
 - Taxonomies are referenced **by name**, comma-separated (`,` or `،`).
 - `nature` accepts `legal` / `natural` or `حقوقی` / `حقیقی`.
@@ -477,7 +511,7 @@ Accepted columns (creation + completion):
 | `card_number` | شماره کارت | bank account |
 | `sheba_number` | شماره شبا | bank account |
 
-Excluded (profile-only): `email`, `registration_number`, `supplier_marketer_id`,
+Excluded (profile-only): `email`, `registration_number`, `assigned_admin_id`,
 `documents[]`, extra phone rows, extra bank accounts.
 
 Response `200`:
@@ -577,3 +611,6 @@ None.
 7. `is_profile_completed` is auto-derived and gates manual receipt-upload payment requests.
 8. `economic_code` is required for all suppliers in completion.
 9. `department_id` was removed from suppliers; `request_type` is no longer sent (hardcoded `registration`).
+10. `supplier_marketer_id` was renamed to `assigned_admin_id`; `is_printed_only` was added.
+11. Supply-role visibility and actions follow the printed/assignment rules above.
+12. Bulk import no longer bypasses approval; imported suppliers need an assigned admin before approval.

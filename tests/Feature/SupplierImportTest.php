@@ -101,7 +101,7 @@ class SupplierImportTest extends TestCase
         ];
     }
 
-    public function test_bulk_import_creates_approved_suppliers_without_approval_requests(): void
+    public function test_bulk_import_creates_pending_suppliers_with_approval_requests(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -127,10 +127,11 @@ class SupplierImportTest extends TestCase
             ->assertJsonPath('data.failed', 1);
 
         $this->assertDatabaseCount('suppliers', 2);
-        $this->assertDatabaseCount('approval_requests', 0);
+        $this->assertDatabaseCount('approval_requests', 2);
 
         $legal = Supplier::where('legal_name', 'شرکت آزمون الف')->firstOrFail();
-        $this->assertSame('approved', $legal->status->value);
+        $this->assertSame('pending_approval', $legal->status->value);
+        $this->assertNull($legal->assigned_admin_id);
         $this->assertTrue($legal->is_profile_completed);
         $this->assertDatabaseHas('supplier_phones', ['supplier_id' => $legal->id, 'number' => '09120000001']);
         $this->assertDatabaseHas('supplier_bank_accounts', ['supplier_id' => $legal->id, 'bank_name' => 'بانک ملت']);
@@ -138,7 +139,8 @@ class SupplierImportTest extends TestCase
         $this->assertDatabaseHas('supplier_work_area', ['supplier_id' => $legal->id]);
 
         $natural = Supplier::where('supplier_name', 'زهرا آزمون')->firstOrFail();
-        $this->assertSame('approved', $natural->status->value);
+        $this->assertSame('pending_approval', $natural->status->value);
+        $this->assertNull($natural->assigned_admin_id);
         $this->assertTrue($natural->is_profile_completed);
     }
 

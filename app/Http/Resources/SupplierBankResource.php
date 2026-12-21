@@ -17,12 +17,12 @@ class SupplierBankResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'rating' => $this->rating(),
-            'specialist' => $this->whenLoaded('marketer', function () {
-                $marketer = $this->marketer;
+            'assigned_admin' => $this->whenLoaded('assignedAdmin', function () {
+                $admin = $this->assignedAdmin;
 
-                return $marketer ? [
-                    'id' => $marketer->id,
-                    'full_name' => $marketer->first_name.' '.$marketer->last_name,
+                return $admin ? [
+                    'id' => $admin->id,
+                    'full_name' => $admin->first_name.' '.$admin->last_name,
                 ] : null;
             }),
         ];

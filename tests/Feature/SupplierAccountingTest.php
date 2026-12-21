@@ -234,7 +234,7 @@ class SupplierAccountingTest extends TestCase
             ->assertJsonPath('data.0.total_debt', 0);
     }
 
-    public function test_apply_supplier_credit_to_next_supply_order(): void
+    public function test_apply_supplier_credit_endpoint_is_not_available(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -250,72 +250,11 @@ class SupplierAccountingTest extends TestCase
             'document_amount' => 1000,
             'requested_amount' => 1000,
         ]);
-        $this->makePaymentRequest($order);
 
         $this->postJson("/admin/supplier-accounting/credits/{$credit->id}/apply", [
             'supply_order_id' => $order->id,
             'amount' => 400,
-        ])->assertOk()
-            ->assertJsonPath('data.payment_order.method', 'supplier_credit')
-            ->assertJsonPath('data.payment_order.status', 'paid')
-            ->assertJsonPath('data.payment_order.supplier_credit_id', $credit->id)
-            ->assertJsonPath('data.credit.remaining_amount', 0)
-            ->assertJsonPath('data.credit.status', 'used');
-
-        $this->assertSame(0.0, (float) $credit->fresh()->remaining_amount);
-        $this->assertSame(SupplierCreditStatus::Used, $credit->fresh()->status);
-
-        $this->assertDatabaseHas('supply_order_payment_orders', [
-            'supply_order_id' => $order->id,
-            'supplier_credit_id' => $credit->id,
-            'method' => 'supplier_credit',
-            'status' => 'paid',
-            'amount' => 400,
-        ]);
-
-        $this->getJson("/admin/supplier-accounting/{$supplier->id}")
-            ->assertOk()
-            ->assertJsonPath('data.summary.credit_balance', 0)
-            ->assertJsonPath('data.summary.total_paid', 0)
-            ->assertJsonPath('data.orders.0.paid_amount', 400)
-            ->assertJsonPath('data.orders.0.remaining_amount', 600);
-    }
-
-    public function test_apply_credit_requires_same_supplier_and_enough_balance(): void
-    {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
-
-        $supplierA = $this->makeSupplier('Credit A');
-        $supplierB = $this->makeSupplier('Credit B');
-
-        $credit = SupplierCredit::create([
-            'supplier_id' => $supplierA->id,
-            'amount' => 400,
-            'remaining_amount' => 400,
-            'status' => SupplierCreditStatus::Open->value,
-        ]);
-
-        $orderB = $this->makeSupplyOrder($supplierB, [
-            'document_amount' => 1000,
-            'requested_amount' => 1000,
-        ]);
-        $this->makePaymentRequest($orderB);
-
-        $this->postJson("/admin/supplier-accounting/credits/{$credit->id}/apply", [
-            'supply_order_id' => $orderB->id,
-            'amount' => 100,
-        ])->assertStatus(422)->assertJsonValidationErrors('supply_order_id');
-
-        $orderA = $this->makeSupplyOrder($supplierA, [
-            'document_amount' => 1000,
-            'requested_amount' => 1000,
-        ]);
-        $this->makePaymentRequest($orderA);
-
-        $this->postJson("/admin/supplier-accounting/credits/{$credit->id}/apply", [
-            'supply_order_id' => $orderA->id,
-            'amount' => 500,
-        ])->assertStatus(422)->assertJsonValidationErrors('amount');
+        ])->assertNotFound();
     }
 
     public function test_supplier_accounting_requires_permission(): void

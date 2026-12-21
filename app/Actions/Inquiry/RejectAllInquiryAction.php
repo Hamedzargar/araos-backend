@@ -58,7 +58,7 @@ class RejectAllInquiryAction
                 'rejection_notes' => $rejectionNotes,
             ]);
 
-            return $inquiry->fresh()->load('product.suppliers.marketer');
+            return $inquiry->fresh()->load('product.suppliers.assignedAdmin');
         });
     }
 }

@@ -21,9 +21,11 @@ class ApprovalRequestController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $this->authorize('viewAny', ApprovalRequest::class);
+
         $this->validateFilters($request);
 
-        $requests = $this->filteredQuery($request)
+        $requests = $this->scopeFor($this->filteredQuery($request), ApprovalRequest::class)
             ->with('department')
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
@@ -36,6 +38,8 @@ class ApprovalRequestController extends Controller
 
     public function show(ApprovalRequest $approvalRequest): JsonResponse
     {
+        $this->authorize('view', $approvalRequest);
+
         $approvalRequest->load(['department', 'steps', 'approvable']);
 
         if ($approvalRequest->approvable instanceof Supplier) {
@@ -46,7 +50,7 @@ class ApprovalRequestController extends Controller
                 'bankAccounts',
                 'connectedGoods.parent',
                 'documents.media',
-                'marketer',
+                'assignedAdmin',
                 'approvalRequests.steps',
             ]);
         }
@@ -56,7 +60,13 @@ class ApprovalRequestController extends Controller
 
     public function decide(DecideApprovalRequestRequest $request, ApprovalRequest $approvalRequest): JsonResponse
     {
-        $approvalRequest = (new DecideApprovalRequestAction)->execute($approvalRequest, $request->validated()['decisions']);
+        $this->authorize('decide', $approvalRequest);
+
+        $approvalRequest = (new DecideApprovalRequestAction)->execute(
+            $approvalRequest,
+            $request->validated()['decisions'],
+            $request->validated()['assigned_admin_id'] ?? null,
+        );
 
         return ApiResponse::success(new ApprovalRequestResource($approvalRequest));
     }

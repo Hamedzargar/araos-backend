@@ -17,10 +17,12 @@ use App\Http\Requests\Inquiry\SaveSupplierQuoteRequest;
 use App\Http\Resources\InquiryResource;
 use App\Http\Resources\SupplierBankResource;
 use App\Http\Resources\SupplierQuoteResource;
+use App\Models\Admin;
 use App\Models\BundleBomItem;
 use App\Models\Inquiry;
 use App\Models\Supplier;
 use App\Support\ApiResponse;
+use App\Support\SupplyAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -38,7 +40,7 @@ class InquiryController extends Controller
                 'product.brand',
                 'product.unitOfMeasure',
                 'product.variations',
-                'product.suppliers.marketer',
+                'product.suppliers.assignedAdmin',
                 'lastActivity',
             ])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
@@ -67,7 +69,7 @@ class InquiryController extends Controller
             'product.brand',
             'product.unitOfMeasure',
             'product.variations',
-            'product.suppliers.marketer',
+            'product.suppliers.assignedAdmin',
             'requestedBy',
             'lastActivity',
         ]);
@@ -92,16 +94,22 @@ class InquiryController extends Controller
     {
         $this->authorize('supplierBank', Supplier::class);
 
-        $suppliers = Supplier::query()
+        $query = Supplier::query()
             ->where('status', SupplierStatus::Approved->value)
             ->where('is_active', true)
-            ->with('marketer')
+            ->with('assignedAdmin')
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
                 ->orWhere('legal_name', 'like', "%{$request->search}%")
-                ->orWhere('supplier_name', 'like', "%{$request->search}%")))
-            ->orderBy('name')
-            ->paginate($request->integer('per_page', 15));
+                ->orWhere('supplier_name', 'like', "%{$request->search}%")));
+
+        $actor = auth('admin-api')->user();
+
+        if ($actor instanceof Admin) {
+            $query = SupplyAccess::scopeSuppliers($query, $actor);
+        }
+
+        $suppliers = $query->orderBy('name')->paginate($request->integer('per_page', 15));
 
         return SupplierBankResource::collection($suppliers);
     }
@@ -121,11 +129,11 @@ class InquiryController extends Controller
         Inquiry $inquiry,
         Supplier $supplier
     ): JsonResponse {
-        $this->authorize('savePricing', $inquiry);
+        $this->authorize('savePricing', [$inquiry, $supplier]);
 
         $quote = (new SaveSupplierQuoteAction)->execute($inquiry, $supplier, $request->validated());
 
-        $inquiry = $inquiry->fresh()->load('product.suppliers.marketer', 'lastActivity');
+        $inquiry = $inquiry->fresh()->load('product.suppliers.assignedAdmin', 'lastActivity');
         $inquiryData = (new InquiryResource($inquiry))->resolve();
 
         // Backward-compatible per-supplier entry (same key/scope the UI already reads).

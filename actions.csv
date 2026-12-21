@@ -1,0 +1,72 @@
+Action Name,Persian Short Description,Related Permission
+AssignDataEntryProductAction,تعیین محصول برای درخواست dado entry و وضعیت‌دهی به انجام,products.create
+CreateDataEntryRequestAction,ایجاد درخواست dado entry جدید از آیتم lead,products.create
+CreateDesignProjectsAction,ایجاد پروژه‌های طراحی برای invoice items هنگام رسیدن به finance_approved,design.projects.manage
+CreateDesignSnapshotAction,سرین کردن قطعات طراحی (معهن/طراحی سفارشی/Branding/Brief) به snapshot برای invoice item,design.projects.manage
+SyncDesignProjectAction,همگام‌سازی وضعیت progetto از ردیف‌ها و brief، تنظیم design_doneInvoice,design.projects.manage
+ApproveInvoicePaymentAction,تایید پرداخت فاکتور و ارتقایinvoice به finance_approvedThreshold reached,finance.pre-invoices.approve
+ApprovePreInvoiceAction,تایید پیش‌فاکتور مالی وقتی customer approved و payment reached threshold,finance.pre-invoices.approve
+ExtendInvoicePaymentDueDateAction,تمدید تاریخ استحقاق pagamento credit that is already Paid,finance.payments.pay
+MarkInvoicePaymentBouncedAction,مارک کردن payment چکی به حالت bounced,finance.payments.pay
+MarkInvoicePaymentOverdueAction,مارک کردن payment credit به حالت overdue,finance.payments.pay
+MarkInvoicePaymentPaidAction,مارک کردن pagamento chki بهPaid با ثبت تاریخ,finance.payments.pay
+PayInvoicePaymentAction,پayment invoice payment با روش و توضیحات مشخص شده,finance.payments.pay
+RejectInvoicePaymentAction,رد pending invoice payment و ثبت دلائل رد,finance.pre-invoices.approve
+RejectPreInvoiceAction,رد کردن پیش‌فاکتور مالی و ثبت دلائل Reid,finance.pre-invoices.approve
+CreatePreInvoiceAction,ایجاد پیش‌فاکتور مالی,finance.pre-invoices.manage
+RecordInvoicePaymentAction,ثبت pagamento invoice,finance.payments.pay
+SyncInvoiceStageAction,sinkronize invoice stage,finance.pre-invoices.manage
+SyncInvoiceDelayAction,sinkronize invoice delay,finance.pre-invoices.manage
+TransitionInvoiceStatusAction,تغییر وضعیت invoice,finance.pre-invoices.manage
+UploadInvoiceSlaAction,بارگذاری SLA invoice,finance.pre-invoices.manage
+PreviewInquirySalePriceAction,پیش‌نمایش قیمت فروش inquiry, sale-pricing.view
+SaveInquirySalePriceAction,ذخیره قیمت فروش inquiry (rial) و محاسبه مجدد قیمت پکیج‌ها,sale-pricing.edit
+SaveSupplierQuoteAction,ثبت quote Supplier برای inquiry شامل цена offered_price, lead times, inquiries.submit
+SyncInquiryStatusAction,تغییر وضعیت inquiry بر اساس وضعیت supplierها (can_supply, enabled),inquiries.edit
+UpdateSupplierInquiryPreferenceAction,toggle merged can-supply/enabled flag برای product+supplier pair,products.supplier-inquiry.manage
+AdvanceLeadFunnelAction,پیشرفت لید یک مرحله در فانیل و اجرای اثرات جانبی مربوط به تبدیل مرحله,crm.leads.manage
+AdvanceSalesMeetingStatusAction,پرفت وضعیت جلسه فروش به حالت بعدی در چرخه زندگی جلسه,sales.meetings.manage
+BuildLeadEvaluationAction,ساخت گزارش ارزیابی لید شامل مشتری جدید، مشتریان مشابه و وضعیت دسترسی واحدها,crm.leads.manage
+BuildSecondLeadBriefAction,ساخت خلاصه لید دوم شامل لیست پرواسپکتورها و مذاکره‌کنندگان و آمار فعالیت آن‌ها,crm.leads.prospect
+CheckUnitAvailabilityAction,بررسی در دسترس بودن یک مشتری و واحد سازمانی برای تخصیص به لید جدید,crm.leads.view
+CompleteLeadAction,تکمیل داده‌های لید از سمت بازاریابی و تحویل آن به بخش فروش,crm.leads.create
+CompleteSalesMeetingAction,علامک‌گذاری جلسه فروش به عنوان نهایی شده و رزرو بازه زمانی شوروم مربوطه,sales.meetings.manage
+CreateLeadAction,ایجاد یک لید بازاریابی بر اساس قوانین معمول و تشخیص لید دوم,crm.leads.create
+CreateSecondLeadAction,ایجاد لید برای مشتری موجود و واحد سازمانی بدون رد شدن از مرحله ارزیابی,crm.leads.create
+EvaluateSecondLeadAction,ارزیابی لید دوم CRM، انتخاب پرواسپکتور و مذاکره‌کننده و شروع از مرحله ۲-۱,crm.leads.manage
+FinalizeLeadAction,finale‌سازی فروش و پیشرفت لید یک مرحله در فانیل,crm.leads.manage
+GenerateLeadCodeAction,تولید کد یکبار مصرف لید,idempotent,crm.leads.manage
+ImportLeadsAction,وارد کردن انبوه لیدهای بازاریابی از فایل اکسل,crm.leads.create
+InvoiceLeadAction,جابجایی لید به مرحله پیش‌فاکتوردهی (مرحله ۵ فانیل),crm.leads.manage
+QualifyLeadAction,تایید یا رد ارزیابی لید و جابجایی به 풀 پایه یا پول مرده,crm.leads.manage
+RecalculateLeadAction,محاسبه مجدد و ذخیره امتیاز لید بر اساس معیارهای نمره‌دهی,crm.leads.manage
+RejectLeadAction,رد لید و جابجایی به پول سرد با ذخیره دلیل و یادداشت رد,crm.leads.manage
+RejectSalesLeadAction,رد لید توسط فروش فقط در مراحل فروش و جابجایی به پول售冷,crm.leads.manage
+ReleaseShowroomSlotAction,بازگرداندن بازه زمانی (showroom) که سرنخ به آن اختصاص دارد به حالت آزاد, marketing.leads.edit
+RequestLeadAction,یک پروسپکت (prospector) یک سرنخ بازه‌مروری باز و بدون رتبه "marketing" درخواست می‌کند, marketing.leads.evaluate
+RequestSalesLeadAction,یک مذاکره‌کننده فروش (negotiator) یک سرنخ فروش بدون رتبه درخواست می‌کند, sales.input-requests.manage
+ReserveShowroomSlotAction,بازه زمانی شوروم را برای سرنخ ثبت می‌کند و اگر بازه قابل رزرو دیگر باشد آن را نادیده می‌گیرد, marketing.leads.edit
+ResolveContactUserAction,با شماره تماس، کاربر مربوطه را به نام و نام خانوادگی پیدا می‌کند, crm.customers.edit
+ResolveCustomerUnitNegotiatorAction,یک فروشنده‌نمای (negotiator) برای واحد سازمانی مشتری تخصیص می‌دهد, crm.customers.edit
+ResolveEvaluationCustomerAction,اگر id مشتری موجود باشد آن را انتخاب می‌کند و در صورت عدم وجود حذف می‌کند, marketing.leads.edit
+ResolveLeadAssignmentAction,عرضه‌دهنده سرنخ را به مدیر (admin) اختصاص می‌دهد یا رها می‌کند, marketing.leads.edit
+ReturnLeadToPoolAction,سرنخ را از دستگاه اختصاصی به پول پایه (Base Pool) برمی‌گرداند (از حالت اختصاصی یا cold_pool), marketing.leads.edit
+ReviveLeadAction,سرنخ را دوباره زنده می‌کند: مرحله، پول، و اضافه کردن یادداشت‌ها و وضعیت پول را بازنویسی می‌کند, marketing.leads.edit
+SaveCustomerAction,اطلاعات مشتری (legal_name, addresses و...) را کامل یا تغییر می‌دهد, crm.customers.edit
+SaveLeadAction,اطلاعات سرنخ (lead_type, interaction_type و...) را ذخیره یا به‌روزرسانی می‌کند, marketing.leads.edit
+ScheduleLeadAction,جلسه/شوروم نمایشی یا فروشی برای سرنخ را برنامه‌ریزی می‌کند, marketing.leads.edit
+SetLeadFinalInfoAction,اطلاعات نهایی فروش (total_budget و purchase_volume) سرنخ را ثبت می‌کند, sales.input-requests.manage
+SetLeadProductsAction,محصولات بسته (bundle) مورد نظر سرنخ را اضافه یا ویرایش می‌کند, sales.input-requests.manage
+SlaLeadAction,تعهدات SLA غیرقابل انجام (prospector → cold_pool, sales → cold_pool) را پایان می‌دهد, marketing.leads.edit
+SyncContactPhonesAction,شماره تلفن اصلی (پیش‌فرض) مشترک را تایید می‌کند, crm.customers.edit
+SyncLeadMeetingAction,جلسات قدیمی را حذف کرده و جلسه فروش (SalesMeeting) منظم برای نوع مشترک ایجاد می‌کند, marketing.leads.edit
+CreateSupplierAction,ایجاد supplier جدید از طریق فرم ویزARD, suppliers.create
+ImportSuppliersAction,bulk-import suppliers از فایل اکسل, suppliers.create
+UpdateSupplierAction,به‌روزرسانی اطلاعات supplier existente, suppliers.edit
+ApproveCreditAction,تایید یک درخواست اعتبار, finance.credits.approve
+CancelCreditAction,لغو یک درخواست اعتبار, finance.credits.manage
+ConfirmCreditCustomerAction,تایید اطلاعات مشتری (نام و تلفن) یک درخواست اعتبار, finance.credits.manage
+ConsumeCreditAction,مصرف یک اعتبار تایید شده, ثبت پرداخت فاکتور, finance.credits.manage
+CreateCreditAction,ایجاد یک درخواست اعتبار برای یک پیش‌فاکتور, finance.credits.manage
+RejectCreditAction,رد یک درخواست اعتبار با دلیل الرد, finance.credits.manage
+UploadCreditDocumentAction,بارگذاری سند امضا شده برای یک درخواست اعتبار, finance.credits.manage

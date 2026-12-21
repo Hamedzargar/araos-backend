@@ -6,7 +6,11 @@ use App\Enums\ApprovalRequestStatus;
 use App\Enums\ApprovalRequestStepStatus;
 use App\Models\ApprovalRequest;
 use App\Models\RejectionReason;
+use App\Models\Supplier;
+use App\Rules\SupplyAdminMatchesPrinted;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 class DecideApprovalRequestAction
 {
@@ -19,10 +23,39 @@ class DecideApprovalRequestAction
      *
      * @param  array<int, array{step_id:int, action:string, rejection_reason_id?:int|null, rejection_notes?:string|null}>  $decisions
      */
-    public function execute(ApprovalRequest $request, array $decisions): ApprovalRequest
+    public function execute(ApprovalRequest $request, array $decisions, ?int $assignedAdminId = null): ApprovalRequest
     {
-        return DB::transaction(function () use ($request, $decisions) {
+        return DB::transaction(function () use ($request, $decisions, $assignedAdminId) {
             throw_if($request->status !== ApprovalRequestStatus::Pending, 'این درخواست دیگر قابل تصمیم نیست.');
+
+            $approvable = $request->approvable;
+
+            if ($approvable instanceof Supplier) {
+                if ($assignedAdminId !== null) {
+                    $validator = Validator::make(
+                        ['assigned_admin_id' => $assignedAdminId],
+                        ['assigned_admin_id' => [
+                            'required',
+                            'integer',
+                            'exists:admins,id',
+                            new SupplyAdminMatchesPrinted((bool) $approvable->is_printed_only),
+                        ]],
+                    );
+
+                    if ($validator->fails()) {
+                        throw new ValidationException($validator);
+                    }
+
+                    $approvable->update(['assigned_admin_id' => $assignedAdminId]);
+                    $approvable->refresh();
+                }
+
+                if (! $approvable->assigned_admin_id) {
+                    throw ValidationException::withMessages([
+                        'assigned_admin_id' => 'انتخاب مسئول تامین‌کننده قبل از بررسی الزامی است.',
+                    ]);
+                }
+            }
 
             $request->load('steps');
 
@@ -73,7 +106,13 @@ class DecideApprovalRequestAction
                 $approvable?->onApproved();
             }
 
-            return $request->load(['department', 'steps', 'approvable']);
+            $request->load(['department', 'steps', 'approvable']);
+
+            if ($request->approvable instanceof Supplier) {
+                $request->approvable->load('assignedAdmin');
+            }
+
+            return $request;
         });
     }
 }

@@ -2,10 +2,14 @@
 
 namespace App\Http\Requests\Supplier;
 
-use App\Rules\AdminInSameDepartment;
+use App\Models\Admin;
+use App\Models\Supplier;
+use App\Rules\SupplyAdminMatchesPrinted;
 use App\Support\ProductRules;
+use App\Support\SupplyAccess;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdateSupplierRequest extends FormRequest
 {
@@ -16,6 +20,15 @@ class UpdateSupplierRequest extends FormRequest
 
     public function rules(): array
     {
+        $supplier = $this->route('supplier');
+        $actor = auth('admin-api')->user();
+        $isPrintedOnly = $this->has('is_printed_only')
+            ? $this->boolean('is_printed_only')
+            : (bool) ($supplier instanceof Supplier ? $supplier->is_printed_only : false);
+        $assignedAdminRule = $actor instanceof Admin && SupplyAccess::hasAny($actor)
+            ? 'required'
+            : 'nullable';
+
         return [
             'nature' => ['sometimes', Rule::in(['legal', 'natural'])],
             'legal_name' => ['nullable', 'required_if:nature,legal', 'string', 'max:255'],
@@ -38,7 +51,13 @@ class UpdateSupplierRequest extends FormRequest
 
             'email' => ['nullable', 'email', 'max:255'],
             'registration_number' => ['nullable', 'string', 'max:255'],
-            'supplier_marketer_id' => ['nullable', 'integer', 'exists:admins,id', new AdminInSameDepartment],
+            'is_printed_only' => ['nullable', 'boolean'],
+            'assigned_admin_id' => [
+                $assignedAdminRule,
+                'integer',
+                'exists:admins,id',
+                new SupplyAdminMatchesPrinted($isPrintedOnly),
+            ],
             'is_active' => ['nullable', 'boolean'],
 
             'national_id' => ['nullable', 'string', 'max:255'],
@@ -66,6 +85,38 @@ class UpdateSupplierRequest extends FormRequest
             'documents.*.kind' => ['required', Rule::in(['official_newspaper', 'vat_cert', 'contract'])],
             'documents.*.media_id' => ['required', 'integer', 'exists:media,id'],
             'documents.*.file_name' => ['nullable', 'string'],
+        ];
+    }
+
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                $actor = auth('admin-api')->user();
+                $supplier = $this->route('supplier');
+
+                if (! $actor instanceof Admin || ! $supplier instanceof Supplier) {
+                    return;
+                }
+
+                if (SupplyAccess::isPrintedOnly($actor)
+                    && $this->has('is_printed_only')
+                    && ! $this->boolean('is_printed_only')) {
+                    $validator->errors()->add('is_printed_only', 'کارشناس/مدیر چاپ فقط می‌تواند تامین‌کننده چاپی داشته باشد.');
+                }
+
+                if (SupplyAccess::hasAny($actor) && ! SupplyAccess::canEditAssignedAdmin($actor)) {
+                    if ($this->has('assigned_admin_id')
+                        && (int) $this->input('assigned_admin_id') !== $supplier->assigned_admin_id) {
+                        $validator->errors()->add('assigned_admin_id', 'تغییر مسئول تامین‌کننده فقط توسط مدیر تامین امکان‌پذیر است.');
+                    }
+
+                    if ($this->has('is_printed_only')
+                        && $this->boolean('is_printed_only') !== (bool) $supplier->is_printed_only) {
+                        $validator->errors()->add('is_printed_only', 'تغییر نوع چاپی تامین‌کننده فقط توسط مدیر تامین امکان‌پذیر است.');
+                    }
+                }
+            },
         ];
     }
 }

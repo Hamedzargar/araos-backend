@@ -29,16 +29,17 @@ class SupplierResource extends JsonResource
             'financial_manager_name' => $this->financial_manager_name,
             'financial_manager_mobile' => $this->financial_manager_mobile,
             'is_profile_completed' => (bool) $this->is_profile_completed,
+            'is_printed_only' => (bool) $this->is_printed_only,
             'is_active' => $this->is_active,
             'status' => $this->status->value,
             'rating' => $this->rating(),
-            'supplier_marketer_id' => $this->supplier_marketer_id,
-            'specialist' => $this->whenLoaded('marketer', function () {
-                $marketer = $this->marketer;
+            'assigned_admin_id' => $this->assigned_admin_id,
+            'assigned_admin' => $this->whenLoaded('assignedAdmin', function () {
+                $admin = $this->assignedAdmin;
 
-                return $marketer ? [
-                    'id' => $marketer->id,
-                    'full_name' => $marketer->first_name.' '.$marketer->last_name,
+                return $admin ? [
+                    'id' => $admin->id,
+                    'full_name' => $admin->first_name.' '.$admin->last_name,
                 ] : null;
             }),
             'approval_request' => $this->whenLoaded('approvalRequests', function () {

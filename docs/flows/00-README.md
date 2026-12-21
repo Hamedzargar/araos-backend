@@ -142,6 +142,7 @@ Failure:
 | Colors | `colors.view` | `colors.create` | `colors.edit` | `colors.delete` |
 | Units of measure | `unit-of-measures.view` | `unit-of-measures.create` | `unit-of-measures.edit` | `unit-of-measures.delete` |
 | Input sources | `marketing.input-sources.view` | `marketing.input-sources.manage` | `marketing.input-sources.manage` | `marketing.input-sources.manage` |
+| Supply roles | `supply.officer` / `supply.printed-officer` | `supply.manager` / `supply.printed-manager` | `supply.manager` / `supply.printed-manager` | `supply.manager` / `supply.printed-manager` |
 
 ## Migration grouping
 

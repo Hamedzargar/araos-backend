@@ -33,7 +33,8 @@ class SupplierImportController extends Controller
     /**
      * Import suppliers from an uploaded .xlsx file.
      *
-     * Imported suppliers are created as `approved` and bypass approval-requests.
+     * Imported suppliers are created as `pending_approval` with an approval
+     * request (assigned admin is left empty and must be set before approval).
      * Duplicates are skipped; rows are processed independently (partial success).
      */
     public function import(ImportSuppliersRequest $request): JsonResponse

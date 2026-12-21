@@ -2,10 +2,13 @@
 
 namespace App\Http\Requests\Supplier;
 
-use App\Rules\AdminInSameDepartment;
+use App\Models\Admin;
+use App\Rules\SupplyAdminMatchesPrinted;
 use App\Support\ProductRules;
+use App\Support\SupplyAccess;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreSupplierRequest extends FormRequest
 {
@@ -38,7 +41,13 @@ class StoreSupplierRequest extends FormRequest
 
             'email' => ['nullable', 'email', 'max:255'],
             'registration_number' => ['nullable', 'string', 'max:255'],
-            'supplier_marketer_id' => ['nullable', 'integer', 'exists:admins,id', new AdminInSameDepartment],
+            'is_printed_only' => ['nullable', 'boolean'],
+            'assigned_admin_id' => [
+                'nullable',
+                'integer',
+                'exists:admins,id',
+                new SupplyAdminMatchesPrinted($this->boolean('is_printed_only')),
+            ],
             'is_active' => ['nullable', 'boolean'],
 
             'national_id' => ['nullable', 'string', 'max:255'],
@@ -66,6 +75,21 @@ class StoreSupplierRequest extends FormRequest
             'documents.*.kind' => ['required', Rule::in(['official_newspaper', 'vat_cert', 'contract'])],
             'documents.*.media_id' => ['required', 'integer', 'exists:media,id'],
             'documents.*.file_name' => ['nullable', 'string'],
+        ];
+    }
+
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                $actor = auth('admin-api')->user();
+
+                if ($actor instanceof Admin
+                    && SupplyAccess::isPrintedOnly($actor)
+                    && ! $this->boolean('is_printed_only')) {
+                    $validator->errors()->add('is_printed_only', 'کارشناس/مدیر چاپ فقط می‌تواند تامین‌کننده چاپی ایجاد کند.');
+                }
+            },
         ];
     }
 }

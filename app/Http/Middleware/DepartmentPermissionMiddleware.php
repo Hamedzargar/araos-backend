@@ -30,12 +30,20 @@ class DepartmentPermissionMiddleware
 
         $permissions = $admin->getAllPermissions()->pluck('name');
 
-        if (! $permissions->contains($permission) && ! $permissions->contains($permission.'.own')) {
-            return response()->json([
-                'message' => "You don't have {$permission} permission",
-            ], 403);
+        foreach (explode('|', $permission) as $candidate) {
+            $candidate = trim($candidate);
+
+            if ($candidate === '') {
+                continue;
+            }
+
+            if ($permissions->contains($candidate) || $permissions->contains($candidate.'.own')) {
+                return $next($request);
+            }
         }
 
-        return $next($request);
+        return response()->json([
+            'message' => "You don't have {$permission} permission",
+        ], 403);
     }
 }

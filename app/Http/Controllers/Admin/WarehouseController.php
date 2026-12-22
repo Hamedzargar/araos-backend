@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Production\StoreWarehouseRequest;
 use App\Http\Requests\Production\UpdateWarehouseRequest;
 use App\Http\Resources\WarehouseResource;
+use App\Models\Admin;
 use App\Models\Warehouse;
 use App\Support\ApiResponse;
+use App\Support\WarehouseAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -16,7 +18,9 @@ class WarehouseController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
-        $warehouses = Warehouse::query()
+        $this->authorize('viewAny', Warehouse::class);
+
+        $warehouses = $this->scopeFor(Warehouse::query(), Warehouse::class)
             ->withCount(['stock', 'users'])
             ->orderByDesc('is_main')
             ->orderBy('name')
@@ -27,6 +31,8 @@ class WarehouseController extends Controller
 
     public function show(Warehouse $warehouse): JsonResponse
     {
+        $this->authorize('view', $warehouse);
+
         $warehouse->loadCount(['stock', 'users']);
 
         return ApiResponse::success(['warehouse' => new WarehouseResource($warehouse)]);
@@ -34,6 +40,8 @@ class WarehouseController extends Controller
 
     public function store(StoreWarehouseRequest $request): JsonResponse
     {
+        $this->authorize('create', Warehouse::class);
+
         $data = $request->validated();
         $data['is_main'] = $data['is_main'] ?? false;
         $data['is_active'] = $data['is_active'] ?? true;
@@ -44,11 +52,19 @@ class WarehouseController extends Controller
 
         $warehouse = Warehouse::create($data);
 
+        $actor = auth('admin-api')->user();
+
+        if ($actor instanceof Admin && ! WarehouseAccess::canManageAll($actor)) {
+            $warehouse->users()->syncWithoutDetaching([$actor->id]);
+        }
+
         return ApiResponse::success(['warehouse' => new WarehouseResource($warehouse)]);
     }
 
     public function update(UpdateWarehouseRequest $request, Warehouse $warehouse): JsonResponse
     {
+        $this->authorize('update', $warehouse);
+
         $warehouse->update($request->validated());
 
         return ApiResponse::success(['warehouse' => new WarehouseResource($warehouse)]);
@@ -56,6 +72,8 @@ class WarehouseController extends Controller
 
     public function destroy(Warehouse $warehouse): JsonResponse
     {
+        $this->authorize('delete', $warehouse);
+
         if ($warehouse->is_main) {
             return ApiResponse::error('main_warehouse', 'انبار اصلی قابل حذف نیست.', [], 409);
         }

@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/products`
 - Auth: `auth:admin-api`
-- Permissions: `products.view`, `products.create`, `products.edit`, `products.delete`, `products.archive`
+- Permissions: `products.view`, `products.manage`, `products.manage.own`, `products.settings.view`, `products.settings.manage`
 
 ## Purpose
 
@@ -14,6 +14,16 @@ Products are **components**. They are not sellable on their own. A bundle combin
 ## Rules
 
 - `product_type` is the gate: `general | printed`.
+- Product permissions:
+  - `products.view` — view all products.
+  - `products.manage` — view all and manage all products (create/edit/delete/archive).
+  - `products.manage.own` — view and manage only products where `created_by = current admin`.
+  - `products.view` + `products.manage.own` — view all products, manage only own products.
+  - `products.manage.own` alone — own products are listed and can be managed.
+  - `products.manage.own` own means record ownership (`created_by`), not component assignment.
+- `POST /admin/products/{product}/supplier-inquiry-preference` is supply-manager-only
+  (`supply.manager` / `supply.printed-manager`; printed manager only printed products).
+  It toggles `inquiries_enabled` for a supplier on the product and is not a product permission.
 - `is_brandable` is a boolean (currently stored as `is_customizable`).
 - Every product must have **at least one variation**.
 - Every downstream flow references the **variation**, never the root product:

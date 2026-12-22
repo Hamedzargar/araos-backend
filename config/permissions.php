@@ -24,6 +24,7 @@ $catalog = [
             'admins.create' => 'ایجاد مدیر',
             'admins.edit' => 'ویرایش مدیر',
             'admins.delete' => 'حذف مدیر',
+            'admins.roles.view' => 'مشاهده نقش‌ها و دسترسی‌ها',
             'admins.roles.assign' => 'تخصیص نقش و دسترسی',
         ],
     ],
@@ -31,60 +32,27 @@ $catalog = [
         'label' => 'محصولات',
         'permissions' => [
             'products.view' => 'مشاهده محصولات',
-            'products.create' => 'ایجاد محصول',
-            'products.edit' => 'ویرایش محصول',
-            'products.delete' => 'حذف محصول',
-            'products.archive' => 'آرشیو محصول',
-            'products.supplier-inquiry.manage' => 'مدیریت استعلام تامین‌کننده محصول',
+            'products.manage' => 'مدیریت محصولات',
+            'products.manage.own' => 'مدیریت محصولات (فقط محصولات خودم)',
+            'products.settings.view' => 'مشاهده تنظیمات محصول',
+            'products.settings.manage' => 'مدیریت تنظیمات محصول',
+        ],
+    ],
+    'data-entry-requests' => [
+        'label' => 'درخواست‌های ورود داده',
+        'permissions' => [
+            'data-entry-requests.view' => 'مشاهده درخواست‌های ورود داده',
+            'data-entry-requests.manage' => 'مدیریت درخواست‌های ورود داده',
         ],
     ],
     'bundles' => [
         'label' => 'پک‌ها',
         'permissions' => [
             'bundles.view' => 'مشاهده پک‌ها',
-            'bundles.create' => 'ایجاد پک',
-            'bundles.edit' => 'ویرایش پک',
-            'bundles.delete' => 'حذف پک',
-            'bundles.archive' => 'آرشیو پک',
-            'bundles.tags.manage' => 'مدیریت برچسب‌های پک',
-            'bundles.badges.manage' => 'مدیریت نشان‌های پک',
-            'bundles.pricing.manage' => 'مدیریت قیمت‌گذاری پک',
-        ],
-    ],
-    'categories' => [
-        'label' => 'دسته‌بندی‌ها',
-        'permissions' => [
-            'categories.view' => 'مشاهده دسته‌بندی‌ها',
-            'categories.create' => 'ایجاد دسته‌بندی',
-            'categories.edit' => 'ویرایش دسته‌بندی',
-            'categories.delete' => 'حذف دسته‌بندی',
-        ],
-    ],
-    'brands' => [
-        'label' => 'برندها',
-        'permissions' => [
-            'brands.view' => 'مشاهده برندها',
-            'brands.create' => 'ایجاد برند',
-            'brands.edit' => 'ویرایش برند',
-            'brands.delete' => 'حذف برند',
-        ],
-    ],
-    'tags' => [
-        'label' => 'برچسب‌ها',
-        'permissions' => [
-            'tags.view' => 'مشاهده برچسب‌ها',
-            'tags.create' => 'ایجاد برچسب',
-            'tags.edit' => 'ویرایش برچسب',
-            'tags.delete' => 'حذف برچسب',
-        ],
-    ],
-    'badges' => [
-        'label' => 'نشان‌ها',
-        'permissions' => [
-            'badges.view' => 'مشاهده نشان‌ها',
-            'badges.create' => 'ایجاد نشان',
-            'badges.edit' => 'ویرایش نشان',
-            'badges.delete' => 'حذف نشان',
+            'bundles.manage' => 'مدیریت پک‌ها',
+            'bundles.manage.own' => 'مدیریت پک‌ها (فقط پک‌های خودم)',
+            'bundles.settings.view' => 'مشاهده تنظیمات پک',
+            'bundles.settings.manage' => 'مدیریت تنظیمات پک',
         ],
     ],
     'suppliers' => [
@@ -103,6 +71,8 @@ $catalog = [
             'supply.printed-officer' => 'کارشناس چاپ',
             'supply.manager' => 'مدیر تامین',
             'supply.printed-manager' => 'مدیر چاپ',
+            'supply.settings.view' => 'مشاهده تنظیمات تامین',
+            'supply.settings.manage' => 'مدیریت تنظیمات تامین',
         ],
     ],
     'supplier-accounting' => [
@@ -134,51 +104,29 @@ $catalog = [
         'label' => 'قیمت‌گذاری فروش',
         'permissions' => [
             'sale-pricing.view' => 'مشاهده قیمت‌گذاری فروش',
-            'sale-pricing.edit' => 'ویرایش قیمت‌گذاری فروش',
+            'sale-pricing.manage' => 'مدیریت قیمت‌گذاری فروش',
         ],
     ],
     'price-inquiries' => [
         'label' => 'استعلام قیمت',
         'permissions' => [
             'price-inquiries.view' => 'مشاهده استعلام قیمت',
-            'price-inquiries.request' => 'درخواست استعلام قیمت',
             'price-inquiries.manage' => 'مدیریت استعلام قیمت',
         ],
     ],
     'operations' => [
         'label' => 'عملیات',
         'permissions' => [
-            'operations.view' => 'مشاهده عملیات',
-            'operations.create' => 'ایجاد عملیات',
-            'operations.edit' => 'ویرایش عملیات',
-            'operations.delete' => 'حذف عملیات',
-            'operations.groups.manage' => 'مدیریت گروه‌های عملیات',
-            'operations.pricing.bulk-update' => 'به‌روزرسانی گروهی قیمت عملیات',
-        ],
-    ],
-    'unit-of-measures' => [
-        'label' => 'واحدهای اندازه‌گیری',
-        'permissions' => [
-            'unit-of-measures.view' => 'مشاهده واحدهای اندازه‌گیری',
-            'unit-of-measures.create' => 'ایجاد واحد اندازه‌گیری',
-            'unit-of-measures.edit' => 'ویرایش واحد اندازه‌گیری',
-            'unit-of-measures.delete' => 'حذف واحد اندازه‌گیری',
+            'operation-decisions.view' => 'مشاهده تصمیم‌های عملیات',
+            'operation-decisions.manage' => 'مدیریت تصمیم‌های عملیات',
+            'operation-bundles.view' => 'مشاهده پک‌های عملیات',
+            'operation-bundles.manage' => 'مدیریت پک‌های عملیات',
         ],
     ],
     'media' => [
         'label' => 'رسانه',
         'permissions' => [
-            'media.upload' => 'بارگذاری رسانه',
             'media.delete' => 'حذف رسانه',
-        ],
-    ],
-    'colors' => [
-        'label' => 'رنگ‌ها',
-        'permissions' => [
-            'colors.view' => 'مشاهده رنگ‌ها',
-            'colors.create' => 'ایجاد رنگ',
-            'colors.edit' => 'ویرایش رنگ',
-            'colors.delete' => 'حذف رنگ',
         ],
     ],
     'crm' => [
@@ -187,43 +135,47 @@ $catalog = [
             'crm.settings.view' => 'مشاهده تنظیمات CRM',
             'crm.settings.manage' => 'مدیریت تنظیمات CRM',
             'crm.customers.view' => 'مشاهده مشتریان',
-            'crm.customers.create' => 'ایجاد مشتری',
-            'crm.customers.edit' => 'ویرایش مشتری',
-            'crm.customers.delete' => 'حذف مشتری',
-            'crm.leads.view' => 'مشاهده سرنخ‌های CRM',
-            'crm.leads.create' => 'ایجاد سرنخ CRM',
-            'crm.leads.manage' => 'مدیریت و ارزیابی سرنخ CRM',
-            'crm.leads.prospect' => 'پرواسپکتور CRM',
+            'crm.customers.manage' => 'مدیریت مشتریان',
+            'crm.leads.view' => 'مشاهده ارزیابی لیدهای دوم',
+            'crm.leads.manage' => 'مدیریت و ارزیابی لیدهای دوم',
+            'crm.leads.cartable.view' => 'مشاهده کارتابل لیدهای CRM',
+            'crm.leads.cartable.manage' => 'مدیریت کارتابل لیدهای CRM',
+            'crm.leads.cartable.manage.own' => 'مدیریت کارتابل لیدهای CRM (فقط لیدهای خودم)',
         ],
     ],
     'marketing' => [
         'label' => 'بازاریابی',
         'permissions' => [
-            'marketing.input-sources.view' => 'مشاهده منابع ورودی',
-            'marketing.input-sources.manage' => 'مدیریت منابع ورودی',
+            'marketing.settings.view' => 'مشاهده تنظیمات بازاریابی',
+            'marketing.settings.manage' => 'مدیریت تنظیمات بازاریابی',
+            'marketing.input-requests.view' => 'مشاهده درخواست‌های ورودی بازاریابی',
+            'marketing.input-requests.manage' => 'مدیریت درخواست‌های ورودی بازاریابی',
             'marketing.leads.view' => 'مشاهده سرنخ‌ها',
-            'marketing.leads.create' => 'ایجاد سرنخ',
-            'marketing.leads.edit' => 'ویرایش سرنخ',
-            'marketing.leads.delete' => 'حذف سرنخ',
-            'marketing.leads.evaluate' => 'ارزیابی سرنخ',
-            'marketing.leads.prospect' => 'پرواسپکتور',
-            'marketing.lead-categories.view' => 'مشاهده دسته‌بندی درخواست',
-            'marketing.lead-categories.create' => 'ایجاد دسته‌بندی درخواست',
-            'marketing.lead-categories.edit' => 'ویرایش دسته‌بندی درخواست',
-            'marketing.lead-categories.delete' => 'حذف دسته‌بندی درخواست',
-            'marketing.showroom.view' => 'مشاهده شوروم',
-            'marketing.showroom.manage' => 'مدیریت شوروم',
+            'marketing.leads.manage' => 'مدیریت سرنخ‌ها',
+            'marketing.leads.pools.view' => 'مشاهده استخرهای سرنخ',
+            'marketing.leads.pools.manage' => 'مدیریت استخرهای سرنخ',
+            'marketing.leads.prospector' => 'پیش‌برنده',
+            'marketing.leads.prospector-head' => 'سرپرست پیش‌برندگان',
+            'marketing.leads.prospector-manager' => 'مدیر پیش‌برندگان',
+            'marketing.showroom.view' => 'مشاهده برنامه نمایشگاه',
+            'marketing.showroom.manage' => 'مدیریت برنامه نمایشگاه',
+            'marketing.showroom-slots.view' => 'مشاهده نوبت‌های نمایشگاه',
+            'marketing.showroom-slots.manage' => 'مدیریت نوبت‌های نمایشگاه',
         ],
     ],
     'sales' => [
         'label' => 'فروش',
         'permissions' => [
-            'sales.input-requests.view' => 'مشاهده درخواست‌های ورودی',
-            'sales.input-requests.manage' => 'مدیریت درخواست‌های ورودی',
             'sales.leads.negotiate' => 'مذاکره‌کننده',
-            'sales.meetings.view' => 'مشاهده جلسات فروش',
-            'sales.meetings.manage' => 'مدیریت جلسات فروش',
+            'sales.leads.super-negotiator' => 'سرپرست مذاکره‌کنندگان',
+            'sales.invoices.view' => 'مشاهده فاکتورها',
+            'sales.invoices.manage' => 'مدیریت فاکتورها',
+            'sales.invoices.manage.own' => 'مدیریت فاکتورهای خود',
+            'sales.pre-invoices.view' => 'مشاهده پیش‌فاکتورها',
             'sales.pre-invoices.manage' => 'مدیریت پیش‌فاکتورها',
+            'sales.pre-invoices.manage.own' => 'مدیریت پیش‌فاکتورهای خود',
+            'sales.price-inquiries.view' => 'مشاهده استعلام قیمت فروش',
+            'sales.price-inquiries.manage' => 'مدیریت استعلام قیمت فروش',
             'sales.coupons.view' => 'مشاهده کوپن‌ها',
             'sales.coupons.manage' => 'مدیریت کوپن‌ها',
             'sales.credits.view' => 'مشاهده اعتبارها',
@@ -235,36 +187,55 @@ $catalog = [
     'finance' => [
         'label' => 'مالی',
         'permissions' => [
-            'finance.pre-invoices.view' => 'مشاهده پیش‌فاکتورهای مالی',
-            'finance.pre-invoices.approve' => 'تایید پیش‌فاکتورها',
-            'finance.coupons.view' => 'مشاهده کوپن‌های مالی',
-            'finance.coupons.manage' => 'مدیریت کوپن‌های مالی',
-            'finance.credits.view' => 'مشاهده اعتبارهای مالی',
-            'finance.credits.approve' => 'تایید اعتبارها',
+            'finance.pre-invoices.view' => 'مشاهده تایید مالی',
+            'finance.pre-invoices.manage' => 'مدیریت تایید مالی',
+            'finance.cancellation-requests.view' => 'مشاهده درخواست‌های لغو',
+            'finance.cancellation-requests.manage' => 'مدیریت درخواست‌های لغو',
+            'finance.credits.view' => 'مشاهده اعتبارهای سفارش',
+            'finance.credits.manage' => 'مدیریت اعتبارهای سفارش',
+            'finance.customer-debts.view' => 'مشاهده بدهی‌های مشتریان',
+            'finance.customer-debts.manage' => 'مدیریت بدهی‌های مشتریان',
             'finance.payments.view' => 'مشاهده پرداخت‌ها',
-            'finance.payments.pay' => 'پرداخت',
-            'finance.supply-orders.view' => 'مشاهده سفارش‌های تامین مالی',
-            'finance.supply-orders.approve' => 'تایید سفارش‌های تامین مالی',
+            'finance.payments.manage' => 'مدیریت پرداخت‌ها',
+            'finance.coupon-budgets.view' => 'مشاهده بودجه تخفیف فروش',
+            'finance.coupon-budgets.manage' => 'مدیریت بودجه تخفیف فروش',
+            'finance.supply-orders.view' => 'مشاهده پرداخت‌های تامین‌کننده',
+            'finance.supply-orders.manage' => 'مدیریت پرداخت‌های تامین‌کننده',
+            'finance.supply-order-payment-requests.view' => 'مشاهده درخواست‌های پرداخت تامین‌کننده',
+            'finance.supply-order-payment-requests.manage' => 'مدیریت درخواست‌های پرداخت تامین‌کننده',
+            'finance.supply-order-payment-orders.view' => 'مشاهده دستورهای پرداخت',
+            'finance.supply-order-payment-orders.manage' => 'مدیریت دستورهای پرداخت',
         ],
     ],
     'design' => [
         'label' => 'طراحی',
         'permissions' => [
-            'design.projects.view' => 'مشاهده پروژه‌های طراحی',
-            'design.projects.manage' => 'مدیریت پروژه‌های طراحی',
+            'design-projects.view' => 'مشاهده پروژه‌های طراحی',
+            'design-projects.manage' => 'مدیریت پروژه‌های طراحی',
+            'design-projects.manage.own' => 'مدیریت پروژه‌های طراحی (فقط تسک‌های خودم)',
+        ],
+    ],
+    'warehouses' => [
+        'label' => 'انبارها',
+        'permissions' => [
+            'warehouses.view' => 'مشاهده انبارها',
+            'warehouses.manage' => 'مدیریت انبارها',
+            'warehouses.manage.own' => 'مدیریت انبارها (فقط انبارهای خودم)',
+            'warehouses.stock.adjust' => 'تنظیم دستی موجودی انبار',
         ],
     ],
     'production' => [
         'label' => 'تولید و انبار',
         'permissions' => [
-            'production.warehouses.view' => 'مشاهده انبارها',
-            'production.warehouses.manage' => 'مدیریت انبارها',
-            'production.supply-orders.view' => 'مشاهده سفارش‌های تامین',
-            'production.supply-orders.manage' => 'مدیریت سفارش‌های تامین',
             'production.slots.view' => 'مشاهده شیفت‌های تولید',
             'production.slots.manage' => 'مدیریت شیفت‌های تولید',
             'production.batches.view' => 'مشاهده بچ‌های تولید',
             'production.batches.manage' => 'مدیریت بچ‌های تولید',
+            'production.monitoring.view' => 'مشاهده مانیتورینگ تولید',
+            'production.finalized-batches.view' => 'مشاهده بچ‌های نهایی‌شده',
+            'production.finalized-batches.manage' => 'مدیریت بچ‌های نهایی‌شده',
+            'production.deliveries.view' => 'مشاهده تحویل‌ها',
+            'production.deliveries.manage' => 'مدیریت تحویل‌ها',
         ],
     ],
     'settings' => [
@@ -278,7 +249,7 @@ $catalog = [
 ];
 
 // Add the "own records" variant only for modules whose records have created_by.
-$ownScopedModules = ['products', 'bundles', 'inquiries', 'suppliers'];
+$ownScopedModules = ['inquiries', 'suppliers'];
 
 foreach ($catalog as $key => $group) {
     if (! in_array($key, $ownScopedModules, true)) {
@@ -286,6 +257,10 @@ foreach ($catalog as $key => $group) {
     }
 
     foreach ($group['permissions'] as $name => $label) {
+        if (str_contains($name, '.settings.')) {
+            continue;
+        }
+
         $action = substr($name, strrpos($name, '.') + 1);
 
         if (in_array($action, ['view', 'edit', 'delete', 'archive'], true)) {

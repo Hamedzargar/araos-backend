@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
@@ -98,6 +99,12 @@ class SupplyOrderRequestResource extends JsonResource
                 ] : null,
                 'invoice_number' => $order->invoice_id ? (string) $order->invoice_id : null,
                 'pre_invoice_code' => $order->invoice?->pre_invoice_code,
+                'invoice_frozen' => $order->invoice
+                    ? ($order->invoice->status === InvoiceStatus::Cancelled || $order->invoice->hasPendingCancellationRequest())
+                    : false,
+                'cancellation_pending' => $order->invoice
+                    ? $order->invoice->hasPendingCancellationRequest()
+                    : false,
                 'invoice_type' => $order->invoice_type,
                 'invoice_type_label' => $this->invoiceTypeLabel($order->invoice_type),
                 'net_total' => $order->net_total !== null ? (float) $order->net_total : null,

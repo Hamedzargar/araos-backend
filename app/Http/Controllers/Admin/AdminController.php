@@ -8,7 +8,11 @@ use App\Http\Requests\Admin\StoreAdminRequest;
 use App\Http\Requests\Admin\UpdateAdminRequest;
 use App\Http\Resources\AdminResource;
 use App\Models\Admin;
+use App\Support\ApiResponse;
 use App\Support\AuditContext;
+use App\Support\DesignAccess;
+use App\Support\LeadAccess;
+use App\Support\SaleAccess;
 use App\Support\SupplyAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -23,6 +27,9 @@ class AdminController extends Controller
     {
         $request->validate([
             'supply_permission' => ['nullable', Rule::in(['officer', 'printed_officer', 'manager', 'printed_manager'])],
+            'design_permission' => ['nullable', Rule::in(['manage', 'manage_own'])],
+            'lead_permission' => ['nullable', Rule::in(['prospector'])],
+            'negotiator_permission' => ['nullable', Rule::in(['negotiator'])],
         ]);
 
         $actor = $request->user();
@@ -37,9 +44,63 @@ class AdminController extends Controller
             $query = $this->applySupplyPermissionFilter($query, $request->string('supply_permission')->toString());
         }
 
+        if ($request->filled('design_permission')) {
+            $query = $this->applyDesignPermissionFilter($query);
+        }
+
+        if ($request->filled('lead_permission')) {
+            $query = LeadAccess::scopeAssignableProspectors($query);
+        }
+
+        if ($request->filled('negotiator_permission')) {
+            $query = SaleAccess::scopeAssignableNegotiators($query);
+        }
+
         $admins = $query->orderByDesc('id')->paginate($request->integer('per_page', 15));
 
         return AdminResource::collection($admins);
+    }
+
+    /**
+     * Minimal admin picker for any authenticated admin.
+     */
+    public function picker(Request $request): JsonResponse
+    {
+        $request->validate([
+            'supply_permission' => ['nullable', Rule::in(['officer', 'printed_officer', 'manager', 'printed_manager'])],
+            'design_permission' => ['nullable', Rule::in(['manage', 'manage_own'])],
+            'lead_permission' => ['nullable', Rule::in(['prospector'])],
+            'negotiator_permission' => ['nullable', Rule::in(['negotiator'])],
+        ]);
+
+        $query = Admin::query()->where('is_active', true);
+
+        if ($request->filled('supply_permission')) {
+            $query = $this->applySupplyPermissionFilter($query, $request->string('supply_permission')->toString());
+        }
+
+        if ($request->filled('design_permission')) {
+            $query = $this->applyDesignPermissionFilter($query);
+        }
+
+        if ($request->filled('lead_permission')) {
+            $query = LeadAccess::scopeAssignableProspectors($query);
+        }
+
+        if ($request->filled('negotiator_permission')) {
+            $query = SaleAccess::scopeAssignableNegotiators($query);
+        }
+
+        $admins = $query->orderByDesc('id')->paginate($request->integer('per_page', 15));
+
+        return ApiResponse::success(
+            $admins->getCollection()->map(fn (Admin $admin) => [
+                'id' => $admin->id,
+                'full_name' => trim($admin->first_name.' '.$admin->last_name),
+                'is_active' => $admin->is_active,
+            ]),
+            ApiResponse::paginationMeta($admins),
+        );
     }
 
     protected function applySupplyPermissionFilter(Builder $query, string $filter): Builder
@@ -68,6 +129,22 @@ class AdminController extends Controller
         }
 
         return $query;
+    }
+
+    protected function applyDesignPermissionFilter(Builder $query): Builder
+    {
+        $permissions = [DesignAccess::MANAGE, DesignAccess::MANAGE_OWN];
+
+        return $query->where('is_active', true)
+            ->where(function (Builder $q) use ($permissions) {
+                $q->whereHas('globalRoles', fn (Builder $role) => $role->where('name', 'super-admin'))
+                    ->orWhere(function (Builder $inner) use ($permissions) {
+                        foreach ($permissions as $permission) {
+                            $inner->orWhereHas('directPermissions', fn (Builder $p) => $p->where('name', $permission))
+                                ->orWhereHas('globalRoles.permissions', fn (Builder $p) => $p->where('name', $permission));
+                        }
+                    });
+            });
     }
 
     public function store(StoreAdminRequest $request): JsonResponse

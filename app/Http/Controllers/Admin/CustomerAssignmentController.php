@@ -13,6 +13,8 @@ class CustomerAssignmentController extends Controller
 {
     public function index(Request $request, Customer $customer): JsonResponse
     {
+        $this->authorize('view', $customer);
+
         $assignments = $customer->assignments()
             ->with('admin')
             ->when($request->filled('role'), fn ($q) => $q->where('role', $request->input('role')))

@@ -6,6 +6,7 @@ use App\Actions\Crm\BuildSecondLeadBriefAction;
 use App\Actions\Crm\EvaluateSecondLeadAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lead\EvaluateSecondLeadRequest;
+use App\Http\Resources\LeadNoteResource;
 use App\Http\Resources\LeadResource;
 use App\Models\Lead;
 use App\Support\ApiResponse;
@@ -33,9 +34,12 @@ class CrmSecondLeadController extends Controller
     {
         abort_unless($lead->is_second_lead, 404);
 
+        $lead->load(['customer', 'customerUser.user', 'customerUser.phones', 'inputSource', 'admin', 'notes.author']);
+
         return ApiResponse::success([
-            'lead' => new LeadResource($lead->load(['customer', 'customerUser.user'])),
+            'lead' => new LeadResource($lead),
             'brief' => (new BuildSecondLeadBriefAction)->execute($lead),
+            'notes' => LeadNoteResource::collection($lead->notes),
         ]);
     }
 

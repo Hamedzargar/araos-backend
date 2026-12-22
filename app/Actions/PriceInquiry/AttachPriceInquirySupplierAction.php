@@ -2,8 +2,10 @@
 
 namespace App\Actions\PriceInquiry;
 
+use App\Enums\ProductType;
 use App\Models\PriceInquiryRequest;
 use App\Models\Supplier;
+use Illuminate\Validation\ValidationException;
 
 class AttachPriceInquirySupplierAction
 {
@@ -13,6 +15,12 @@ class AttachPriceInquirySupplierAction
 
         if (! $product) {
             return;
+        }
+
+        if ($product->product_type === ProductType::Printed && ! $supplier->is_printed_only) {
+            throw ValidationException::withMessages([
+                'supplier_id' => 'برای محصول چاپی فقط تامین‌کننده چاپی قابل انتخاب است.',
+            ]);
         }
 
         if (! $product->suppliers()->whereKey($supplier->id)->exists()) {

@@ -549,7 +549,7 @@ the supply-order warehouse approval (§16.11):
 ### 14c. Live monitoring — API contract
 
 `GET /admin/production/monitoring?date&shift&production_line&slot_id`
-· `auth:admin-api` · permission `production.batches.view`.
+· `auth:admin-api` · permission `production.monitoring.view`.
 
 | Query | Notes |
 |---|---|
@@ -711,7 +711,7 @@ Response: `{ "affected_units", "request": { ... }, "batch": { ... } }`.
 #### Warehouse endpoints
 
 Base `/admin/production-scrap-requests` · permission
-`production.warehouses.view` (read) / `production.warehouses.manage` (resolve).
+`warehouses.view` (read) / `warehouses.manage` (resolve).
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -746,7 +746,7 @@ Item statuses: `pending`, `issued`, `supply_pending`.
 ### 14f. Production stop / resume — API contract
 
 `GET /admin/production/stop-reasons`
-· `auth:admin-api` · permission `production.batches.view`.
+· `auth:admin-api` · permission `production.monitoring.view`.
 
 Returns active `rejection_reasons` with context `production_stop`:
 
@@ -812,7 +812,7 @@ shortage, quality issue, manpower shortage, other).
 ### 14h. Finalized batches report
 
 `GET /admin/production/finalized-batches?date&shift&production_line&delivery_status&invoice_id&per_page`
-· permission `production.batches.view`.
+· permission `production.finalized-batches.view` / `production.finalized-batches.manage`.
 
 Returns completed batches with:
 
@@ -827,7 +827,7 @@ Returns completed batches with:
 ## 14j. Customer delivery
 
 Base `/admin/deliveries` · `auth:admin-api` · permission
-`production.batches.view` (read) / `production.batches.manage` (deliver).
+`production.deliveries.view` (read) / `production.deliveries.manage` (deliver).
 
 Delivery waits for **all** production batches of the order: every batch must be
 `completed` and handed to delivery (`delivered_to_delivery_at` set), and the
@@ -882,6 +882,8 @@ List/detail row:
 `GET /admin/deliveries/{invoice}/qualification`
 `POST /admin/deliveries/{invoice}/qualification`
 
+Permissions: `production.deliveries.view` (read) / `production.deliveries.manage` (save).
+
 ```json
 { "answers": [ { "question_id": 1, "answer_text": "...", "score": 8 } ] }
 ```
@@ -894,8 +896,8 @@ List/detail row:
 
 ## 15. Warehouses — API contract
 
-Base: `/admin/warehouses` · `auth:admin-api` · permission `production.warehouses.view`
-(read) / `production.warehouses.manage` (write).
+Base: `/admin/warehouses` · `auth:admin-api` · permission `warehouses.view` /
+`warehouses.manage` / `warehouses.manage.own` (read/write; `manage.own` = assigned warehouses only).
 
 ### 15.1 CRUD
 
@@ -929,6 +931,9 @@ Base: `/admin/warehouses` · `auth:admin-api` · permission `production.warehous
 A warehouse user is an **existing admin** assigned to the warehouse (pivot
 `warehouse_admin`). There is no free-form name/phone - admins are managed in the
 admin module, so there is **no `PUT`** here.
+
+Permissions: `warehouses.view` for listing; `warehouses.manage` / `warehouses.manage.own`
+for assigning/unassigning (own = assigned warehouses only).
 
 - **Department filter:** the acting admin can only assign admins who share at
   least one of their departments. The picker uses
@@ -983,8 +988,10 @@ admin module, so there is **no `PUT`** here.
 
 ## 16. Supply orders — API contract
 
-Base: `/admin/supply-orders` · `auth:admin-api` · permission
-`production.supply-orders.view` (read) / `production.supply-orders.manage` (write).
+Base: `/admin/supply-orders` · `auth:admin-api` · supply roles:
+`supply.officer` / `supply.printed-officer` (write) and `supply.manager` /
+`supply.printed-manager` (read). Warehouse approval uses `warehouses.manage` /
+`warehouses.manage.own`.
 
 ### 16.1 Automatic vs manual
 

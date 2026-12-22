@@ -51,6 +51,7 @@ use Spatie\MediaLibrary\InteractsWithMedia;
     'rejection_reason_id',
     'rejection_notes',
     'rejection_context',
+    'assigned_admin_id',
 ])]
 class InvoiceItemComponent extends Model implements HasMedia
 {
@@ -82,6 +83,11 @@ class InvoiceItemComponent extends Model implements HasMedia
     public function invoiceItem(): BelongsTo
     {
         return $this->belongsTo(InvoiceItem::class);
+    }
+
+    public function assignedAdmin(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'assigned_admin_id');
     }
 
     public function supplyOrder(): BelongsTo

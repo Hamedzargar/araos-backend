@@ -5,7 +5,7 @@
 - Audience: Admin frontend (Supply/Production, Design, Finance)
 - Base path: `/admin/supply-orders`
 - Auth: `auth:admin-api`
-- Permissions: `production.supply-orders.view`, `production.supply-orders.manage`, plus the supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`.
+- Permissions: supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager` (supply orders are supply-role only; the legacy `production.supply-orders.*` permissions are removed).
 
 ## Purpose
 
@@ -41,7 +41,7 @@ checks the current stage, so the frontend cannot skip steps.
   - `supply.printed-manager` sees only printed product supply orders (`component.product.product_type = printed`), read-only.
   - `supply.officer` / `supply.printed-officer` see only their own supply orders (`supplier.assigned_admin_id = current admin`) and can act on supply-side actions.
   - Supply-side actions: `index`, `show`, `store`, `update`, stages, `accept`, `payment-requirement`, `payment-requests`, receipt, `requests`, `payments`, payment-order approve/reject, `cancel`, `delivery-date`, `delay`, `decide-issue`, `delayed-receipt`, `design-approve`, `approve`.
-  - Warehouse/production/operations endpoints keep existing permissions: `warehouseIncoming`, `warehouse-approve`, `operation-decision`, `operation-decisions`, `operation-shifts`.
+  - Warehouse/production/operations endpoints keep existing permissions: `warehouseIncoming` (`warehouses.view|manage|manage.own`), `warehouse-approve` (`warehouses.manage|manage.own`); operation decisions/shifts use `operation-decisions.view` / `operation-decisions.manage`. `operation-decisions.*` and `finance.supply-order-payment-requests.*` / `finance.supply-order-payment-orders.*` can read supply orders. `GET /admin/supply-orders/{order}` also allows `warehouses.manage` / `warehouses.manage.own` for orders with `promised_delivery_date` set and not cancelled (warehouse approval panel; `manage.own` is limited to the order's assigned warehouse).
 
 ## 1. Create
 
@@ -226,7 +226,8 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 
 ### 3.4b Finance payment requests & mismatch
 
-- Finance lists requests at `GET /admin/finance/supply-order-payment-requests`.
+- Finance lists requests at `GET /admin/finance/supply-order-payment-requests`
+  (`finance.supply-order-payment-requests.view`).
 - Finance can reject a pending request with
   `POST /admin/finance/supply-order-payment-requests/{request}/reject`:
   ```json
@@ -561,6 +562,12 @@ Every supply order carries a `label` for filtering:
 `label` and `label_label` are exposed in `SupplyOrderResource`. Filter with
 `GET /admin/supply-orders?label=normal|delayed|complementary`.
 
+`SupplyOrderResource` also exposes `invoice_frozen` and `cancellation_pending`
+(derived from the parent invoice) so the frontend does not need to call
+`GET /admin/pre-invoices/{id}` for the freeze flag. `operation-decisions.*` and
+`finance.supply-order-payment-requests.*` / `finance.supply-order-payment-orders.*`
+can view supply orders (read-only).
+
 ### 5.1c2 Cancellation flag
 
 When the parent invoice is cancelled, open supply orders are handled by stage:
@@ -635,6 +642,9 @@ decide-issue
 ## 5.2 Warehouse incoming queue
 
 `GET /admin/warehouse/supply-orders`
+
+Permission: `warehouses.view` / `warehouses.manage` / `warehouses.manage.own`
+(`manage.own` sees only assigned warehouses).
 
 Dedicated warehouse queue for supply orders whose **warehouse delivery date is
 set** (`promised_delivery_date != null`). Cancelled orders are excluded.
@@ -898,7 +908,7 @@ relations, which span every request on the order.
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing `production.supply-orders.*` |
+| 403 | Missing supply role permission |
 | 404 | Supply order/component/request not found |
 | 422 | Stage skipped, previous stage not done, design not approved, feasibility not approved, finance not approved, payment order not paid/supplier-approved (cash), delivery before buying, warehouse approval before delivery, invoice upload before warehouse approval, requested amount > document amount, sum of payment orders > request cap |
 

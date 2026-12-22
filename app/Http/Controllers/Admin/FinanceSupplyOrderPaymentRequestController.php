@@ -247,6 +247,7 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
     {
         return [
             'supplyOrder.supplier',
+            'supplyOrder.invoice.latestCancellationRequest',
             'supplyOrder.component.product',
             'request',
             'receiptMedia',
@@ -258,7 +259,7 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
     {
         return [
             'supplyOrder.supplier',
-            'supplyOrder.invoice',
+            'supplyOrder.invoice.latestCancellationRequest',
             'supplyOrder.invoiceMedia',
             'supplyOrder.component.product.parent',
             'supplyOrder.component.invoiceItem',

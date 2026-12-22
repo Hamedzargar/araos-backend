@@ -113,7 +113,7 @@ class SecondLeadTest extends TestCase
 
     public function test_crm_add_lead_creates_a_second_lead(): void
     {
-        $this->actingAs($this->makeAdmin('crm@example.com', ['crm.leads.create']), 'admin-api');
+        $this->actingAs($this->makeAdmin('crm@example.com', ['crm.leads.manage']), 'admin-api');
 
         $customer = $this->makeCustomer();
         $source = InputSource::create(['name' => 'Source', 'is_active' => true]);
@@ -139,7 +139,7 @@ class SecondLeadTest extends TestCase
 
     public function test_crm_second_lead_is_not_listed_in_marketing_input_requests(): void
     {
-        $this->actingAs($this->makeAdmin('crm@example.com', ['crm.leads.create', 'crm.leads.view', 'marketing.leads.view']), 'admin-api');
+        $this->actingAs($this->makeAdmin('crm@example.com', ['crm.leads.manage', 'crm.leads.view', 'marketing.leads.view']), 'admin-api');
 
         $customer = $this->makeCustomer();
         $source = InputSource::create(['name' => 'Source', 'is_active' => true]);
@@ -168,8 +168,8 @@ class SecondLeadTest extends TestCase
 
     public function test_second_lead_evaluation_binds_negotiator_and_starts_at_funnel_2_1(): void
     {
-        $crm = $this->makeAdmin('crm@example.com', ['crm.leads.manage', 'crm.leads.prospect']);
-        $prospector = $this->makeAdmin('prospector@example.com', ['crm.leads.prospect']);
+        $crm = $this->makeAdmin('crm@example.com', ['crm.leads.manage', 'marketing.leads.prospector']);
+        $prospector = $this->makeAdmin('prospector@example.com', ['marketing.leads.prospector']);
         $negotiator = $this->makeAdmin('negotiator@example.com', ['sales.leads.negotiate']);
 
         $customer = $this->makeCustomer();
@@ -202,7 +202,7 @@ class SecondLeadTest extends TestCase
     public function test_second_lead_brief_lists_prospectors_and_negotiators(): void
     {
         $crm = $this->makeAdmin('crm@example.com', ['crm.leads.view']);
-        $this->makeAdmin('prospector@example.com', ['crm.leads.prospect']);
+        $this->makeAdmin('prospector@example.com', ['marketing.leads.prospector']);
         $this->makeAdmin('negotiator@example.com', ['sales.leads.negotiate']);
 
         $customer = $this->makeCustomer();
@@ -234,7 +234,7 @@ class SecondLeadTest extends TestCase
     public function test_second_lead_brief_reports_global_and_customer_scoped_stats(): void
     {
         $crm = $this->makeAdmin('crm@example.com', ['crm.leads.view']);
-        $prospector = $this->makeAdmin('prospector@example.com', ['crm.leads.prospect']);
+        $prospector = $this->makeAdmin('prospector@example.com', ['marketing.leads.prospector']);
         $negotiator = $this->makeAdmin('negotiator@example.com', ['sales.leads.negotiate']);
 
         $current = $this->makeCustomer('Current Co');
@@ -284,7 +284,7 @@ class SecondLeadTest extends TestCase
 
     public function test_handoff_assigns_bound_negotiator_and_meeting_expert(): void
     {
-        $prospector = $this->makeAdmin('prospector@example.com', ['crm.leads.prospect']);
+        $prospector = $this->makeAdmin('prospector@example.com', ['marketing.leads.prospector']);
         $negotiator = $this->makeAdmin('negotiator@example.com', ['sales.leads.negotiate']);
 
         $customer = $this->makeCustomer();
@@ -316,7 +316,7 @@ class SecondLeadTest extends TestCase
 
     public function test_marketing_create_detects_second_lead(): void
     {
-        $this->actingAs($this->makeAdmin('marketing@example.com', ['marketing.leads.create']), 'admin-api');
+        $this->actingAs($this->makeAdmin('marketing@example.com', ['marketing.leads.manage']), 'admin-api');
 
         $customer = $this->makeCustomer('Acme');
         $negotiator = $this->makeAdmin('negotiator@example.com', ['sales.leads.negotiate']);
@@ -350,7 +350,7 @@ class SecondLeadTest extends TestCase
 
     public function test_marketing_create_with_existing_customer_name_is_detected_in_evaluation(): void
     {
-        $this->actingAs($this->makeAdmin('marketing@example.com', ['marketing.leads.create', 'marketing.leads.view']), 'admin-api');
+        $this->actingAs($this->makeAdmin('marketing@example.com', ['marketing.leads.manage', 'marketing.leads.view']), 'admin-api');
 
         $existing = $this->makeCustomer('Acme');
         $source = InputSource::create(['name' => 'Source', 'is_active' => true]);
@@ -380,7 +380,7 @@ class SecondLeadTest extends TestCase
 
     public function test_locked_customer_funnel_1_1_advance_skips_customer_fields(): void
     {
-        $this->actingAs($this->makeAdmin('marketing@example.com', ['marketing.leads.create']), 'admin-api');
+        $this->actingAs($this->makeAdmin('marketing@example.com', ['marketing.leads.manage']), 'admin-api');
 
         $customer = $this->makeCustomer('Acme');
         $customer->update(['industry' => 'it_tech', 'organization_size' => 'medium']);
@@ -402,7 +402,7 @@ class SecondLeadTest extends TestCase
 
     public function test_evaluation_assigning_existing_customer_locks_it(): void
     {
-        $this->actingAs($this->makeAdmin('crm@example.com', ['marketing.leads.evaluate']), 'admin-api');
+        $this->actingAs($this->makeAdmin('crm@example.com', ['marketing.input-requests.manage']), 'admin-api');
 
         $existing = $this->makeCustomer('Existing Co');
         $source = InputSource::create(['name' => 'Source', 'is_active' => true]);

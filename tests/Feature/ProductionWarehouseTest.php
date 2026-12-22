@@ -48,6 +48,7 @@ use App\Support\JalaliDate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -67,6 +68,25 @@ class ProductionWarehouseTest extends TestCase
         ]);
 
         $admin->assignRole($role);
+
+        return $admin;
+    }
+
+    protected function makeDesignAdmin(array $permissions): Admin
+    {
+        $admin = Admin::create([
+            'first_name' => 'Design',
+            'last_name' => Str::random(4),
+            'email' => 'design'.Str::random(6).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        foreach ($permissions as $permission) {
+            $admin->givePermissionTo(Permission::firstOrCreate([
+                'name' => $permission,
+                'guard_name' => 'admin-api',
+            ]));
+        }
 
         return $admin;
     }
@@ -5652,5 +5672,122 @@ class ProductionWarehouseTest extends TestCase
             'orders' => [['amount' => 1, 'due_date' => JalaliDate::toJalaliDate(now())]],
         ])->assertStatus(422)
             ->assertJsonValidationErrors('payment_request');
+    }
+
+    public function test_design_project_assignment_take_and_manager_change_admin(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+        $invoice = $this->makeInvoice($bundle, 50, 'pre_invoice');
+
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $item = $project->items()->firstOrFail();
+        $brief = $project->finalBrief()->firstOrFail();
+
+        $designManager = $this->makeDesignAdmin(['design-projects.manage']);
+        $designOwn = $this->makeDesignAdmin(['design-projects.manage.own']);
+        $otherOwn = $this->makeDesignAdmin(['design-projects.manage.own']);
+        $designViewer = $this->makeDesignAdmin(['design-projects.view']);
+        $noPermission = $this->makeDesignAdmin([]);
+        $legacyViewer = $this->makeDesignAdmin(['design.projects.view']);
+
+        $this->actingAs($designOwn, 'admin-api');
+        $response = $this->getJson("/admin/design-projects/{$project->id}")->assertOk();
+        $row = collect($response->json('data.project.items'))->firstWhere('id', $item->id);
+        $this->assertNull($row['assigned_admin_id']);
+        $this->assertTrue($row['can_take_task']);
+        $this->assertFalse($row['can_edit']);
+        $this->assertFalse($row['can_change_admin']);
+
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}", ['notes' => 'blocked'])
+            ->assertForbidden();
+
+        $response = $this->postJson("/admin/design-projects/{$project->id}/items/{$item->id}/take")->assertOk();
+        $row = collect($response->json('data.project.items'))->firstWhere('id', $item->id);
+        $this->assertSame($designOwn->id, $row['assigned_admin_id']);
+        $this->assertTrue($row['is_assigned_to_me']);
+        $this->assertTrue($row['can_edit']);
+        $this->assertFalse($row['can_take_task']);
+
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}", ['notes' => 'allowed'])
+            ->assertOk();
+
+        $this->postJson("/admin/design-projects/{$project->id}/final-brief/take")->assertOk();
+        $this->assertSame($designOwn->id, $brief->fresh()->assigned_admin_id);
+
+        $this->actingAs($otherOwn, 'admin-api');
+        $response = $this->getJson("/admin/design-projects/{$project->id}")->assertOk();
+        $row = collect($response->json('data.project.items'))->firstWhere('id', $item->id);
+        $this->assertSame($designOwn->id, $row['assigned_admin_id']);
+        $this->assertSame($designOwn->id, $row['assigned_admin']['id']);
+        $this->assertFalse($row['can_take_task']);
+        $this->assertFalse($row['can_edit']);
+
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}", ['notes' => 'blocked'])
+            ->assertForbidden();
+        $this->postJson("/admin/design-projects/{$project->id}/items/{$item->id}/take")->assertForbidden();
+        $this->putJson("/admin/design-projects/{$project->id}/final-brief", ['notes' => 'blocked'])
+            ->assertForbidden();
+
+        $this->actingAs($designManager, 'admin-api');
+        $response = $this->getJson("/admin/design-projects/{$project->id}")->assertOk();
+        $row = collect($response->json('data.project.items'))->firstWhere('id', $item->id);
+        $this->assertTrue($row['can_change_admin']);
+
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}/assignee", [
+            'assigned_admin_id' => $otherOwn->id,
+        ])->assertOk();
+        $this->assertSame($otherOwn->id, $item->fresh()->assigned_admin_id);
+
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}/assignee", [
+            'assigned_admin_id' => null,
+        ])->assertOk();
+        $this->assertNull($item->fresh()->assigned_admin_id);
+
+        $this->putJson("/admin/design-projects/{$project->id}/final-brief/assignee", [
+            'assigned_admin_id' => $otherOwn->id,
+        ])->assertOk();
+        $this->assertSame($otherOwn->id, $brief->fresh()->assigned_admin_id);
+
+        $this->actingAs($designOwn, 'admin-api');
+        $this->getJson('/admin/design-projects')->assertOk();
+
+        $this->actingAs($designViewer, 'admin-api');
+        $this->getJson('/admin/design-projects')->assertOk();
+        $response = $this->getJson("/admin/design-projects/{$project->id}")->assertOk();
+        $row = collect($response->json('data.project.items'))->firstWhere('id', $item->id);
+        $this->assertFalse($row['can_take_task']);
+        $this->assertFalse($row['can_edit']);
+        $this->assertFalse($row['can_change_admin']);
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}", ['notes' => 'blocked'])
+            ->assertForbidden();
+        $this->postJson("/admin/design-projects/{$project->id}/items/{$item->id}/take")->assertForbidden();
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}/assignee", [
+            'assigned_admin_id' => $otherOwn->id,
+        ])->assertForbidden();
+
+        $this->actingAs($noPermission, 'admin-api');
+        $this->getJson('/admin/design-projects')->assertForbidden();
+
+        $this->actingAs($legacyViewer, 'admin-api');
+        $this->getJson('/admin/design-projects')->assertForbidden();
+
+        $this->actingAs($designManager, 'admin-api');
+        $ids = collect(
+            $this->getJson('/admin/admins?design_permission=manage&per_page=100')
+                ->assertOk()
+                ->json('data')
+        )->pluck('id');
+
+        $this->assertTrue($ids->contains($designManager->id));
+        $this->assertTrue($ids->contains($designOwn->id));
+        $this->assertTrue($ids->contains($otherOwn->id));
+        $this->assertFalse($ids->contains($designViewer->id));
+        $this->assertFalse($ids->contains($noPermission->id));
     }
 }

@@ -6,8 +6,11 @@
 - Base path: `/admin`
 - Auth: `auth:admin-api`
 - Permissions: `production.batches.view`, `production.batches.manage`,
-  `production.slots.view`, `production.slots.manage`,
-  `production.warehouses.view`, `production.warehouses.manage`
+  `production.monitoring.view`, `production.finalized-batches.view`,
+  `production.finalized-batches.manage`, `production.deliveries.view`,
+  `production.deliveries.manage`, `production.slots.view`,
+  `production.slots.manage`, `warehouses.view`, `warehouses.manage`,
+  `warehouses.manage.own`, `warehouses.stock.adjust`
 
 ## Purpose
 
@@ -192,6 +195,8 @@ Units: `queued → assembled → qc_passed`.
 - Sets `delivered_to_delivery_at` / `delivered_to_delivery_by`.
 - Also syncs the invoice stage: when every batch is completed the invoice moves
   to `ready_for_delivery`.
+- Permission: `production.batches.manage` or
+  `production.finalized-batches.manage`.
 
 ### 2.7 Split
 
@@ -305,12 +310,19 @@ Key batch fields:
 
 ## 6. Monitoring & reports
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/admin/production/config` | shift windows + capacity rates |
-| GET | `/admin/production/monitoring` | live shift dashboard |
-| GET | `/admin/production/finalized-batches` | completed batches report |
-| GET | `/admin/production-batches/{batch}/barcodes` | A4 barcode cards PDF |
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/admin/production/config` | `production.slots.view` / `production.monitoring.view` | shift windows + capacity rates |
+| GET | `/admin/production/monitoring` | `production.monitoring.view` | live shift dashboard |
+| GET | `/admin/production/finalized-batches` | `production.finalized-batches.view` / `.manage` | completed batches report |
+| GET | `/admin/production-batches/{batch}/barcodes` | `production.batches.view` / `.manage` | A4 barcode cards PDF |
+| GET | `/admin/production/stop-reasons` | `production.monitoring.view` | stop reasons |
+| GET | `/admin/production/stops/active` | `production.monitoring.view` | active stop |
+| POST | `/admin/production/stop` | `production.batches.manage` | total production stop |
+| POST | `/admin/production-stops/{stop}/resume` | `production.batches.manage` | resume production |
+
+Monitoring is **view only** (`production.monitoring.view`); stop/resume actions
+use `production.batches.manage`.
 
 ### Monitoring
 

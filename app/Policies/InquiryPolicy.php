@@ -15,7 +15,9 @@ class InquiryPolicy
             return true;
         }
 
-        return $user->can('inquiries.view') || $user->can('inquiries.view.own');
+        return $user->can('inquiries.view')
+            || $user->can('inquiries.view.own')
+            || $this->hasRelatedRead($user);
     }
 
     public function view(Admin $user, Inquiry $inquiry): bool
@@ -24,7 +26,8 @@ class InquiryPolicy
             return SupplyAccess::canViewInquiry($user, $inquiry);
         }
 
-        return $this->allows($user, 'inquiries.view', $inquiry->created_by);
+        return $this->allows($user, 'inquiries.view', $inquiry->created_by)
+            || $this->hasRelatedRead($user);
     }
 
     public function create(Admin $user): bool
@@ -128,6 +131,20 @@ class InquiryPolicy
         return false;
     }
 
+    protected function hasRelatedRead(Admin $user): bool
+    {
+        return $user->getAllPermissions()->pluck('name')->intersect([
+            'sales.price-inquiries.view',
+            'sales.price-inquiries.manage',
+            'price-inquiries.view',
+            'price-inquiries.manage',
+            'suppliers.view',
+            'suppliers.create',
+            'suppliers.edit',
+            'suppliers.delete',
+        ])->isNotEmpty();
+    }
+
     public function scopeForUser($query, Admin $user)
     {
         if (SupplyAccess::hasAny($user)) {
@@ -140,7 +157,7 @@ class InquiryPolicy
 
         $permissions = $user->getAllPermissions()->pluck('name');
 
-        if ($permissions->contains('inquiries.view')) {
+        if ($permissions->contains('inquiries.view') || $this->hasRelatedRead($user)) {
             return $query;
         }
 

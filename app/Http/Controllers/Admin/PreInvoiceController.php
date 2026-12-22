@@ -45,6 +45,7 @@ use App\Support\PreInvoicePdf;
 use App\Support\PreInvoicePricingCalculator;
 use App\Support\PreInvoiceTotalsCalculator;
 use App\Support\ProductionCapacitySimulator;
+use App\Support\SaleAccess;
 use App\Support\SupplierCapacityChecker;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -80,13 +81,43 @@ class PreInvoiceController extends Controller
      */
     public function index(Request $request): AnonymousResourceCollection
     {
+        $user = $request->user();
         $type = $request->input('type');
+
+        if ($type === null) {
+            $canInvoice = SaleAccess::canViewInvoicesAll($user) || SaleAccess::canManageInvoicesOwn($user);
+            $canPre = SaleAccess::canViewPreInvoicesAll($user) || SaleAccess::canManagePreInvoicesOwn($user);
+
+            if (! $canInvoice && ! $canPre) {
+                abort(403);
+            }
+
+            if ($canInvoice && ! $canPre) {
+                $type = 'invoice';
+            } elseif ($canPre && ! $canInvoice) {
+                $type = 'pre_invoice';
+            }
+        }
+
+        if ($type === 'invoice'
+            && ! SaleAccess::canViewInvoicesAll($user)
+            && ! SaleAccess::canManageInvoicesOwn($user)) {
+            abort(403);
+        }
+
+        if ($type === 'pre_invoice'
+            && ! SaleAccess::canViewPreInvoicesAll($user)
+            && ! SaleAccess::canManagePreInvoicesOwn($user)) {
+            abort(403);
+        }
 
         $base = match ($type) {
             'pre_invoice' => $this->preInvoiceBaseQuery(),
             'invoice' => $this->invoiceBaseQuery(),
             default => Invoice::query(),
         };
+
+        $base = SaleAccess::scopeInvoiceList($base, $user, $type);
 
         $base = $base->when($request->filled('search'), fn ($q) => $q->where(function ($q) use ($request) {
             $q->where('pre_invoice_code', 'like', "%{$request->search}%")
@@ -115,6 +146,16 @@ class PreInvoiceController extends Controller
                 ['type' => $type, 'stages' => $stages],
             ),
         ]);
+    }
+
+    protected function authorizeView(Invoice $invoice): void
+    {
+        abort_unless(SaleAccess::canViewInvoiceRecord(auth('admin-api')->user(), $invoice), 403);
+    }
+
+    protected function authorizeManage(Invoice $invoice): void
+    {
+        abort_unless(SaleAccess::canManageInvoiceRecord(auth('admin-api')->user(), $invoice), 403);
     }
 
     /**
@@ -276,6 +317,8 @@ class PreInvoiceController extends Controller
      */
     public function bankAccounts(): JsonResponse
     {
+        abort_unless(SaleAccess::canCreatePreInvoice(auth('admin-api')->user()), 403);
+
         return ApiResponse::success(['bank_accounts' => BankAccount::all()]);
     }
 
@@ -286,6 +329,8 @@ class PreInvoiceController extends Controller
      */
     public function resolveLead(PreInvoiceResolveRequest $request): JsonResponse
     {
+        abort_unless(SaleAccess::canCreatePreInvoice(auth('admin-api')->user()), 403);
+
         $lead = Lead::where('lead_code', $request->validated()['pre_invoice_code'])
             ->with(['customer.wallet', 'customerUser.user', 'items.bundle'])
             ->first();
@@ -321,6 +366,8 @@ class PreInvoiceController extends Controller
      */
     public function store(StorePreInvoiceRequest $request): JsonResponse
     {
+        abort_unless(SaleAccess::canCreatePreInvoice(auth('admin-api')->user()), 403);
+
         $invoice = (new CreatePreInvoiceAction)->execute(
             $request->validated(),
             auth('admin-api')->id(),
@@ -335,6 +382,8 @@ class PreInvoiceController extends Controller
      */
     public function addPayment(StoreInvoicePaymentRequest $request, Invoice $invoice): JsonResponse
     {
+        $this->authorizeManage($invoice);
+
         $invoice = (new AddInvoicePaymentAction)->execute(
             $invoice,
             $request->validated(),
@@ -354,6 +403,8 @@ class PreInvoiceController extends Controller
      */
     public function uploadSla(UploadInvoiceSlaRequest $request, Invoice $invoice): JsonResponse
     {
+        $this->authorizeManage($invoice);
+
         $invoice = (new UploadInvoiceSlaAction)->execute($invoice, (int) $request->validated()['media_id']);
 
         $invoice->load([
@@ -370,6 +421,8 @@ class PreInvoiceController extends Controller
      */
     public function commitmentForm(Invoice $invoice): Response
     {
+        $this->authorizeView($invoice);
+
         $pdf = (new PreInvoicePdf)->commitmentForm($invoice);
 
         return response($pdf, 200, [
@@ -384,6 +437,8 @@ class PreInvoiceController extends Controller
      */
     public function invoicePdf(Invoice $invoice): Response
     {
+        $this->authorizeView($invoice);
+
         $pdf = (new InvoicePdf)->render($invoice);
         $prefix = $invoice->status?->isInvoice() ? 'invoice' : 'pre-invoice';
 
@@ -399,6 +454,8 @@ class PreInvoiceController extends Controller
      */
     public function cancel(CancelPreInvoiceRequest $request, Invoice $invoice): JsonResponse
     {
+        $this->authorizeManage($invoice);
+
         $cancellationRequest = $invoice->status === InvoiceStatus::PreInvoice
             ? (new AutoCancelPreInvoiceAction)->execute(
                 $invoice,
@@ -426,6 +483,8 @@ class PreInvoiceController extends Controller
 
     public function show(Invoice $invoice): JsonResponse
     {
+        $this->authorizeView($invoice);
+
         $invoice->load([
             'lead', 'customer', 'customerUser.user', 'deliveryAddress',
             'creator', 'items.bundle', 'items.components.product.parent', 'payments.receipt', 'sla', 'latestCredit', 'credits', 'coupons', 'latestCancellationRequest',
@@ -441,6 +500,8 @@ class PreInvoiceController extends Controller
     public function transitionStatus(TransitionInvoiceStatusRequest $request, Invoice $invoice): JsonResponse
     {
         $target = InvoiceStatus::from($request->validated()['status']);
+
+        abort_unless(SaleAccess::canTransitionInvoiceStatus(auth('admin-api')->user(), $invoice, $target), 403);
 
         if ($target === InvoiceStatus::Cancelled) {
             throw ValidationException::withMessages([
@@ -469,6 +530,8 @@ class PreInvoiceController extends Controller
      */
     public function preview(PreInvoicePreviewRequest $request): JsonResponse
     {
+        abort_unless(SaleAccess::canCreatePreInvoice(auth('admin-api')->user()), 403);
+
         $pricing = new PreInvoicePricingCalculator;
         $leadTime = new LeadTimeCalculator;
         $explosion = new BundleMaterialExplosion;

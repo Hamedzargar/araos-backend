@@ -13,7 +13,6 @@ use Database\Seeders\BundleTagSeeder;
 use Database\Seeders\CategorySeeder;
 use Database\Seeders\ColorSeeder;
 use Database\Seeders\DemoCatalogSeeder;
-use Database\Seeders\OperationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\ProductPricingSeeder;
 use Database\Seeders\ProductSeeder;
@@ -39,7 +38,6 @@ class SellableCatalogSeederTest extends TestCase
             ColorSeeder::class,
             BundleTagSeeder::class,
             BundleBadgeSeeder::class,
-            OperationSeeder::class,
             ProductSeeder::class,
             SupplierSeeder::class,
             SupplierApprovalSeeder::class,

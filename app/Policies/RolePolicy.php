@@ -9,12 +9,12 @@ class RolePolicy
 {
     public function viewAny(Admin $user): bool
     {
-        return $user->can('admins.roles.assign');
+        return $user->can('admins.roles.view') || $user->can('admins.roles.assign');
     }
 
     public function view(Admin $user, Role $role): bool
     {
-        return $user->can('admins.roles.assign');
+        return $user->can('admins.roles.view') || $user->can('admins.roles.assign');
     }
 
     public function create(Admin $user): bool

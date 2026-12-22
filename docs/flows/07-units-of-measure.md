@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/unit-of-measures`
 - Auth: `auth:admin-api`
-- Permissions: `unit-of-measures.view`, `unit-of-measures.create`, `unit-of-measures.edit`, `unit-of-measures.delete`
+- Permissions: `products.settings.view`, `products.settings.manage`
 
 ## Purpose
 

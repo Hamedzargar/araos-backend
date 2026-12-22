@@ -26,16 +26,16 @@ then configures each BOM node (`quantity`, `check_mode`, `is_changeable`,
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
 | GET | `/admin/bundles` | `bundles.view` | List bundles |
-| POST | `/admin/bundles` | `bundles.create` | Create a bundle |
+| POST | `/admin/bundles` | `bundles.manage` / `bundles.manage.own` | Create a bundle |
 | GET | `/admin/bundles/product-options` | `bundles.view` | Variations-only options for the BOM product select |
 | GET | `/admin/bundles/{bundle}` | `bundles.view` | Show a bundle (BOM tree + brandings) |
-| PUT | `/admin/bundles/{bundle}` | `bundles.edit` | Update a bundle |
-| DELETE | `/admin/bundles/{bundle}` | `bundles.delete` | Delete a bundle |
-| POST | `/admin/bundles/{bundle}/archive` | `bundles.archive` | Archive / unarchive |
-| POST | `/admin/bundles/{bundle}/bundle-tags` | `bundles.tags.manage` | Attach a tag |
-| DELETE | `/admin/bundles/{bundle}/bundle-tags/{tag}` | `bundles.tags.manage` | Detach a tag |
-| POST | `/admin/bundles/{bundle}/bundle-badges` | `bundles.badges.manage` | Attach a badge |
-| DELETE | `/admin/bundles/{bundle}/bundle-badges/{badge}` | `bundles.badges.manage` | Detach a badge |
+| PUT | `/admin/bundles/{bundle}` | `bundles.manage` / `bundles.manage.own` | Update a bundle |
+| DELETE | `/admin/bundles/{bundle}` | `bundles.manage` / `bundles.manage.own` | Delete a bundle |
+| POST | `/admin/bundles/{bundle}/archive` | `bundles.manage` / `bundles.manage.own` | Archive / unarchive |
+| POST | `/admin/bundles/{bundle}/bundle-tags` | `bundles.settings.manage` | Attach a tag |
+| DELETE | `/admin/bundles/{bundle}/bundle-tags/{tag}` | `bundles.settings.manage` | Detach a tag |
+| POST | `/admin/bundles/{bundle}/bundle-badges` | `bundles.settings.manage` | Attach a badge |
+| DELETE | `/admin/bundles/{bundle}/bundle-badges/{badge}` | `bundles.settings.manage` | Detach a badge |
 
 ## 4. Product options (BOM select field)
 

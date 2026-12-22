@@ -18,6 +18,8 @@ class CustomerNoteController extends Controller
 {
     public function index(Request $request, Customer $customer): JsonResponse
     {
+        $this->authorize('view', $customer);
+
         $request->validate([
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ]);
@@ -33,6 +35,8 @@ class CustomerNoteController extends Controller
 
     public function store(StoreCustomerNoteRequest $request, Customer $customer): JsonResponse
     {
+        $this->authorize('update', $customer);
+
         $note = $customer->notes()->create([
             'body' => $request->validated('body'),
             'context' => null,
@@ -48,6 +52,8 @@ class CustomerNoteController extends Controller
 
     public function update(UpdateCustomerNoteRequest $request, Customer $customer, Note $note): JsonResponse
     {
+        $this->authorize('update', $customer);
+
         $this->ensureOwned($customer, $note);
 
         $note->update(['body' => $request->validated('body')]);
@@ -58,6 +64,8 @@ class CustomerNoteController extends Controller
 
     public function destroy(Customer $customer, Note $note): Response
     {
+        $this->authorize('update', $customer);
+
         $this->ensureOwned($customer, $note);
 
         $note->delete();

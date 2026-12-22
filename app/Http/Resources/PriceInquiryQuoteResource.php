@@ -16,6 +16,10 @@ class PriceInquiryQuoteResource extends JsonResource
             'supplier' => $this->whenLoaded('supplier', fn () => $this->supplier ? [
                 'id' => $this->supplier->id,
                 'name' => $this->supplier->name,
+                'assigned_admin' => $this->supplier->assignedAdmin ? [
+                    'id' => $this->supplier->assignedAdmin->id,
+                    'full_name' => $this->supplier->assignedAdmin->first_name.' '.$this->supplier->assignedAdmin->last_name,
+                ] : null,
             ] : null),
             'price' => $this->price !== null ? (float) $this->price : null,
             'lead_time_days' => $this->lead_time_days,

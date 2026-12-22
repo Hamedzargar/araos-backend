@@ -5,7 +5,7 @@
 - Audience: Admin frontend (Sales + Finance)
 - Base paths: `/admin/pre-invoices/{invoice}/credits`, `/admin/credits`, `/admin/finance/credits`
 - Auth: `auth:admin-api`
-- Permissions: `sales.credits.view`, `sales.credits.manage`, `finance.credits.view`, `finance.credits.approve`, `finance.payments.view`, `finance.payments.pay`
+- Permissions: `sales.credits.view`, `sales.credits.manage`, `finance.credits.view`, `finance.credits.manage`, `finance.payments.view`, `finance.payments.manage`
 
 ## Purpose
 
@@ -38,6 +38,12 @@ needed). The credit payment then appears in the pre-invoice finance queue as
   `due_date = credit due_date`. The credit was already approved by finance, so
   the payment is created `paid` (no second approval).
 - The credit payment appears in `/admin/finance/pre-invoices` as `paid`.
+
+Credit access is domain-based (`CreditPolicy`): `sales.credits.*`,
+`finance.credits.*`, `finance.payments.*`, `sales.pre-invoices.*` and
+`finance.pre-invoices.*` can view a credit; `sales.credits.manage` or
+`sales.pre-invoices.manage` / `.manage.own` can manage it (the pre-invoice
+payment page can manage its credits).
 
 ## 1. Request a credit
 

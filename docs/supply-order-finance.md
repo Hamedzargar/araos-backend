@@ -3,6 +3,10 @@
 Base path: `/admin` · auth: Sanctum `admin-api` Bearer token.
 Amounts use the same unit as invoice/supply-order amounts.
 
+Permissions: `finance.supply-order-payment-requests.view` / `.manage` (payment
+requests), `finance.supply-order-payment-orders.view` / `.manage` (payment
+orders), `finance.supply-orders.view` / `.manage` (supplier payments group).
+
 ## 1. What changed
 
 The finance gate is now part of the **خرید کالا (`buying`) checklist**, not a
@@ -442,6 +446,8 @@ plus `supply_order` product/supplier summary when loaded.
 - `can_reject` (boolean) — request `pending` and no active payment order
 - `rejection_reason_id`, `rejection_reason_title`, `rejection_notes`
 - `invoice_media { id, url, file_name }` for the uploaded receipt
+- `supply_order.invoice_frozen` / `supply_order.cancellation_pending` — parent
+  invoice freeze state (use instead of `GET /admin/pre-invoices/{id}`)
 
 Payment-order resource additions:
 

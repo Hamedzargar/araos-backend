@@ -15,6 +15,7 @@ class MinimalSeeder extends Seeder
     {
         $this->call([
             PermissionSeeder::class,
+            RoleSeeder::class,
             AdminSeeder::class,
             AppSettingSeeder::class,
             UnitOfMeasureSeeder::class,
@@ -24,7 +25,6 @@ class MinimalSeeder extends Seeder
             ColorSeeder::class,
             BundleTagSeeder::class,
             BundleBadgeSeeder::class,
-            OperationSeeder::class,
             RejectionReasonSeeder::class,
 
             StateSeeder::class,

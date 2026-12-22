@@ -22,14 +22,14 @@ class SupplierCategoryController extends Controller
 {
     public function index(): AnonymousResourceCollection
     {
-        $this->authorize('viewAny', Supplier::class);
+        $this->authorize('viewSupplySettings', Supplier::class);
 
         return SupplierCategoryResource::collection(SupplierCategory::orderBy('name')->get());
     }
 
     public function store(StoreSupplierCategoryRequest $request): JsonResponse
     {
-        $this->authorize('create', Supplier::class);
+        $this->authorize('manageSupplySettings', Supplier::class);
 
         $data = $request->validated();
         $data['slug'] = Slug::unique($this->resolveSlug($data), 'supplier_categories');
@@ -42,7 +42,7 @@ class SupplierCategoryController extends Controller
 
     public function update(UpdateSupplierCategoryRequest $request, SupplierCategory $category): JsonResponse
     {
-        $this->authorize('updateAny', Supplier::class);
+        $this->authorize('manageSupplySettings', Supplier::class);
 
         $data = $request->validated();
 
@@ -62,7 +62,7 @@ class SupplierCategoryController extends Controller
 
     public function destroy(SupplierCategory $category): JsonResponse
     {
-        $this->authorize('deleteAny', Supplier::class);
+        $this->authorize('manageSupplySettings', Supplier::class);
 
         $category->delete();
 

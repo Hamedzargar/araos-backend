@@ -2,7 +2,9 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Admin;
 use App\Support\JalaliDate;
+use App\Support\LeadAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -45,6 +47,9 @@ class LeadResource extends JsonResource
                 'full_name' => trim($this->admin->first_name.' '.$this->admin->last_name),
                 'email' => $this->admin->email,
             ] : null),
+            'can_take' => $this->canTake($request),
+            'can_assign' => $this->canAssign($request),
+            'can_manage' => $this->canManage($request),
             'stage' => $this->stage?->value,
             'stage_label' => $this->stage?->label(),
             'pool' => $this->pool?->value,
@@ -100,6 +105,34 @@ class LeadResource extends JsonResource
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
+    }
+
+    protected function actor(Request $request): ?Admin
+    {
+        $user = $request->user();
+
+        return $user instanceof Admin ? $user : null;
+    }
+
+    protected function canTake(Request $request): bool
+    {
+        $actor = $this->actor($request);
+
+        return $actor !== null && LeadAccess::canTake($actor, $this->resource);
+    }
+
+    protected function canAssign(Request $request): bool
+    {
+        $actor = $this->actor($request);
+
+        return $actor !== null && LeadAccess::canAssign($actor, $this->resource);
+    }
+
+    protected function canManage(Request $request): bool
+    {
+        $actor = $this->actor($request);
+
+        return $actor !== null && LeadAccess::canManageLead($actor, $this->resource);
     }
 
     /**

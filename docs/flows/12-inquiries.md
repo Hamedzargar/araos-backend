@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/inquiries`
 - Auth: `auth:admin-api`
-- Permissions: `inquiries.view`, `inquiries.create`, `inquiries.edit`, `inquiries.delete`, `inquiries.submit`, `inquiries.cancel`, `sale-pricing.view`, `sale-pricing.edit`, plus the supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`.
+- Permissions: `inquiries.view`, `inquiries.create`, `inquiries.edit`, `inquiries.delete`, `inquiries.submit`, `inquiries.cancel`, `sale-pricing.view`, `sale-pricing.manage`, plus the supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`.
 
 ## Purpose
 

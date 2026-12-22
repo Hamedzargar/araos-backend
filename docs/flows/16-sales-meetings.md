@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/sales-meetings`
 - Auth: `auth:admin-api`
-- Permissions: `sales.meetings.view`, `sales.meetings.manage`
+- Permissions: `sales.leads.negotiate`, `sales.leads.super-negotiator`
 
 ## v2 — Meeting statuses (implemented)
 
@@ -37,6 +37,25 @@ A sales meeting represents the interaction between a delivered lead and a sales 
 - Reaching `funnel_4` (3-2→4) marks any `scheduled` meeting `completed`
   (`completion_percent = 100`) and books the showroom slot.
 - No-show endpoints mark the meeting as `customer_no_show` or `expert_no_show`.
+- `sales.leads.negotiate` (negotiator) sees only own meetings on
+  `GET /admin/sales-meetings/my`.
+- `sales.leads.super-negotiator` (supernegotiator) sees all meetings on
+  `GET /admin/sales-meetings/my` and `GET /admin/sales-meetings`, but can manage
+  only own meetings (`no-show` on another negotiator's meeting returns `403`).
+- Supernegotiator can take or assign meetings:
+  - `POST /admin/sales-meetings/{salesMeeting}/take` - sets `expert_id` to the
+    acting supernegotiator.
+  - `PUT /admin/sales-meetings/{salesMeeting}/assignee` with
+    `{ "assigned_admin_id": 5 }` - target must be active with
+    `sales.leads.negotiate` or `sales.leads.super-negotiator`.
+  - Both actions are rejected (`403`) for second-lead meetings
+    (`lead.is_second_lead = true`).
+- `SalesMeetingResource` returns `can_take`, `can_assign`, `can_manage`, and
+  `lead.is_second_lead` so the frontend can hide the two buttons on second
+  leads.
+- Negotiator pickers list both `sales.leads.negotiate` and
+  `sales.leads.super-negotiator`; `GET /admin/admins?negotiator_permission=negotiator`
+  returns both.
 
 ## 1. List meetings
 
@@ -114,9 +133,30 @@ Response `200`:
 
 `GET /admin/sales-meetings/my`
 
+- `sales.leads.negotiate` - own meetings only.
+- `sales.leads.super-negotiator` - all meetings.
+
+## 3.1 Take / assign meeting
+
+`POST /admin/sales-meetings/{salesMeeting}/take` - `sales.leads.super-negotiator`.
+
+`PUT /admin/sales-meetings/{salesMeeting}/assignee` - `sales.leads.super-negotiator`.
+
+```json
+{ "assigned_admin_id": 5 }
+```
+
+- Target must be active and have `sales.leads.negotiate` or
+  `sales.leads.super-negotiator`; otherwise `422` on `assigned_admin_id`.
+- Reassigns the meeting `expert_id` and the lead's active negotiator assignment.
+- Second-lead meetings return `403` for both actions.
+
 ## 4. No-show
 
 `POST /admin/sales-meetings/{salesMeeting}/no-show`
+
+Permission: `sales.leads.negotiate` / `sales.leads.super-negotiator` for own
+meetings only.
 
 ```json
 {

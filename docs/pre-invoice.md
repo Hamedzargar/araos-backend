@@ -36,7 +36,7 @@ one-time `pre_invoice_code`. That is the **only** way to create a pre-invoice.
 ## 3. Auth & permission
 
 - Sanctum `admin-api` guard — send `Authorization: Bearer <admin_access_token>`.
-- All endpoints require the `sales.pre-invoices.manage` permission.
+- All endpoints require the relevant sales permission: `sales.pre-invoices.view` / `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` for pre-invoices, `sales.invoices.view` / `sales.invoices.manage` / `sales.invoices.manage.own` for invoices, and `sales.shop.manage` for checkout endpoints.
 - Base path: `/admin/pre-invoices`.
 
 ## 4. Routes
@@ -716,7 +716,7 @@ admin adds payments after the order exists (§9.1).
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing `sales.pre-invoices.manage` |
+| 403 | Missing the matching sales pre-invoice/invoice permission (or `sales.shop.manage` for checkout) |
 | 404 | `pre_invoice_code` not found (resolve lead) |
 | 422 | Validation, plus business rules: unknown code, lead not at `invoice` stage, lead already invoiced, quantity below required MOQ, missing sale price, `delivery_date` before `earliest_date`, invalid/inactive coupon code, insufficient wallet balance, or wallet amount above the remaining payable amount |
 
@@ -748,8 +748,8 @@ Notes:
 The finance department reviews a pre-invoice's payments and approves/rejects each
 one. These endpoints live under `/admin/finance/pre-invoices`, use the
 `admin-api` guard, and are gated by `finance.pre-invoices.view` (read) /
-`finance.pre-invoices.approve` (write) — **separate** from the sales
-`sales.pre-invoices.manage`.
+`finance.pre-invoices.manage` (write) — **separate** from the sales
+`sales.pre-invoices.*` / `sales.invoices.*` permissions.
 
 ### 15.1 Listing — one row per payment
 
@@ -830,7 +830,7 @@ Returns the standard pre-invoice shape (§10) **plus** the finance extras:
 
 ### 15.3 Approve / reject a payment
 
-Both require `finance.pre-invoices.approve` and only work on a **pending** payment
+Both require `finance.pre-invoices.manage` and only work on a **pending** payment
 that belongs to the invoice.
 
 `POST /admin/finance/pre-invoices/{invoice}/payments/{payment}/approve` — no body.
@@ -869,7 +869,7 @@ individual payment approvals in §15.3.
 
 `POST /admin/finance/pre-invoices/{invoice}/approve` — no body.
 
-- Requires `finance.pre-invoices.approve`.
+- Requires `finance.pre-invoices.manage`.
 - Only a `pre_invoice` can be approved.
 - Requires `customer_approved = true` **and** the paid share ≥
   `invoice_threshold_percent` (default 70%), else `422`.

@@ -3,6 +3,8 @@
 namespace App\Http\Resources;
 
 use App\Enums\DesignPartStatus;
+use App\Models\Admin;
+use App\Support\DesignAccess;
 use Illuminate\Http\Request;
 
 /**
@@ -16,13 +18,28 @@ class DesignProjectItemResource extends InvoiceItemComponentResource
     {
         $status = $this->designPartStatus();
         $partKey = $this->designPartKey();
+        $actor = auth('admin-api')->user();
+        $assignedAdmin = $this->assignedAdmin;
+        $isAssignedToMe = $actor instanceof Admin && $this->assigned_admin_id === $actor->id;
+        $canEdit = $actor instanceof Admin && DesignAccess::canEdit($actor, $this->resource);
+        $canTake = $actor instanceof Admin && DesignAccess::canTake($actor, $this->resource);
+        $canChangeAdmin = $actor instanceof Admin && DesignAccess::canAssign($actor);
 
         return array_merge(parent::toArray($request), [
             'part_key' => $partKey,
             'part_status' => $status->value,
             'part_status_label' => $status->label(),
             'part_action' => $status->action(),
-            'can_act' => $partKey !== null && $status !== DesignPartStatus::SupplierApproved,
+            'assigned_admin_id' => $this->assigned_admin_id,
+            'assigned_admin' => $assignedAdmin ? [
+                'id' => $assignedAdmin->id,
+                'full_name' => $assignedAdmin->first_name.' '.$assignedAdmin->last_name,
+            ] : null,
+            'is_assigned_to_me' => $isAssignedToMe,
+            'can_take_task' => $canTake,
+            'can_change_admin' => $canChangeAdmin,
+            'can_edit' => $canEdit,
+            'can_act' => $canEdit && $partKey !== null && $status !== DesignPartStatus::SupplierApproved,
             'files' => $this->designFiles(),
         ]);
     }

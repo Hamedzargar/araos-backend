@@ -48,6 +48,15 @@ class ResolveLeadAssignmentAction
         });
     }
 
+    public function reassign(Lead $lead, Admin $admin, string $role, ?string $stage = null): LeadAssignment
+    {
+        return DB::transaction(function () use ($lead, $admin, $role, $stage) {
+            $this->release($lead, 'reassigned');
+
+            return $this->assign($lead, $admin, $role, $stage, force: true);
+        });
+    }
+
     public function release(Lead $lead, string $reason): void
     {
         LeadAssignment::query()

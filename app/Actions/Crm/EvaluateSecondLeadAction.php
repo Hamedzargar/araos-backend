@@ -5,6 +5,8 @@ namespace App\Actions\Crm;
 use App\Enums\LeadStage;
 use App\Models\Admin;
 use App\Models\Lead;
+use App\Support\LeadAccess;
+use App\Support\SaleAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -33,6 +35,20 @@ class EvaluateSecondLeadAction
             );
 
             $prospector = Admin::findOrFail($prospectorId);
+
+            if (! LeadAccess::isAssignableProspector($prospector)) {
+                throw ValidationException::withMessages([
+                    'prospector_id' => 'این کاربر قابل تخصیص به سرنخ نیست.',
+                ]);
+            }
+
+            $negotiator = Admin::findOrFail($negotiatorId);
+
+            if (! SaleAccess::isAssignableNegotiator($negotiator)) {
+                throw ValidationException::withMessages([
+                    'negotiator_id' => 'این کاربر قابل تخصیص به جلسه فروش نیست.',
+                ]);
+            }
 
             (new ResolveLeadAssignmentAction)->assign(
                 $lead,

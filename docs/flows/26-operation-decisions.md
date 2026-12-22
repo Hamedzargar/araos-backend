@@ -6,9 +6,8 @@
 - Base path: `/admin`
 - Auth: `auth:admin-api`
 - Permissions:
-  - `production.supply-orders.view` (list decisions)
-  - `production.supply-orders.manage` (control-1 decision)
-  - `production.batches.manage` (control-2/3 decision)
+  - `operation-decisions.view` (list decisions, operation shifts)
+  - `operation-decisions.manage` (control-1/2/3 decisions)
 
 ## Purpose
 

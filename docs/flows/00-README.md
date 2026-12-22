@@ -134,15 +134,37 @@ Failure:
 
 | Entity | View | Create | Edit | Delete |
 |---|---|---|---|---|
-| Product categories | `categories.view` | `categories.create` | `categories.edit` | `categories.delete` |
-| Bundle categories | `categories.view` | `categories.create` | `categories.edit` | `categories.delete` |
-| Bundle tags | `tags.view` | `tags.create` | `tags.edit` | `tags.delete` |
-| Bundle badges | `badges.view` | `badges.create` | `badges.edit` | `badges.delete` |
-| Brands | `brands.view` | `brands.create` | `brands.edit` | `brands.delete` |
-| Colors | `colors.view` | `colors.create` | `colors.edit` | `colors.delete` |
-| Units of measure | `unit-of-measures.view` | `unit-of-measures.create` | `unit-of-measures.edit` | `unit-of-measures.delete` |
-| Input sources | `marketing.input-sources.view` | `marketing.input-sources.manage` | `marketing.input-sources.manage` | `marketing.input-sources.manage` |
+| Products | `products.view` / `products.manage` / `products.manage.own` | `products.manage` / `products.manage.own` | `products.manage` / `products.manage.own` | `products.manage` / `products.manage.own` |
+| Bundles | `bundles.view` / `bundles.manage` / `bundles.manage.own` | `bundles.manage` / `bundles.manage.own` | `bundles.manage` / `bundles.manage.own` | `bundles.manage` / `bundles.manage.own` |
+| Product categories | `products.settings.view` | `products.settings.manage` | `products.settings.manage` | `products.settings.manage` |
+| Bundle categories | `bundles.settings.view` | `bundles.settings.manage` | `bundles.settings.manage` | `bundles.settings.manage` |
+| Bundle tags | `bundles.settings.view` | `bundles.settings.manage` | `bundles.settings.manage` | `bundles.settings.manage` |
+| Bundle badges | `bundles.settings.view` | `bundles.settings.manage` | `bundles.settings.manage` | `bundles.settings.manage` |
+| Brands | `products.settings.view` | `products.settings.manage` | `products.settings.manage` | `products.settings.manage` |
+| Colors | `products.settings.view` | `products.settings.manage` | `products.settings.manage` | `products.settings.manage` |
+| Units of measure | `products.settings.view` | `products.settings.manage` | `products.settings.manage` | `products.settings.manage` |
+| Input sources | `marketing.settings.view` | `marketing.settings.manage` | `marketing.settings.manage` | `marketing.settings.manage` |
+| Lead categories | `marketing.settings.view` | `marketing.settings.manage` | `marketing.settings.manage` | `marketing.settings.manage` |
+| Showroom schedule | `marketing.showroom.view` | `marketing.showroom.manage` | `marketing.showroom.manage` | `marketing.showroom.manage` |
+| Showroom slots | `marketing.showroom-slots.view` | `marketing.showroom-slots.manage` | `marketing.showroom-slots.manage` | `marketing.showroom-slots.manage` |
+| Lead pools | `marketing.leads.pools.view` | `marketing.leads.pools.manage` | `marketing.leads.pools.manage` | `marketing.leads.pools.manage` |
+| Lead prospecting | `marketing.leads.prospector` / `marketing.leads.prospector-head` / `marketing.leads.prospector-manager` | `marketing.leads.prospector` / `marketing.leads.prospector-head` / `marketing.leads.prospector-manager` | `marketing.leads.prospector` / `marketing.leads.prospector-head` / `marketing.leads.prospector-manager` | `marketing.leads.prospector` / `marketing.leads.prospector-head` / `marketing.leads.prospector-manager` |
+| Invoices | `sales.invoices.view` / `sales.invoices.manage` / `sales.invoices.manage.own` | `sales.invoices.manage` / `sales.invoices.manage.own` | `sales.invoices.manage` / `sales.invoices.manage.own` | `sales.invoices.manage` / `sales.invoices.manage.own` |
+| Pre-invoices | `sales.pre-invoices.view` / `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` | `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` | `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` | `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` |
+| Shop | `sales.shop.view` | `sales.shop.manage` | `sales.shop.manage` | `sales.shop.manage` |
+| Sale pricing | `sale-pricing.view` | `sale-pricing.manage` | `sale-pricing.manage` | `sale-pricing.manage` |
+| Sale price inquiries | `sales.price-inquiries.view` | `sales.price-inquiries.manage` | `sales.price-inquiries.manage` | `sales.price-inquiries.manage` |
+| Coupons | `sales.coupons.view` | `sales.coupons.manage` | `sales.coupons.manage` | `sales.coupons.manage` |
+| Credits | `sales.credits.view` | `sales.credits.manage` | `sales.credits.manage` | `sales.credits.manage` |
+| Sales meetings | `sales.leads.negotiate` / `sales.leads.super-negotiator` | `sales.leads.negotiate` / `sales.leads.super-negotiator` | `sales.leads.negotiate` / `sales.leads.super-negotiator` | `sales.leads.negotiate` / `sales.leads.super-negotiator` |
 | Supply roles | `supply.officer` / `supply.printed-officer` | `supply.manager` / `supply.printed-manager` | `supply.manager` / `supply.printed-manager` | `supply.manager` / `supply.printed-manager` |
+| Supply settings | `supply.settings.view` | `supply.settings.manage` | `supply.settings.manage` | `supply.settings.manage` |
+| Data entry requests | `data-entry-requests.view` | `data-entry-requests.manage` | `data-entry-requests.manage` | `data-entry-requests.manage` |
+| Operation decisions | `operation-decisions.view` | `operation-decisions.manage` | `operation-decisions.manage` | `operation-decisions.manage` |
+| Operation bundles | `operation-bundles.view` | `operation-bundles.manage` | `operation-bundles.manage` | `operation-bundles.manage` |
+| Warehouses | `warehouses.view` / `warehouses.manage` / `warehouses.manage.own` | `warehouses.manage` / `warehouses.manage.own` | `warehouses.manage` / `warehouses.manage.own` | `warehouses.manage` / `warehouses.manage.own` |
+| Warehouse stock adjust | — | `warehouses.stock.adjust` | `warehouses.stock.adjust` | — |
+| Design projects | `design-projects.view` / `design-projects.manage` / `design-projects.manage.own` | `design-projects.manage` | `design-projects.manage` | `design-projects.manage` |
 
 ## Migration grouping
 

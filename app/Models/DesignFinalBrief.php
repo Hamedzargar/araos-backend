@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
 
-#[Fillable(['design_project_id', 'snapshots', 'notes', 'approved_at'])]
+#[Fillable(['design_project_id', 'snapshots', 'notes', 'approved_at', 'assigned_admin_id'])]
 class DesignFinalBrief extends Model implements HasMedia
 {
     use InteractsWithMedia;
@@ -27,5 +27,10 @@ class DesignFinalBrief extends Model implements HasMedia
     public function project(): BelongsTo
     {
         return $this->belongsTo(DesignProject::class, 'design_project_id');
+    }
+
+    public function assignedAdmin(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'assigned_admin_id');
     }
 }

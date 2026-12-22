@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Sales\AssignSalesMeetingAction;
 use App\Enums\SalesMeetingStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\SalesMeeting\AssignSalesMeetingRequest;
 use App\Http\Requests\SalesMeeting\NoShowSalesMeetingRequest;
 use App\Http\Resources\SalesMeetingResource;
+use App\Models\Admin;
 use App\Models\SalesMeeting;
 use App\Support\ApiResponse;
+use App\Support\SaleAccess;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -16,7 +21,10 @@ class SalesMeetingController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        return $this->listMeetings($request);
+        $query = $this->meetingQuery($request);
+        SaleAccess::scopeMeetingsForIndex($query, $request->user());
+
+        return $this->respondMeetings($query, $request);
     }
 
     /**
@@ -24,20 +32,27 @@ class SalesMeetingController extends Controller
      */
     public function myMeetings(Request $request): JsonResponse
     {
-        return $this->listMeetings($request, $request->user()->id);
+        $query = $this->meetingQuery($request);
+        SaleAccess::scopeMeetingsForMy($query, $request->user());
+
+        return $this->respondMeetings($query, $request);
     }
 
-    protected function listMeetings(Request $request, ?int $expertId = null): JsonResponse
+    protected function meetingQuery(Request $request): Builder
     {
-        $meetings = SalesMeeting::query()
+        return SalesMeeting::query()
             ->with(['lead.customer', 'lead.customerUser.user', 'expert', 'notes.author'])
-            ->when($expertId !== null, fn ($q) => $q->where('expert_id', $expertId))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
             ->when($request->filled('search'), fn ($q) => $q->whereHas('lead', fn ($l) => $l
                 ->whereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"))
                 ->orWhereHas('customerUser.user', fn ($u) => $u
                     ->where('first_name', 'like', "%{$request->search}%")
-                    ->orWhere('last_name', 'like', "%{$request->search}%"))))
+                    ->orWhere('last_name', 'like', "%{$request->search}%"))));
+    }
+
+    protected function respondMeetings(Builder $query, Request $request): JsonResponse
+    {
+        $meetings = $query
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
@@ -63,8 +78,32 @@ class SalesMeetingController extends Controller
         ]);
     }
 
+    public function take(Request $request, SalesMeeting $salesMeeting): JsonResponse
+    {
+        $salesMeeting->loadMissing('lead');
+        abort_unless(SaleAccess::canTakeMeeting($request->user(), $salesMeeting), 403);
+
+        $salesMeeting = (new AssignSalesMeetingAction)->execute($salesMeeting, $request->user());
+
+        return ApiResponse::success(new SalesMeetingResource($this->loadMeeting($salesMeeting)));
+    }
+
+    public function assign(AssignSalesMeetingRequest $request, SalesMeeting $salesMeeting): JsonResponse
+    {
+        $salesMeeting->loadMissing('lead');
+        abort_unless(SaleAccess::canAssignMeeting($request->user(), $salesMeeting), 403);
+
+        $target = Admin::findOrFail($request->validated()['assigned_admin_id']);
+        $salesMeeting = (new AssignSalesMeetingAction)->execute($salesMeeting, $target);
+
+        return ApiResponse::success(new SalesMeetingResource($this->loadMeeting($salesMeeting)));
+    }
+
     public function noShow(NoShowSalesMeetingRequest $request, SalesMeeting $salesMeeting): Response
     {
+        $salesMeeting->loadMissing('lead');
+        abort_unless(SaleAccess::canManageMeeting($request->user(), $salesMeeting), 403);
+
         $status = $request->input('who') === 'expert'
             ? SalesMeetingStatus::ExpertNoShow
             : SalesMeetingStatus::CustomerNoShow;
@@ -76,5 +115,10 @@ class SalesMeetingController extends Controller
         ]);
 
         return response()->noContent();
+    }
+
+    protected function loadMeeting(SalesMeeting $meeting): SalesMeeting
+    {
+        return $meeting->load(['lead.customer', 'lead.customerUser.user', 'expert', 'notes.author']);
     }
 }

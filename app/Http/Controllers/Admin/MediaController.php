@@ -16,8 +16,6 @@ class MediaController extends Controller
      */
     public function upload(Request $request): JsonResponse
     {
-        $this->authorize('upload', Media::class);
-
         $request->validate([
             'file' => ['required', 'file', 'max:102400'],
         ]);
@@ -45,8 +43,6 @@ class MediaController extends Controller
      */
     public function destroy(Media $media): JsonResponse
     {
-        $this->authorize('delete', $media);
-
         $media->delete();
 
         return response()->json(['message' => 'فایل حذف شد']);

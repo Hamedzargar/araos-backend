@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Lead;
 
+use App\Rules\LeadAssigneeEligible;
+use App\Rules\SalesNegotiatorEligible;
 use Illuminate\Foundation\Http\FormRequest;
 
 class EvaluateSecondLeadRequest extends FormRequest
@@ -14,8 +16,8 @@ class EvaluateSecondLeadRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'prospector_id' => ['required', 'integer', 'exists:admins,id'],
-            'negotiator_id' => ['required', 'integer', 'exists:admins,id'],
+            'prospector_id' => ['required', 'integer', 'exists:admins,id', new LeadAssigneeEligible],
+            'negotiator_id' => ['required', 'integer', 'exists:admins,id', new SalesNegotiatorEligible],
         ];
     }
 }

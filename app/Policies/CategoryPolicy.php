@@ -4,32 +4,35 @@ namespace App\Policies;
 
 use App\Models\Admin;
 use App\Models\Category;
-use Illuminate\Auth\Access\Response;
 
 class CategoryPolicy
 {
     public function viewAny(Admin $user): bool
     {
-        return $user->can('categories.view');
+        return $user->can('products.settings.view')
+            || $user->can('products.manage')
+            || $user->can('products.manage.own');
     }
 
     public function view(Admin $user, Category $category): bool
     {
-        return $user->can('categories.view');
+        return $user->can('products.settings.view')
+            || $user->can('products.manage')
+            || $user->can('products.manage.own');
     }
 
     public function create(Admin $user): bool
     {
-        return $user->can('categories.create');
+        return $user->can('products.settings.manage');
     }
 
     public function update(Admin $user, Category $category): bool
     {
-        return $user->can('categories.edit');
+        return $user->can('products.settings.manage');
     }
 
     public function delete(Admin $user, Category $category): bool
     {
-        return $user->can('categories.delete');
+        return $user->can('products.settings.manage');
     }
 }

@@ -22,14 +22,16 @@ class SupplyPriceInquiryController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', PriceInquiryRequest::class);
+
         $data = $request->validate([
             'status' => ['nullable', Rule::in(['pending', 'quoted', 'expired', 'cancelled'])],
             'search' => ['nullable', 'string', 'max:255'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        $requests = PriceInquiryRequest::query()
-            ->with(['product', 'requester', 'quotes.supplier'])
+        $requests = $this->scopeFor(PriceInquiryRequest::query(), PriceInquiryRequest::class)
+            ->with(['product', 'requester', 'quotes.supplier.assignedAdmin'])
             ->when(isset($data['status']), fn ($q) => $q->where('status', $data['status']))
             ->when(isset($data['search']), fn ($q) => $q->where(
                 fn ($search) => $search
@@ -46,6 +48,8 @@ class SupplyPriceInquiryController extends Controller
         AttachPriceInquirySupplierRequest $request,
         PriceInquiryRequest $priceInquiryRequest,
     ): JsonResponse {
+        $this->authorize('attachSupplier', $priceInquiryRequest);
+
         $supplier = Supplier::findOrFail($request->validated()['supplier_id']);
 
         (new AttachPriceInquirySupplierAction)->execute(
@@ -56,7 +60,7 @@ class SupplyPriceInquiryController extends Controller
 
         return ApiResponse::success([
             'price_inquiry' => new PriceInquiryRequestResource(
-                $priceInquiryRequest->fresh(['product', 'requester', 'quotes.supplier']),
+                $priceInquiryRequest->fresh(['product', 'requester', 'quotes.supplier.assignedAdmin']),
             ),
         ]);
     }
@@ -65,11 +69,13 @@ class SupplyPriceInquiryController extends Controller
         PriceInquiryRequest $priceInquiryRequest,
         Supplier $supplier,
     ): JsonResponse {
+        $this->authorize('detachSupplier', $priceInquiryRequest);
+
         (new DetachPriceInquirySupplierAction)->execute($priceInquiryRequest, $supplier);
 
         return ApiResponse::success([
             'price_inquiry' => new PriceInquiryRequestResource(
-                $priceInquiryRequest->fresh(['product', 'requester', 'quotes.supplier']),
+                $priceInquiryRequest->fresh(['product', 'requester', 'quotes.supplier.assignedAdmin']),
             ),
         ]);
     }
@@ -79,6 +85,8 @@ class SupplyPriceInquiryController extends Controller
         PriceInquiryRequest $priceInquiryRequest,
         Supplier $supplier,
     ): JsonResponse {
+        $this->authorize('saveQuote', [$priceInquiryRequest, $supplier]);
+
         $quote = (new SavePriceInquiryQuoteAction)->execute(
             $priceInquiryRequest,
             $supplier,
@@ -89,7 +97,7 @@ class SupplyPriceInquiryController extends Controller
         return ApiResponse::success([
             'quote' => new PriceInquiryQuoteResource($quote),
             'price_inquiry' => new PriceInquiryRequestResource(
-                $priceInquiryRequest->fresh(['product', 'requester', 'quotes.supplier']),
+                $priceInquiryRequest->fresh(['product', 'requester', 'quotes.supplier.assignedAdmin']),
             ),
         ]);
     }

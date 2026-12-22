@@ -17,6 +17,8 @@ class WarehouseUserController extends Controller
      */
     public function index(Request $request, Warehouse $warehouse): JsonResponse
     {
+        $this->authorize('view', $warehouse);
+
         $users = $warehouse->users()
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('first_name', 'like', "%{$request->search}%")
@@ -33,6 +35,8 @@ class WarehouseUserController extends Controller
 
     public function store(StoreWarehouseUserRequest $request, Warehouse $warehouse): JsonResponse
     {
+        $this->authorize('manageUsers', $warehouse);
+
         $admin = Admin::findOrFail($request->validated()['admin_id']);
 
         $warehouse->users()->syncWithoutDetaching([$admin->id]);
@@ -42,6 +46,8 @@ class WarehouseUserController extends Controller
 
     public function destroy(Warehouse $warehouse, Admin $admin): JsonResponse
     {
+        $this->authorize('manageUsers', $warehouse);
+
         $warehouse->users()->detach($admin->id);
 
         return ApiResponse::success(['message' => 'کاربر از انبار حذف شد']);

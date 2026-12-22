@@ -30,6 +30,8 @@ class CustomerController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $this->authorize('viewAny', Customer::class);
+
         $request->validate([
             'exclude_id' => ['sometimes', 'integer', 'min:1'],
         ]);
@@ -59,6 +61,8 @@ class CustomerController extends Controller
 
     public function show(Customer $customer): JsonResponse
     {
+        $this->authorize('view', $customer);
+
         $customer->load(['addresses.state', 'addresses.city', 'customerUsers.user', 'wallet']);
 
         return ApiResponse::success(new CustomerProfileResource($customer));
@@ -71,6 +75,8 @@ class CustomerController extends Controller
 
     public function purchases(Request $request, Customer $customer): JsonResponse|StreamedResponse
     {
+        $this->authorize('view', $customer);
+
         $this->validatePurchaseFilters($request);
 
         if ($request->input('format') === 'csv') {
@@ -88,6 +94,8 @@ class CustomerController extends Controller
 
     public function exportPurchases(Request $request, Customer $customer): StreamedResponse
     {
+        $this->authorize('view', $customer);
+
         $this->validatePurchaseFilters($request);
 
         $purchases = $this->purchaseQuery($customer, $request)->get();
@@ -129,6 +137,8 @@ class CustomerController extends Controller
 
     public function leads(Request $request, Customer $customer): JsonResponse
     {
+        $this->authorize('view', $customer);
+
         $request->validate([
             'active' => ['sometimes', new BooleanInput],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
@@ -153,6 +163,8 @@ class CustomerController extends Controller
 
     public function scores(Request $request, Customer $customer): JsonResponse
     {
+        $this->authorize('view', $customer);
+
         $request->validate([
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ]);
@@ -172,6 +184,8 @@ class CustomerController extends Controller
 
     public function store(StoreCustomerRequest $request): JsonResponse
     {
+        $this->authorize('create', Customer::class);
+
         $customer = (new SaveCustomerAction)->execute($request->validated());
 
         return ApiResponse::success(new CustomerResource($customer));
@@ -179,6 +193,8 @@ class CustomerController extends Controller
 
     public function update(UpdateCustomerRequest $request, Customer $customer): JsonResponse
     {
+        $this->authorize('update', $customer);
+
         $customer = (new SaveCustomerAction)->execute($request->validated(), $customer);
 
         return ApiResponse::success(new CustomerResource($customer));
@@ -186,6 +202,8 @@ class CustomerController extends Controller
 
     public function destroy(Customer $customer): Response
     {
+        $this->authorize('delete', $customer);
+
         $customer->delete();
 
         return response()->noContent();
@@ -193,6 +211,8 @@ class CustomerController extends Controller
 
     public function activate(Customer $customer): JsonResponse
     {
+        $this->authorize('update', $customer);
+
         $customer->update(['is_active' => true]);
 
         return ApiResponse::success(new CustomerResource($customer));
@@ -200,6 +220,8 @@ class CustomerController extends Controller
 
     public function deactivate(Customer $customer): JsonResponse
     {
+        $this->authorize('update', $customer);
+
         $customer->update(['is_active' => false]);
 
         return ApiResponse::success(new CustomerResource($customer));

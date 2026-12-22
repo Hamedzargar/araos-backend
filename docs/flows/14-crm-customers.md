@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/customers`
 - Auth: `auth:admin-api`
-- Permissions: `crm.customers.view`, `crm.customers.create`, `crm.customers.edit`, `crm.customers.delete`
+- Permissions: `crm.customers.view`, `crm.customers.manage`
 
 ## v2 — Customer lifecycle (implemented)
 
@@ -13,7 +13,8 @@
 
 - `is_verified` and reject are removed. Customers have `is_active`
   (activate/deactivate). Deactivation blocks new leads/assignments only.
-- `POST /admin/customers/{customer}/activate` / `deactivate`.
+- `POST /admin/customers/{customer}/activate` / `deactivate`
+  (`crm.customers.manage`).
 - New fields: `other_industry` (`Industry`), `organization_size` (`OrderSize`,
   NOT NULL), `email`. Removed: `organization_work_area`, `rejection_*`.
 - `trade_name` is the display name; search `trade_name` then `legal_name`.
@@ -439,7 +440,7 @@ customer notes and the customer's lead notes (call results), newest first.
 - `key` is unique across both sources (`{source}:{id}`); use it as the list key.
 - Lead notes are read-only in this feed and are written through the lead notes
   endpoint.
-- Notes mutations (`POST` / `PUT` / `DELETE`) require `crm.customers.edit`.
+- Notes mutations (`POST` / `PUT` / `DELETE`) require `crm.customers.manage`.
 
 ### 13.1 Create a note
 

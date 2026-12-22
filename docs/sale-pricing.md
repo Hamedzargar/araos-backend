@@ -57,7 +57,7 @@ Exchange rate lives in `config/pricing.php`:
 | GET | `/admin/sale-pricing/bundles` | `sale-pricing.view` | Bundles tab |
 | GET | `/admin/sale-pricing/bundles/{bundle}` | `sale-pricing.view` | Bundle sale-pricing page |
 | POST | `/admin/inquiries/{inquiry}/sale-price/preview` | `sale-pricing.view` | Live preview (no write) |
-| PUT | `/admin/inquiries/{inquiry}/sale-price` | `sale-pricing.edit` | Save sale price |
+| PUT | `/admin/inquiries/{inquiry}/sale-price` | `sale-pricing.manage` | Save sale price |
 
 ### Changed response fields
 
@@ -243,4 +243,4 @@ Response:
 - Always display both currencies. Rial is derived from dollar at the current rate, so it can change without any write.
 - A product with no sale price yet shows `sale_price.dollar = null`; the bundle calculation falls back to its supply price (so `after`/`current` still resolve).
 - `profit_margin` is `null` when supply is 0 or missing.
-- `sale-pricing.view` / `sale-pricing.edit` are new permissions (seeded for manager/specialist; viewer gets `view`).
+- `sale-pricing.view` / `sale-pricing.manage` are the sale-pricing permissions (`manage` replaces the old `sale-pricing.edit`).

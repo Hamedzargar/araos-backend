@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/colors`
 - Auth: `auth:admin-api`
-- Permissions: `colors.view`, `colors.create`, `colors.edit`, `colors.delete`
+- Permissions: `products.settings.view`, `products.settings.manage`
 
 ## Purpose
 

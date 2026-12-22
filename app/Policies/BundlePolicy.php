@@ -9,62 +9,96 @@ class BundlePolicy
 {
     public function viewAny(Admin $user): bool
     {
-        return $user->can('bundles.view') || $user->can('bundles.view.own');
+        if ($user->hasRole('super-admin')) {
+            return true;
+        }
+
+        $permissions = $this->permissions($user);
+
+        return $permissions->contains('bundles.view')
+            || $permissions->contains('bundles.manage')
+            || $permissions->contains('bundles.manage.own')
+            || $this->hasRelatedRead($permissions);
     }
 
     public function view(Admin $user, Bundle $bundle): bool
     {
-        return $this->allows($user, 'bundles.view', $bundle->created_by);
+        if ($user->hasRole('super-admin')) {
+            return true;
+        }
+
+        $permissions = $this->permissions($user);
+
+        if ($permissions->contains('bundles.view')
+            || $permissions->contains('bundles.manage')
+            || $this->hasRelatedRead($permissions)) {
+            return true;
+        }
+
+        return $permissions->contains('bundles.manage.own')
+            && $bundle->created_by === $user->id;
     }
 
     public function create(Admin $user): bool
     {
-        return $user->can('bundles.create');
+        if ($user->hasRole('super-admin')) {
+            return true;
+        }
+
+        $permissions = $this->permissions($user);
+
+        return $permissions->contains('bundles.manage')
+            || $permissions->contains('bundles.manage.own');
     }
 
     public function update(Admin $user, Bundle $bundle): bool
     {
-        return $this->allows($user, 'bundles.edit', $bundle->created_by);
+        return $this->manages($user, $bundle);
     }
 
     public function delete(Admin $user, Bundle $bundle): bool
     {
-        return $this->allows($user, 'bundles.delete', $bundle->created_by);
+        return $this->manages($user, $bundle);
     }
 
     public function archive(Admin $user, Bundle $bundle): bool
     {
-        return $this->allows($user, 'bundles.archive', $bundle->created_by);
+        return $this->manages($user, $bundle);
     }
 
-    public function manageTags(Admin $user, Bundle $bundle): bool
+    protected function manages(Admin $user, Bundle $bundle): bool
     {
-        return $this->allows($user, 'bundles.tags.manage', $bundle->created_by);
-    }
-
-    public function manageBadges(Admin $user, Bundle $bundle): bool
-    {
-        return $this->allows($user, 'bundles.badges.manage', $bundle->created_by);
-    }
-
-    public function managePricing(Admin $user, Bundle $bundle): bool
-    {
-        return $this->allows($user, 'bundles.pricing.manage', $bundle->created_by);
-    }
-
-    protected function allows(Admin $user, string $permission, ?int $createdBy): bool
-    {
-        $permissions = $user->getAllPermissions()->pluck('name');
-
-        if ($permissions->contains($permission)) {
+        if ($user->hasRole('super-admin')) {
             return true;
         }
 
-        if ($permissions->contains($permission.'.own')) {
-            return $createdBy === $user->id;
+        $permissions = $this->permissions($user);
+
+        if ($permissions->contains('bundles.manage')) {
+            return true;
         }
 
-        return false;
+        return $permissions->contains('bundles.manage.own')
+            && $bundle->created_by === $user->id;
+    }
+
+    protected function permissions(Admin $user)
+    {
+        return $user->getAllPermissions()->pluck('name');
+    }
+
+    protected function hasRelatedRead($permissions): bool
+    {
+        return $permissions->intersect([
+            'inquiries.view',
+            'inquiries.create',
+            'inquiries.edit',
+            'inquiries.delete',
+            'inquiries.submit',
+            'inquiries.cancel',
+            'sales.shop.view',
+            'sales.shop.manage',
+        ])->isNotEmpty();
     }
 
     public function scopeForUser($query, Admin $user)
@@ -73,13 +107,15 @@ class BundlePolicy
             return $query;
         }
 
-        $permissions = $user->getAllPermissions()->pluck('name');
+        $permissions = $this->permissions($user);
 
-        if ($permissions->contains('bundles.view')) {
+        if ($permissions->contains('bundles.view')
+            || $permissions->contains('bundles.manage')
+            || $this->hasRelatedRead($permissions)) {
             return $query;
         }
 
-        if ($permissions->contains('bundles.view.own')) {
+        if ($permissions->contains('bundles.manage.own')) {
             return $query->where('created_by', $user->id);
         }
 

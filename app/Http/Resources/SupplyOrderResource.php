@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\InvoiceStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
 use App\Enums\SupplyOrderStageKey;
@@ -68,6 +69,12 @@ class SupplyOrderResource extends JsonResource
                 'name' => $this->warehouse->name,
             ] : null),
             'invoice_id' => $this->invoice_id,
+            'invoice_frozen' => $this->whenLoaded('invoice', fn () => $this->invoice
+                ? ($this->invoice->status === InvoiceStatus::Cancelled || $this->invoice->hasPendingCancellationRequest())
+                : false),
+            'cancellation_pending' => $this->whenLoaded('invoice', fn () => $this->invoice
+                ? $this->invoice->hasPendingCancellationRequest()
+                : false),
             'design_snapshot_id' => $this->design_snapshot_id,
             'design_snapshot' => $this->whenLoaded('designSnapshot', fn () => $this->designSnapshot ? [
                 'id' => $this->designSnapshot->id,

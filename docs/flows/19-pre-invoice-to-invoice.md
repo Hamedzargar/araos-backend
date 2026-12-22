@@ -5,7 +5,7 @@
 - Audience: Admin frontend (Sales + Finance)
 - Base paths: `/admin/pre-invoices`, `/admin/finance/pre-invoices`, `/admin/credits`
 - Auth: `auth:admin-api`
-- Permissions: `sales.pre-invoices.manage`, `sales.credits.manage`, `finance.pre-invoices.view`, `finance.pre-invoices.approve`, `finance.credits.view`, `finance.credits.approve`
+- Permissions: `sales.pre-invoices.view`, `sales.pre-invoices.manage`, `sales.pre-invoices.manage.own`, `sales.invoices.view`, `sales.invoices.manage`, `sales.invoices.manage.own`, `sales.credits.manage`, `finance.pre-invoices.view`, `finance.pre-invoices.manage`, `finance.credits.view`, `finance.credits.manage`
 
 ## v2 — Funnel stages (implemented)
 
@@ -26,6 +26,9 @@ paid share reaches the conversion threshold, the pre-invoice becomes an
 ## Rules
 
 - The pre-invoice starts at `status = pre_invoice`.
+- `GET /admin/pre-invoices?type=pre_invoice` uses `sales.pre-invoices.*`;
+  `?type=invoice` uses `sales.invoices.*`. `manage.own` scopes list and record
+  actions to `created_by = current admin`.
 - Customer approval is a **flag** (`customer_approved`), set by the signed SLA
   upload — not a status.
 - Payments:
@@ -390,6 +393,12 @@ After conversion the stored status advances:
 ```json
 { "status": "supply" }
 ```
+
+`finance.pre-invoices.manage` may only perform `finance_approved → supply`;
+sales/invoice managers keep the full transition set. Pre-invoice detail
+(`GET /admin/pre-invoices/{invoice}`) is also readable by finance
+pre-invoice/credits/payments/cancellation/supply-payment permissions and sales
+credits/shop permissions.
 
 See `docs/production-warehouse.md` for supply orders, production batches, and
 delivery.

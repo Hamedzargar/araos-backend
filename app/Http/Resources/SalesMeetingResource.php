@@ -4,7 +4,9 @@ namespace App\Http\Resources;
 
 use App\Enums\PreferredInteractionType;
 use App\Enums\SalesMeetingStatus;
+use App\Models\Admin;
 use App\Support\JalaliDate;
+use App\Support\SaleAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -22,11 +24,15 @@ class SalesMeetingResource extends JsonResource
                 'lead_code' => $this->lead->lead_code,
                 'stage' => $this->lead->stage?->value,
                 'stage_label' => $this->lead->stage?->label(),
+                'is_second_lead' => (bool) $this->lead->is_second_lead,
             ] : null),
             'expert' => $this->whenLoaded('expert', fn () => $this->expert ? [
                 'id' => $this->expert->id,
                 'full_name' => trim($this->expert->first_name.' '.$this->expert->last_name),
             ] : null),
+            'can_take' => $this->canTake($request),
+            'can_assign' => $this->canAssign($request),
+            'can_manage' => $this->canManage($request),
             'route' => $this->route?->value,
             'date' => $this->date,
             'time' => $this->time,
@@ -49,6 +55,34 @@ class SalesMeetingResource extends JsonResource
                 'created_at' => JalaliDate::toJalaliDateTime($note->created_at),
             ])),
         ];
+    }
+
+    protected function actor(Request $request): ?Admin
+    {
+        $user = $request->user();
+
+        return $user instanceof Admin ? $user : null;
+    }
+
+    protected function canTake(Request $request): bool
+    {
+        $actor = $this->actor($request);
+
+        return $actor !== null && SaleAccess::canTakeMeeting($actor, $this->resource);
+    }
+
+    protected function canAssign(Request $request): bool
+    {
+        $actor = $this->actor($request);
+
+        return $actor !== null && SaleAccess::canAssignMeeting($actor, $this->resource);
+    }
+
+    protected function canManage(Request $request): bool
+    {
+        $actor = $this->actor($request);
+
+        return $actor !== null && SaleAccess::canManageMeeting($actor, $this->resource);
     }
 
     /**

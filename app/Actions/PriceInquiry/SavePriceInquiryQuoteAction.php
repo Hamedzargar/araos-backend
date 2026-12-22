@@ -61,7 +61,7 @@ class SavePriceInquiryQuoteAction
                 $request->update(['status' => PriceInquiryStatus::Quoted->value]);
             }
 
-            return $quote->fresh(['supplier']);
+            return $quote->fresh(['supplier.assignedAdmin']);
         });
     }
 }

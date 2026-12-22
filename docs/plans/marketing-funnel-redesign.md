@@ -93,8 +93,9 @@ All admin routes are under `/admin`, auth `auth:admin-api`, permission middlewar
 1. 12 lead stages; 10 actions (§2).
 2. Funnel advance is **manual** (`POST .../advance`); meeting status is informational.
 3. Lead code generated at **3-2 → 4**; creating the pre-invoice moves **4 → 5**.
-4. `prospector`/`negotiator` are **permissions** (`marketing.leads.prospect`,
-   `sales.leads.negotiate`), mutually exclusive per admin.
+4. `prospector`/`negotiator` are **permissions**
+   (`marketing.leads.prospector`, `marketing.leads.prospector-head`,
+   `marketing.leads.prospector-manager`, `sales.leads.negotiate`).
 5. Assignment binds admin ↔ `(customer, organization_unit)`; one active admin per
    pair; reservation window `config('crm.lead_unit_reservation_days')` (default 7)
    from **last release** (creation if never assigned); check at **evaluation**.
@@ -490,8 +491,10 @@ Schema::create('data_entry_requests', function (Blueprint $table) {
 ### 6.6 `SaveLeadAction` (modify)
 - On create: `stage=lead`, `entered_stage_at=now()`, `created_by=auth id`.
 - Remove `is_outbound`, `lead_goal` from columns.
-- After create: if the acting admin `can('marketing.leads.prospect')` →
+- After create: if the acting admin is a regular prospector
+  (`LeadAccess::shouldAutoAssignOnCreate`) →
   `ResolveLeadAssignmentAction->assign($lead, $admin, 'prospector', 'lead')`.
+  Head/manager create unassigned.
 - Keep customer/contact resolution (create customer + contact). Do **not** call
   `SyncLeadBundlesAction` (removed).
 
@@ -690,16 +693,16 @@ Add to `routes/api.php` inside the admin group.
 ### Data entry
 | Method | Path | Permission | Controller@action |
 |---|---|---|---|
-| GET | `/admin/data-entry-requests` | `products.view` | `DataEntryRequestController@index` |
-| GET | `/admin/data-entry-requests/{request}` | `products.view` | `DataEntryRequestController@show` |
-| POST | `/admin/data-entry-requests/{request}/assign` | `products.create` | `DataEntryRequestController@assign` |
-| POST | `/admin/data-entry-requests/{request}/cancel` | `products.create` | `DataEntryRequestController@cancel` |
+| GET | `/admin/data-entry-requests` | `data-entry-requests.view` | `DataEntryRequestController@index` |
+| GET | `/admin/data-entry-requests/{request}` | `data-entry-requests.view` | `DataEntryRequestController@show` |
+| POST | `/admin/data-entry-requests/{request}/assign` | `data-entry-requests.manage` | `DataEntryRequestController@assign` |
+| POST | `/admin/data-entry-requests/{request}/cancel` | `data-entry-requests.manage` | `DataEntryRequestController@cancel` |
 
 ### Lead categories
 | Method | Path | Permission |
 |---|---|---|
-| GET/POST | `/admin/lead-categories` | `marketing.lead-categories.view` / `.create` |
-| PUT/DELETE | `/admin/lead-categories/{category}` | `.edit` / `.delete` |
+| GET | `/admin/lead-categories` | `marketing.settings.view` |
+| POST/PUT/DELETE | `/admin/lead-categories` | `marketing.settings.manage` |
 
 ### Customer
 | Method | Path | Permission |
@@ -713,18 +716,22 @@ Add to `routes/api.php` inside the admin group.
 ## 10. Permissions (`config/permissions.php`)
 
 Add under `marketing`:
-- `marketing.leads.prospect` — «پرواسپکتور»
-- `marketing.lead-categories.view/create/edit/delete`
+- `marketing.settings.view` / `marketing.settings.manage` — input sources and lead categories.
+- `marketing.leads.pools.view` / `marketing.leads.pools.manage` — lead/cold/death pools.
+- `marketing.leads.prospector` — «پیش‌برنده»
+- `marketing.leads.prospector-head` — «سرپرست پیش‌برندگان»
+- `marketing.leads.prospector-manager` — «مدیر پیش‌برندگان»
+- `marketing.showroom-slots.view` / `marketing.showroom-slots.manage` — showroom slots.
 
 Add under `sales`:
 - `sales.leads.negotiate` — «مذاکره‌کننده»
 
 Keep `marketing.leads.evaluate`, `crm.customers.*`, `price-inquiries.*`,
-`products.view`, `products.create`.
+`products.view`, `products.manage`, `products.manage.own`, `data-entry-requests.view`, `data-entry-requests.manage`.
 
-**Mutual exclusivity:** when saving an admin's roles/permissions, compute the
-effective permission union; if it contains both `marketing.leads.prospect` and
-`sales.leads.negotiate` → `422` (an admin cannot be both).
+**Assignment:** `marketing.leads.prospector-manager` is not assignable to a lead.
+Prospector pickers list `marketing.leads.prospector` and
+`marketing.leads.prospector-head` only.
 
 ---
 
@@ -782,8 +789,8 @@ effective permission union; if it contains both `marketing.leads.prospect` and
 
 ### 12.4 Data entry
 - Created on proceed for `custom_product` rows.
-- Data-entry admin creates the product normally (`products.create`), then
-  `POST /admin/data-entry-requests/{request}/assign` with `product_id` →
+- Data-entry admin creates the product normally (`products.manage` / `products.manage.own`), then
+  `POST /admin/data-entry-requests/{request}/assign` (`data-entry-requests.manage`) with `product_id` →
   `status=done` + create inquiry.
 
 ### 12.5 Tracking contract

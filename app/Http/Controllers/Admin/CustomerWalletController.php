@@ -17,6 +17,8 @@ class CustomerWalletController extends Controller
 {
     public function show(Customer $customer): JsonResponse
     {
+        $this->authorize('view', $customer);
+
         $wallet = $customer->wallet;
 
         $base = WalletTransaction::query()
@@ -41,6 +43,8 @@ class CustomerWalletController extends Controller
 
     public function transactions(Request $request, Customer $customer): JsonResponse
     {
+        $this->authorize('view', $customer);
+
         $request->validate([
             'type' => ['sometimes', 'in:credit,debit'],
             'from' => ['sometimes', new JalaliDateRule],

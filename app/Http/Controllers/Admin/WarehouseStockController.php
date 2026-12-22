@@ -17,7 +17,9 @@ class WarehouseStockController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
-        $stock = WarehouseStock::query()
+        $this->authorize('viewAny', WarehouseStock::class);
+
+        $stock = $this->scopeFor(WarehouseStock::query(), WarehouseStock::class)
             ->with(['warehouse', 'product.parent'])
             ->when($request->filled('warehouse_id'), fn ($q) => $q->where('warehouse_id', $request->integer('warehouse_id')))
             ->when($request->filled('product_id'), fn ($q) => $q->where('product_id', $request->integer('product_id')))
@@ -32,6 +34,8 @@ class WarehouseStockController extends Controller
 
     public function adjust(AdjustWarehouseStockRequest $request): JsonResponse
     {
+        $this->authorize('adjust', WarehouseStock::class);
+
         $data = $request->validated();
 
         $stock = WarehouseStock::firstOrCreate(

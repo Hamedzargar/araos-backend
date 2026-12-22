@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
@@ -55,6 +56,12 @@ class SupplyOrderPaymentOrderResource extends JsonResource
                     'name' => $this->supplyOrder->supplier->name,
                     'legal_name' => $this->supplyOrder->supplier->legal_name,
                 ] : null,
+                'invoice_frozen' => $this->supplyOrder->invoice
+                    ? ($this->supplyOrder->invoice->status === InvoiceStatus::Cancelled || $this->supplyOrder->invoice->hasPendingCancellationRequest())
+                    : false,
+                'cancellation_pending' => $this->supplyOrder->invoice
+                    ? $this->supplyOrder->invoice->hasPendingCancellationRequest()
+                    : false,
             ] : null),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];

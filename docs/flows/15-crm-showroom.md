@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/showroom-slots`, `/admin/showroom`
 - Auth: `auth:admin-api`
-- Permissions: `marketing.showroom.view`, `marketing.showroom.manage`
+- Permissions: `marketing.showroom.view`, `marketing.showroom.manage` (weekly hours and rules); `marketing.showroom-slots.view`, `marketing.showroom-slots.manage` (slots and availability)
 
 ## Purpose
 
@@ -25,6 +25,8 @@ Showroom slots are the bookable visit times for leads. Slots are generated from 
 - A lead reserves a slot on delivery; the slot becomes `booked` when the meeting completes.
 
 ## 1. Weekly hours
+
+Permission: `marketing.showroom.view` (GET), `marketing.showroom.manage` (PUT).
 
 `GET /admin/showroom/weekly-hours`
 
@@ -87,6 +89,8 @@ The generator reads `ShowroomWeekdayHour` + `ShowroomRule` and upserts slots for
 
 ## 4. Availability
 
+Permission: `marketing.showroom-slots.view`.
+
 `GET /admin/showroom-slots/availability`
 
 Query:
@@ -116,6 +120,8 @@ Response `200`:
 ```
 
 ## 5. Slot CRUD
+
+Permission: `marketing.showroom-slots.view` (GET), `marketing.showroom-slots.manage` (POST/PUT/DELETE).
 
 - `GET /admin/showroom-slots`
 - `POST /admin/showroom-slots`

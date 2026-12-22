@@ -14,7 +14,11 @@ class SupplierPolicy
             return SupplyAccess::canViewSuppliers($user);
         }
 
-        return $user->can('suppliers.view') || $user->can('suppliers.view.own');
+        if ($user->can('suppliers.view') || $user->can('suppliers.view.own')) {
+            return true;
+        }
+
+        return $this->hasRelatedRead($user);
     }
 
     /**
@@ -35,7 +39,8 @@ class SupplierPolicy
             return SupplyAccess::canViewSupplier($user, $supplier);
         }
 
-        return $this->allows($user, 'suppliers.view', $supplier->created_by);
+        return $this->allows($user, 'suppliers.view', $supplier->created_by)
+            || $this->hasRelatedRead($user);
     }
 
     public function create(Admin $user): bool
@@ -66,6 +71,16 @@ class SupplierPolicy
         }
 
         return $user->can('suppliers.delete');
+    }
+
+    public function viewSupplySettings(Admin $user): bool
+    {
+        return SupplyAccess::canViewSupplySettings($user);
+    }
+
+    public function manageSupplySettings(Admin $user): bool
+    {
+        return SupplyAccess::canManageSupplySettings($user);
     }
 
     public function update(Admin $user, Supplier $supplier): bool
@@ -101,6 +116,18 @@ class SupplierPolicy
         return false;
     }
 
+    protected function hasRelatedRead(Admin $user): bool
+    {
+        return $user->getAllPermissions()->pluck('name')->intersect([
+            'inquiries.view',
+            'inquiries.create',
+            'inquiries.edit',
+            'inquiries.delete',
+            'inquiries.submit',
+            'inquiries.cancel',
+        ])->isNotEmpty();
+    }
+
     public function scopeForUser($query, Admin $user)
     {
         if (SupplyAccess::hasAny($user)) {
@@ -113,7 +140,7 @@ class SupplierPolicy
 
         $permissions = $user->getAllPermissions()->pluck('name');
 
-        if ($permissions->contains('suppliers.view')) {
+        if ($permissions->contains('suppliers.view') || $this->hasRelatedRead($user)) {
             return $query;
         }
 

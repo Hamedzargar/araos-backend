@@ -10,14 +10,17 @@ use App\Models\Lead;
 use App\Models\LeadAssignment;
 use App\Models\SalesMeeting;
 use App\Support\JalaliDate;
+use App\Support\LeadAccess;
+use App\Support\SaleAccess;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 
 class BuildSecondLeadBriefAction
 {
     /**
-     * Prospectors (crm.leads.prospect) and negotiators (sales.leads.negotiate)
-     * with their global totals and customer-scoped history.
+     * Prospectors (marketing.leads.prospector / prospector-head) and
+     * negotiators (sales.leads.negotiate) with their global totals and
+     * customer-scoped history.
      *
      * @return array{prospectors: array<int, array<string, mixed>>, negotiators: array<int, array<string, mixed>>}
      */
@@ -25,12 +28,12 @@ class BuildSecondLeadBriefAction
     {
         $customerId = $lead->customer_id;
 
-        $prospectors = Admin::permission('crm.leads.prospect')->get()
+        $prospectors = LeadAccess::assignableProspectorsQuery()->get()
             ->map(fn (Admin $admin) => $this->prospectorRow($admin, $customerId))
             ->values()
             ->all();
 
-        $negotiators = Admin::permission('sales.leads.negotiate')->get()
+        $negotiators = SaleAccess::assignableNegotiatorsQuery()->get()
             ->map(fn (Admin $admin) => $this->negotiatorRow($admin, $customerId))
             ->values()
             ->all();

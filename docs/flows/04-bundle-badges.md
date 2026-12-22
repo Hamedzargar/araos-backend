@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/bundle-badges`
 - Auth: `auth:admin-api`
-- Permissions: `badges.view`, `badges.create`, `badges.edit`, `badges.delete`
+- Permissions: `bundles.settings.view`, `bundles.settings.manage`
 
 ## Purpose
 

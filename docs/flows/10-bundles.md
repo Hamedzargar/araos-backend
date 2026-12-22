@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/bundles`
 - Auth: `auth:admin-api`
-- Permissions: `bundles.view`, `bundles.create`, `bundles.edit`, `bundles.delete`, `bundles.archive`, `bundles.tags.manage`, `bundles.badges.manage`
+- Permissions: `bundles.view`, `bundles.manage`, `bundles.manage.own`, `bundles.settings.view`, `bundles.settings.manage`
 
 ## Purpose
 
@@ -14,6 +14,13 @@ Bundles are the **sellable packages**. Products are components; a bundle combine
 ## Rules
 
 - `bundle_type`: `odm | oem`.
+- Bundle permissions:
+  - `bundles.view` — view all bundles.
+  - `bundles.manage` — view all and manage all bundles (create/edit/delete/archive).
+  - `bundles.manage.own` — view and manage only bundles where `created_by = current admin`.
+  - `bundles.view` + `bundles.manage.own` — view all bundles, manage only own bundles.
+  - `bundles.manage.own` alone — own bundles are listed and can be managed.
+  - `bundles.manage.own` own means record ownership (`created_by`), not component assignment.
 - **ODM** is simple: no `alternative`, no `custom_design`.
 - **OEM** can have `alternative` and/or `custom_design`.
 - BOM products must be variations and **non-brandable**.
@@ -343,9 +350,11 @@ Tags and badges are set through `bundle_tag_ids` / `bundle_badge_ids` on create/
 
 ## 9. Operation (separate flow)
 
-`GET /admin/operation/bundles/{bundle}`
+`GET /admin/operation/bundles` — `operation-bundles.view`
 
-`PUT /admin/operation/bundles/{bundle}`
+`GET /admin/operation/bundles/{bundle}` — `operation-bundles.view`
+
+`PUT /admin/operation/bundles/{bundle}` — `operation-bundles.manage`
 
 Payload:
 

@@ -22,14 +22,14 @@ class SupplierWorkAreaController extends Controller
 {
     public function index(): AnonymousResourceCollection
     {
-        $this->authorize('viewAny', Supplier::class);
+        $this->authorize('viewSupplySettings', Supplier::class);
 
         return SupplierWorkAreaResource::collection(SupplierWorkArea::orderBy('name')->get());
     }
 
     public function store(StoreSupplierWorkAreaRequest $request): JsonResponse
     {
-        $this->authorize('create', Supplier::class);
+        $this->authorize('manageSupplySettings', Supplier::class);
 
         $data = $request->validated();
         $data['slug'] = Slug::unique($this->resolveSlug($data), 'work_areas');
@@ -41,7 +41,7 @@ class SupplierWorkAreaController extends Controller
 
     public function update(UpdateSupplierWorkAreaRequest $request, SupplierWorkArea $workArea): JsonResponse
     {
-        $this->authorize('updateAny', Supplier::class);
+        $this->authorize('manageSupplySettings', Supplier::class);
 
         $data = $request->validated();
 
@@ -61,7 +61,7 @@ class SupplierWorkAreaController extends Controller
 
     public function destroy(SupplierWorkArea $workArea): JsonResponse
     {
-        $this->authorize('deleteAny', Supplier::class);
+        $this->authorize('manageSupplySettings', Supplier::class);
 
         $workArea->delete();
 

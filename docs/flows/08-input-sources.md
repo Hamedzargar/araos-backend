@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/input-sources`
 - Auth: `auth:admin-api`
-- Permissions: `marketing.input-sources.view`, `marketing.input-sources.manage`
+- Permissions: `marketing.settings.view`, `marketing.settings.manage`
 
 ## Purpose
 
@@ -18,7 +18,8 @@ Input sources are a flat lookup list used by **leads** (`leads.input_source_id`)
 - `description` is optional.
 - `is_active` defaults to `true`.
 - Delete is blocked (`409`) when the source is used by any lead.
-- Input sources are marketing-only.
+- Input sources are marketing-only and use the marketing settings permissions
+  (`marketing.settings.view` / `marketing.settings.manage`).
 - **v2:** `requires_referrer` / `requires_other_name` (boolean). When `true`, the
   lead form requires `referrer_name` + `referrer_phone` / `other_channel_name`.
   Both are returned by `InputSourceResource`.

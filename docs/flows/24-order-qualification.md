@@ -5,7 +5,7 @@
 - Audience: Admin frontend (Delivery, CRM)
 - Base path: `/admin`
 - Auth: `auth:admin-api`
-- Permissions: `production.batches.view` (read), `production.batches.manage` (save)
+- Permissions: `production.deliveries.view` (read), `production.deliveries.manage` (save)
 
 ## Purpose
 
@@ -116,14 +116,12 @@ Deleting a question sets the answer's `crm_qualification_question_id` to `null`
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing `production.batches.*` |
+| 403 | Missing `production.deliveries.*` |
 | 404 | Invoice not found |
 | 422 | Order not delivered, no active questions, invalid score, missing answer text |
 
 ## Current code gaps
 
-- Qualification uses `production.batches.*` permissions; dedicated
-  `production.qualification.*` permissions can be added later.
 - The question snapshot is text-only; the original question row may be deleted
   after the order is completed.
 

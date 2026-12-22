@@ -23,6 +23,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             PermissionSeeder::class,
+            RoleSeeder::class,
             AdminSeeder::class,
             AppSettingSeeder::class,
             UnitOfMeasureSeeder::class,
@@ -32,7 +33,6 @@ class DatabaseSeeder extends Seeder
             ColorSeeder::class,
             BundleTagSeeder::class,
             BundleBadgeSeeder::class,
-            OperationSeeder::class,
             RejectionReasonSeeder::class,
 
             // CRM / Marketing reference data

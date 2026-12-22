@@ -5,7 +5,7 @@
 - Audience: Admin frontend (Finance + Sales)
 - Base paths: `/admin/finance/coupon-budgets` (finance), `/admin/coupons` (sales)
 - Auth: `auth:admin-api`
-- Permissions: `finance.coupons.view`, `finance.coupons.manage`, `sales.coupons.view`, `sales.coupons.manage`
+- Permissions: `finance.coupon-budgets.view`, `finance.coupon-budgets.manage`, `sales.coupons.view`, `sales.coupons.manage`
 
 ## Purpose
 

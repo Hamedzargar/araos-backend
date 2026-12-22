@@ -57,6 +57,7 @@ use App\Models\Warehouse;
 use App\Support\ApiResponse;
 use App\Support\SupplyAccess;
 use App\Support\SupplyOrderWorkflow;
+use App\Support\WarehouseAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -129,6 +130,12 @@ class SupplyOrderController extends Controller
                     ->orWhereHas('component.product', fn ($p) => $p->where('name', 'like', "%{$data['search']}%"))
                     ->orWhereHas('invoice', fn ($i) => $i->where('pre_invoice_code', 'like', "%{$data['search']}%"));
             }));
+
+        $actor = $request->user();
+
+        if ($actor instanceof Admin) {
+            $base = WarehouseAccess::scopeWarehouseSupplyOrders($base, $actor);
+        }
 
         $status = $data['warehouse_status'] ?? 'all';
 
@@ -556,6 +563,11 @@ class SupplyOrderController extends Controller
      */
     public function warehouseApprove(WarehouseApproveSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
+        abort_unless(
+            WarehouseAccess::canManageWarehouse($request->user(), $supplyOrder->warehouse),
+            403,
+        );
+
         (new SupplyOrderWorkflow)->assertInvoiceActive($supplyOrder);
         (new SupplyOrderWorkflow)->assertBuyingComplete($supplyOrder);
 
@@ -751,6 +763,7 @@ class SupplyOrderController extends Controller
     {
         return [
             'supplier', 'warehouse', 'stages', 'invoiceMedia', 'designSnapshot.parts',
+            'invoice.latestCancellationRequest',
             'component.product.parent', 'component.product.category', 'component.product.parent.category',
             'component.product.unitOfMeasure', 'component.substitutedProduct', 'component.bomItem.product', 'component.invoiceItem.invoice',
             'latestRequest.invoiceMedia', 'latestRequest.paymentOrders', 'requests.invoiceMedia', 'paymentOrders', 'payments', 'rejections', 'delays', 'scraps.product', 'financeApprover', 'financeRequirementSetter',

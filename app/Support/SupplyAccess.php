@@ -6,6 +6,8 @@ use App\Enums\ProductType;
 use App\Models\Admin;
 use App\Models\ApprovalRequest;
 use App\Models\Inquiry;
+use App\Models\PriceInquiryRequest;
+use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplyOrder;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,6 +22,10 @@ class SupplyAccess
     public const MANAGER = 'supply.manager';
 
     public const PRINTED_MANAGER = 'supply.printed-manager';
+
+    public const SETTINGS_VIEW = 'supply.settings.view';
+
+    public const SETTINGS_MANAGE = 'supply.settings.manage';
 
     /**
      * @return array<int, string>
@@ -564,5 +570,165 @@ class SupplyAccess
         }
 
         return true;
+    }
+
+    public static function canManageSupplierInquiry(Admin $admin, Product $product): bool
+    {
+        if (self::isManager($admin)) {
+            return true;
+        }
+
+        return self::isPrintedManager($admin)
+            && $product->product_type === ProductType::Printed;
+    }
+
+    public static function canViewSupplySettings(Admin $admin): bool
+    {
+        return self::isSuperAdmin($admin)
+            || self::hasPermission($admin, self::SETTINGS_VIEW)
+            || self::hasAny($admin)
+            || self::hasPermission($admin, 'suppliers.view')
+            || self::hasPermission($admin, 'suppliers.create')
+            || self::hasPermission($admin, 'suppliers.edit')
+            || self::hasPermission($admin, 'suppliers.delete');
+    }
+
+    public static function canManageSupplySettings(Admin $admin): bool
+    {
+        return self::isSuperAdmin($admin)
+            || self::hasPermission($admin, self::SETTINGS_MANAGE);
+    }
+
+    public static function scopePriceInquiries(Builder $query, Admin $admin): Builder
+    {
+        if (! self::hasAny($admin)) {
+            return $query;
+        }
+
+        if (self::isManager($admin)) {
+            return $query;
+        }
+
+        return $query->where(function (Builder $q) use ($admin) {
+            $added = false;
+
+            if (self::isPrintedManager($admin)) {
+                $q->orWhereHas('product', fn (Builder $product) => $product
+                    ->where('product_type', ProductType::Printed->value));
+                $added = true;
+            }
+
+            if (self::isOfficer($admin)) {
+                $q->orWhereHas('quotes.supplier', fn (Builder $supplier) => $supplier
+                    ->where('suppliers.assigned_admin_id', $admin->id));
+                $added = true;
+            }
+
+            if (self::isPrintedOfficer($admin)) {
+                $q->orWhere(function (Builder $inner) use ($admin) {
+                    $inner->whereHas('product', fn (Builder $product) => $product
+                        ->where('product_type', ProductType::Printed->value))
+                        ->whereHas('quotes.supplier', fn (Builder $supplier) => $supplier
+                            ->where('suppliers.assigned_admin_id', $admin->id));
+                });
+                $added = true;
+            }
+
+            if (! $added) {
+                $q->whereRaw('1 = 0');
+            }
+        });
+    }
+
+    public static function canViewPriceInquiry(Admin $admin, PriceInquiryRequest $request): bool
+    {
+        if (! self::hasAny($admin)) {
+            return false;
+        }
+
+        if (self::isManager($admin)) {
+            return true;
+        }
+
+        $isPrinted = $request->product?->product_type === ProductType::Printed;
+
+        if (self::isPrintedManager($admin) && $isPrinted) {
+            return true;
+        }
+
+        $assigned = $request->quotes()
+            ->whereHas('supplier', fn (Builder $supplier) => $supplier
+                ->where('suppliers.assigned_admin_id', $admin->id))
+            ->exists();
+
+        if (self::isOfficer($admin) && $assigned) {
+            return true;
+        }
+
+        if (self::isPrintedOfficer($admin) && $assigned && $isPrinted) {
+            return true;
+        }
+
+        return false;
+    }
+
+    public static function canAttachPriceInquirySupplier(Admin $admin, PriceInquiryRequest $request): bool
+    {
+        if (! self::hasAny($admin)) {
+            return false;
+        }
+
+        if (self::isManager($admin)) {
+            return true;
+        }
+
+        return self::isPrintedManager($admin)
+            && $request->product?->product_type === ProductType::Printed;
+    }
+
+    public static function canDetachPriceInquirySupplier(Admin $admin, PriceInquiryRequest $request): bool
+    {
+        return self::canAttachPriceInquirySupplier($admin, $request);
+    }
+
+    public static function canSavePriceInquiryQuote(Admin $admin, PriceInquiryRequest $request, Supplier $supplier): bool
+    {
+        if (! self::hasAny($admin)) {
+            return false;
+        }
+
+        if ($supplier->assigned_admin_id !== $admin->id) {
+            return false;
+        }
+
+        $isPrinted = $request->product?->product_type === ProductType::Printed;
+
+        if (self::isPrintedOnly($admin) && ! $isPrinted) {
+            return false;
+        }
+
+        return self::isOfficer($admin) || self::isPrintedOfficer($admin);
+    }
+
+    public static function canActOnPriceInquiry(Admin $admin, PriceInquiryRequest $request): bool
+    {
+        if (! self::hasAny($admin)) {
+            return true;
+        }
+
+        $isPrinted = $request->product?->product_type === ProductType::Printed;
+
+        if (self::isPrintedOnly($admin) && ! $isPrinted) {
+            return false;
+        }
+
+        if (! (self::isOfficer($admin) || self::isPrintedOfficer($admin))) {
+            return false;
+        }
+
+        return $request->quotes()
+            ->whereHas('supplier', fn (Builder $supplier) => $supplier
+                ->where('suppliers.assigned_admin_id', $admin->id))
+            ->exists();
     }
 }

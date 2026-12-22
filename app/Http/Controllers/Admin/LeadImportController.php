@@ -10,7 +10,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Lead\ImportLeadsRequest;
 use App\Models\InputSource;
 use App\Support\ApiResponse;
+use App\Support\LeadAccess;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -22,8 +24,10 @@ class LeadImportController extends Controller
     /**
      * Download the .xlsx template for bulk marketing lead creation.
      */
-    public function template(): BinaryFileResponse
+    public function template(Request $request): BinaryFileResponse
     {
+        abort_unless(LeadAccess::canUpload($request->user()), 403);
+
         $path = $this->buildTemplate();
 
         return response()
@@ -40,6 +44,8 @@ class LeadImportController extends Controller
      */
     public function import(ImportLeadsRequest $request): JsonResponse
     {
+        abort_unless(LeadAccess::canUpload($request->user()), 403);
+
         $summary = (new ImportLeadsAction)->execute($request->file('file')->getRealPath());
 
         return ApiResponse::success($summary);

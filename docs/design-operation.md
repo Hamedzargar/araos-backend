@@ -28,7 +28,7 @@ roles `is_bom`/`is_branding`/`is_custom_print`/`is_cloud`,
 `substituted_product_id`, `width`, `height`, `box_dimensions`,
 `box_material`, `item_type`, `has_substituted_goods`, `substitution_reason`,
 `snapshots` (json), `notes`, `approved_at`, `rejection_reason_id`, `rejection_notes`,
-`rejection_context`, timestamps.
+`rejection_context`, `assigned_admin_id`, timestamps.
 
 A product with several design roles is **one row** with several role flags
 (e.g. BOM node + custom print + cloud). This is the single source of truth for
@@ -36,7 +36,7 @@ both the design workspace and the supply order line.
 
 ### `design_final_briefs` (one per project)
 `id`, `design_project_id` (unique), `snapshots` (json — frozen bundle brief fields),
-`notes`, `approved_at`, timestamps.
+`notes`, `approved_at`, `assigned_admin_id`, timestamps.
 
 Design files are stored via the media library in a **`design`** collection on the
 component / final brief.
@@ -114,8 +114,9 @@ The **final brief** carries its own frozen bundle-brief fields
 
 ## 4. Routes
 
-Base `/admin/design-projects` · `auth:admin-api` · `design.projects.view` (read) /
-`design.projects.manage` (write).
+Base `/admin/design-projects` · `auth:admin-api` · `design-projects.view` (read all) /
+`design-projects.manage` (manage all) / `design-projects.manage.own` (manage own).
+`manage` and `manage.own` also allow viewing.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -123,12 +124,37 @@ Base `/admin/design-projects` · `auth:admin-api` · `design.projects.view` (rea
 | GET | `/admin/design-projects/{project}` | Main project view (header + items + final brief) |
 | GET | `/admin/design-projects/{project}/files/{media}` | Serve a design file |
 | PUT | `/admin/design-projects/{project}/items/{item}` | Update / approve a component row |
+| POST | `/admin/design-projects/{project}/items/{item}/take` | Assign the current admin to a component row |
+| PUT | `/admin/design-projects/{project}/items/{item}/assignee` | Change / clear the component assignee (manager only) |
 | POST | `/admin/design-projects/{project}/parts/{part}/approve` | Approve a whole part |
 | PUT | `/admin/design-projects/{project}/final-brief` | Update / approve the final brief |
+| POST | `/admin/design-projects/{project}/final-brief/take` | Assign the current admin to the final brief |
+| PUT | `/admin/design-projects/{project}/final-brief/assignee` | Change / clear the final brief assignee (manager only) |
 
 `{item}` is an **`invoice_item_components` id**, scoped to the project's invoice item.
 `{part}` ∈ `needs_file` \| `custom_print` \| `branding` \| `final_brief`.
 Part-approve approves every row of a row-part or the final brief.
+
+### Assignment & permissions
+
+- Assignment is **per component row** (`invoice_item_components.assigned_admin_id`) and
+  **per final brief** (`design_final_briefs.assigned_admin_id`). The final brief is treated
+  as a component too.
+- `design-projects.view` — read all: view projects/files, no edit/take/change.
+- `design-projects.manage` — manage all: view all, edit any component/brief, change/clear
+  assignees, approve any part.
+- `design-projects.manage.own` — manage own: view all, edit only components/briefs assigned
+  to the current admin, take unassigned tasks.
+- Assigned admin must have at least `design-projects.manage.own` or `design-projects.manage`.
+- Unassigned component/brief: only `design-projects.manage` can edit directly; `manage.own`
+  must call the `take` endpoint first.
+- Assigned to another admin: non-managers cannot edit/approve/upload (`403`); the response
+  includes `assigned_admin` so the frontend can show “that admin is doing the task”.
+- `approvePart` for `manage.own` requires every row of the part (or the final brief) to be
+  assigned to the current admin; otherwise only `design-projects.manage` can approve it.
+- Manager can change or clear the assignee at any time.
+- Picker: `GET /admin/admins?design_permission=manage` returns active admins with either
+  `design-projects.manage` or `design-projects.manage.own` (plus super-admins).
 
 ### Dashboard list row (`GET /admin/design-projects`)
 
@@ -206,6 +232,9 @@ Paginated `data[]` + `links` + `meta` (with `metrics`). Each row is **light**:
   `part_key` / `part_status` / `part_action` (and `can_act`) so the deliverables
   table does not re-derive part membership/status; `parts[]` stays the
   part-level roll-up.
+- Assignment fields on each `items[]` row and `final_brief`:
+  `assigned_admin_id`, `assigned_admin: { id, full_name }`, `is_assigned_to_me`,
+  `can_take_task`, `can_change_admin`, `can_edit`, `can_act`.
 
 #### Parts — mapping, status, done & action
 

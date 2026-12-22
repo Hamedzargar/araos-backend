@@ -9,6 +9,7 @@ use App\Enums\LeadStage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lead\QualifyLeadRequest;
 use App\Http\Requests\Lead\RejectLeadRequest;
+use App\Http\Resources\LeadNoteResource;
 use App\Http\Resources\LeadResource;
 use App\Models\Lead;
 use App\Support\ApiResponse;
@@ -65,7 +66,15 @@ class InputRequestController extends Controller
     {
         abort_if($lead->is_second_lead, 404);
 
-        return ApiResponse::success((new BuildLeadEvaluationAction)->execute($lead));
+        $lead->load(['customer', 'customerUser.user', 'customerUser.phones', 'inputSource', 'admin', 'notes.author']);
+
+        return ApiResponse::success(array_merge(
+            (new BuildLeadEvaluationAction)->execute($lead),
+            [
+                'lead_detail' => new LeadResource($lead),
+                'notes' => LeadNoteResource::collection($lead->notes),
+            ],
+        ));
     }
 
     /**

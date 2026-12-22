@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/suppliers`
 - Auth: `auth:admin-api`
-- Permissions: `suppliers.view`, `suppliers.create`, `suppliers.edit`, `suppliers.delete`, `approvals.view`, `approvals.reasons.manage`, plus the supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`.
+- Permissions: `suppliers.view`, `suppliers.create`, `suppliers.edit`, `suppliers.delete`, `approvals.view`, `approvals.reasons.manage`, plus the supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`, `supply.settings.view`, `supply.settings.manage`.
 
 ## Purpose
 
@@ -296,17 +296,19 @@ Success: `204 No Content`.
 
 ## 6. Work areas
 
-- `GET /admin/suppliers/work-areas`
-- `POST /admin/suppliers/work-areas` → `{ "name": "چاپ" }`
-- `PUT /admin/suppliers/work-areas/{workArea}` → `{ "name": "چاپ دیجیتال" }`
-- `DELETE /admin/suppliers/work-areas/{workArea}`
+- `GET /admin/suppliers/work-areas` — `supply.settings.view`
+- `POST /admin/suppliers/work-areas` — `supply.settings.manage` → `{ "name": "چاپ" }`
+- `PUT /admin/suppliers/work-areas/{workArea}` — `supply.settings.manage` → `{ "name": "چاپ دیجیتال" }`
+- `DELETE /admin/suppliers/work-areas/{workArea}` — `supply.settings.manage`
 
 ## 7. Categories
 
-- `GET /admin/suppliers/categories`
-- `POST /admin/suppliers/categories` → `{ "name": "بسته‌بندی", "is_active": true }`
-- `PUT /admin/suppliers/categories/{category}` → `{ "name": "بسته‌بندی چاپی", "is_active": false }`
-- `DELETE /admin/suppliers/categories/{category}`
+- `GET /admin/suppliers/categories` — `supply.settings.view`
+- `POST /admin/suppliers/categories` — `supply.settings.manage` → `{ "name": "بسته‌بندی", "is_active": true }`
+- `PUT /admin/suppliers/categories/{category}` — `supply.settings.manage` → `{ "name": "بسته‌بندی چاپی", "is_active": false }`
+- `DELETE /admin/suppliers/categories/{category}` — `supply.settings.manage`
+
+`supply.settings.manage` does not imply `supply.settings.view`; grant both for read + write.
 
 Response item: `{ "id", "name", "slug", "is_active" }`.
 

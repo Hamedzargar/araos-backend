@@ -5,8 +5,10 @@
 - Audience: Admin frontend (Sales, Supply)
 - Base path: `/admin`
 - Auth: `auth:admin-api`
-- Permissions: `price-inquiries.view`, `price-inquiries.request`,
-  `price-inquiries.manage`
+- Permissions: `sales.price-inquiries.view`, `sales.price-inquiries.manage`,
+  `price-inquiries.view`, `price-inquiries.manage`, plus the supply-role
+  permissions `supply.officer`, `supply.printed-officer`, `supply.manager`,
+  `supply.printed-manager`.
 
 ## v2 — Funnel 3-1 links (implemented)
 
@@ -94,10 +96,23 @@ choosing the main supplier.
   - detach: removes the supplier from the product
 - Manual quotes do **not** update `last_quoted_price` or bundle prices.
 - Price history records both systematic and manual price changes.
+- Supply-role access (supply-side endpoints only; sale-side endpoints unchanged):
+  - `supply.manager` sees all price inquiries, read-only.
+  - `supply.printed-manager` sees only printed product price inquiries, read-only.
+  - `supply.officer` sees only requests where at least one supplier with `assigned_admin_id = current admin` is attached; `quotes` is filtered to their assigned suppliers.
+  - `supply.printed-officer` sees the same for printed products only.
+  - If no supplier assigned to the officer is attached, the officer cannot see the request.
+  - Attach/detach supplier is manager-only. Save quote is officer-only and only for the officer's assigned supplier.
+  - Printed product: only `is_printed_only = true` suppliers can be attached.
+  - Printed product: both printed and non-printed officer/manager can see/manage; non-printed product: only non-printed officer/manager. Printed roles can only access printed products.
+  - `can_act` on the request is true when the current admin can save a quote (officer with an assigned supplier attached, not expired); false for managers.
 
 ## 1. Sale card view (variation-level)
 
 `GET /admin/sales/products?search&category_id&price_status&price_min&price_max&sort&page&per_page`
+
+Permission: `sales.price-inquiries.view`, `data-entry-requests.view|manage`,
+`products.view`, `marketing.leads.*`, or `crm.leads.cartable.*`.
 
 Each row is a variation:
 
@@ -181,6 +196,12 @@ Returns `product_price_history` for the variation, newest first:
 
 Returns requests with product, requester, quotes, expiry.
 
+Supply-role access:
+- `supply.manager` sees all; `supply.printed-manager` sees printed only.
+- `supply.officer` / `supply.printed-officer` see only requests with their assigned supplier attached; `quotes` is filtered to their assigned suppliers.
+- `product` includes `product_type` and `product_type_label`.
+- Each request includes `can_act`.
+
 ## 6. Attach / detach supplier
 
 `POST /admin/supply/price-inquiries/{request}/suppliers`
@@ -189,14 +210,17 @@ Returns requests with product, requester, quotes, expiry.
 { "supplier_id": 3 }
 ```
 
+- Supply-role access: manager-only (`supply.manager` / `supply.printed-manager`).
 - Adds the supplier to `product_supplier` with `is_primary = false`,
   `inquiries_enabled = false`.
 - Creates a placeholder quote for this request (`price = null`,
   `lead_time_days = null`) so the supplier appears in `quotes` immediately.
 - Idempotent: re-attaching keeps the existing pivot flags and quote.
+- Printed product: the supplier must have `is_printed_only = true`; otherwise `422` on `supplier_id`.
 
 `DELETE /admin/supply/price-inquiries/{request}/suppliers/{supplier}`
 
+- Supply-role access: manager-only.
 - Removes the supplier from `product_supplier` and deletes its quote for the
   request.
 
@@ -214,6 +238,8 @@ Returns requests with product, requester, quotes, expiry.
 { "price": 90000, "lead_time_days": 7, "description": "..." }
 ```
 
+- Supply-role access: officer-only (`supply.officer` / `supply.printed-officer`), and the supplier must have `assigned_admin_id = current admin`.
+- Managers cannot save quotes.
 - Supplier must be attached to the product.
 - Updates the placeholder quote created on attach.
 - Sets the quote `expires_at = now + 24h`.
@@ -226,8 +252,8 @@ Returns requests with product, requester, quotes, expiry.
 |---|---|
 | `sales.products` | variation list |
 | `sales.price-inquiries.store` | variation; no valid systematic price; no active request |
-| `supply.attach` | supplier exists |
-| `supply.saveQuote` | request not expired; supplier attached to the product |
+| `supply.attach` | supplier exists; manager-only for supply roles; printed product requires `is_printed_only = true` supplier |
+| `supply.saveQuote` | request not expired; supplier attached to the product; officer-only for assigned supplier |
 
 ## Statuses
 
@@ -241,9 +267,9 @@ Returns requests with product, requester, quotes, expiry.
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing `price-inquiries.*` |
+| 403 | Missing `price-inquiries.*` or supply-role permission |
 | 404 | Product/request/supplier not found, or a non-numeric `{request}` / `{supplier}` id |
-| 422 | Not a variation, valid price exists, active request exists, request expired, supplier not attached, invalid score/price |
+| 422 | Not a variation, valid price exists, active request exists, request expired, supplier not attached, printed product with non-printed supplier, invalid score/price |
 
 ## Current code gaps
 
@@ -259,3 +285,7 @@ Returns requests with product, requester, quotes, expiry.
 4. Attach uses `is_primary = false`, `inquiries_enabled = false`.
 5. Price history covers systematic + manual.
 6. Old manual inquiry flow removed.
+7. Supply-side price inquiries follow the supply-role printed/assignment rules.
+8. Attach/detach supplier is manager-only; save quote is officer-only for assigned suppliers.
+9. Printed products only accept `is_printed_only = true` suppliers.
+10. `PriceInquiryRequestResource` exposes `product.product_type`, `product.product_type_label`, `can_act`; `PriceInquiryQuoteResource.supplier` exposes `assigned_admin`.

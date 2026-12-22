@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/bundle-categories`
 - Auth: `auth:admin-api`
-- Permissions: `categories.view`, `categories.create`, `categories.edit`, `categories.delete`
+- Permissions: `bundles.settings.view`, `bundles.settings.manage`
 
 ## Purpose
 

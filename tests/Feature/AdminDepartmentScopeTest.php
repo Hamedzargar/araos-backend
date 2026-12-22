@@ -55,7 +55,7 @@ class AdminDepartmentScopeTest extends TestCase
         $supply = $this->makeDepartment('supply');
         $warehouse = $this->makeDepartment('warehouse');
 
-        $actor = $this->makeAdmin([$supply], ['production.warehouses.manage']);
+        $actor = $this->makeAdmin([$supply], ['warehouses.manage']);
         $sameDepartment = $this->makeAdmin([$supply]);
         $otherDepartment = $this->makeAdmin([$warehouse]);
 
@@ -163,7 +163,7 @@ class AdminDepartmentScopeTest extends TestCase
     {
         $warehouse = $this->makeDepartment('warehouse');
 
-        $superAdmin = $this->makeAdmin([], ['production.warehouses.manage']);
+        $superAdmin = $this->makeAdmin([], ['warehouses.manage']);
         $superAdmin->assignRole(Role::firstOrCreate([
             'name' => 'super-admin',
             'guard_name' => 'admin-api',

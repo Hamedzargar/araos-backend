@@ -6,9 +6,11 @@
 - Base paths: `/admin/pre-invoices`, `/admin/finance/pre-invoices`, `/admin/supply-orders`
 - Auth: `auth:admin-api`
 - Permissions:
-  - `sales.pre-invoices.manage` (request cancellation)
-  - `finance.pre-invoices.view` / `finance.pre-invoices.approve` (finance decision)
-  - `production.supply-orders.manage` (cancel a flagged supply order)
+  - `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` (request cancellation for pre-invoices)
+  - `sales.invoices.manage` / `sales.invoices.manage.own` (request cancellation for invoices)
+  - `finance.pre-invoices.view` / `finance.pre-invoices.manage` (finance decision)
+  - `finance.cancellation-requests.view` / `finance.cancellation-requests.manage` (cancellation requests)
+  - `supply.officer` / `supply.printed-officer` (cancel a flagged supply order)
 
 ## v2 — Lead stage on cancellation (implemented)
 

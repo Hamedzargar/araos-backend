@@ -14,7 +14,7 @@ All monetary values use the same unit as `invoices.total` (Rial).
 | `coupon status` | `unused` (رزرو تخفیف), `used` (مصرف تخفیف), `returned` (بازگشت بودجه), `cancelled` (لغو شده) |
 | `budget status` | `active` (فعال), `closed` (بسته شده) |
 
-Finance permissions: `finance.coupons.view`, `finance.coupons.manage`.
+Finance permissions: `finance.coupon-budgets.view`, `finance.coupon-budgets.manage`.
 Sale permissions: `sales.coupons.view`, `sales.coupons.manage`.
 
 ---

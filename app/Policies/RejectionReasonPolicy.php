@@ -9,12 +9,12 @@ class RejectionReasonPolicy
 {
     public function viewAny(Admin $user): bool
     {
-        return $user->can('approvals.view');
+        return true;
     }
 
     public function view(Admin $user, RejectionReason $rejectionReason): bool
     {
-        return $user->can('approvals.view');
+        return true;
     }
 
     public function create(Admin $user): bool

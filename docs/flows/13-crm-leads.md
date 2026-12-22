@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/leads`
 - Auth: `auth:admin-api`
-- Permissions: `marketing.leads.*`, `marketing.leads.evaluate`, `marketing.leads.prospect`, `sales.input-requests.*`, `sales.leads.negotiate`, `sales.meetings.*`
+- Permissions: `marketing.leads.view/manage`, `marketing.leads.pools.view/manage`, `marketing.leads.prospector`, `marketing.leads.prospector-head`, `marketing.leads.prospector-manager`, `marketing.settings.view/manage`, `marketing.input-requests.view/manage`, `crm.leads.view/manage`, `crm.leads.cartable.view/manage/manage.own`, `sales.leads.negotiate`, `sales.leads.super-negotiator`
 
 ## v2 — Marketing funnel redesign (implemented)
 
@@ -28,16 +28,79 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
 - Finance approval → `invoiced`.
 
 ### Assignment & binding
-- `prospector` (`marketing.leads.prospect`) / `negotiator`
-  (`sales.leads.negotiate`) are permissions; mutually exclusive per admin.
+- Prospecting roles are `marketing.leads.prospector` (prospector),
+  `marketing.leads.prospector-head` (prospector head), and
+  `marketing.leads.prospector-manager` (prospecting manager).
+  `sales.leads.negotiate` is the negotiator permission and
+  `sales.leads.super-negotiator` is the supernegotiator permission.
+- Supernegotiator has read-only lead listing access to sale stages
+  (`funnel_3_1` or later) and `cold_pool`.
 - One active admin per `(customer, organization_unit)`; reservation window
   `config('crm.lead_unit_reservation_days')` (default 7) from last release.
-- `POST /admin/leads/request` (prospector) / `POST /admin/sales/request`
+- `POST /admin/leads/request` (prospector/evaluate) / `POST /admin/sales/request`
   (negotiator) claim an unassigned lead.
 - **Handoff (2-2 → 3-1):** the active prospector assignment is released with
   `released_reason = 'handoff'` and `admin_id` is cleared, so the lead becomes
   claimable by a negotiator. See **Funnel 2-2 → 3-1** below.
 - History: `GET /admin/customers/{customer}/assignments?role=&organization_unit=&released_reason=`.
+
+### Lead creation, cartable & assignment permissions
+
+- **Form create (`POST /admin/leads`)** is allowed for `marketing.leads.manage`
+  or any of the three prospecting permissions.
+  - `marketing.leads.prospector` (without head/manager) is assigned to the lead
+    on creation (`admin_id = actor`).
+  - `marketing.leads.prospector-head` and `marketing.leads.prospector-manager`
+    create the lead unassigned (`admin_id = null`).
+- **Upload (`GET /admin/leads/import/template`, `POST /admin/leads/import`)** is
+  allowed for `marketing.leads.prospector-head`,
+  `marketing.leads.prospector-manager`, and non-prospector admins with
+  `marketing.leads.manage`. A prospector cannot upload, even with
+  `marketing.leads.manage`.
+- **Cartable (`GET /admin/leads/my`)**:
+  - `marketing.leads.prospector` sees only leads assigned to self.
+  - `marketing.leads.prospector-head` and `marketing.leads.prospector-manager`
+    see all marketing-stage leads; `admin_id` query filter is honored for them.
+  - Head/manager can manage only their own leads; write endpoints return `403`
+    for leads assigned to another admin.
+- **Card actions** (`LeadResource`): `can_take`, `can_assign`, `can_manage`.
+  - Head: `can_take` true for marketing-stage leads not assigned to self;
+    `can_assign` true; `can_manage` true only for own leads.
+  - Manager: `can_take` false; `can_assign` true; `can_manage` true only for own
+    leads.
+  - Prospector: `can_take` false; `can_assign` false; `can_manage` true only for
+    own leads.
+- **Take** — `POST /admin/leads/{lead}/take` (`marketing.leads.prospector-head`):
+  reassigns the lead to the acting head. The previous active assignment is
+  released with `released_reason = 'reassigned'`.
+- **Assign to other** — `PUT /admin/leads/{lead}/assignee`
+  (`marketing.leads.prospector-head` or `marketing.leads.prospector-manager`):
+  ```json
+  { "assigned_admin_id": 5 }
+  ```
+  Target must be active and have `marketing.leads.prospector` or
+  `marketing.leads.prospector-head`, and must not have
+  `marketing.leads.prospector-manager`; otherwise `422` on
+  `assigned_admin_id`.
+- **Assignee picker** — `GET /admin/admins?lead_permission=prospector` returns
+  active admins with `marketing.leads.prospector` or
+  `marketing.leads.prospector-head`, excluding managers. The CRM second-lead
+  brief `prospectors[]` uses the same list.
+
+### Pools & marketing settings
+
+- `marketing.leads.pools.view` — list the three pools (`lead`, `cold_pool`,
+  `death_pool`) via `GET /admin/leads` (scoped to those stages) and
+  `GET /admin/leads/pool-stats`.
+- `marketing.leads.pools.manage` — pool actions:
+  `POST /admin/leads/{lead}/return-to-pool`, `POST /admin/leads/{lead}/revive`,
+  and `POST /admin/leads/{lead}/reject` for pool-stage leads.
+- `marketing.settings.view` / `marketing.settings.manage` — input sources and
+  lead categories (`/admin/input-sources`, `/admin/lead-categories`).
+- `marketing.showroom.view` / `marketing.showroom.manage` — weekly hours and
+  showroom rules (`/admin/showroom/weekly-hours`, `/admin/showroom/rules`).
+- `marketing.showroom-slots.view` / `marketing.showroom-slots.manage` —
+  showroom slots and availability (`/admin/showroom-slots`).
 
 ### Second lead (existing customer + org unit)
 
@@ -59,15 +122,21 @@ already has a negotiator. It bypasses marketing evaluation and starts at
 **CRM add-lead**
 - `GET /admin/customers/{customer}/units-with-negotiator` → org units that have a
   negotiator binding (`organization_unit`, `admin { id, full_name }`).
+  Permission: `crm.leads.view` (or `crm.leads.manage`).
 - `POST /admin/customers/{customer}/leads` — same fields as create-lead, with
   `organizational_unit` required (must be a unit with a negotiator). Creates the
   lead at `lead` stage with `is_second_lead = true`, `customer_locked = true`.
+  Permission: `crm.leads.manage`.
 
 **Second-lead evaluation (CRM)**
 - `GET /admin/crm/second-leads` — queue of second leads not yet evaluated.
-- `GET /admin/crm/second-leads/{lead}/brief` — returns the lead + `brief`:
-  - `prospectors[]` — admins with `crm.leads.prospect`.
-  - `negotiators[]` — admins with `sales.leads.negotiate`.
+  Permission: `crm.leads.view` (or `crm.leads.manage`).
+- `GET /admin/crm/second-leads/{lead}/brief` — returns the lead + `brief` + `notes`:
+  Permission: `crm.leads.view` (or `crm.leads.manage`).
+  - `prospectors[]` — admins with `marketing.leads.prospector` or
+    `marketing.leads.prospector-head` (managers are excluded).
+  - `negotiators[]` - admins with `sales.leads.negotiate` or
+    `sales.leads.super-negotiator`.
   - Prospector row: `{ id, full_name, completed_leads, customer_history }`.
     - `completed_leads` — **global** total of leads the admin completed as a
       prospector (a prospector assignment released with
@@ -84,7 +153,7 @@ already has a negotiator. It bypasses marketing evaluation and starts at
     - `customer_history` — scoped to the lead's customer with the same fields
       plus `last_activity_at` (latest meeting/invoice activity, Jalali datetime,
       nullable).
-- `POST /admin/crm/second-leads/{lead}/evaluate`:
+- `POST /admin/crm/second-leads/{lead}/evaluate` (permission `crm.leads.manage`):
   ```json
   { "prospector_id": 5, "negotiator_id": 7 }
   ```
@@ -94,8 +163,14 @@ already has a negotiator. It bypasses marketing evaluation and starts at
   - moves the lead to `funnel_2_1` and stamps `second_lead_evaluated_at`.
 
 **CRM lead cartable**
-- `GET /admin/crm/leads/my` — second leads assigned to the acting prospector in
-  `funnel_2_1` / `funnel_2_2`. No «request lead».
+- `GET /admin/crm/leads/my` — second leads in `funnel_2_1` / `funnel_2_2`.
+  Permission: `crm.leads.cartable.view`, `crm.leads.cartable.manage`, or
+  `crm.leads.cartable.manage.own`.
+  - `view` / `manage` see all second leads.
+  - `manage.own` sees only leads assigned to the acting admin (`admin_id`).
+  - Lead read/write endpoints accept the cartable permissions for second leads
+    (`manage.own` only for own leads).
+  No «request lead».
 
 **Handoff (2-2→3-1)**
 - If a negotiator binding exists for the customer + org unit, the lead is
@@ -122,14 +197,20 @@ already has a negotiator. It bypasses marketing evaluation and starts at
 
 ### Cartable (`GET /admin/leads/my`)
 
-The acting admin's marketing cartable: leads assigned to them in the marketing
-stages (`lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2`).
+The acting admin's marketing cartable: leads in the marketing stages (`lead`,
+`funnel_1_1`, `funnel_2_1`, `funnel_2_2`).
+
+- `marketing.leads.prospector` — only leads assigned to self.
+- `marketing.leads.prospector-head` / `marketing.leads.prospector-manager` —
+  all marketing-stage leads; `admin_id` filter is honored.
+- `marketing.leads.view` (without a prospecting role) — own leads.
 
 Query: `stage`, `exclude_stage`, `pool`, `admin_id`, `search`, `page`, `per_page`.
 
 - `exclude_stage` — optional stage value. When present, that stage is omitted.
   Pass `exclude_stage=lead` to hide not-yet-evaluated leads (they stay in the
   evaluation queue, `GET /admin/input-requests`).
+- `admin_id` — honored only for head/manager; ignored for prospector.
 
 ### New lead fields
 `lead_type` (`pull`/`push`), `interaction_type` (`phone`/`in_person`/`direct`),
@@ -155,7 +236,10 @@ Removed: `is_outbound`, `interaction_status`, `lead_goal`, `occasion`,
 - `GET /admin/sales/price-inquiries?lead_id=&lead_item_id=&product_id=&status=` — results.
 - Data entry: `GET /admin/data-entry-requests`, `POST .../{id}/assign`,
   `POST .../{id}/cancel`.
-- `GET/POST/PUT/DELETE /admin/lead-categories`.
+  - `GET` endpoints require `data-entry-requests.view`.
+  - `assign` / `cancel` require `data-entry-requests.manage`.
+- `GET/POST/PUT/DELETE /admin/lead-categories` (`marketing.settings.view` /
+  `marketing.settings.manage`).
 
 ### 3-1 not interested (informational)
 
@@ -410,6 +494,8 @@ endpoints wrap the resource under a **keyed** object.
 | `POST /admin/leads` | 200 | `{ "data": LeadResource }` |
 | `PUT /admin/leads/{lead}` | 200 | `{ "data": LeadResource }` |
 | `POST /admin/leads/{lead}/advance` | 200 | `{ "data": LeadResource }` |
+| `POST /admin/leads/{lead}/take` | 200 | `{ "data": LeadResource }` |
+| `PUT /admin/leads/{lead}/assignee` | 200 | `{ "data": LeadResource }` |
 | `POST /admin/input-requests/{lead}/approve` | 200 | `{ "data": LeadResource }` |
 | `POST /admin/leads/{lead}/items` | 201 | `{ "data": { "item": LeadItemResource } }` |
 | `GET /admin/leads/{lead}/items?type=` | 200 | `{ "data": { "items": [LeadItemResource], "summary": { "products", "bundles", "custom_products", "pending_price", "awaiting_data_entry" } } }` |
@@ -449,6 +535,10 @@ phone convenience fields.
 `information_discrepancy_notes` (string|null) (the 3-1 informational reason and
 discrepancy).
 
+Cartable/lead cards also include `can_take`, `can_assign`, and `can_manage`
+(booleans) for the acting admin; see **Lead creation, cartable & assignment
+permissions** above.
+
 `LeadItemResource`: `id, type, product{id,name,featured_image}|null,
 bundle{id,name,featured_image}|null, custom_name, custom_photo_media_id,
 custom_photo_url, quantity, status, price_status, components[],
@@ -465,8 +555,16 @@ product{id,name}|null, assigned_to`.
 ### Evaluation brief (v2)
 
 `GET /admin/input-requests` (list) and `GET /admin/input-requests/{lead}` (show)
-return the evaluation brief. Each list row includes `new_customer`,
-`similar_customers`, and `messages`; the show returns the full brief.
+return the evaluation brief. Permission: `marketing.input-requests.view` (or
+`marketing.input-requests.manage`). Approve/reject require
+`marketing.input-requests.manage`. Each list row includes `new_customer`,
+`similar_customers`, and `messages`; the show returns the full brief plus
+`lead_detail` (`LeadResource`) and `notes` (`LeadNoteResource[]`).
+
+Lead detail and notes are authorized by domain access: `marketing.input-requests.*`
+can view/manage evaluation leads (`stage = lead`), `crm.leads.*` can view/manage
+second leads, and `sales.leads.negotiate` can view/manage own sale-stage leads
+(`sales.leads.super-negotiator` is read-only for sale-stage leads).
 
 > **Second leads are excluded.** `GET /admin/input-requests` only lists
 > `is_second_lead = false` leads at `stage = lead`. CRM-created second leads
@@ -752,7 +850,9 @@ add-lead path**, so they are **not bypassing evaluation**. An existing customer
 whose organization unit already has a negotiator becomes a **second lead**
 (`is_second_lead = true`), exactly like `POST /admin/leads`.
 
-- Permission: `marketing.leads.create`
+- Permission: `marketing.leads.prospector-head`,
+  `marketing.leads.prospector-manager`, or non-prospector
+  `marketing.leads.manage`; `marketing.leads.prospector` cannot upload.
 - File: `.xlsx` only, max `5 MB`
 - Duplicates are **skipped** (same `trade_name` + `organizational_unit` + contact `full_name`).
 - Rows are independent: one bad row does not abort the file (partial success).
@@ -864,6 +964,10 @@ Then:
 ## Current code gaps
 
 Fixed:
+- Marketing permission split: `marketing.settings.*`, `marketing.leads.pools.*`,
+  `marketing.showroom-slots.*`, and the three prospecting roles; lead
+  take/assign endpoints and `LeadResource` card flags (`can_take`, `can_assign`,
+  `can_manage`).
 - Lead contact phone type/extension: `phone_type` + `phone_extension` (primary)
   and `phones[]` (additional) are persisted to `customer_user_phones` and
   returned by `LeadResource`. `referrer_phone` stays a single string.

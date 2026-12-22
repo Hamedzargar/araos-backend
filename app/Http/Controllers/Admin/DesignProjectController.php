@@ -7,6 +7,7 @@ use App\Actions\Design\SyncDesignProjectAction;
 use App\Actions\Media\AttachMediaAction;
 use App\Enums\DesignProjectStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Design\AssignDesignRequest;
 use App\Http\Requests\Design\UpdateDesignFinalBriefRequest;
 use App\Http\Requests\Design\UpdateDesignItemRequest;
 use App\Http\Resources\DesignProjectListResource;
@@ -29,6 +30,8 @@ class DesignProjectController extends Controller
 {
     public function index(Request $request): AnonymousResourceCollection
     {
+        $this->authorize('viewAny', DesignProject::class);
+
         $projects = DesignProject::query()
             ->with(['invoiceItem.bundle', 'invoiceItem.invoice.customer'])
             ->withCount([
@@ -67,12 +70,15 @@ class DesignProjectController extends Controller
 
     public function show(DesignProject $project): JsonResponse
     {
+        $this->authorize('view', $project);
+
         return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
     }
 
     public function updateItem(UpdateDesignItemRequest $request, DesignProject $project, InvoiceItemComponent $item): JsonResponse
     {
         abort_unless($item->invoice_item_id === $project->invoice_item_id, 404);
+        $this->authorize('update', [$project, $item]);
 
         $data = $request->validated();
         $approved = (bool) ($data['approved'] ?? false);
@@ -114,6 +120,7 @@ class DesignProjectController extends Controller
     public function approvePart(DesignProject $project, string $part): JsonResponse
     {
         abort_unless(in_array($part, DesignProject::PARTS, true), 404);
+        $this->authorize('approvePart', [$project, $part]);
 
         if ($part === 'final_brief') {
             $brief = $project->finalBrief()->firstOrCreate([]);
@@ -143,6 +150,7 @@ class DesignProjectController extends Controller
         $data = $request->validated();
 
         $brief = $project->finalBrief()->firstOrCreate([]);
+        $this->authorize('update', [$project, $brief]);
 
         $brief->update([
             'notes' => $data['notes'] ?? $brief->notes,
@@ -159,8 +167,50 @@ class DesignProjectController extends Controller
         return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
     }
 
+    public function takeItem(DesignProject $project, InvoiceItemComponent $item): JsonResponse
+    {
+        abort_unless($item->invoice_item_id === $project->invoice_item_id, 404);
+        $this->authorize('take', [$project, $item]);
+
+        $item->update(['assigned_admin_id' => auth('admin-api')->id()]);
+
+        return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
+    }
+
+    public function takeFinalBrief(DesignProject $project): JsonResponse
+    {
+        $brief = $project->finalBrief()->firstOrCreate([]);
+        $this->authorize('take', [$project, $brief]);
+
+        $brief->update(['assigned_admin_id' => auth('admin-api')->id()]);
+
+        return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
+    }
+
+    public function assignItem(AssignDesignRequest $request, DesignProject $project, InvoiceItemComponent $item): JsonResponse
+    {
+        abort_unless($item->invoice_item_id === $project->invoice_item_id, 404);
+        $this->authorize('assign', [$project, $item]);
+
+        $item->update(['assigned_admin_id' => $request->validated()['assigned_admin_id'] ?? null]);
+
+        return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
+    }
+
+    public function assignFinalBrief(AssignDesignRequest $request, DesignProject $project): JsonResponse
+    {
+        $brief = $project->finalBrief()->firstOrCreate([]);
+        $this->authorize('assign', [$project, $brief]);
+
+        $brief->update(['assigned_admin_id' => $request->validated()['assigned_admin_id'] ?? null]);
+
+        return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
+    }
+
     public function file(DesignProject $project, Media $media): Response
     {
+        $this->authorize('view', $project);
+
         $belongs = $project->items()->whereHas('media', fn ($q) => $q->whereKey($media->id))->exists()
             || $project->finalBrief()->whereHas('media', fn ($q) => $q->whereKey($media->id))->exists();
 
@@ -290,7 +340,7 @@ class DesignProjectController extends Controller
     {
         return $project->load([
             'invoiceItem.bundle', 'invoiceItem.invoice.customer',
-            'items.product.unitOfMeasure', 'items.substitutedProduct', 'items.bomItem.product', 'finalBrief',
+            'items.product.unitOfMeasure', 'items.substitutedProduct', 'items.bomItem.product', 'items.assignedAdmin', 'finalBrief.assignedAdmin',
         ]);
     }
 }

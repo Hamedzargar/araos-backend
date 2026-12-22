@@ -11,6 +11,7 @@ use App\Actions\Crm\RejectLeadAction;
 use App\Actions\Crm\RejectSalesLeadAction;
 use App\Actions\Crm\RequestLeadAction;
 use App\Actions\Crm\RequestSalesLeadAction;
+use App\Actions\Crm\ResolveLeadAssignmentAction;
 use App\Actions\Crm\ReturnLeadToPoolAction;
 use App\Actions\Crm\ReviveLeadAction;
 use App\Actions\Crm\SaveLeadAction;
@@ -20,6 +21,7 @@ use App\Actions\Crm\SetLeadProductsAction;
 use App\Enums\LeadStage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lead\AdvanceLeadRequest;
+use App\Http\Requests\Lead\AssignLeadRequest;
 use App\Http\Requests\Lead\CompleteLeadRequest;
 use App\Http\Requests\Lead\RejectLeadRequest;
 use App\Http\Requests\Lead\ReviveLeadRequest;
@@ -31,9 +33,11 @@ use App\Http\Requests\Sales\UpdateSalesLeadFinalInfoRequest;
 use App\Http\Requests\Sales\UpdateSalesLeadProductsRequest;
 use App\Http\Resources\LeadNoteResource;
 use App\Http\Resources\LeadResource;
+use App\Models\Admin;
 use App\Models\Lead;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
+use App\Support\LeadAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -51,21 +55,21 @@ class LeadController extends Controller
      */
     public function myLeads(Request $request): JsonResponse
     {
-        return $this->listLeads($request, $request->user()->id, cartable: true);
+        return $this->listLeads($request, cartable: true);
     }
 
-    protected function listLeads(Request $request, ?int $adminId = null, bool $cartable = false): JsonResponse
+    protected function listLeads(Request $request, bool $cartable = false): JsonResponse
     {
         $sortBy = in_array($request->input('sort_by'), ['id', 'score', 'deadline', 'created_at'])
             ? $request->input('sort_by')
             : 'id';
         $sortDir = $request->input('sort_dir') === 'asc' ? 'asc' : 'desc';
 
-        $adminFilter = $adminId ?? ($request->filled('admin_id') ? $request->integer('admin_id') : null);
+        $user = $request->user();
+        $adminFilter = $request->filled('admin_id') ? $request->integer('admin_id') : null;
 
-        $leads = Lead::query()
+        $query = Lead::query()
             ->with(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle'])
-            ->when($cartable, fn ($q) => $q->whereIn('stage', LeadStage::marketingStages()))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->whereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"))
                 ->orWhereHas('customerUser.user', fn ($u) => $u
@@ -75,8 +79,24 @@ class LeadController extends Controller
             ->when($request->filled('stage'), fn ($q) => $q->where('stage', $request->stage))
             ->when($request->filled('exclude_stage'), fn ($q) => $q->where('stage', '!=', $request->input('exclude_stage')))
             ->when($request->filled('pool'), fn ($q) => $q->where('pool', $request->input('pool')))
-            ->when($adminFilter !== null, fn ($q) => $q->where('admin_id', $adminFilter))
-            ->when($request->filled('input_source_id'), fn ($q) => $q->where('input_source_id', $request->integer('input_source_id')))
+            ->when($request->filled('input_source_id'), fn ($q) => $q->where('input_source_id', $request->integer('input_source_id')));
+
+        if ($cartable) {
+            $query->whereIn('stage', LeadStage::marketingStages());
+            LeadAccess::scopeCartable($query, $user);
+
+            if (LeadAccess::canSeeAllCartable($user) && $adminFilter !== null) {
+                $query->where('admin_id', $adminFilter);
+            }
+        } else {
+            LeadAccess::scopeLeadsForView($query, $user);
+
+            if ($adminFilter !== null) {
+                $query->where('admin_id', $adminFilter);
+            }
+        }
+
+        $leads = $query
             ->orderBy($sortBy, $sortDir)
             ->paginate($request->integer('per_page', 15));
 
@@ -86,8 +106,10 @@ class LeadController extends Controller
         );
     }
 
-    public function show(Lead $lead): JsonResponse
+    public function show(Request $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canViewLead($request->user(), $lead), 403);
+
         $lead->load([
             'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle', 'notes.author',
             'salesMeetings.expert', 'showroomSlot', 'customerSiteAddress',
@@ -105,6 +127,8 @@ class LeadController extends Controller
 
     public function update(UpdateLeadRequest $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
         $lead = (new SaveLeadAction)->execute($request->validated(), $lead);
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
@@ -112,13 +136,51 @@ class LeadController extends Controller
 
     public function advance(AdvanceLeadRequest $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
         $lead = (new AdvanceLeadFunnelAction)->execute($lead, $request->validated());
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
-    public function destroy(Lead $lead): Response
+    public function take(Request $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canTake($request->user(), $lead), 403);
+
+        (new ResolveLeadAssignmentAction)->reassign(
+            $lead,
+            $request->user(),
+            'prospector',
+            $lead->stage?->value,
+        );
+
+        $lead->refresh();
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+    }
+
+    public function assign(AssignLeadRequest $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canAssign($request->user(), $lead), 403);
+
+        $target = Admin::findOrFail($request->validated()['assigned_admin_id']);
+
+        (new ResolveLeadAssignmentAction)->reassign(
+            $lead,
+            $target,
+            'prospector',
+            $lead->stage?->value,
+        );
+
+        $lead->refresh();
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+    }
+
+    public function destroy(Request $request, Lead $lead): Response
+    {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
         $lead->delete();
 
         return response()->noContent();
@@ -261,6 +323,8 @@ class LeadController extends Controller
      */
     public function returnToPool(Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canManageLead(auth('admin-api')->user(), $lead), 403);
+
         $lead = (new ReturnLeadToPoolAction)->execute($lead);
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
@@ -271,13 +335,17 @@ class LeadController extends Controller
      */
     public function complete(CompleteLeadRequest $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
         $lead = (new CompleteLeadAction)->execute($lead, $request->validated());
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
-    public function finalInfo(Lead $lead): JsonResponse
+    public function finalInfo(Request $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canViewLead($request->user(), $lead), 403);
+
         $lead->load('items.bundle');
 
         return ApiResponse::success([
@@ -299,13 +367,17 @@ class LeadController extends Controller
      */
     public function scheduleLead(ScheduleLeadRequest $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
         $lead = (new ScheduleLeadAction)->execute($lead, $request->validated());
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'salesMeetings'])));
     }
 
-    public function schedule(Lead $lead): JsonResponse
+    public function schedule(Request $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canViewLead($request->user(), $lead), 403);
+
         return ApiResponse::success([
             'lead_id' => $lead->id,
             'suggested_date' => JalaliDate::toJalaliDate($lead->customer_site_suggested_date),
@@ -319,8 +391,10 @@ class LeadController extends Controller
     /**
      * Lead made an invoice: move to the Invoice stage and generate its code.
      */
-    public function invoice(Lead $lead): JsonResponse
+    public function invoice(Request $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
         $lead = (new InvoiceLeadAction)->execute($lead);
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
@@ -328,6 +402,8 @@ class LeadController extends Controller
 
     public function reject(RejectLeadRequest $request, Lead $lead): Response
     {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
         (new RejectLeadAction)->execute(
             $lead,
             $request->integer('rejection_reason_id'),
@@ -339,6 +415,8 @@ class LeadController extends Controller
 
     public function revive(ReviveLeadRequest $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
         $lead = (new ReviveLeadAction)->execute(
             $lead,
             $request->input('contact_result'),
@@ -349,8 +427,10 @@ class LeadController extends Controller
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
-    public function notesIndex(Lead $lead): JsonResponse
+    public function notesIndex(Request $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canViewLead($request->user(), $lead), 403);
+
         return ApiResponse::success(
             LeadNoteResource::collection($lead->notes()->with(['author', 'notable'])->get())
         );
@@ -358,6 +438,8 @@ class LeadController extends Controller
 
     public function notesStore(StoreLeadNoteRequest $request, Lead $lead): JsonResponse
     {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
         $stage = $request->input('lead_stage') ?? $lead->stage?->value;
         $side = in_array($stage, LeadStage::saleStages(), true) ? 'sale' : 'marketing';
         $noteStage = $stage === LeadStage::Lead->value ? 'evaluation' : $stage;

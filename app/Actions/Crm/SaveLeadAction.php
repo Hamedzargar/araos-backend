@@ -5,6 +5,7 @@ namespace App\Actions\Crm;
 use App\Enums\LeadStage;
 use App\Models\Customer;
 use App\Models\Lead;
+use App\Support\LeadAccess;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
@@ -52,7 +53,7 @@ class SaveLeadAction
             if ($isNew) {
                 $admin = auth('admin-api')->user();
 
-                if ($admin && $admin->can('marketing.leads.prospect')) {
+                if ($admin && LeadAccess::shouldAutoAssignOnCreate($admin)) {
                     (new ResolveLeadAssignmentAction)->assign($lead, $admin, 'prospector', LeadStage::Lead->value);
                 }
             } else {

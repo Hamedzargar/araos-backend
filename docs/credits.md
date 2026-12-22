@@ -23,7 +23,7 @@ Amounts use the same unit as `invoices.total` (Rial).
 Permissions:
 
 - Sale: `sales.credits.view`, `sales.credits.manage`
-- Finance: `finance.credits.view`, `finance.credits.approve`, `finance.payments.view`, `finance.payments.pay`
+- Finance: `finance.credits.view`, `finance.credits.manage`, `finance.payments.view`, `finance.payments.manage`
 
 ---
 

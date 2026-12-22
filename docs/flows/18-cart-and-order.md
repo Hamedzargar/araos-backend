@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/pre-invoices`
 - Auth: `auth:admin-api`
-- Permissions: `sales.pre-invoices.manage`
+- Permissions: `sales.pre-invoices.manage`, `sales.pre-invoices.manage.own`, `sales.shop.manage`
 
 ## Purpose
 
@@ -18,6 +18,8 @@ the signed SLA are added afterwards (§5).
 
 ## Rules
 
+- `sales.shop.manage` can use the checkout endpoints (`lead`, `bank-accounts`,
+  `preview`, `store`); `sales.pre-invoices.manage.own` can also use them.
 - One lead ↔ one **active** pre-invoice. A pre-invoice cancelled before
   conversion frees the code for reuse.
 - `pre_invoice_code` is the only way to create a pre-invoice. It is entered at
@@ -582,7 +584,7 @@ Rates live in `config/pricing.php` (`pre_invoice_tax_rate`, `vip_delivery_rate`,
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing `sales.pre-invoices.manage` |
+| 403 | Missing `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` / `sales.shop.manage` |
 | 404 | `pre_invoice_code` not found (resolve lead) |
 | 422 | Validation, plus the business rules in §4, invalid/inactive coupon codes, insufficient wallet balance, or wallet amount above the remaining payable amount |
 

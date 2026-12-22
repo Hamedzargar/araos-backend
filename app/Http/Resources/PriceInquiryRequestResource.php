@@ -2,7 +2,9 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Admin;
 use App\Support\JalaliDate;
+use App\Support\SupplyAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -16,6 +18,8 @@ class PriceInquiryRequestResource extends JsonResource
             'product' => $this->whenLoaded('product', fn () => $this->product ? [
                 'id' => $this->product->id,
                 'name' => $this->product->displayName(),
+                'product_type' => $this->product->product_type?->value,
+                'product_type_label' => $this->product->product_type?->label(),
                 'featured_image' => $this->product->resolvedFeaturedImageUrl(),
                 'category' => $this->product->resolvedCategory()
                     ? new CategoryResource($this->product->resolvedCategory())
@@ -31,7 +35,27 @@ class PriceInquiryRequestResource extends JsonResource
                 'id' => $this->requester->id,
                 'name' => trim($this->requester->first_name.' '.$this->requester->last_name),
             ] : null),
-            'quotes' => PriceInquiryQuoteResource::collection($this->whenLoaded('quotes')),
+            'quotes' => $this->whenLoaded('quotes', function () {
+                $quotes = $this->quotes;
+                $actor = auth('admin-api')->user();
+
+                if ($actor instanceof Admin
+                    && SupplyAccess::hasAny($actor)
+                    && ! SupplyAccess::isSupplyManager($actor)) {
+                    $quotes = $quotes->filter(
+                        fn ($quote) => $quote->supplier?->assigned_admin_id === $actor->id,
+                    );
+                }
+
+                return PriceInquiryQuoteResource::collection($quotes);
+            }),
+            'can_act' => (function () {
+                $actor = auth('admin-api')->user();
+
+                return $actor instanceof Admin
+                    ? SupplyAccess::canActOnPriceInquiry($actor, $this->resource)
+                    : false;
+            })(),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];
     }

@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/product-categories`
 - Auth: `auth:admin-api`
-- Permissions: `categories.view`, `categories.create`, `categories.edit`, `categories.delete`
+- Permissions: `products.settings.view`, `products.settings.manage`
 
 ## Purpose
 

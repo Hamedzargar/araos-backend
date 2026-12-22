@@ -5,7 +5,7 @@
 - Audience: Admin frontend (Production, Delivery)
 - Base path: `/admin`
 - Auth: `auth:admin-api`
-- Permissions: `production.batches.view` (read), `production.batches.manage` (deliver)
+- Permissions: `production.deliveries.view` (read), `production.deliveries.manage` (deliver)
 
 ## Purpose
 
@@ -131,14 +131,13 @@ Response:
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing `production.batches.*` |
+| 403 | Missing `production.deliveries.*` |
 | 404 | Invoice not found |
 | 422 | Batches incomplete, batches not handed to delivery, quantity mismatch, invoice not 100% paid, open delayed supply order or delayed batch |
 
 ## Current code gaps
 
-- Delivery uses `production.batches.*` permissions; a dedicated
-  `production.deliveries.*` permission can be added later.
+None.
 
 ## Confirmed decisions
 

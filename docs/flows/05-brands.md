@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/product-brands`
 - Auth: `auth:admin-api`
-- Permissions: `brands.view`, `brands.create`, `brands.edit`, `brands.delete`
+- Permissions: `products.settings.view`, `products.settings.manage`
 
 ## Purpose
 

@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/bundle-tags`
 - Auth: `auth:admin-api`
-- Permissions: `tags.view`, `tags.create`, `tags.edit`, `tags.delete`
+- Permissions: `bundles.settings.view`, `bundles.settings.manage`
 
 ## Purpose
 

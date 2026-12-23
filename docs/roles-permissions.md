@@ -105,7 +105,7 @@ Behavior:
   `sales.pre-invoices.manage.own` - pre-invoice listing and management.
   `manage.own` is limited to `created_by = current admin`.
 - `sales.shop.view` / `sales.shop.manage` - shop access; `manage` covers adding
-  to cart and submitting the order.
+  to cart, submitting the order, and using coupons.
 - `sale-pricing.view` / `sale-pricing.manage` - sale pricing pages and saving
   sale prices.
 - `sales.price-inquiries.view` / `sales.price-inquiries.manage` - sale-side
@@ -610,7 +610,8 @@ controller/policy decides `view`/`manage` from the record context:
 - **Credits** (`CreditPolicy`): `sales.credits.*`, `finance.credits.*`,
   `finance.payments.*`, `sales.pre-invoices.*`, `finance.pre-invoices.*`.
   `manage` also allows `sales.pre-invoices.manage` / `.manage.own` (the
-  pre-invoice payment page can manage its credits).
+  pre-invoice payment page can manage its credits and consume an approved
+  credit).
 - **Products / bundles / suppliers / inquiries / warehouses / supply orders /
   design projects**: the existing policies also allow the related module
   permissions needed by their screens (e.g. `suppliers.*`,

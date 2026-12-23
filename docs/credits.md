@@ -82,6 +82,8 @@ Sets `document_uploaded_at` and status `signed_document_uploaded`.
 
 `POST /admin/credits/{credit}/consume`
 
+- Permission: `sales.pre-invoices.manage` / `.manage.own` (or
+  `sales.credits.manage`).
 - Allowed only when status is `approved` and `due_date <= today`.
 - Creates an `invoice_payments` row:
   - `source = credit`, `method = credit`

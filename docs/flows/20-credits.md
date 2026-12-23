@@ -43,7 +43,9 @@ Credit access is domain-based (`CreditPolicy`): `sales.credits.*`,
 `finance.credits.*`, `finance.payments.*`, `sales.pre-invoices.*` and
 `finance.pre-invoices.*` can view a credit; `sales.credits.manage` or
 `sales.pre-invoices.manage` / `.manage.own` can manage it (the pre-invoice
-payment page can manage its credits).
+payment page can manage its credits). Consuming an approved credit is a
+pre-invoice payment action: `sales.pre-invoices.manage` / `.manage.own` (or
+`sales.credits.manage`) can consume it.
 
 ## 1. Request a credit
 
@@ -126,6 +128,8 @@ Response `200`: `{ "data": { "credit": { ... } } }` with `status = requested`.
 
 `POST /admin/credits/{credit}/consume`
 
+- Permission: `sales.pre-invoices.manage` / `.manage.own` (or
+  `sales.credits.manage`).
 - Only `approved`.
 - `due_date` is the customer's payment due date; it does **not** block
   consumption.

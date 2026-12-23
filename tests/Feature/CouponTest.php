@@ -10,6 +10,7 @@ use App\Models\Lead;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -175,6 +176,36 @@ class CouponTest extends TestCase
             ->assertJsonPath('data.0.order_count', 1)
             ->assertJsonPath('data.0.total_order_amount', 1000000000)
             ->assertJsonPath('data.0.discount_received', 300000);
+    }
+
+    public function test_shop_manager_can_use_coupon(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $budget = $this->createBudget();
+        $invoice = $this->makeInvoice();
+
+        $coupon = $this->postJson('/admin/coupons', [
+            'amount' => 200000,
+            'coupon_budget_id' => $budget['id'],
+        ])->assertOk()->json('data.coupon');
+
+        $shopManager = Admin::create([
+            'first_name' => 'Shop',
+            'last_name' => 'Manager',
+            'email' => 'shop-manager@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $shopManager->givePermissionTo(Permission::firstOrCreate([
+            'name' => 'sales.shop.manage',
+            'guard_name' => 'admin-api',
+        ]));
+
+        $this->actingAs($shopManager, 'admin-api');
+
+        $this->postJson("/admin/coupons/{$coupon['id']}/use", ['invoice_id' => $invoice->id])
+            ->assertOk()
+            ->assertJsonPath('data.coupon.status', 'used');
     }
 
     public function test_finance_report_views_return_their_own_shapes(): void

@@ -19,6 +19,7 @@ use App\Support\JalaliDate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -298,6 +299,37 @@ class CreditTest extends TestCase
             ->assertJsonValidationErrors('requested_amount');
 
         $this->assertDatabaseCount('credits', 0);
+    }
+
+    public function test_pre_invoice_manager_can_consume_approved_credit(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $invoice = $this->makePreInvoice();
+        $credit = $this->createCredit($invoice);
+        $this->confirmAndUpload($credit);
+
+        $this->postJson("/admin/finance/credits/{$credit->id}/approve", [
+            'approved_amount' => 800000,
+        ])->assertOk();
+
+        $preInvoiceManager = Admin::create([
+            'first_name' => 'Pre',
+            'last_name' => 'Manager',
+            'email' => 'pre-invoice-manager@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $preInvoiceManager->givePermissionTo(Permission::firstOrCreate([
+            'name' => 'sales.pre-invoices.manage.own',
+            'guard_name' => 'admin-api',
+        ]));
+
+        $this->actingAs($preInvoiceManager, 'admin-api');
+
+        $this->getJson("/admin/credits/{$credit->id}")->assertOk();
+        $this->postJson("/admin/credits/{$credit->id}/consume")
+            ->assertOk()
+            ->assertJsonPath('data.credit.status', 'paid');
     }
 
     public function test_credit_approval_cannot_exceed_remaining_amount(): void

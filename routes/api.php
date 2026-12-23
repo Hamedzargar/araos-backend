@@ -824,7 +824,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::delete('{coupon}', [CouponController::class, 'destroy'])
             ->middleware('dept.permission:sales.coupons.manage');
         Route::post('{coupon}/use', [CouponController::class, 'use'])
-            ->middleware('dept.permission:sales.coupons.manage');
+            ->middleware('dept.permission:sales.coupons.manage|sales.shop.manage');
     });
 
     // Design operations — one project per invoice item.

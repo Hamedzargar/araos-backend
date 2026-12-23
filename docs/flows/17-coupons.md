@@ -288,6 +288,8 @@ All responses use `{ "data": { "coupon": { ... } } }`.
 
 `POST /admin/coupons/{coupon}/use`
 
+Permission: `sales.coupons.manage` or `sales.shop.manage`.
+
 ```json
 { "invoice_id": 31, "customer_id": 4 }
 ```

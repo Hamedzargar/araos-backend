@@ -3,14 +3,18 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Inquiry\SyncInquiryStatusAction;
+use App\Actions\Supplier\ApproveSupplierAction;
 use App\Actions\Supplier\CreateSupplierAction;
+use App\Actions\Supplier\RejectSupplierAction;
 use App\Actions\Supplier\UpdateSupplierAction;
 use App\Enums\InquiryActivityType;
 use App\Enums\InquiryStatus;
 use App\Events\SupplierGoodsDetached;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Supplier\ApproveSupplierRequest;
 use App\Http\Requests\Supplier\AttachSupplierGoodsRequest;
 use App\Http\Requests\Supplier\DetachSupplierGoodsRequest;
+use App\Http\Requests\Supplier\RejectSupplierRequest;
 use App\Http\Requests\Supplier\StoreSupplierRequest;
 use App\Http\Requests\Supplier\UpdateSupplierRequest;
 use App\Http\Resources\ProductResource;
@@ -34,13 +38,28 @@ class SupplierController extends Controller
         $this->authorize('viewAny', Supplier::class);
 
         $suppliers = $this->scopeFor(Supplier::query(), Supplier::class)
-            ->with(['categories', 'workAreas', 'phones', 'assignedAdmin', 'approvalRequests'])
+            ->with(['categories', 'workAreas', 'phones', 'assignedAdmin'])
             ->when($request->filled('nature'), fn ($q) => $q->where('nature', $request->string('nature')))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
+            ->when($request->filled('supplier_sepidar_code'), fn ($q) => $q->where('supplier_sepidar_code', 'like', "%{$request->input('supplier_sepidar_code')}%"))
+            ->when($request->filled('name'), fn ($q) => $q->where('name', 'like', "%{$request->input('name')}%"))
+            ->when($request->filled('mobile'), fn ($q) => $q->whereHas('phones', fn ($q) => $q->where('number', 'like', "%{$request->input('mobile')}%")))
+            ->when($request->filled('category_id'), fn ($q) => $q->whereHas('categories', fn ($q) => $q->where('supplier_categories.id', $request->integer('category_id'))))
+            ->when($request->filled('category_ids'), fn ($q) => $q->whereHas('categories', fn ($q) => $q->whereIn('supplier_categories.id', (array) $request->input('category_ids'))))
+            ->when($request->filled('work_area_id'), fn ($q) => $q->whereHas('workAreas', fn ($q) => $q->where('work_areas.id', $request->integer('work_area_id'))))
+            ->when($request->filled('work_area_ids'), fn ($q) => $q->whereHas('workAreas', fn ($q) => $q->whereIn('work_areas.id', (array) $request->input('work_area_ids'))))
+            ->when($request->filled('type'), fn ($q) => $q->whereHas('categories', fn ($q) => $q->where('supplier_categories.slug', $request->input('type'))))
+            ->when($request->filled('assigned_admin_id'), fn ($q) => $q->where('assigned_admin_id', $request->integer('assigned_admin_id')))
+            ->when($request->filled('rating'), fn ($q) => $q->where('rating', (float) $request->input('rating')))
+            ->when($request->filled('rating_min'), fn ($q) => $q->where('rating', '>=', (float) $request->input('rating_min')))
+            ->when($request->filled('rating_max'), fn ($q) => $q->where('rating', '<=', (float) $request->input('rating_max')))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$request->search}%")
                 ->orWhere('legal_name', 'like', "%{$request->search}%")
                 ->orWhere('supplier_name', 'like', "%{$request->search}%")
-                ->orWhere('national_code', 'like', "%{$request->search}%")))
+                ->orWhere('national_code', 'like', "%{$request->search}%")
+                ->orWhere('supplier_sepidar_code', 'like', "%{$request->search}%")
+                ->orWhereHas('phones', fn ($q) => $q->where('number', 'like', "%{$request->search}%"))))
             ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
@@ -60,7 +79,6 @@ class SupplierController extends Controller
             'connectedGoods.parent',
             'documents.media',
             'assignedAdmin',
-            'approvalRequests.steps',
         ]);
 
         return new SupplierResource($supplier);
@@ -91,6 +109,31 @@ class SupplierController extends Controller
         $supplier->delete();
 
         return response()->json(null, 204);
+    }
+
+    public function approve(ApproveSupplierRequest $request, Supplier $supplier): JsonResponse
+    {
+        $this->authorize('approve', $supplier);
+
+        $supplier = (new ApproveSupplierAction)->execute(
+            $supplier,
+            $request->validated()['assigned_admin_id'] ?? null,
+        );
+
+        return ApiResponse::success(new SupplierResource($supplier));
+    }
+
+    public function reject(RejectSupplierRequest $request, Supplier $supplier): JsonResponse
+    {
+        $this->authorize('reject', $supplier);
+
+        $supplier = (new RejectSupplierAction)->execute(
+            $supplier,
+            $request->validated()['rejection_reason_id'],
+            $request->validated()['rejection_notes'] ?? null,
+        );
+
+        return ApiResponse::success(new SupplierResource($supplier));
     }
 
     // ------------------------------------------------------------------

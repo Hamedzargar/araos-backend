@@ -1,4 +1,4 @@
-# 10 — Bundles
+# 10 — Bundles (محصولات)
 
 - Flow ID: `catalog.bundles`
 - Status: draft

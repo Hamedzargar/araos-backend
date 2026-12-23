@@ -23,7 +23,7 @@ class AttachSupplierGoodsRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'goods_ids.*.exists' => 'فقط تنوع محصول را می‌توان به تأمین‌کننده متصل کرد',
+            'goods_ids.*.exists' => 'فقط تنوع کالا را می‌توان به تأمین‌کننده متصل کرد',
         ];
     }
 }

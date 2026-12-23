@@ -10,8 +10,8 @@ enum PriceHistorySource: string
     public function label(): string
     {
         return match ($this) {
-            self::Systematic => 'استعلام سیستمی',
-            self::Manual => 'استعلام دستی',
+            self::Systematic => 'قیمت‌گذاری خرید سیستمی',
+            self::Manual => 'استعلام کالای دستی',
         };
     }
 }

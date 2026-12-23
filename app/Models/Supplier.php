@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use App\Contracts\Approvable;
 use App\Enums\SupplierStatus;
-use App\Traits\HasApproval;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,8 +17,13 @@ use Spatie\MediaLibrary\InteractsWithMedia;
     'name',
     'legal_name',
     'supplier_name',
+    'supplier_sepidar_code',
     'email',
     'is_active',
+    'is_approved',
+    'rejection_reason_id',
+    'rejection_reason_title',
+    'rejection_notes',
     'status',
     'nature',
     'contact_name',
@@ -39,14 +42,15 @@ use Spatie\MediaLibrary\InteractsWithMedia;
     'created_by',
     'rating',
 ])]
-class Supplier extends Model implements Approvable, HasMedia
+class Supplier extends Model implements HasMedia
 {
-    use HasApproval, HasAuditLog, HasFactory, InteractsWithMedia;
+    use HasAuditLog, HasFactory, InteractsWithMedia;
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'is_approved' => 'boolean',
             'is_profile_completed' => 'boolean',
             'is_printed_only' => 'boolean',
             'status' => SupplierStatus::class,
@@ -59,19 +63,9 @@ class Supplier extends Model implements Approvable, HasMedia
         $this->addMediaCollection('supplier-documents');
     }
 
-    public function approvalContext(): string
+    public function rejectionReason(): BelongsTo
     {
-        return 'supplier';
-    }
-
-    public function onApproved(): void
-    {
-        $this->update(['status' => SupplierStatus::Approved->value]);
-    }
-
-    public function onRejected(string $reason): void
-    {
-        $this->update(['status' => SupplierStatus::Rejected->value]);
+        return $this->belongsTo(RejectionReason::class, 'rejection_reason_id');
     }
 
     public function workAreas(): BelongsToMany

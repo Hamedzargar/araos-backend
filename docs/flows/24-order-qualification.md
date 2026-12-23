@@ -60,7 +60,7 @@ stored on the invoice with one decimal.
         {
           "id": 2,
           "question": "حجم تقریبی سفارش چقدر است؟",
-          "description": "تعداد بسته یا واحد",
+          "description": "تعداد محصول یا واحد",
           "answer_text": null,
           "score": null
         }

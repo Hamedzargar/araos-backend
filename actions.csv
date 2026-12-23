@@ -21,8 +21,8 @@ TransitionInvoiceStatusAction,تغییر وضعیت invoice,finance.pre-invoices
 UploadInvoiceSlaAction,بارگذاری SLA invoice,finance.pre-invoices.manage
 PreviewInquirySalePriceAction,پیش‌نمایش قیمت فروش inquiry, sale-pricing.view
 SaveInquirySalePriceAction,ذخیره قیمت فروش inquiry (rial) و محاسبه مجدد قیمت پکیج‌ها,sale-pricing.edit
-SaveSupplierQuoteAction,ثبت quote Supplier برای inquiry شامل цена offered_price, lead times, inquiries.submit
-SyncInquiryStatusAction,تغییر وضعیت inquiry بر اساس وضعیت supplierها (can_supply, enabled),inquiries.edit
+SaveSupplierQuoteAction,ثبت quote Supplier برای inquiry شامل цена offered_price, lead times,supply.officer / supply.printed-officer
+SyncInquiryStatusAction,تغییر وضعیت inquiry بر اساس وضعیت supplierها (can_supply, enabled),supply.manager / supply.printed-manager
 UpdateSupplierInquiryPreferenceAction,toggle merged can-supply/enabled flag برای product+supplier pair,products.supplier-inquiry.manage
 AdvanceLeadFunnelAction,پیشرفت لید یک مرحله در فانیل و اجرای اثرات جانبی مربوط به تبدیل مرحله,crm.leads.manage
 AdvanceSalesMeetingStatusAction,پرفت وضعیت جلسه فروش به حالت بعدی در چرخه زندگی جلسه,sales.meetings.manage

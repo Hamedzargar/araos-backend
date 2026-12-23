@@ -13,7 +13,7 @@ class PermissionSeeder extends Seeder
      * Fixed department list (grouping + filtering only).
      */
     protected const DEPARTMENTS = [
-        'product' => 'محصولات',
+        'product' => 'کالاها',
         'supply' => 'تأمین',
         'warehouse' => 'انبار',
         'design' => 'طراحی',

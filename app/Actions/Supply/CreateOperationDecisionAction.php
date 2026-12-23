@@ -340,7 +340,7 @@ class CreateOperationDecisionAction
 
             if (! $product || ! $product->isSystematicSupplier($supplierId)) {
                 throw ValidationException::withMessages([
-                    'supplier_id' => 'تامین‌کننده انتخاب‌شده برای این محصول تامین‌کننده سیستمی نیست.',
+                    'supplier_id' => 'تامین‌کننده انتخاب‌شده برای این کالا تامین‌کننده سیستمی نیست.',
                 ]);
             }
 

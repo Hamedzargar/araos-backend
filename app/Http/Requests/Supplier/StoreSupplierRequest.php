@@ -23,6 +23,12 @@ class StoreSupplierRequest extends FormRequest
             'nature' => ['required', Rule::in(['legal', 'natural'])],
             'legal_name' => ['nullable', 'required_if:nature,legal', 'string', 'max:255'],
             'supplier_name' => ['nullable', 'required_if:nature,natural', 'string', 'max:255'],
+            'supplier_sepidar_code' => [
+                'nullable',
+                'string',
+                'max:255',
+                Rule::unique('suppliers', 'supplier_sepidar_code'),
+            ],
             'contact_name' => ['required', 'string', 'max:255'],
             'head_office_address' => ['required', 'string'],
 

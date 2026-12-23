@@ -43,7 +43,7 @@
     <table>
         <thead>
             <tr>
-                <th>#</th><th>باندل</th><th>تعداد</th><th>قیمت واحد</th><th>جمع</th><th>تاریخ تحویل</th>
+                <th>#</th><th>محصول</th><th>تعداد</th><th>قیمت واحد</th><th>جمع</th><th>تاریخ تحویل</th>
             </tr>
         </thead>
         <tbody>

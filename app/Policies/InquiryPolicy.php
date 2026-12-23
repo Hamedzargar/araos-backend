@@ -15,9 +15,7 @@ class InquiryPolicy
             return true;
         }
 
-        return $user->can('inquiries.view')
-            || $user->can('inquiries.view.own')
-            || $this->hasRelatedRead($user);
+        return $this->hasRelatedRead($user);
     }
 
     public function view(Admin $user, Inquiry $inquiry): bool
@@ -26,109 +24,57 @@ class InquiryPolicy
             return SupplyAccess::canViewInquiry($user, $inquiry);
         }
 
-        return $this->allows($user, 'inquiries.view', $inquiry->created_by)
-            || $this->hasRelatedRead($user);
+        return $this->hasRelatedRead($user);
     }
 
     public function create(Admin $user): bool
     {
-        return $user->can('inquiries.create');
+        return SupplyAccess::isSupplyManager($user);
     }
 
     public function update(Admin $user, Inquiry $inquiry): bool
     {
-        if (SupplyAccess::hasAny($user)) {
-            return SupplyAccess::isSupplyManager($user);
-        }
-
-        return $this->allows($user, 'inquiries.edit', $inquiry->created_by);
+        return SupplyAccess::hasAny($user) && SupplyAccess::isSupplyManager($user);
     }
 
     public function delete(Admin $user, Inquiry $inquiry): bool
     {
-        if (SupplyAccess::hasAny($user)) {
-            return SupplyAccess::isSupplyManager($user);
-        }
-
-        return $this->allows($user, 'inquiries.delete', $inquiry->created_by);
+        return SupplyAccess::hasAny($user) && SupplyAccess::isSupplyManager($user);
     }
 
     public function submit(Admin $user, Inquiry $inquiry): bool
     {
-        if (SupplyAccess::hasAny($user)) {
-            return SupplyAccess::isSupplyOfficer($user);
-        }
-
-        return $this->allows($user, 'inquiries.submit', $inquiry->created_by);
+        return SupplyAccess::hasAny($user) && SupplyAccess::isSupplyOfficer($user);
     }
 
     public function cancel(Admin $user, Inquiry $inquiry): bool
     {
-        if (SupplyAccess::hasAny($user)) {
-            return SupplyAccess::canCancelInquiry($user, $inquiry);
-        }
-
-        return $this->allows($user, 'inquiries.cancel', $inquiry->created_by);
+        return SupplyAccess::hasAny($user) && SupplyAccess::canCancelInquiry($user, $inquiry);
     }
 
     public function assignSuppliers(Admin $user, Inquiry $inquiry): bool
     {
-        if (SupplyAccess::hasAny($user)) {
-            return SupplyAccess::canAssignInquirySuppliers($user, $inquiry);
-        }
-
-        return $this->allows($user, 'inquiries.edit', $inquiry->created_by);
+        return SupplyAccess::hasAny($user) && SupplyAccess::canAssignInquirySuppliers($user, $inquiry);
     }
 
     public function savePricing(Admin $user, Inquiry $inquiry, ?Supplier $supplier = null): bool
     {
-        if (SupplyAccess::hasAny($user)) {
-            return SupplyAccess::canSaveInquiryPricing($user, $inquiry, $supplier);
-        }
-
-        return $this->allows($user, 'inquiries.submit', $inquiry->created_by);
+        return SupplyAccess::hasAny($user) && SupplyAccess::canSaveInquiryPricing($user, $inquiry, $supplier);
     }
 
     public function finalizePricing(Admin $user, Inquiry $inquiry): bool
     {
-        if (SupplyAccess::hasAny($user)) {
-            return SupplyAccess::canFinalizeInquiryPricing($user, $inquiry);
-        }
-
-        return $this->allows($user, 'inquiries.submit', $inquiry->created_by);
+        return SupplyAccess::hasAny($user) && SupplyAccess::canFinalizeInquiryPricing($user, $inquiry);
     }
 
     public function approve(Admin $user, Inquiry $inquiry): bool
     {
-        if (SupplyAccess::hasAny($user)) {
-            return SupplyAccess::canApproveInquiry($user, $inquiry);
-        }
-
-        return $this->allows($user, 'inquiries.edit', $inquiry->created_by);
+        return SupplyAccess::hasAny($user) && SupplyAccess::canApproveInquiry($user, $inquiry);
     }
 
     public function rejectAll(Admin $user, Inquiry $inquiry): bool
     {
-        if (SupplyAccess::hasAny($user)) {
-            return SupplyAccess::canRejectAllInquiry($user, $inquiry);
-        }
-
-        return $this->allows($user, 'inquiries.edit', $inquiry->created_by);
-    }
-
-    protected function allows(Admin $user, string $permission, ?int $createdBy): bool
-    {
-        $permissions = $user->getAllPermissions()->pluck('name');
-
-        if ($permissions->contains($permission)) {
-            return true;
-        }
-
-        if ($permissions->contains($permission.'.own')) {
-            return $createdBy === $user->id;
-        }
-
-        return false;
+        return SupplyAccess::hasAny($user) && SupplyAccess::canRejectAllInquiry($user, $inquiry);
     }
 
     protected function hasRelatedRead(Admin $user): bool
@@ -155,14 +101,8 @@ class InquiryPolicy
             return $query;
         }
 
-        $permissions = $user->getAllPermissions()->pluck('name');
-
-        if ($permissions->contains('inquiries.view') || $this->hasRelatedRead($user)) {
+        if ($this->hasRelatedRead($user)) {
             return $query;
-        }
-
-        if ($permissions->contains('inquiries.view.own')) {
-            return $query->where('created_by', $user->id);
         }
 
         return $query->whereRaw('1 = 0');

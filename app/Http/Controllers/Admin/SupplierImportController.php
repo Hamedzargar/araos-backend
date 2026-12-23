@@ -33,9 +33,9 @@ class SupplierImportController extends Controller
     /**
      * Import suppliers from an uploaded .xlsx file.
      *
-     * Imported suppliers are created as `pending_approval` with an approval
-     * request (assigned admin is left empty and must be set before approval).
-     * Duplicates are skipped; rows are processed independently (partial success).
+     * Imported suppliers are created as `pending_approval` (assigned admin is
+     * left empty and must be set before approval). Duplicates are skipped; rows
+     * are processed independently (partial success).
      */
     public function import(ImportSuppliersRequest $request): JsonResponse
     {
@@ -69,6 +69,7 @@ class SupplierImportController extends Controller
             'شماره حساب',
             'شماره کارت',
             'شماره شبا',
+            'کد سپیدار',
         ];
 
         $sampleRows = [
@@ -93,6 +94,7 @@ class SupplierImportController extends Controller
                 '1234567890',
                 '6037991234567890',
                 'IR123456789012345678901234',
+                'SEP-1001',
             ],
             [
                 'حقیقی',
@@ -115,6 +117,7 @@ class SupplierImportController extends Controller
                 '9876543210',
                 '6037991234567891',
                 'IR987654321098765432109876',
+                'SEP-1002',
             ],
         ];
 
@@ -141,6 +144,7 @@ class SupplierImportController extends Controller
             ['nature', 'نوع تامین‌کننده', 'بله', 'legal (حقوقی) یا natural (حقیقی)'],
             ['legal_name', 'نام حقوقی', 'برای حقوقی', 'نام شرکت/شخص حقوقی'],
             ['supplier_name', 'نام حقیقی', 'برای حقیقی', 'نام و نام خانوادگی شخص حقیقی'],
+            ['supplier_sepidar_code', 'کد سپیدار', 'بله', 'کد سپیدار تامین‌کننده (یکتا، برای تکمیل پروفایل)'],
             ['contact_name', 'نام رابط', 'بله', 'نام شخص رابط'],
             ['contact_mobile', 'موبایل رابط', 'بله', 'شماره موبایل رابط'],
             ['head_office_address', 'آدرس دفتر مرکزی', 'بله', 'آدرس دفتر مرکزی'],
@@ -195,6 +199,7 @@ class SupplierImportController extends Controller
             'F' => 34, 'G' => 26, 'H' => 34, 'I' => 18, 'J' => 16,
             'K' => 18, 'L' => 18, 'M' => 30, 'N' => 20, 'O' => 20,
             'P' => 18, 'Q' => 26, 'R' => 20, 'S' => 20, 'T' => 30,
+            'U' => 20,
         ];
 
         foreach ($widths as $column => $width) {
@@ -204,7 +209,7 @@ class SupplierImportController extends Controller
 
     private function markTextColumns($sheet): void
     {
-        foreach (['E', 'I', 'J', 'K', 'L', 'O', 'R', 'S', 'T'] as $column) {
+        foreach (['E', 'I', 'J', 'K', 'L', 'O', 'R', 'S', 'T', 'U'] as $column) {
             $sheet->getStyle("{$column}2:{$column}1000")
                 ->getNumberFormat()
                 ->setFormatCode('@');

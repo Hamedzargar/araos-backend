@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\AdminPermissionController;
-use App\Http\Controllers\Admin\ApprovalRequestController;
 use App\Http\Controllers\Admin\AppSettingController;
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\BrandController;
@@ -102,8 +101,7 @@ Route::prefix('admin/auth')->group(function () {
 Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
 
     // Reference data - Global permissions (no department context needed)
-    Route::get('product-categories', [CategoryController::class, 'index'])
-        ->middleware('dept.permission:products.settings.view|products.manage|products.manage.own');
+    Route::get('product-categories', [CategoryController::class, 'index']);
     Route::post('product-categories', [CategoryController::class, 'store'])
         ->middleware('can:products.settings.manage');
     Route::get('product-categories/{category}', [CategoryController::class, 'show'])
@@ -195,13 +193,17 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('dept.permission:suppliers.create|supply.manager|supply.printed-manager|supply.officer|supply.printed-officer');
 
     Route::apiResource('suppliers', SupplierController::class)
-        ->middleware('dept.permission:suppliers.view|suppliers.create|suppliers.edit|suppliers.delete|supply.manager|supply.printed-manager|supply.officer|supply.printed-officer|inquiries.view|inquiries.create|inquiries.edit|inquiries.delete|inquiries.submit|inquiries.cancel'); // index, show
+        ->middleware('dept.permission:suppliers.view|suppliers.create|suppliers.edit|suppliers.delete|supply.manager|supply.printed-manager|supply.officer|supply.printed-officer|approvals.view'); // index, show
     Route::post('suppliers', [SupplierController::class, 'store'])
         ->middleware('dept.permission:suppliers.create|supply.manager|supply.printed-manager|supply.officer|supply.printed-officer');
     Route::put('suppliers/{supplier}', [SupplierController::class, 'update'])
         ->middleware('dept.permission:suppliers.edit|supply.manager|supply.printed-manager|supply.officer|supply.printed-officer');
     Route::delete('suppliers/{supplier}', [SupplierController::class, 'destroy'])
         ->middleware('dept.permission:suppliers.delete|supply.manager|supply.printed-manager');
+    Route::post('suppliers/{supplier}/approve', [SupplierController::class, 'approve'])
+        ->middleware('dept.permission:approvals.view|supply.manager|supply.printed-manager');
+    Route::post('suppliers/{supplier}/reject', [SupplierController::class, 'reject'])
+        ->middleware('dept.permission:approvals.view|supply.manager|supply.printed-manager');
 
     // Supplier phones
     Route::get('suppliers/{supplier}/phones', [SupplierPhoneController::class, 'index']);
@@ -360,25 +362,23 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('/', [InquiryController::class, 'index']);
         Route::get('{inquiry}', [InquiryController::class, 'show']);
         Route::post('{inquiry}/suppliers', [InquiryController::class, 'assignSuppliers'])
-            ->middleware('dept.permission:inquiries.edit|supply.manager|supply.printed-manager');
+            ->middleware('dept.permission:supply.manager|supply.printed-manager');
         Route::put('{inquiry}/suppliers/{supplier}/pricing', [InquiryController::class, 'savePricing'])
-            ->middleware('dept.permission:inquiries.submit|supply.officer|supply.printed-officer');
+            ->middleware('dept.permission:supply.officer|supply.printed-officer');
         Route::post('{inquiry}/finalize-pricing', [InquiryController::class, 'finalizePricing'])
-            ->middleware('dept.permission:inquiries.submit|supply.officer|supply.printed-officer');
+            ->middleware('dept.permission:supply.officer|supply.printed-officer');
         Route::post('{inquiry}/approve', [InquiryController::class, 'approve'])
-            ->middleware('dept.permission:inquiries.edit|supply.manager|supply.printed-manager');
+            ->middleware('dept.permission:supply.manager|supply.printed-manager');
         Route::post('{inquiry}/reject-all', [InquiryController::class, 'rejectAll'])
-            ->middleware('dept.permission:inquiries.edit|supply.manager|supply.printed-manager');
+            ->middleware('dept.permission:supply.manager|supply.printed-manager');
         Route::post('{inquiry}/cancel', [InquiryController::class, 'cancel'])
-            ->middleware('dept.permission:inquiries.cancel|supply.manager|supply.printed-manager');
+            ->middleware('dept.permission:supply.manager|supply.printed-manager');
     });
 
     // Sale price inquiries (manual, 24h, inform-only)
     Route::prefix('sales')->group(function () {
-        Route::get('products', [SalePriceInquiryController::class, 'products'])
-            ->middleware('dept.permission:sales.price-inquiries.view|marketing.leads.view|marketing.leads.manage|crm.leads.cartable.view|crm.leads.cartable.manage|crm.leads.cartable.manage.own|data-entry-requests.view|data-entry-requests.manage|products.view');
-        Route::get('bundles', [SalePriceInquiryController::class, 'bundles'])
-            ->middleware('dept.permission:sales.price-inquiries.view|sales.leads.negotiate|marketing.leads.view|marketing.leads.manage|crm.leads.cartable.view|crm.leads.cartable.manage|crm.leads.cartable.manage.own');
+        Route::get('products', [SalePriceInquiryController::class, 'products']);
+        Route::get('bundles', [SalePriceInquiryController::class, 'bundles']);
         Route::get('price-inquiries', [SalePriceInquiryController::class, 'index'])
             ->middleware('dept.permission:sales.price-inquiries.view');
         Route::get('products/{product}/price-history', [SalePriceInquiryController::class, 'priceHistory'])
@@ -391,7 +391,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:sales.price-inquiries.manage');
         Route::get('price-inquiries/{priceInquiryRequest}', [SalePriceInquiryController::class, 'showRequest'])
             ->whereNumber('priceInquiryRequest')
-            ->middleware('dept.permission:sales.price-inquiries.view');
+            ->middleware('dept.permission:sales.price-inquiries.view|price-inquiries.view|supply.manager|supply.printed-manager|supply.officer|supply.printed-officer');
     });
 
     // Supply price inquiry queue
@@ -413,7 +413,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
 
     // Supplier lookup for inquiry assignment
     Route::get('supplier-bank', [InquiryController::class, 'supplierBank'])
-        ->middleware('dept.permission:inquiries.view|supply.manager|supply.printed-manager');
+        ->middleware('dept.permission:supply.manager|supply.printed-manager');
     // Sale-side pricing (قیمت‌گذاری از سمت فروش)
     Route::prefix('sale-pricing')->group(function () {
         Route::get('products', [SalePricingController::class, 'products'])
@@ -434,13 +434,6 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('/', [AuditLogController::class, 'index']);
         Route::get('export', [AuditLogController::class, 'export']);
         Route::get('{auditLog}', [AuditLogController::class, 'show']);
-    });
-
-    // Approval requests - read-only for now (decision endpoints come later)
-    Route::prefix('approval-requests')->middleware('dept.permission:approvals.view|supply.manager|supply.printed-manager')->group(function () {
-        Route::get('/', [ApprovalRequestController::class, 'index']);
-        Route::get('{approvalRequest}', [ApprovalRequestController::class, 'show']);
-        Route::post('{approvalRequest}/decide', [ApprovalRequestController::class, 'decide']);
     });
 
     // Rejection reasons - lookup list for approval steps (admin-managed)
@@ -547,12 +540,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     // =====================================================================
 
     Route::prefix('input-sources')->group(function () {
-        Route::get('/', [InputSourceController::class, 'index'])
-            ->middleware('dept.permission:marketing.settings.view|marketing.leads.view|marketing.leads.manage|crm.leads.view|crm.leads.manage|crm.leads.cartable.view|crm.leads.cartable.manage|crm.leads.cartable.manage.own');
+        Route::get('/', [InputSourceController::class, 'index']);
         Route::post('/', [InputSourceController::class, 'store'])
             ->middleware('dept.permission:marketing.settings.manage');
-        Route::get('{inputSource}', [InputSourceController::class, 'show'])
-            ->middleware('dept.permission:marketing.settings.view|marketing.leads.view|marketing.leads.manage|crm.leads.view|crm.leads.manage|crm.leads.cartable.view|crm.leads.cartable.manage|crm.leads.cartable.manage.own');
+        Route::get('{inputSource}', [InputSourceController::class, 'show']);
         Route::put('{inputSource}', [InputSourceController::class, 'update'])
             ->middleware('dept.permission:marketing.settings.manage');
         Route::delete('{inputSource}', [InputSourceController::class, 'destroy'])
@@ -617,8 +608,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     });
 
     Route::prefix('lead-categories')->group(function () {
-        Route::get('/', [LeadCategoryController::class, 'index'])
-            ->middleware('dept.permission:marketing.settings.view|marketing.leads.view|marketing.leads.manage|crm.leads.view|crm.leads.manage|crm.leads.cartable.view|crm.leads.cartable.manage|crm.leads.cartable.manage.own');
+        Route::get('/', [LeadCategoryController::class, 'index']);
         Route::post('/', [LeadCategoryController::class, 'store'])
             ->middleware('dept.permission:marketing.settings.manage');
         Route::put('{leadCategory}', [LeadCategoryController::class, 'update'])
@@ -639,8 +629,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     });
 
     Route::prefix('showroom-slots')->group(function () {
-        Route::get('availability', [ShowroomSlotController::class, 'availability'])
-            ->middleware('dept.permission:marketing.showroom-slots.view|marketing.leads.view|marketing.leads.manage');
+        Route::get('availability', [ShowroomSlotController::class, 'availability']);
         Route::get('/', [ShowroomSlotController::class, 'index'])
             ->middleware('dept.permission:marketing.showroom-slots.view');
         Route::post('/', [ShowroomSlotController::class, 'store'])

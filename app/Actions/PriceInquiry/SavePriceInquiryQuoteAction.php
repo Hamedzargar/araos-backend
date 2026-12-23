@@ -24,7 +24,7 @@ class SavePriceInquiryQuoteAction
     ): PriceInquiryQuote {
         if ($request->isExpired()) {
             throw ValidationException::withMessages([
-                'request' => 'این درخواست استعلام منقضی شده است.',
+                'request' => 'این درخواست استعلام کالا منقضی شده است.',
             ]);
         }
 
@@ -32,7 +32,7 @@ class SavePriceInquiryQuoteAction
 
         if (! $product || ! $product->suppliers()->whereKey($supplier->id)->exists()) {
             throw ValidationException::withMessages([
-                'supplier_id' => 'این تامین‌کننده به محصول متصل نیست.',
+                'supplier_id' => 'این تامین‌کننده به کالا متصل نیست.',
             ]);
         }
 

@@ -4,7 +4,6 @@ namespace App\Support;
 
 use App\Enums\ProductType;
 use App\Models\Admin;
-use App\Models\ApprovalRequest;
 use App\Models\Inquiry;
 use App\Models\PriceInquiryRequest;
 use App\Models\Product;
@@ -233,27 +232,6 @@ class SupplyAccess
         });
     }
 
-    public static function scopeApprovalRequests(Builder $query, Admin $admin): Builder
-    {
-        if (! self::hasAny($admin)) {
-            return $query;
-        }
-
-        if (self::isManager($admin)) {
-            return $query;
-        }
-
-        if (self::isPrintedManager($admin)) {
-            return $query->whereHasMorph(
-                'approvable',
-                [Supplier::class],
-                fn (Builder $supplier) => $supplier->where('is_printed_only', true),
-            );
-        }
-
-        return $query->whereRaw('1 = 0');
-    }
-
     public static function canViewSuppliers(Admin $admin): bool
     {
         return self::hasAny($admin);
@@ -323,10 +301,10 @@ class SupplyAccess
         return self::canViewSupplier($admin, $supplier);
     }
 
-    public static function canViewApprovalRequest(Admin $admin, ApprovalRequest $request): bool
+    public static function canDecideSupplierApproval(Admin $admin, Supplier $supplier): bool
     {
         if (! self::hasAny($admin)) {
-            return true;
+            return false;
         }
 
         if (self::isManager($admin)) {
@@ -334,17 +312,10 @@ class SupplyAccess
         }
 
         if (self::isPrintedManager($admin)) {
-            $approvable = $request->approvable;
-
-            return $approvable instanceof Supplier && $approvable->is_printed_only;
+            return $supplier->is_printed_only;
         }
 
         return false;
-    }
-
-    public static function canDecideApprovalRequest(Admin $admin, ApprovalRequest $request): bool
-    {
-        return self::canViewApprovalRequest($admin, $request);
     }
 
     public static function canViewInquiry(Admin $admin, Inquiry $inquiry): bool

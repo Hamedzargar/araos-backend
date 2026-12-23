@@ -39,6 +39,7 @@ class SupplierImportTest extends TestCase
         'شماره حساب',
         'شماره کارت',
         'شماره شبا',
+        'کد سپیدار',
     ];
 
     protected function makeAdmin(): Admin
@@ -85,7 +86,7 @@ class SupplierImportTest extends TestCase
             '11111111111', null, '222222222', '021-12345678',
             'تهران، انبار', 'رضا کریمی', '09120000002',
             'بانک ملت', 'شرکت آزمون الف', '1234567890', '6037991234567890',
-            'IR123456789012345678901234',
+            'IR123456789012345678901234', 'SEP-1001',
         ];
     }
 
@@ -97,11 +98,11 @@ class SupplierImportTest extends TestCase
             null, '0012345678', '222222223', '021-12345679',
             'تهران، انبار ۲', 'زهرا آزمون', '09120000003',
             'بانک صادرات', 'زهرا آزمون', '9876543210', '6037991234567891',
-            'IR987654321098765432109876',
+            'IR987654321098765432109876', 'SEP-1002',
         ];
     }
 
-    public function test_bulk_import_creates_pending_suppliers_with_approval_requests(): void
+    public function test_bulk_import_creates_pending_suppliers(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
@@ -127,10 +128,10 @@ class SupplierImportTest extends TestCase
             ->assertJsonPath('data.failed', 1);
 
         $this->assertDatabaseCount('suppliers', 2);
-        $this->assertDatabaseCount('approval_requests', 2);
 
         $legal = Supplier::where('legal_name', 'شرکت آزمون الف')->firstOrFail();
         $this->assertSame('pending_approval', $legal->status->value);
+        $this->assertFalse($legal->is_approved);
         $this->assertNull($legal->assigned_admin_id);
         $this->assertTrue($legal->is_profile_completed);
         $this->assertDatabaseHas('supplier_phones', ['supplier_id' => $legal->id, 'number' => '09120000001']);
@@ -140,8 +141,30 @@ class SupplierImportTest extends TestCase
 
         $natural = Supplier::where('supplier_name', 'زهرا آزمون')->firstOrFail();
         $this->assertSame('pending_approval', $natural->status->value);
+        $this->assertFalse($natural->is_approved);
         $this->assertNull($natural->assigned_admin_id);
         $this->assertTrue($natural->is_profile_completed);
+    }
+
+    public function test_import_with_only_creation_fields_is_not_profile_completed(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        SupplierCategory::create(['name' => 'بازرگانی', 'slug' => 'bazargami']);
+        SupplierWorkArea::create(['name' => 'چاپ و شخصی‌سازی', 'slug' => 'chap']);
+
+        $row = [
+            'حقوقی', 'شرکت ناقص', null, 'علی رضایی', '09120000001',
+            'تهران، خیابان نمونه', 'بازرگانی', 'چاپ و شخصی‌سازی',
+            null, null, null, null, null, null, null, null, null, null, null, null, null,
+        ];
+
+        $this->post('/admin/suppliers/import', ['file' => $this->makeXlsx([$row])])
+            ->assertOk()
+            ->assertJsonPath('data.created', 1);
+
+        $supplier = Supplier::where('legal_name', 'شرکت ناقص')->firstOrFail();
+        $this->assertFalse($supplier->is_profile_completed);
     }
 
     public function test_import_template_downloads_with_sample_rows(): void

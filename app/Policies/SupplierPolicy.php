@@ -18,7 +18,11 @@ class SupplierPolicy
             return true;
         }
 
-        return $this->hasRelatedRead($user);
+        if ($user->can('approvals.view')) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -30,7 +34,7 @@ class SupplierPolicy
             return SupplyAccess::isSupplyManager($user);
         }
 
-        return $user->can('inquiries.view') || $user->can('inquiries.view.own');
+        return false;
     }
 
     public function view(Admin $user, Supplier $supplier): bool
@@ -40,7 +44,7 @@ class SupplierPolicy
         }
 
         return $this->allows($user, 'suppliers.view', $supplier->created_by)
-            || $this->hasRelatedRead($user);
+            || $user->can('approvals.view');
     }
 
     public function create(Admin $user): bool
@@ -101,6 +105,25 @@ class SupplierPolicy
         return $this->allows($user, 'suppliers.delete', $supplier->created_by);
     }
 
+    public function approve(Admin $user, Supplier $supplier): bool
+    {
+        return $this->canDecideApproval($user, $supplier);
+    }
+
+    public function reject(Admin $user, Supplier $supplier): bool
+    {
+        return $this->canDecideApproval($user, $supplier);
+    }
+
+    protected function canDecideApproval(Admin $user, Supplier $supplier): bool
+    {
+        if (SupplyAccess::hasAny($user)) {
+            return SupplyAccess::canDecideSupplierApproval($user, $supplier);
+        }
+
+        return $user->can('approvals.view');
+    }
+
     protected function allows(Admin $user, string $permission, ?int $createdBy): bool
     {
         $permissions = $user->getAllPermissions()->pluck('name');
@@ -116,18 +139,6 @@ class SupplierPolicy
         return false;
     }
 
-    protected function hasRelatedRead(Admin $user): bool
-    {
-        return $user->getAllPermissions()->pluck('name')->intersect([
-            'inquiries.view',
-            'inquiries.create',
-            'inquiries.edit',
-            'inquiries.delete',
-            'inquiries.submit',
-            'inquiries.cancel',
-        ])->isNotEmpty();
-    }
-
     public function scopeForUser($query, Admin $user)
     {
         if (SupplyAccess::hasAny($user)) {
@@ -140,7 +151,7 @@ class SupplierPolicy
 
         $permissions = $user->getAllPermissions()->pluck('name');
 
-        if ($permissions->contains('suppliers.view') || $this->hasRelatedRead($user)) {
+        if ($permissions->contains('suppliers.view') || $permissions->contains('approvals.view')) {
             return $query;
         }
 

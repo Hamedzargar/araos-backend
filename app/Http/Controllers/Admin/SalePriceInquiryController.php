@@ -138,6 +138,8 @@ class SalePriceInquiryController extends Controller
 
     public function showRequest(PriceInquiryRequest $priceInquiryRequest): JsonResponse
     {
+        $this->authorize('view', $priceInquiryRequest);
+
         return ApiResponse::success([
             'price_inquiry' => new PriceInquiryRequestResource(
                 $priceInquiryRequest->load(['product', 'requester', 'quotes.supplier']),

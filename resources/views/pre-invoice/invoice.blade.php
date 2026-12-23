@@ -88,7 +88,7 @@
         <thead>
             <tr>
                 <th class="center">#</th>
-                <th>شرح کالا / بسته</th>
+                <th>شرح کالا / محصول</th>
                 <th class="center">تعداد</th>
                 <th class="center">قیمت واحد</th>
                 <th class="center">مبلغ</th>

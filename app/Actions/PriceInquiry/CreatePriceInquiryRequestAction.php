@@ -16,13 +16,13 @@ class CreatePriceInquiryRequestAction
     {
         if ($product->parent_id === null) {
             throw ValidationException::withMessages([
-                'product_id' => 'فقط تنوع محصول قابل استعلام است.',
+                'product_id' => 'فقط تنوع کالا قابل استعلام است.',
             ]);
         }
 
         if ($this->hasValidSystematicPrice($product)) {
             throw ValidationException::withMessages([
-                'product_id' => 'این محصول قیمت معتبر دارد.',
+                'product_id' => 'این کالا قیمت معتبر دارد.',
             ]);
         }
 
@@ -36,7 +36,7 @@ class CreatePriceInquiryRequestAction
 
         if ($active) {
             throw ValidationException::withMessages([
-                'product_id' => 'برای این محصول درخواست استعلام فعال وجود دارد.',
+                'product_id' => 'برای این کالا درخواست استعلام فعال وجود دارد.',
             ]);
         }
 

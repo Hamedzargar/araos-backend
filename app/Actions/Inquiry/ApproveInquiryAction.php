@@ -31,7 +31,7 @@ class ApproveInquiryAction
 
             $product = $inquiry->product;
 
-            throw_if(! $product, 'محصول این استعلام یافت نشد.');
+            throw_if(! $product, 'کالای این قیمت‌گذاری خرید یافت نشد.');
 
             $linked = $product->suppliers()
                 ->where('suppliers.id', $supplierId)

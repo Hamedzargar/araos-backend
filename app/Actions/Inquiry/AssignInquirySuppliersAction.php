@@ -35,7 +35,7 @@ class AssignInquirySuppliersAction
 
             $product = $inquiry->product;
 
-            throw_if(! $product, 'محصول این استعلام یافت نشد.');
+            throw_if(! $product, 'کالای این قیمت‌گذاری خرید یافت نشد.');
 
             $existingIds = $product->suppliers()->pluck('suppliers.id')->all();
             $primaryIds = $product->suppliers()->wherePivot('is_primary', true)->pluck('suppliers.id')->all();

@@ -40,7 +40,7 @@ class FinalizeLeadAction
 
         if ($lead->items()->doesntExist()) {
             throw ValidationException::withMessages([
-                'requested_products' => 'حداقل یک محصول باید انتخاب شده باشد.',
+                'requested_products' => 'حداقل یک کالا باید انتخاب شده باشد.',
             ]);
         }
     }

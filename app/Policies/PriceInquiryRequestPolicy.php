@@ -24,7 +24,8 @@ class PriceInquiryRequestPolicy
             return SupplyAccess::canViewPriceInquiry($user, $request);
         }
 
-        return $user->can('price-inquiries.view');
+        return $user->can('price-inquiries.view')
+            || $user->can('sales.price-inquiries.view');
     }
 
     public function attachSupplier(Admin $user, PriceInquiryRequest $request): bool

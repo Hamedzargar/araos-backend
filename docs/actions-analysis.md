@@ -7,20 +7,14 @@
 - **منبع permission:** middlewareهای `dept.permission:*` / `can:*` روی مسیرهای `routes/api.php` که به متد Controller فراخوان‌کننده اکشن متصل هستند.
 - **نکته:** برخی اکشن‌ها از چند endpoint با permission متفاوت استفاده می‌شوند؛ همه در ستون دسترسی ذکر شده‌اند.
 
-## Approval
-
-| اکشن | توضیح کوتاه | دسترسی مرتبط |
-|---|---|---|
-| `DecideApprovalRequestAction` | ثبت تصمیم تایید/رد برای مراحل یک درخواست تایید؛ تایید همه مراحل باعث تایید کل درخواست و رد هر مرحله باعث رد کل درخواست می‌شود. | `approvals.view` |
-
 ## Bundle
 
 | اکشن | توضیح کوتاه | دسترسی مرتبط |
 |---|---|---|
-| `ArchiveBundleAction` | آرشیو یا بازگردانی یک پک از حالت فعال. | `bundles.manage` |
-| `CreateBundleAction` | ایجاد پک جدید همراه با رسانه، BOM، برندینگ، محاسبه قیمت و تولید استعلام‌ها. | `bundles.manage` / `bundles.manage.own` |
-| `DeleteBundleAction` | حذف پک و لغو استعلام محصولاتی که در پک دیگری استفاده نمی‌شوند. | `bundles.manage` |
-| `UpdateBundleAction` | ویرایش اطلاعات پک، رسانه، BOM و برندینگ و به‌روزرسانی قیمت و استعلام‌ها. | `bundles.manage` |
+| `ArchiveBundleAction` | آرشیو یا بازگردانی یک محصول از حالت فعال. | `bundles.manage` |
+| `CreateBundleAction` | ایجاد محصول جدید همراه با رسانه، BOM، برندینگ، محاسبه قیمت و تولید قیمت‌گذاری خرید. | `bundles.manage` / `bundles.manage.own` |
+| `DeleteBundleAction` | حذف محصول و لغو قیمت‌گذاری خرید کالاهایی که در محصول دیگری استفاده نمی‌شوند. | `bundles.manage` |
+| `UpdateBundleAction` | ویرایش اطلاعات محصول، رسانه، BOM و برندینگ و به‌روزرسانی قیمت و قیمت‌گذاری خرید. | `bundles.manage` |
 
 ## Coupon
 
@@ -70,13 +64,13 @@
 | `SaveLeadAction` | ایجاد یا ویرایش لید و اطلاعات تماس و یادداشت. | `marketing.leads.manage` |
 | `ScheduleLeadAction` | زمان‌بندی جلسه/شوروم برای لید تحویل‌شده به فروش. | `marketing.leads.manage` |
 | `SetLeadFinalInfoAction` | ثبت بودجه و حجم خرید نهایی لید در مرحله فروش. | `sales.leads.negotiate` / `sales.leads.super-negotiator` |
-| `SetLeadProductsAction` | افزودن یا تغییر محصولات درخواستی لید در مرحله فروش. | `sales.leads.negotiate` / `sales.leads.super-negotiator` |
+| `SetLeadProductsAction` | افزودن یا تغییر کالاهای درخواستی لید در مرحله فروش. | `sales.leads.negotiate` / `sales.leads.super-negotiator` |
 
 ## Data Entry
 
 | اکشن | توضیح کوتاه | دسترسی مرتبط |
 |---|---|---|
-| `AssignDataEntryProductAction` | تخصیص محصول به درخواست ورود داده و ایجاد استعلام قیمت. | `data-entry-requests.manage` |
+| `AssignDataEntryProductAction` | تخصیص کالا به درخواست ورود داده و ایجاد استعلام کالا. | `data-entry-requests.manage` |
 
 ## Finance
 
@@ -96,22 +90,22 @@
 
 | اکشن | توضیح کوتاه | دسترسی مرتبط |
 |---|---|---|
-| `ApproveInquiryAction` | انتخاب تامین‌کننده اصلی استعلام و تایید آن و به‌روزرسانی قیمت پک‌ها. | `inquiries.edit` |
-| `AssignInquirySuppliersAction` | تخصیص/حذف تامین‌کنندگان استعلام با همگام‌سازی وضعیت. | `inquiries.edit` |
-| `FinalizeInquiryPricingAction` | نهایی‌سازی قیمت‌گذاری استعلام پس از پاسخ همه تامین‌کنندگان. | `inquiries.submit` |
-| `PreviewInquirySalePriceAction` | پیش‌نمایش اثر قیمت فروش پیشنهادی روی پک‌های مرتبط. | `sale-pricing.view` |
-| `RejectAllInquiryAction` | رد کل استعلام و حذف تامین‌کننده اصلی. | `inquiries.edit` |
-| `SaveInquirySalePriceAction` | ثبت قیمت فروش محصول و محاسبه مجدد پک‌ها. | `sale-pricing.manage` |
-| `SaveSupplierQuoteAction` | ثبت پاسخ/قیمت تامین‌کننده برای استعلام و تاریخچه. | `inquiries.submit` |
-| `UpdateSupplierInquiryPreferenceAction` | فعال/غیرفعال کردن قابلیت استعلام برای محصول و تامین‌کننده. | `supply.manager` / `supply.printed-manager` |
+| `ApproveInquiryAction` | انتخاب تامین‌کننده اصلی قیمت‌گذاری خرید و تایید آن و به‌روزرسانی قیمت محصولات. | `supply.manager` / `supply.printed-manager` |
+| `AssignInquirySuppliersAction` | تخصیص/حذف تامین‌کنندگان قیمت‌گذاری خرید با همگام‌سازی وضعیت. | `supply.manager` / `supply.printed-manager` |
+| `FinalizeInquiryPricingAction` | نهایی‌سازی قیمت‌گذاری خرید پس از پاسخ همه تامین‌کنندگان. | `supply.officer` / `supply.printed-officer` |
+| `PreviewInquirySalePriceAction` | پیش‌نمایش اثر قیمت فروش پیشنهادی روی محصولات مرتبط. | `sale-pricing.view` |
+| `RejectAllInquiryAction` | رد کل قیمت‌گذاری خرید و حذف تامین‌کننده اصلی. | `supply.manager` / `supply.printed-manager` |
+| `SaveInquirySalePriceAction` | ثبت قیمت فروش کالا و محاسبه مجدد محصولات. | `sale-pricing.manage` |
+| `SaveSupplierQuoteAction` | ثبت پاسخ/قیمت تامین‌کننده برای قیمت‌گذاری خرید و تاریخچه. | `supply.officer` / `supply.printed-officer` |
+| `UpdateSupplierInquiryPreferenceAction` | فعال/غیرفعال کردن قابلیت قیمت‌گذاری خرید برای کالا و تامین‌کننده. | `supply.manager` / `supply.printed-manager` |
 
 ## Lead
 
 | اکشن | توضیح کوتاه | دسترسی مرتبط |
 |---|---|---|
-| `CreateLeadItemAction` | افزودن قلم (محصول/پک/محصول سفارشی) به لید. | `sales.leads.negotiate` |
-| `ProceedLeadItemsAction` | پردازش گروهی اقلام پیش‌نویس و ایجاد استعلام قیمت/درخواست ورود داده. | `sales.leads.negotiate` |
-| `SyncLeadItemPriceInquiriesAction` | همگام‌سازی استعلام‌های قیمت اقلام لید. | `sales.leads.negotiate` |
+| `CreateLeadItemAction` | افزودن قلم (کالا/محصول/کالای سفارشی) به لید. | `sales.leads.negotiate` |
+| `ProceedLeadItemsAction` | پردازش گروهی اقلام پیش‌نویس و ایجاد استعلام کالا/درخواست ورود داده. | `sales.leads.negotiate` |
+| `SyncLeadItemPriceInquiriesAction` | همگام‌سازی استعلام‌های کالای اقلام لید. | `sales.leads.negotiate` |
 
 ## Pre-Invoice
 
@@ -130,19 +124,19 @@
 
 | اکشن | توضیح کوتاه | دسترسی مرتبط |
 |---|---|---|
-| `AttachPriceInquirySupplierAction` | اتصال تامین‌کننده به درخواست استعلام قیمت. | `price-inquiries.manage` |
-| `CreatePriceInquiryRequestAction` | ایجاد درخواست استعلام قیمت ۲۴ ساعته برای محصول. | `sales.price-inquiries.manage` |
-| `DetachPriceInquirySupplierAction` | حذف تامین‌کننده از درخواست استعلام قیمت. | `price-inquiries.manage` |
-| `SavePriceInquiryQuoteAction` | ثبت قیمت و زمان تحویل تامین‌کننده برای استعلام. | `price-inquiries.manage` |
+| `AttachPriceInquirySupplierAction` | اتصال تامین‌کننده به درخواست استعلام کالا. | `price-inquiries.manage` |
+| `CreatePriceInquiryRequestAction` | ایجاد درخواست استعلام کالای ۲۴ ساعته برای کالا. | `sales.price-inquiries.manage` |
+| `DetachPriceInquirySupplierAction` | حذف تامین‌کننده از درخواست استعلام کالا. | `price-inquiries.manage` |
+| `SavePriceInquiryQuoteAction` | ثبت قیمت و زمان تحویل تامین‌کننده برای استعلام کالا. | `price-inquiries.manage` |
 
 ## Product
 
 | اکشن | توضیح کوتاه | دسترسی مرتبط |
 |---|---|---|
-| `ArchiveProductAction` | آرشیو محصول و تنوع‌های آن. | `products.manage` |
-| `CreateProductAction` | ایجاد محصول و تنوع‌های آن همراه با رسانه. | `products.manage` / `products.manage.own` |
-| `ListSystematicSuppliersAction` | فهرست تامین‌کنندگان با استعلام سیستمی معتبر برای محصول. | `products.view` |
-| `UpdateProductAction` | ویرایش محصول، تنوع‌ها و رسانه‌ها. | `products.manage` |
+| `ArchiveProductAction` | آرشیو کالا و تنوع‌های آن. | `products.manage` |
+| `CreateProductAction` | ایجاد کالا و تنوع‌های آن همراه با رسانه. | `products.manage` / `products.manage.own` |
+| `ListSystematicSuppliersAction` | فهرست تامین‌کنندگان با قیمت‌گذاری خرید سیستمی معتبر برای کالا. | `products.view` |
+| `UpdateProductAction` | ویرایش کالا، تنوع‌ها و رسانه‌ها. | `products.manage` |
 
 ## Production
 
@@ -171,9 +165,11 @@
 
 | اکشن | توضیح کوتاه | دسترسی مرتبط |
 |---|---|---|
-| `CreateSupplierAction` | ایجاد تامین‌کننده از طریق فرم و ثبت درخواست تایید. | `suppliers.create` |
-| `ImportSuppliersAction` | ورود گروهی تامین‌کنندگان از اکسل (بدون گردش تایید). | `suppliers.create` |
-| `UpdateSupplierAction` | ویرایش تامین‌کننده و بازنشانی درخواست تایید. | `suppliers.edit` |
+| `ApproveSupplierAction` | تایید تامین‌کننده در انتظار تایید (نیازمند مسئول تامین‌کننده). | `approvals.view` / `supply.manager` / `supply.printed-manager` |
+| `CreateSupplierAction` | ایجاد تامین‌کننده از طریق فرم در وضعیت در انتظار تایید. | `suppliers.create` |
+| `ImportSuppliersAction` | ورود گروهی تامین‌کنندگان از اکسل در وضعیت در انتظار تایید. | `suppliers.create` |
+| `RejectSupplierAction` | رد تامین‌کننده در انتظار تایید همراه با دلیل و یادداشت رد. | `approvals.view` / `supply.manager` / `supply.printed-manager` |
+| `UpdateSupplierAction` | ویرایش تامین‌کننده و بازنشانی وضعیت تایید به «در انتظار تایید». | `suppliers.edit` |
 
 ## Supplier Accounting
 
@@ -190,7 +186,7 @@
 | `ApproveSupplyOrderRequestAction` | تایید درخواست پرداخت تامین‌کننده توسط مالی. | `supply.officer` / `supply.printed-officer` |
 | `CancelSupplyOrderAction` | لغو سفارش تامین و آزادسازی ظرفیت و رزروها. | `supply.officer` / `supply.printed-officer` |
 | `CreateOperationDecisionAction` | ثبت تصمیم عملیات برای تاخیر/کسری و ایجاد سفارش/بچ جایگزین. | `operation-decisions.manage` |
-| `CreateSupplyOrderAction` | ایجاد سفارش تامین برای محصول و تامین‌کننده. | `supply.officer` / `supply.printed-officer` |
+| `CreateSupplyOrderAction` | ایجاد سفارش تامین برای کالا و تامین‌کننده. | `supply.officer` / `supply.printed-officer` |
 | `CreateSupplyOrderPaymentOrdersAction` | ایجاد دستورهای پرداخت برای درخواست تامین. | `finance.supply-order-payment-requests.manage` |
 | `CreateSupplyOrderPaymentRequestAction` | ایجاد درخواست پرداخت تامین‌کننده برای تایید مالی. | `supply.officer` / `supply.printed-officer` |
 | `DelaySupplyOrderAction` | ثبت تاخیر و تاریخ جدید تحویل اعلامی تامین‌کننده. | `supply.officer` / `supply.printed-officer` |

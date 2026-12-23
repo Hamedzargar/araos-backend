@@ -99,6 +99,7 @@ class SupplierWizardTest extends TestCase
         return array_merge([
             'nature' => 'legal',
             'legal_name' => 'شرکت نمونه',
+            'supplier_sepidar_code' => 'SEP-0001',
             'contact_name' => 'علی رضایی',
             'head_office_address' => 'تهران، خیابان نمونه، پلاک ۱',
             'contact_mobile' => '09120000000',
@@ -181,6 +182,7 @@ class SupplierWizardTest extends TestCase
             'economic_code' => null,
             'supplier_name' => 'تأمین‌کننده حقیقی',
             'national_code' => '1234567890',
+            'supplier_sepidar_code' => 'SEP-0002',
         ]))->assertCreated();
     }
 

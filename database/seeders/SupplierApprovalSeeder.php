@@ -2,8 +2,8 @@
 
 namespace Database\Seeders;
 
-use App\Actions\Approval\DecideApprovalRequestAction;
-use App\Enums\ApprovalRequestStatus;
+use App\Actions\Supplier\ApproveSupplierAction;
+use App\Actions\Supplier\RejectSupplierAction;
 use App\Models\Admin;
 use App\Models\RejectionReason;
 use App\Models\Supplier;
@@ -26,34 +26,17 @@ class SupplierApprovalSeeder extends Seeder
         $suppliers = Supplier::where('status', 'pending_approval')->orderBy('id')->get();
 
         foreach ($suppliers as $index => $supplier) {
-            $request = $supplier->approvalRequests()
-                ->where('status', ApprovalRequestStatus::Pending->value)
-                ->latest('id')
-                ->first();
+            if ($index === 6 && $reason) {
+                (new RejectSupplierAction)->execute(
+                    $supplier,
+                    $reason->getKey(),
+                    'مدارک هویتی ناقص است.',
+                );
 
-            if (! $request) {
                 continue;
             }
 
-            $request->load('steps');
-
-            $decisions = $request->steps->map(function ($step) use ($index, $reason) {
-                if ($index === 6 && $step->step_order === 1) {
-                    return [
-                        'step_id' => $step->id,
-                        'action' => 'reject',
-                        'rejection_reason_id' => $reason?->getKey(),
-                        'rejection_notes' => 'مدارک هویتی ناقص است.',
-                    ];
-                }
-
-                return [
-                    'step_id' => $step->id,
-                    'action' => 'approve',
-                ];
-            })->all();
-
-            (new DecideApprovalRequestAction)->execute($request, $decisions);
+            (new ApproveSupplierAction)->execute($supplier);
         }
     }
 }

@@ -707,15 +707,15 @@ class PreInvoiceController extends Controller
         $reasons = [];
 
         if ($calculated['missing_product_ids'] !== []) {
-            $reasons[] = 'قیمت برخی از کالاهای این باندل مشخص نیست.';
+            $reasons[] = 'قیمت برخی از کالاهای این محصول مشخص نیست.';
         }
 
         if ($missingProcessTime) {
-            $reasons[] = 'زمان مونتاژ این باندل مشخص نیست.';
+            $reasons[] = 'زمان مونتاژ این محصول مشخص نیست.';
         }
 
         if ($requiredMoq !== null && $quantity < $requiredMoq) {
-            $reasons[] = "حداقل سفارش این باندل {$requiredMoq} عدد است.";
+            $reasons[] = "حداقل سفارش این محصول {$requiredMoq} عدد است.";
         }
 
         foreach ($shortfalls as $shortfall) {

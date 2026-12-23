@@ -37,7 +37,7 @@ class RoleSeeder extends Seeder
             ],
         ],
         'product-specialist' => [
-            'label' => 'کارشناس محصول',
+            'label' => 'کارشناس کالا',
             'modules' => ['products', 'bundles', 'design', 'sales'],
             'permissions' => [
                 'products.view',
@@ -58,7 +58,7 @@ class RoleSeeder extends Seeder
             ],
         ],
         'product-manager' => [
-            'label' => 'مدیر محصول',
+            'label' => 'مدیر کالا',
             'modules' => ['products', 'bundles', 'design', 'sales', 'suppliers', 'inquiries', 'price-inquiries', 'supplier-accounting', 'production', 'supply'],
             'permissions' => [
                 'supply.printed-officer',
@@ -360,6 +360,18 @@ class RoleSeeder extends Seeder
 
     public function run(): void
     {
+        $explicitPermissions = collect(self::ROLES)
+            ->reject(fn (array $definition) => $definition['permissions'] === '*')
+            ->flatMap(fn (array $definition) => $definition['permissions'])
+            ->unique();
+
+        foreach ($explicitPermissions as $permission) {
+            Permission::firstOrCreate([
+                'name' => $permission,
+                'guard_name' => 'admin-api',
+            ]);
+        }
+
         $allPermissions = Permission::where('guard_name', 'admin-api')->pluck('name');
         $allModules = array_keys(config('permissions', []));
 

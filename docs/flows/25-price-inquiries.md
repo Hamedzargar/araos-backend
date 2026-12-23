@@ -1,4 +1,4 @@
-# 25 — Price inquiries
+# 25 — Price inquiries (استعلام کالا)
 
 - Flow ID: `sales.price-inquiries`
 - Status: draft
@@ -96,7 +96,8 @@ choosing the main supplier.
   - detach: removes the supplier from the product
 - Manual quotes do **not** update `last_quoted_price` or bundle prices.
 - Price history records both systematic and manual price changes.
-- Supply-role access (supply-side endpoints only; sale-side endpoints unchanged):
+- Supply-role access (supply-side endpoints, plus the shared detail endpoint
+  `GET /admin/sales/price-inquiries/{request}`):
   - `supply.manager` sees all price inquiries, read-only.
   - `supply.printed-manager` sees only printed product price inquiries, read-only.
   - `supply.officer` sees only requests where at least one supplier with `assigned_admin_id = current admin` is attached; `quotes` is filtered to their assigned suppliers.
@@ -190,6 +191,13 @@ Returns `product_price_history` for the variation, newest first:
 
 `GET /admin/sales/price-inquiries/{request}` returns the request + quotes.
 
+- Permission: `sales.price-inquiries.view`, `price-inquiries.view`, or any
+  supply role (`supply.manager`, `supply.printed-manager`, `supply.officer`,
+  `supply.printed-officer`).
+- Supply roles are additionally scoped by the record rules above (printed
+  manager printed-only; officers only when their assigned supplier is attached;
+  `quotes` filtered to their assigned suppliers).
+
 ## 5. Supply queue
 
 `GET /admin/supply/price-inquiries?status&search&per_page`
@@ -267,7 +275,7 @@ Supply-role access:
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing `price-inquiries.*` or supply-role permission |
+| 403 | Missing `price-inquiries.*`, `sales.price-inquiries.*`, or supply-role permission; or the supply role cannot see this request |
 | 404 | Product/request/supplier not found, or a non-numeric `{request}` / `{supplier}` id |
 | 422 | Not a variation, valid price exists, active request exists, request expired, supplier not attached, printed product with non-printed supplier, invalid score/price |
 

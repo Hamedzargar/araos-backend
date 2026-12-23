@@ -1,4 +1,4 @@
-# 09 — Products
+# 09 — Products (کالاها)
 
 - Flow ID: `catalog.products`
 - Status: draft

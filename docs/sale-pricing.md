@@ -1,4 +1,4 @@
-# Sale-side Pricing (قیمت‌گذاری از سمت فروش)
+# Sale-side Pricing (قیمت‌گذاری فروش)
 
 Frontend integration guide.
 

@@ -23,15 +23,14 @@ Suppliers provide product components. A supplier must be **approved** before it 
   - Creating a supplier: `assigned_admin_id` is optional. Editing a supplier as a supply role requires `assigned_admin_id`.
   - Assigned admin validation: printed supplier → `supply.printed-officer`; non-printed supplier → `supply.officer` and **not** `supply.printed-officer`. Super-admins are excluded.
   - Picker: `GET /admin/admins?supply_permission=officer|printed_officer` (filters by permission, excludes super-admins).
-- Creating a supplier sets `pending_approval` and creates an approval request with **3 steps**:
-  1. اطلاعات هویتی
-  2. اطلاعات تماس و موقع
-  3. اطلاعات مالی
-- Updating a supplier resets its latest approval request to `pending` and sets the supplier back to `pending_approval`.
-- Approval:
-  - all 3 steps approved → supplier `approved`
-  - any step rejected → supplier `rejected`
+- Creating a supplier sets `status = pending_approval` and `is_approved = false`.
+- Updating a supplier resets approval: `status = pending_approval`, `is_approved = false`, and clears `rejection_reason_id` / `rejection_reason_title` / `rejection_notes`.
+- Approval is flat (no steps):
+  - `POST /admin/suppliers/{supplier}/approve` → `status = approved`, `is_approved = true`, clears rejection fields.
+  - `POST /admin/suppliers/{supplier}/reject` → `status = rejected`, `is_approved = false`, saves `rejection_reason_id` + `rejection_reason_title` + `rejection_notes`.
+- Only `pending_approval` suppliers can be approved/rejected.
 - Only `approved` + `is_active` suppliers can be assigned to inquiries.
+- `is_active` is accepted on create (default `true`) and update (nullable boolean; `null`/omitted leaves it unchanged). There is **no** dedicated activate/deactivate endpoint — toggle it via `PUT /admin/suppliers/{supplier}`. Because it is a normal update, toggling `is_active` also resets approval (`is_approved = false`, `status = pending_approval`, rejection fields cleared).
 - `name` is **auto-derived** from `legal_name ?? supplier_name`; clients never send it.
 - `nature` is `legal` (حقوقی) or `natural` (حقیقی).
 - Work areas and categories are flat taxonomies. A supplier can have **multiple** categories and work areas.
@@ -40,8 +39,8 @@ Suppliers provide product components. A supplier must be **approved** before it 
 - Connected goods are **product variations**.
 - Documents: `official_newspaper`, `vat_cert`, `contract`.
 - Rating is stable per supplier (4.2–4.9).
-- The origin department of the approval request is `supply` (auto-created). `suppliers.department_id` was removed.
-- **Bulk import** (`POST /admin/suppliers/import`) creates suppliers as `pending_approval` with an approval request (no longer bypasses approval). It accepts only creation + completion fields and **does not accept `assigned_admin_id`**; imported suppliers start with `assigned_admin_id = null` and must have it set before approval.
+- `suppliers.department_id` was removed; suppliers are grouped by their categories/work areas instead.
+- **Bulk import** (`POST /admin/suppliers/import`) creates suppliers as `pending_approval` (no longer bypasses approval). It accepts only creation + completion fields and **does not accept `assigned_admin_id`**; imported suppliers start with `assigned_admin_id = null` and must have it set before approval.
 
 ### Creation fields
 
@@ -56,6 +55,7 @@ Suppliers provide product components. A supplier must be **approved** before it 
 | `category_ids[]` | optional at creation; required for `is_profile_completed` |
 | `work_area_ids[]` | optional at creation; required for `is_profile_completed` |
 | `is_printed_only` | optional boolean, default `false` |
+| `is_active` | optional boolean, default `true` |
 | `assigned_admin_id` | optional at creation; required on edit for supply roles |
 
 ### Completion fields
@@ -66,6 +66,7 @@ Suppliers provide product components. A supplier must be **approved** before it 
 |---|---|
 | `national_id` | required when `nature = legal` |
 | `national_code` | required when `nature = natural` |
+| `supplier_sepidar_code` | required for **all** suppliers (unique) |
 | `economic_code` | required for **all** suppliers |
 | `landline` | required |
 | `warehouse_address` | required |
@@ -99,8 +100,21 @@ Query:
 
 | Param | Type | Description |
 |---|---|---|
-| `search` | string | Matches `name`, `legal_name`, `supplier_name`, `national_code`. |
+| `search` | string | Matches `name`, `legal_name`, `supplier_name`, `national_code`, `supplier_sepidar_code`, and phone numbers. |
 | `nature` | `legal` \| `natural` | Filter by nature. |
+| `status` | `pending_approval` \| `approved` \| `rejected` | Filter by approval status. |
+| `supplier_sepidar_code` | string | Independent search on `supplier_sepidar_code` (partial match). |
+| `name` | string | Independent search on `name` (partial match). |
+| `mobile` | string | Independent search on phone numbers (`supplier_phones.number`, partial match). |
+| `category_id` | int | Filter by supplier category id. |
+| `category_ids[]` | int[] | Filter by one or more supplier category ids. |
+| `work_area_id` | int | Filter by work area id. |
+| `work_area_ids[]` | int[] | Filter by one or more work area ids. |
+| `type` | `internal` \| `commercial` | Filter by supplier category slug (internal/commercial). |
+| `assigned_admin_id` | int | Filter by assigned admin (کارپرداز). |
+| `rating` | number | Filter by exact rating (e.g. `4.6`). |
+| `rating_min` | number | Minimum rating. |
+| `rating_max` | number | Maximum rating. |
 | `is_active` | bool | Filter by active flag. |
 | `page` | int | Page number. |
 | `per_page` | int | Page size, default `15`, max `100`. |
@@ -116,6 +130,7 @@ Response `200`:
       "name": "شرکت چاپ و بسته‌بندی آرین",
       "legal_name": "شرکت چاپ و بسته‌بندی آرین",
       "supplier_name": null,
+      "supplier_sepidar_code": "SEP-1001",
       "email": "arian@supplier.test",
       "contact_name": "علی رضایی",
       "contact_mobile": "09120001001",
@@ -123,11 +138,14 @@ Response `200`:
       "is_profile_completed": true,
       "is_printed_only": false,
       "is_active": true,
+      "is_approved": true,
       "status": "approved",
+      "rejection_reason_id": null,
+      "rejection_reason_title": null,
+      "rejection_notes": null,
       "rating": 4.6,
       "assigned_admin_id": 2,
       "assigned_admin": { "id": 2, "full_name": "تستر ادمین" },
-      "approval_request": { "id": 1, "status": "approved" },
       "categories": [{ "id": 1, "name": "چاپ", "slug": "chap", "is_active": true }],
       "work_areas": [{ "id": 1, "name": "چاپ", "slug": "chap" }]
     }
@@ -157,6 +175,7 @@ Response `200`:
     "name": "شرکت چاپ و بسته‌بندی آرین",
     "legal_name": "شرکت چاپ و بسته‌بندی آرین",
     "supplier_name": null,
+    "supplier_sepidar_code": "SEP-1001",
     "email": "arian@supplier.test",
     "contact_name": "علی رضایی",
     "contact_mobile": "09120001001",
@@ -172,20 +191,14 @@ Response `200`:
     "is_profile_completed": true,
     "is_printed_only": false,
     "is_active": true,
+    "is_approved": true,
     "status": "approved",
+    "rejection_reason_id": null,
+    "rejection_reason_title": null,
+    "rejection_notes": null,
     "rating": 4.6,
     "assigned_admin_id": 2,
     "assigned_admin": { "id": 2, "full_name": "تستر ادمین" },
-    "approval_request": {
-      "id": 1,
-      "request_code": "SUPPLIER-20260921103045-Ab3xYz",
-      "status": "approved",
-      "steps": [
-        { "id": 1, "step_order": 1, "step_title": "اطلاعات هویتی", "status": "approved" },
-        { "id": 2, "step_order": 2, "step_title": "اطلاعات تماس و موقع", "status": "approved" },
-        { "id": 3, "step_order": 3, "step_title": "اطلاعات مالی", "status": "approved" }
-      ]
-    },
     "categories": [{ "id": 1, "name": "چاپ", "slug": "chap", "is_active": true }],
     "work_areas": [{ "id": 1, "name": "چاپ", "slug": "chap" }],
     "phones": [
@@ -229,6 +242,7 @@ Payload:
 {
   "nature": "legal",
   "legal_name": "شرکت چاپ و بسته‌بندی آرین",
+  "supplier_sepidar_code": "SEP-1001",
   "contact_name": "علی رضایی",
   "contact_mobile": "09120001001",
   "head_office_address": "تهران، خیابان نمونه، پلاک ۱",
@@ -237,6 +251,7 @@ Payload:
   "email": "arian@supplier.test",
   "registration_number": "123456",
   "is_printed_only": false,
+  "is_active": true,
   "assigned_admin_id": 2,
   "connected_goods": [{ "id": 10 }, { "id": 11 }],
   "documents": [
@@ -248,6 +263,7 @@ Payload:
 ```
 
 - `legal_name` is required when `nature = legal`; `supplier_name` when `nature = natural`.
+- `supplier_sepidar_code` is unique and required for `is_profile_completed`.
 - `contact_mobile` is a convenience for the first phone row. To send several phones, use `phones[]` instead:
   ```json
   "phones": [
@@ -257,12 +273,13 @@ Payload:
   ```
 - `category_ids` / `work_area_ids` are optional at creation but required for `is_profile_completed`.
 - `assigned_admin_id` is optional at creation; it must match the printed permission rule when sent.
+- `is_active` is optional and defaults to `true` when omitted or `null`.
 - Completion fields (`national_id`, `economic_code`, `landline`, `warehouse_address`, `financial_manager_name`, `financial_manager_mobile`, `bank_accounts[]`) may be sent on create; they are optional and only affect `is_profile_completed`.
 
 Response `201`:
 
 ```json
-{ "data": { "id": 1, "status": "pending_approval", "is_profile_completed": false } }
+{ "data": { "id": 1, "status": "pending_approval", "is_approved": false, "is_profile_completed": false } }
 ```
 
 ## 4. Update a supplier
@@ -271,6 +288,8 @@ Response `201`:
 
 Payload: same as create, all optional. `phones[]` / `bank_accounts[]` replace the set when present. `contact_mobile` updates the default phone.
 
+`is_active` (nullable boolean): a boolean sets the active flag; `null` or omitted leaves the current value unchanged. There is no dedicated activate/deactivate endpoint.
+
 Supply-role edit rules:
 - `assigned_admin_id` is required when the acting admin has a supply-role permission.
 - Officers can edit only their assigned suppliers; managers can edit all/printed.
@@ -278,14 +297,14 @@ Supply-role edit rules:
 - `is_printed_only` changes must keep `assigned_admin_id` compatible with the printed permission rule.
 
 Side effects:
-- latest approval request resets to `pending`
-- supplier status returns to `pending_approval`
+- approval resets: `is_approved = false`, `status = pending_approval`, rejection fields cleared
 - `is_profile_completed` is recomputed
+- toggling `is_active` via this endpoint also triggers the reset above
 
 Response `200`:
 
 ```json
-{ "data": { "id": 1, "status": "pending_approval", "is_profile_completed": true } }
+{ "data": { "id": 1, "status": "pending_approval", "is_approved": false, "is_profile_completed": true } }
 ```
 
 ## 5. Delete a supplier
@@ -386,52 +405,51 @@ Connecting a supplier to a product also makes it available to that product's ope
 
 Returns the full `supplier_quote_histories` snapshots for that supplier + product, newest first. The product must be connected to the supplier (`404` otherwise).
 
-## 13. Approval requests
+## 13. Approval (flat)
 
-- `GET /admin/approval-requests?status=pending&context=supplier`
-- `GET /admin/approval-requests/{approvalRequest}`
-- `POST /admin/approval-requests/{approvalRequest}/decide`
+Approval state lives on the supplier row: `is_approved` (boolean), `status`
+(`pending_approval | approved | rejected`), and the rejection fields
+(`rejection_reason_id`, `rejection_reason_title`, `rejection_notes`). There is
+no separate approval-request resource or step workflow.
 
-Supply-role access:
-- Officers cannot see approval requests at all.
-- `supply.manager` sees all; `supply.printed-manager` sees only requests for `is_printed_only = true` suppliers.
-- `decide` is manager-only.
-- `assigned_admin_id` must be set before a decision. The manager can set it in the decide payload or via supplier edit; otherwise the API returns `422` on `assigned_admin_id`.
+- `POST /admin/suppliers/{supplier}/approve` — approve a `pending_approval` supplier.
+- `POST /admin/suppliers/{supplier}/reject` — reject a `pending_approval` supplier.
 
-The detail response returns the full `SupplierResource` under `approvable`
-(including `categories`, `work_areas`, `phones`, `bank_accounts`, `is_printed_only`,
-`assigned_admin`, and `is_profile_completed`), so the approval drawer always matches the current
-supplier formation.
+Permissions: `approvals.view` or a supply manager permission (`supply.manager` /
+`supply.printed-manager`). Supply managers can decide all suppliers;
+`supply.printed-manager` only printed suppliers. Officers cannot decide.
 
-Decide payload:
+Pending queue: `GET /admin/suppliers?status=pending_approval` (same filters as §1).
+
+Approve payload (optional `assigned_admin_id`):
+
+```json
+{ "assigned_admin_id": 2 }
+```
+
+- `assigned_admin_id` is required when the supplier has none; it must match the
+  printed permission rule (printed supplier → `supply.printed-officer`;
+  non-printed → `supply.officer` and not `supply.printed-officer`).
+- Approve sets `is_approved = true`, `status = approved`, and clears the
+  rejection fields.
+
+Reject payload:
 
 ```json
 {
-  "decisions": [
-    { "step_id": 1, "action": "approve" },
-    { "step_id": 2, "action": "approve" },
-    { "step_id": 3, "action": "approve" }
-  ],
-  "assigned_admin_id": 2
+  "rejection_reason_id": 1,
+  "rejection_notes": "مدارک هویتی ناقص است."
 }
 ```
 
-`assigned_admin_id` is optional when the supplier already has one; it is required when the supplier has none.
+- `rejection_reason_id` is required and must be an active `supplier` rejection
+  reason (`GET /admin/rejection-reasons?context=supplier`).
+- `rejection_notes` is optional (max 2000 chars).
+- Reject sets `is_approved = false`, `status = rejected`, and snapshots
+  `rejection_reason_title`.
 
-Reject one step:
-
-```json
-{
-  "decisions": [
-    {
-      "step_id": 1,
-      "action": "reject",
-      "rejection_reason_id": 1,
-      "rejection_notes": "مدارک هویتی ناقص است."
-    }
-  ]
-}
-```
+Both endpoints return the updated `SupplierResource`. Approving/rejecting a
+supplier that is not `pending_approval` returns `422` on `status`.
 
 ## 14. Rejection reasons
 
@@ -443,7 +461,7 @@ Reject one step:
 ## 15. Bulk import (Excel)
 
 Bulk-create suppliers from an Excel sheet. Imported suppliers are created as
-`pending_approval` with an approval request (no longer bypasses approval).
+`pending_approval` (no longer bypasses approval).
 The import accepts **creation + completion fields only**; profile-only fields
 are not part of the sheet. `assigned_admin_id` is not accepted; imported
 suppliers start with `assigned_admin_id = null` and must have it set before
@@ -495,6 +513,7 @@ Accepted columns (creation + completion):
 | `nature` | نوع تامین‌کننده | `legal` \| `natural` (or `حقوقی` \| `حقیقی`) |
 | `legal_name` | نام حقوقی | required when `nature = legal` |
 | `supplier_name` | نام حقیقی | required when `nature = natural` |
+| `supplier_sepidar_code` | کد سپیدار | required for completion; unique |
 | `contact_name` | نام رابط | required |
 | `contact_mobile` | موبایل رابط | required; becomes the default phone |
 | `head_office_address` | آدرس دفتر مرکزی | required |
@@ -592,11 +611,11 @@ Each supplier gets:
 - 3 documents (`official_newspaper`, `vat_cert`, `contract`)
 - a stable rating
 - `is_profile_completed = true`
-- a pending approval request
+- `is_approved = false` and `status = pending_approval`
 
 Then:
 - 6 suppliers approved
-- 1 supplier rejected (step 1, with a supplier rejection reason)
+- 1 supplier rejected (with a supplier rejection reason)
 
 ## Current code gaps
 
@@ -612,7 +631,10 @@ None.
 6. Bank accounts are rows (`supplier_bank_accounts`) with `bank_name`; completion records the first row.
 7. `is_profile_completed` is auto-derived and gates manual receipt-upload payment requests.
 8. `economic_code` is required for all suppliers in completion.
-9. `department_id` was removed from suppliers; `request_type` is no longer sent (hardcoded `registration`).
+9. `department_id` was removed from suppliers; suppliers are grouped by their categories/work areas instead.
 10. `supplier_marketer_id` was renamed to `assigned_admin_id`; `is_printed_only` was added.
 11. Supply-role visibility and actions follow the printed/assignment rules above.
 12. Bulk import no longer bypasses approval; imported suppliers need an assigned admin before approval.
+13. `is_active` is accepted on create/update (nullable boolean); there is no dedicated activate/deactivate endpoint.
+14. Approval is flat on the supplier row (`is_approved` + rejection fields); the approval-request/step workflow was removed.
+15. `supplier_sepidar_code` is a nullable unique supplier field and a completion field (required for `is_profile_completed`); the listing exposes independent filters for `supplier_sepidar_code`, `name`, `mobile`, `category_id`/`category_ids`, `work_area_id`/`work_area_ids`, `type` (`internal`/`commercial`), `is_active`, `assigned_admin_id`, and `rating`/`rating_min`/`rating_max`.

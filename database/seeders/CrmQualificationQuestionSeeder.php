@@ -11,7 +11,7 @@ class CrmQualificationQuestionSeeder extends Seeder
     {
         $questions = [
             ['question' => 'چه محصولی مورد نظر شماست؟', 'description' => 'شرح مختصر محصول درخواستی'],
-            ['question' => 'حجم تقریبی سفارش چقدر است؟', 'description' => 'تعداد بسته یا واحد'],
+            ['question' => 'حجم تقریبی سفارش چقدر است؟', 'description' => 'تعداد محصول یا واحد'],
             ['question' => 'زمان نیاز به سفارش چه زمانی است؟', 'description' => null],
         ];
 

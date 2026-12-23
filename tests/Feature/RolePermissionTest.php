@@ -281,7 +281,7 @@ class RolePermissionTest extends TestCase
         $this->actingAs($bundleManager, 'admin-api');
         $this->getJson('/admin/bundle-categories')->assertOk();
         $this->postJson('/admin/bundle-categories', ['name' => 'Bundle Cat'])->assertCreated();
-        $this->getJson('/admin/product-categories')->assertForbidden();
+        $this->getJson('/admin/product-categories')->assertOk();
 
         $legacyViewer = Admin::create([
             'first_name' => 'Legacy',
@@ -292,7 +292,7 @@ class RolePermissionTest extends TestCase
         $legacyViewer->givePermissionTo($this->makePermission('categories.view'));
 
         $this->actingAs($legacyViewer, 'admin-api');
-        $this->getJson('/admin/product-categories')->assertForbidden();
+        $this->getJson('/admin/product-categories')->assertOk();
         $this->getJson('/admin/bundle-categories')->assertForbidden();
     }
 

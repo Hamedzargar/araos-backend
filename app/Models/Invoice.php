@@ -414,7 +414,7 @@ class Invoice extends Model
     }
 
     /**
-     * Joined bundle names of the invoice's items (e.g. "پک یلدا، پک نوروز").
+     * Joined bundle names of the invoice's items (e.g. "محصول یلدا، محصول نوروز").
      */
     public function orderName(): ?string
     {

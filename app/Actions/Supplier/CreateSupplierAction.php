@@ -6,7 +6,6 @@ use App\Enums\SupplierStatus;
 use App\Models\Admin;
 use App\Models\Supplier;
 use App\Notifications\SupplierCreatedNotification;
-use App\Services\ApprovalService;
 use App\Support\SupplierProfileCompleteness;
 use Illuminate\Support\Facades\DB;
 
@@ -16,11 +15,10 @@ class CreateSupplierAction
 
     /**
      * @param  array<string, mixed>  $data  validated wizard payload
-     * @param  bool  $bypassApproval  create as approved without an approval request (bulk import)
      */
-    public function execute(array $data, bool $bypassApproval = false): Supplier
+    public function execute(array $data): Supplier
     {
-        return DB::transaction(function () use ($data, $bypassApproval) {
+        return DB::transaction(function () use ($data) {
             $workAreaIds = $data['work_area_ids'] ?? [];
             $categoryIds = $data['category_ids'] ?? [];
             $phones = $this->normalizePhones($data);
@@ -41,9 +39,8 @@ class CreateSupplierAction
 
             $data['name'] = $data['legal_name'] ?? $data['supplier_name'] ?? null;
             $data['is_active'] = $data['is_active'] ?? true;
-            $data['status'] = $bypassApproval
-                ? SupplierStatus::Approved->value
-                : SupplierStatus::PendingApproval->value;
+            $data['is_approved'] = false;
+            $data['status'] = SupplierStatus::PendingApproval->value;
             $data['created_by'] = $data['created_by'] ?? auth('admin-api')->user()?->id;
 
             $supplier = Supplier::create($data);
@@ -56,13 +53,6 @@ class CreateSupplierAction
             $this->syncDocuments($supplier, $documents);
 
             (new SupplierProfileCompleteness)->sync($supplier);
-
-            if (! $bypassApproval) {
-                (new ApprovalService)->createRequest($supplier, [
-                    'request_type' => 'registration',
-                    'created_by' => $data['created_by'],
-                ]);
-            }
 
             if ($supplier->assigned_admin_id) {
                 $assignedAdmin = Admin::find($supplier->assigned_admin_id);
@@ -80,7 +70,6 @@ class CreateSupplierAction
                 'connectedGoods',
                 'documents',
                 'assignedAdmin',
-                'approvalRequests.steps',
             ]);
         });
     }

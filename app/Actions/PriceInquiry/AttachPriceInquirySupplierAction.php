@@ -19,7 +19,7 @@ class AttachPriceInquirySupplierAction
 
         if ($product->product_type === ProductType::Printed && ! $supplier->is_printed_only) {
             throw ValidationException::withMessages([
-                'supplier_id' => 'برای محصول چاپی فقط تامین‌کننده چاپی قابل انتخاب است.',
+                'supplier_id' => 'برای کالای چاپی فقط تامین‌کننده چاپی قابل انتخاب است.',
             ]);
         }
 

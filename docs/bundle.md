@@ -1,4 +1,4 @@
-# Bundle (باندل)
+# Bundle (محصول)
 
 Frontend integration guide.
 

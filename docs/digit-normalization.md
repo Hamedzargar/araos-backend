@@ -24,7 +24,7 @@ All string inputs are covered. The fields that matter most:
 |---|---|
 | Amounts / quantities / dimensions / weights | `amount`, `quantity`, `unit_price`, `line_total`, `total`, `tax_amount`, `discount_amount`, `weight`, `length`, `width`, `height`, `box_*`, `capacity`, `minutes`, `days`, `rate`, `percent`, `budget`, `volume`, `headcount` |
 | Contact | `phone`, `phone_number`, `mobile`, `contact_mobile`, `landline`, `financial_manager_mobile`, `referrer_phone`, `extension` |
-| Identity | `national_id`, `national_code`, `economic_code`, `registration_number`, `sepidar_code` |
+| Identity | `national_id`, `national_code`, `economic_code`, `registration_number`, `sepidar_code`, `supplier_sepidar_code` |
 | Bank | `account_number`, `card_number`, `sheba_number`, `bank_account`, `bank_snapshot.*` |
 | Address | `postal_code` |
 | Codes / dates / times | `lead_code`, `pre_invoice_code`, `coupon.code`, `sku`, `supplier_sku`, `box_dimensions`, Jalali dates/times (`1405/07/28`, `13:05`) |

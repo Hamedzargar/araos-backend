@@ -12,7 +12,7 @@ enum PriceInquiryStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Pending => 'در انتظار استعلام',
+            self::Pending => 'در انتظار استعلام کالا',
             self::Quoted => 'قیمت اعلام شده',
             self::Expired => 'منقضی شده',
             self::Cancelled => 'لغو شده',

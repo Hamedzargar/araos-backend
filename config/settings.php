@@ -22,7 +22,7 @@ return [
             ],
             'bundle_min_profit_margin' => [
                 'type' => 'float',
-                'label' => 'حداقل حاشیه سود باندل (%)',
+                'label' => 'حداقل حاشیه سود محصول (%)',
                 'default' => 30,
                 'rules' => ['required', 'numeric', 'min:0', 'max:100'],
             ],

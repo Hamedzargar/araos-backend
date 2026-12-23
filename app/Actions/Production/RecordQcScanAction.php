@@ -39,7 +39,7 @@ class RecordQcScanAction
 
             if ($unit->status !== ProductionUnitStatus::Assembled) {
                 throw ValidationException::withMessages([
-                    'barcode' => "بسته در وضعیت «{$unit->status?->label()}» است و قابل اسکن QC نیست.",
+                    'barcode' => "محصول در وضعیت «{$unit->status?->label()}» است و قابل اسکن QC نیست.",
                 ]);
             }
 

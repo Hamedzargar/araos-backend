@@ -56,8 +56,6 @@ class BundleController extends Controller
      */
     public function productOptions(Request $request): AnonymousResourceCollection
     {
-        $this->authorize('viewAny', Bundle::class);
-
         $options = Product::query()
             ->whereNotNull('parent_id')
             ->with(['parent', 'parent.unitOfMeasure', 'color', 'unitOfMeasure', 'productFileMedia'])

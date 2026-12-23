@@ -17,10 +17,9 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * Bulk-import suppliers from an .xlsx sheet.
  *
  * Only creation + completion fields are accepted (no profile-only fields).
- * Imported suppliers are created as `pending_approval` with an approval request
- * (assigned admin is left empty and must be set before approval). Duplicates
- * are skipped and rows are processed independently, so a bad row never aborts
- * the rest of the file.
+ * Imported suppliers are created as `pending_approval` (assigned admin is left
+ * empty and must be set before approval). Duplicates are skipped and rows are
+ * processed independently, so a bad row never aborts the rest of the file.
  */
 class ImportSuppliersAction
 {
@@ -33,6 +32,7 @@ class ImportSuppliersAction
         'nature' => ['nature', 'نوع', 'نوع تامین‌کننده', 'نوع شخص'],
         'legal_name' => ['legal_name', 'نام حقوقی', 'نام شرکت', 'نام حقوقی/شرکت'],
         'supplier_name' => ['supplier_name', 'نام حقیقی', 'نام تامین‌کننده حقیقی'],
+        'supplier_sepidar_code' => ['supplier_sepidar_code', 'کد سپیدار', 'کد سپیدار تامین‌کننده'],
         'contact_name' => ['contact_name', 'نام رابط', 'نام شخص رابط'],
         'contact_mobile' => ['contact_mobile', 'موبایل رابط', 'شماره موبایل', 'موبایل'],
         'head_office_address' => ['head_office_address', 'آدرس دفتر مرکزی', 'آدرس دفتر', 'آدرس مرکزی'],
@@ -126,6 +126,7 @@ class ImportSuppliersAction
             'nature' => $nature,
             'legal_name' => $values['legal_name'] ?? null,
             'supplier_name' => $values['supplier_name'] ?? null,
+            'supplier_sepidar_code' => $values['supplier_sepidar_code'] ?? null,
             'contact_name' => $values['contact_name'] ?? null,
             'contact_mobile' => $values['contact_mobile'] ?? null,
             'head_office_address' => $values['head_office_address'] ?? null,
@@ -146,7 +147,10 @@ class ImportSuppliersAction
             $payload['bank_accounts'] = [$bankAccount];
         }
 
-        $validator = Validator::make($payload, (new StoreSupplierRequest)->rules());
+        $rules = (new StoreSupplierRequest)->rules();
+        $rules['supplier_sepidar_code'] = ['nullable', 'string', 'max:255'];
+
+        $validator = Validator::make($payload, $rules);
 
         if ($validator->fails()) {
             return [
@@ -200,6 +204,7 @@ class ImportSuppliersAction
             'name' => filled($name) ? $name : null,
             'national_code' => filled($payload['national_code'] ?? null) ? $payload['national_code'] : null,
             'national_id' => filled($payload['national_id'] ?? null) ? $payload['national_id'] : null,
+            'supplier_sepidar_code' => filled($payload['supplier_sepidar_code'] ?? null) ? $payload['supplier_sepidar_code'] : null,
         ], fn ($value) => $value !== null);
 
         if ($conditions === []) {

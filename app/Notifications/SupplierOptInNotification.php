@@ -27,8 +27,8 @@ class SupplierOptInNotification extends Notification
     public function toArray(object $notifiable): array
     {
         return [
-            'title' => 'فعال‌شدن استعلام تأمین‌کننده',
-            'message' => "استعلام خودکار برای «{$this->product->name}» دوباره فعال شد. باندل‌های آماده برای فعال‌سازی مجدد:",
+            'title' => 'فعال‌شدن قیمت‌گذاری خرید تأمین‌کننده',
+            'message' => "قیمت‌گذاری خرید خودکار برای «{$this->product->name}» دوباره فعال شد. محصولات آماده برای فعال‌سازی مجدد:",
             'product_id' => $this->product->getKey(),
             'supplier_id' => $this->supplier->getKey(),
             'candidate_bundles' => $this->candidateBundles()->map(fn (Bundle $b) => [

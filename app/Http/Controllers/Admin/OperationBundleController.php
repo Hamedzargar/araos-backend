@@ -44,7 +44,7 @@ class OperationBundleController extends Controller
         $bundle = (new RecalculateBundlePriceAction)->execute($bundle);
 
         return response()->json([
-            'message' => 'اطلاعات عملیات باندل ذخیره شد',
+            'message' => 'اطلاعات عملیات محصول ذخیره شد',
             'bundle' => new OperationBundleDetailResource($bundle),
         ]);
     }

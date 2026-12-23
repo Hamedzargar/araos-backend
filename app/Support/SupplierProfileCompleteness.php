@@ -31,7 +31,7 @@ class SupplierProfileCompleteness
             return false;
         }
 
-        foreach (['economic_code', 'landline', 'warehouse_address', 'financial_manager_name', 'financial_manager_mobile'] as $field) {
+        foreach (['supplier_sepidar_code', 'economic_code', 'landline', 'warehouse_address', 'financial_manager_name', 'financial_manager_mobile'] as $field) {
             if (blank($supplier->{$field})) {
                 return false;
             }

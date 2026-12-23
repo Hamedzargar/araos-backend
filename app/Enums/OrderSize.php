@@ -11,9 +11,9 @@ enum OrderSize: string
     public function label(): string
     {
         return match ($this) {
-            self::Large => 'بزرگ (بالای ۱۰۰۰ بسته)',
-            self::Medium => 'متوسط (۱۰۱ تا ۱۰۰۰ بسته)',
-            self::Small => 'کوچک (تا ۱۰۰ بسته)',
+            self::Large => 'بزرگ (بالای ۱۰۰۰ محصول)',
+            self::Medium => 'متوسط (۱۰۱ تا ۱۰۰۰ محصول)',
+            self::Small => 'کوچک (تا ۱۰۰ محصول)',
         };
     }
 }

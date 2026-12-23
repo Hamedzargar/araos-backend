@@ -18,7 +18,7 @@ class SetLeadProductsAction
     {
         if (! $lead->isInSaleStage()) {
             throw ValidationException::withMessages([
-                'lead' => 'افزودن محصول فقط در مرحله فروش امکان‌پذیر است.',
+                'lead' => 'افزودن کالا فقط در مرحله فروش امکان‌پذیر است.',
             ]);
         }
 

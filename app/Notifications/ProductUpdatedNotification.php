@@ -18,10 +18,10 @@ class ProductUpdatedNotification extends BaseNotification
     public function toDatabase(Admin|AnonymousNotifiable $notifiable): array
     {
         return [
-            'title' => 'محصول به‌روزرسانی شد',
+            'title' => 'کالا به‌روزرسانی شد',
             'body' => $this->product
-                ? "محصول «{$this->product->name}» به‌روزرسانی شد."
-                : 'یک محصول به‌روزرسانی شد.',
+                ? "کالای «{$this->product->name}» به‌روزرسانی شد."
+                : 'یک کالا به‌روزرسانی شد.',
             'action_url' => $this->product ? "/products/{$this->product->id}" : '/products',
             'severity' => 'info',
             'context' => [

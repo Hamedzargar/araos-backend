@@ -29,13 +29,13 @@ $catalog = [
         ],
     ],
     'products' => [
-        'label' => 'محصولات',
+        'label' => 'کالاها',
         'permissions' => [
-            'products.view' => 'مشاهده محصولات',
-            'products.manage' => 'مدیریت محصولات',
-            'products.manage.own' => 'مدیریت محصولات (فقط محصولات خودم)',
-            'products.settings.view' => 'مشاهده تنظیمات محصول',
-            'products.settings.manage' => 'مدیریت تنظیمات محصول',
+            'products.view' => 'مشاهده کالاها',
+            'products.manage' => 'مدیریت کالاها',
+            'products.manage.own' => 'مدیریت کالاها (فقط کالاهای خودم)',
+            'products.settings.view' => 'مشاهده تنظیمات کالا',
+            'products.settings.manage' => 'مدیریت تنظیمات کالا',
         ],
     ],
     'data-entry-requests' => [
@@ -46,13 +46,13 @@ $catalog = [
         ],
     ],
     'bundles' => [
-        'label' => 'پک‌ها',
+        'label' => 'محصولات',
         'permissions' => [
-            'bundles.view' => 'مشاهده پک‌ها',
-            'bundles.manage' => 'مدیریت پک‌ها',
-            'bundles.manage.own' => 'مدیریت پک‌ها (فقط پک‌های خودم)',
-            'bundles.settings.view' => 'مشاهده تنظیمات پک',
-            'bundles.settings.manage' => 'مدیریت تنظیمات پک',
+            'bundles.view' => 'مشاهده محصولات',
+            'bundles.manage' => 'مدیریت محصولات',
+            'bundles.manage.own' => 'مدیریت محصولات (فقط محصولات خودم)',
+            'bundles.settings.view' => 'مشاهده تنظیمات محصول',
+            'bundles.settings.manage' => 'مدیریت تنظیمات محصول',
         ],
     ],
     'suppliers' => [
@@ -90,15 +90,8 @@ $catalog = [
         ],
     ],
     'inquiries' => [
-        'label' => 'استعلام‌ها',
-        'permissions' => [
-            'inquiries.view' => 'مشاهده استعلام‌ها',
-            'inquiries.create' => 'ایجاد استعلام',
-            'inquiries.edit' => 'ویرایش استعلام',
-            'inquiries.delete' => 'حذف استعلام',
-            'inquiries.submit' => 'ثبت پاسخ استعلام',
-            'inquiries.cancel' => 'لغو استعلام',
-        ],
+        'label' => 'قیمت‌گذاری خرید',
+        'permissions' => [],
     ],
     'sale-pricing' => [
         'label' => 'قیمت‌گذاری فروش',
@@ -108,10 +101,10 @@ $catalog = [
         ],
     ],
     'price-inquiries' => [
-        'label' => 'استعلام قیمت',
+        'label' => 'استعلام کالا',
         'permissions' => [
-            'price-inquiries.view' => 'مشاهده استعلام قیمت',
-            'price-inquiries.manage' => 'مدیریت استعلام قیمت',
+            'price-inquiries.view' => 'مشاهده استعلام کالا',
+            'price-inquiries.manage' => 'مدیریت استعلام کالا',
         ],
     ],
     'operations' => [
@@ -119,8 +112,8 @@ $catalog = [
         'permissions' => [
             'operation-decisions.view' => 'مشاهده تصمیم‌های عملیات',
             'operation-decisions.manage' => 'مدیریت تصمیم‌های عملیات',
-            'operation-bundles.view' => 'مشاهده پک‌های عملیات',
-            'operation-bundles.manage' => 'مدیریت پک‌های عملیات',
+            'operation-bundles.view' => 'مشاهده محصولات عملیات',
+            'operation-bundles.manage' => 'مدیریت محصولات عملیات',
         ],
     ],
     'media' => [
@@ -174,8 +167,8 @@ $catalog = [
             'sales.pre-invoices.view' => 'مشاهده پیش‌فاکتورها',
             'sales.pre-invoices.manage' => 'مدیریت پیش‌فاکتورها',
             'sales.pre-invoices.manage.own' => 'مدیریت پیش‌فاکتورهای خود',
-            'sales.price-inquiries.view' => 'مشاهده استعلام قیمت فروش',
-            'sales.price-inquiries.manage' => 'مدیریت استعلام قیمت فروش',
+            'sales.price-inquiries.view' => 'مشاهده استعلام کالای فروش',
+            'sales.price-inquiries.manage' => 'مدیریت استعلام کالای فروش',
             'sales.coupons.view' => 'مشاهده کوپن‌ها',
             'sales.coupons.manage' => 'مدیریت کوپن‌ها',
             'sales.credits.view' => 'مشاهده اعتبارها',
@@ -249,7 +242,7 @@ $catalog = [
 ];
 
 // Add the "own records" variant only for modules whose records have created_by.
-$ownScopedModules = ['inquiries', 'suppliers'];
+$ownScopedModules = ['suppliers'];
 
 foreach ($catalog as $key => $group) {
     if (! in_array($key, $ownScopedModules, true)) {

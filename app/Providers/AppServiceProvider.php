@@ -15,8 +15,6 @@ use App\Events\UserLoggedIn;
 use App\Events\UserLoginFailed;
 use App\Listeners\AuditListener;
 use App\Models\Admin;
-use App\Models\ApprovalRequest;
-use App\Models\ApprovalRequestStep;
 use App\Models\AppSetting;
 use App\Models\Brand;
 use App\Models\Bundle;
@@ -153,8 +151,6 @@ class AppServiceProvider extends ServiceProvider
         Department::observe(AuditObserver::class);
         SupplierWorkArea::observe(AuditObserver::class);
         SupplierDocument::observe(AuditObserver::class);
-        ApprovalRequest::observe(AuditObserver::class);
-        ApprovalRequestStep::observe(AuditObserver::class);
         AppSetting::observe(AuditObserver::class);
         RejectionReason::observe(AuditObserver::class);
     }

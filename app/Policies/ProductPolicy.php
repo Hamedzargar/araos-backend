@@ -96,12 +96,6 @@ class ProductPolicy
     protected function hasRelatedRead($permissions): bool
     {
         return $permissions->intersect([
-            'inquiries.view',
-            'inquiries.create',
-            'inquiries.edit',
-            'inquiries.delete',
-            'inquiries.submit',
-            'inquiries.cancel',
             'suppliers.view',
             'suppliers.create',
             'suppliers.edit',

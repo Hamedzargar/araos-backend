@@ -11,7 +11,6 @@ use App\Models\SupplierCategory;
 use App\Models\SupplierDocument;
 use App\Models\SupplierPhone;
 use App\Models\SupplierWorkArea;
-use App\Services\ApprovalService;
 use App\Support\Slug;
 use App\Support\SupplierProfileCompleteness;
 use Illuminate\Database\Seeder;
@@ -48,6 +47,10 @@ class SupplierSeeder extends Seeder
 
             $definition['name'] = $definition['legal_name'] ?? $definition['supplier_name'];
             $definition['status'] = SupplierStatus::PendingApproval->value;
+            $definition['is_approved'] = false;
+            $definition['rejection_reason_id'] = null;
+            $definition['rejection_reason_title'] = null;
+            $definition['rejection_notes'] = null;
             $definition['is_active'] = true;
             $definition['assigned_admin_id'] = $assignedAdmin?->getKey();
             $definition['created_by'] = $admin->getKey();
@@ -57,7 +60,6 @@ class SupplierSeeder extends Seeder
 
             if (! $supplier->wasRecentlyCreated) {
                 $supplier->update($definition);
-                (new ApprovalService)->resetRequest($supplier);
             }
 
             $areaIds = array_map(function (string $name) {
@@ -125,13 +127,6 @@ class SupplierSeeder extends Seeder
             }
 
             (new SupplierProfileCompleteness)->sync($supplier);
-
-            if ($supplier->approvalRequests()->doesntExist()) {
-                (new ApprovalService)->createRequest($supplier, [
-                    'request_type' => 'registration',
-                    'created_by' => $admin->getKey(),
-                ]);
-            }
         }
     }
 
@@ -154,6 +149,7 @@ class SupplierSeeder extends Seeder
                 'financial_manager_name' => 'رضا کریمی',
                 'financial_manager_mobile' => '09120001003',
                 'email' => 'arian@supplier.test',
+                'supplier_sepidar_code' => 'SEP-1001',
                 'phones' => [
                     ['type' => 'phone', 'number' => '09120001001', 'label' => 'مدیر'],
                     ['type' => 'fixed', 'number' => '021-12345678', 'extension' => '101', 'label' => 'فروش'],
@@ -178,6 +174,7 @@ class SupplierSeeder extends Seeder
                 'financial_manager_name' => 'امیر حسینی',
                 'financial_manager_mobile' => '09120002003',
                 'email' => 'pars@supplier.test',
+                'supplier_sepidar_code' => 'SEP-1002',
                 'phones' => [
                     ['type' => 'phone', 'number' => '09120002001', 'label' => 'مدیر'],
                 ],
@@ -201,6 +198,7 @@ class SupplierSeeder extends Seeder
                 'financial_manager_name' => 'زهرا موسوی',
                 'financial_manager_mobile' => '09120003003',
                 'email' => 'novin@supplier.test',
+                'supplier_sepidar_code' => 'SEP-1003',
                 'phones' => [
                     ['type' => 'phone', 'number' => '09120003001', 'label' => 'مدیر'],
                 ],
@@ -224,6 +222,7 @@ class SupplierSeeder extends Seeder
                 'financial_manager_name' => 'بهرام احمدی',
                 'financial_manager_mobile' => '09120004003',
                 'email' => 'ara@supplier.test',
+                'supplier_sepidar_code' => 'SEP-1004',
                 'phones' => [
                     ['type' => 'phone', 'number' => '09120004001', 'label' => 'مدیر'],
                 ],
@@ -247,6 +246,7 @@ class SupplierSeeder extends Seeder
                 'financial_manager_name' => 'فرهاد مرادی',
                 'financial_manager_mobile' => '09120005003',
                 'email' => 'mehr@supplier.test',
+                'supplier_sepidar_code' => 'SEP-1005',
                 'phones' => [
                     ['type' => 'phone', 'number' => '09120005001', 'label' => 'مدیر'],
                 ],
@@ -270,6 +270,7 @@ class SupplierSeeder extends Seeder
                 'financial_manager_name' => 'مهدی کاظمی',
                 'financial_manager_mobile' => '09120006003',
                 'email' => 'nuts@supplier.test',
+                'supplier_sepidar_code' => 'SEP-1006',
                 'phones' => [
                     ['type' => 'phone', 'number' => '09120006001', 'label' => 'مدیر'],
                 ],
@@ -293,6 +294,7 @@ class SupplierSeeder extends Seeder
                 'financial_manager_name' => 'آرش قاسمی',
                 'financial_manager_mobile' => '09120007003',
                 'email' => 'green@supplier.test',
+                'supplier_sepidar_code' => 'SEP-1007',
                 'phones' => [
                     ['type' => 'phone', 'number' => '09120007001', 'label' => 'مدیر'],
                 ],

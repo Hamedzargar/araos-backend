@@ -33,6 +33,12 @@ class UpdateSupplierRequest extends FormRequest
             'nature' => ['sometimes', Rule::in(['legal', 'natural'])],
             'legal_name' => ['nullable', 'required_if:nature,legal', 'string', 'max:255'],
             'supplier_name' => ['nullable', 'required_if:nature,natural', 'string', 'max:255'],
+            'supplier_sepidar_code' => [
+                'nullable',
+                'string',
+                'max:255',
+                Rule::unique('suppliers', 'supplier_sepidar_code')->ignore($supplier instanceof Supplier ? $supplier->id : null),
+            ],
             'contact_name' => ['sometimes', 'string', 'max:255'],
             'head_office_address' => ['sometimes', 'string'],
 

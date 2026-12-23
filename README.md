@@ -49,6 +49,14 @@ The seeder creates a super-admin (credentials from `ADMIN_SEED_EMAIL` / `ADMIN_S
 
 Bundles carry a nested Bill of Materials (`bundle_bom_items`) — a tree of products with `parent_id` (null = root), `quantity`, `check_mode` (`normal`/`mandatory`), `is_changeable`, `change_type` (`alternative`/`custom_design`), and `alternatives` (JSON array). `POST/PUT /admin/bundles` replace the whole BOM + brandings on save.
 
+### Terminology
+
+All user-facing Persian strings must follow the canonical dictionary in
+[`docs/glossary.md`](docs/glossary.md). Key terms: **Bundle = محصول**,
+**Product = کالا**, **Inquiries = قیمت‌گذاری خرید**,
+**Price-inquiries = استعلام کالا**, **Sale-pricing = قیمت‌گذاری فروش**.
+Do not introduce synonyms (پک، باندل، پکیج) in new strings.
+
 ## Deployment (Ubuntu)
 
 See `deploy/` for nginx + systemd templates and a deploy script.

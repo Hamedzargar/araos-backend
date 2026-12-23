@@ -4,7 +4,6 @@ namespace App\Actions\Supplier;
 
 use App\Enums\SupplierStatus;
 use App\Models\Supplier;
-use App\Services\ApprovalService;
 use App\Support\SupplierProfileCompleteness;
 use Illuminate\Support\Facades\DB;
 
@@ -41,6 +40,16 @@ class UpdateSupplierAction
                 $data['name'] = $data['legal_name'] ?? $data['supplier_name'] ?? $supplier->name;
             }
 
+            if (array_key_exists('is_active', $data) && $data['is_active'] === null) {
+                unset($data['is_active']);
+            }
+
+            $data['is_approved'] = false;
+            $data['status'] = SupplierStatus::PendingApproval->value;
+            $data['rejection_reason_id'] = null;
+            $data['rejection_reason_title'] = null;
+            $data['rejection_notes'] = null;
+
             $supplier->update($data);
 
             if ($workAreaIds !== null) {
@@ -71,10 +80,6 @@ class UpdateSupplierAction
 
             (new SupplierProfileCompleteness)->sync($supplier);
 
-            // A changed supplier must be reviewed again: reset its approval request.
-            (new ApprovalService)->resetRequest($supplier);
-            $supplier->update(['status' => SupplierStatus::PendingApproval->value]);
-
             return $supplier->load([
                 'workAreas',
                 'categories',
@@ -83,7 +88,6 @@ class UpdateSupplierAction
                 'connectedGoods',
                 'documents',
                 'assignedAdmin',
-                'approvalRequests.steps',
             ]);
         });
     }

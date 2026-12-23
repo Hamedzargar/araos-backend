@@ -22,6 +22,7 @@ return [
             'national_id',
             'national_code',
             'economic_code',
+            'supplier_sepidar_code',
             'landline',
             'financial_manager_mobile',
         ],

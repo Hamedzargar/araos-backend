@@ -2,12 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Enums\ApprovalRequestStatus;
-use App\Enums\ApprovalRequestStepStatus;
 use App\Enums\SupplierStatus;
 use App\Models\Admin;
-use App\Models\ApprovalRequest;
-use App\Models\Department;
+use App\Models\RejectionReason;
 use App\Models\Supplier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Permission;
@@ -73,170 +70,188 @@ class ApprovalWorkflowTest extends TestCase
         ], $overrides);
     }
 
-    public function test_create_supplier_creates_pending_approval_request_with_steps(): void
+    protected function makeSupplierReason(): RejectionReason
     {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
-
-        $this->postJson('/admin/suppliers', $this->wizardPayload([
-            'request_type' => 'registration',
-        ]))->assertCreated();
-
-        $supplier = Supplier::firstOrFail();
-        $this->assertSame(SupplierStatus::PendingApproval->value, $supplier->status->value);
-
-        $request = ApprovalRequest::firstOrFail();
-        $this->assertSame('supplier', $request->context);
-        $this->assertSame($supplier->id, $request->approvable_id);
-        $this->assertSame('registration', $request->request_type);
-        $this->assertSame(ApprovalRequestStatus::Pending->value, $request->status->value);
-        $this->assertSame(3, $request->steps()->count());
-
-        $steps = $request->steps()->orderBy('step_order')->get();
-        $this->assertSame(1, $steps[0]->step_order);
-        $this->assertSame(ApprovalRequestStepStatus::Pending->value, $steps[0]->status->value);
-        $this->assertSame(3, $steps[2]->step_order);
-    }
-
-    public function test_supply_department_is_auto_created_and_used(): void
-    {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
-
-        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
-
-        $supply = Department::where('slug', 'supply')->firstOrFail();
-        $this->assertSame('تأمین', $supply->name);
-
-        $request = ApprovalRequest::firstOrFail();
-        $this->assertSame($supply->id, $request->department_id);
-    }
-
-    public function test_existing_supply_department_is_reused(): void
-    {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
-
-        $existing = Department::create([
-            'name' => 'تأمین',
-            'slug' => 'supply',
+        return RejectionReason::create([
+            'context' => 'supplier',
+            'title' => 'مدارک معتبر نیست',
             'is_active' => true,
         ]);
-
-        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
-
-        $this->assertSame(1, Department::where('slug', 'supply')->count());
-        $this->assertSame($existing->id, ApprovalRequest::firstOrFail()->department_id);
     }
 
-    public function test_supplier_is_locked_while_approval_is_pending(): void
-    {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
-
-        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
-
-        $supplier = Supplier::firstOrFail();
-        $this->assertTrue($supplier->isLocked());
-    }
-
-    public function test_creation_is_recorded_in_audit_log(): void
-    {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
-
-        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
-
-        $this->assertDatabaseHas('audit_logs', ['action' => 'supplier.created']);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'approval-request.created']);
-    }
-
-    public function test_store_response_includes_approval_request_with_steps(): void
+    public function test_create_supplier_starts_pending_approval(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $this->postJson('/admin/suppliers', $this->wizardPayload())
             ->assertCreated()
             ->assertJsonPath('data.status', 'pending_approval')
-            ->assertJsonPath('data.approval_request.status', 'pending')
-            ->assertJsonCount(3, 'data.approval_request.steps')
-            ->assertJsonPath('data.approval_request.steps.0.step_order', 1);
+            ->assertJsonPath('data.is_approved', false);
+
+        $supplier = Supplier::firstOrFail();
+        $this->assertSame(SupplierStatus::PendingApproval->value, $supplier->status->value);
+        $this->assertFalse($supplier->is_approved);
     }
 
-    public function test_updating_supplier_resets_approval_request(): void
+    public function test_create_accepts_is_active(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload(['is_active' => false]))
+            ->assertCreated()
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertDatabaseHas('suppliers', ['is_active' => false]);
+    }
+
+    public function test_update_accepts_is_active(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
-
         $supplier = Supplier::firstOrFail();
-        $request = ApprovalRequest::firstOrFail();
 
-        $decisions = $request->steps()->get()->map(fn ($step) => [
-            'step_id' => $step->id,
-            'action' => 'approve',
-        ])->all();
+        $this->putJson("/admin/suppliers/{$supplier->id}", $this->wizardPayload(['is_active' => false]))
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false);
 
-        $this->postJson("/admin/approval-requests/{$request->id}/decide", [
-            'decisions' => $decisions,
+        $this->assertFalse($supplier->fresh()->is_active);
+    }
+
+    public function test_update_null_is_active_keeps_current_value(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload(['is_active' => false]))->assertCreated();
+        $supplier = Supplier::firstOrFail();
+
+        $this->putJson("/admin/suppliers/{$supplier->id}", $this->wizardPayload(['is_active' => null]))
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertFalse($supplier->fresh()->is_active);
+    }
+
+    public function test_approve_supplier_marks_approved(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
+        $supplier = Supplier::firstOrFail();
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/approve")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'approved')
+            ->assertJsonPath('data.is_approved', true);
+
+        $fresh = $supplier->fresh();
+        $this->assertTrue($fresh->is_approved);
+        $this->assertSame(SupplierStatus::Approved->value, $fresh->status->value);
+    }
+
+    public function test_approve_requires_assigned_admin(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload(['assigned_admin_id' => null]))->assertCreated();
+        $supplier = Supplier::firstOrFail();
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/approve")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('assigned_admin_id');
+    }
+
+    public function test_approve_accepts_assigned_admin_id(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload(['assigned_admin_id' => null]))->assertCreated();
+        $supplier = Supplier::firstOrFail();
+        $officer = $this->makeSupplyOfficer();
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/approve", [
+            'assigned_admin_id' => $officer->id,
         ])->assertOk();
 
-        $this->assertSame(SupplierStatus::Approved->value, $supplier->fresh()->status->value);
-
-        $this->putJson("/admin/suppliers/{$supplier->id}", $this->wizardPayload([
-            'name' => 'تأمین‌کننده ویرایش‌شده',
-        ]))->assertOk();
-
-        $this->assertSame(SupplierStatus::PendingApproval->value, $supplier->fresh()->status->value);
-        $this->assertSame(ApprovalRequestStatus::Pending->value, $request->fresh()->status->value);
-        $this->assertSame(0, $request->steps()->where('status', 'approved')->count());
+        $this->assertSame($officer->id, $supplier->fresh()->assigned_admin_id);
+        $this->assertTrue($supplier->fresh()->is_approved);
     }
 
-    public function test_approval_requests_index_returns_list_with_department(): void
+    public function test_reject_supplier_saves_reason_and_notes(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
-        $request = ApprovalRequest::firstOrFail();
+        $supplier = Supplier::firstOrFail();
+        $reason = $this->makeSupplierReason();
 
-        $this->getJson('/admin/approval-requests')
+        $this->postJson("/admin/suppliers/{$supplier->id}/reject", [
+            'rejection_reason_id' => $reason->id,
+            'rejection_notes' => 'مدارک هویتی ناقص است.',
+        ])
             ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $request->id)
-            ->assertJsonPath('data.0.request_code', $request->request_code)
-            ->assertJsonPath('data.0.context', 'supplier')
-            ->assertJsonPath('data.0.status', 'pending')
-            ->assertJsonPath('data.0.department.slug', 'supply');
+            ->assertJsonPath('data.status', 'rejected')
+            ->assertJsonPath('data.is_approved', false)
+            ->assertJsonPath('data.rejection_reason_id', $reason->id)
+            ->assertJsonPath('data.rejection_reason_title', $reason->title)
+            ->assertJsonPath('data.rejection_notes', 'مدارک هویتی ناقص است.');
+
+        $fresh = $supplier->fresh();
+        $this->assertFalse($fresh->is_approved);
+        $this->assertSame(SupplierStatus::Rejected->value, $fresh->status->value);
+        $this->assertSame($reason->id, $fresh->rejection_reason_id);
     }
 
-    public function test_approval_requests_index_filters_by_status(): void
+    public function test_reject_requires_active_supplier_reason(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
-
-        $this->getJson('/admin/approval-requests?status=pending')
-            ->assertOk()
-            ->assertJsonCount(1, 'data');
-
-        $this->getJson('/admin/approval-requests?status=approved')
-            ->assertOk()
-            ->assertJsonCount(0, 'data');
-    }
-
-    public function test_approval_request_show_returns_steps(): void
-    {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
-
-        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
-        $request = ApprovalRequest::firstOrFail();
         $supplier = Supplier::firstOrFail();
 
-        $this->getJson("/admin/approval-requests/{$request->id}")
-            ->assertOk()
-            ->assertJsonPath('data.id', $request->id)
-            ->assertJsonPath('data.department.slug', 'supply')
-            ->assertJsonPath('data.approvable.id', $supplier->id)
-            ->assertJsonPath('data.approvable.name', 'شرکت نمونه')
-            ->assertJsonCount(3, 'data.steps')
-            ->assertJsonPath('data.steps.0.step_title', 'اطلاعات هویتی')
-            ->assertJsonPath('data.steps.0.fields.0', 'nature')
-            ->assertJsonCount(9, 'data.steps.0.fields')
-            ->assertJsonPath('data.steps.2.fields.0', 'financial_manager_name');
+        $this->postJson("/admin/suppliers/{$supplier->id}/reject", [
+            'rejection_reason_id' => 999999,
+        ])->assertStatus(422)->assertJsonValidationErrors('rejection_reason_id');
+    }
+
+    public function test_updating_supplier_resets_approval(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
+        $supplier = Supplier::firstOrFail();
+        $reason = $this->makeSupplierReason();
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/reject", [
+            'rejection_reason_id' => $reason->id,
+            'rejection_notes' => 'مدارک ناقص است.',
+        ])->assertOk();
+
+        $this->putJson("/admin/suppliers/{$supplier->id}", $this->wizardPayload([
+            'legal_name' => 'شرکت ویرایش‌شده',
+        ]))->assertOk();
+
+        $fresh = $supplier->fresh();
+        $this->assertSame(SupplierStatus::PendingApproval->value, $fresh->status->value);
+        $this->assertFalse($fresh->is_approved);
+        $this->assertNull($fresh->rejection_reason_id);
+        $this->assertNull($fresh->rejection_reason_title);
+        $this->assertNull($fresh->rejection_notes);
+    }
+
+    public function test_approve_rejected_supplier_is_blocked(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
+        $supplier = Supplier::firstOrFail();
+        $reason = $this->makeSupplierReason();
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/reject", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertOk();
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/approve")
+            ->assertStatus(422);
     }
 }

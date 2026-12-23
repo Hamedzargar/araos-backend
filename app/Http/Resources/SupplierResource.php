@@ -16,6 +16,7 @@ class SupplierResource extends JsonResource
             'name' => $this->name,
             'legal_name' => $this->legal_name,
             'supplier_name' => $this->supplier_name,
+            'supplier_sepidar_code' => $this->supplier_sepidar_code,
             'email' => $this->email,
             'contact_name' => $this->contact_name,
             'contact_mobile' => $this->whenLoaded('phones', fn () => $this->defaultPhone()?->number),
@@ -31,7 +32,11 @@ class SupplierResource extends JsonResource
             'is_profile_completed' => (bool) $this->is_profile_completed,
             'is_printed_only' => (bool) $this->is_printed_only,
             'is_active' => $this->is_active,
+            'is_approved' => (bool) $this->is_approved,
             'status' => $this->status->value,
+            'rejection_reason_id' => $this->rejection_reason_id,
+            'rejection_reason_title' => $this->rejection_reason_title,
+            'rejection_notes' => $this->rejection_notes,
             'rating' => $this->rating(),
             'assigned_admin_id' => $this->assigned_admin_id,
             'assigned_admin' => $this->whenLoaded('assignedAdmin', function () {
@@ -41,11 +46,6 @@ class SupplierResource extends JsonResource
                     'id' => $admin->id,
                     'full_name' => $admin->first_name.' '.$admin->last_name,
                 ] : null;
-            }),
-            'approval_request' => $this->whenLoaded('approvalRequests', function () {
-                $request = $this->approvalRequests->sortByDesc('id')->first();
-
-                return $request ? new ApprovalRequestResource($request) : null;
             }),
             'categories' => $this->whenLoaded('categories', function () {
                 return $this->categories->map(fn ($category) => [

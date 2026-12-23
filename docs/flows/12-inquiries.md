@@ -1,11 +1,11 @@
-# 12 — Inquiries
+# 12 — Inquiries (قیمت‌گذاری خرید)
 
 - Flow ID: `supply.inquiries`
 - Status: draft
 - Audience: Admin frontend
 - Base path: `/admin/inquiries`
 - Auth: `auth:admin-api`
-- Permissions: `inquiries.view`, `inquiries.create`, `inquiries.edit`, `inquiries.delete`, `inquiries.submit`, `inquiries.cancel`, `sale-pricing.view`, `sale-pricing.manage`, plus the supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`.
+- Permissions: supply-role permissions `supply.officer`, `supply.printed-officer`, `supply.manager`, `supply.printed-manager`, plus `sale-pricing.view`, `sale-pricing.manage` for the sale-price endpoints. The legacy `inquiries.*` permissions are removed; the `inquiries` module key remains a menu gate only.
 
 ## Purpose
 
@@ -39,6 +39,11 @@ An inquiry is a **variation-scoped** sourcing request. It collects supplier quot
   - cleared by saving the sale price
 - `inquiry_suppliers[].id` equals `supplier_id` (supplier id, not a pivot id).
 - Supply-role access:
+  - The inquiries flow is **supply-role only**; the legacy `inquiries.*`
+    permissions are removed (no automatic migration of existing role
+    permissions). Related read permissions (`suppliers.*`,
+    `sales.price-inquiries.*`, `price-inquiries.*`) still allow reading
+    inquiries.
   - `supply.manager` sees all inquiries; `supply.printed-manager` sees only printed product inquiries.
   - `supply.officer` sees only inquiries where at least one supplier with `assigned_admin_id = current admin` is attached; `supply.printed-officer` sees the same for printed products only.
   - Officers see only their own supplier quote card in `inquiry_suppliers`; they must not see other suppliers.

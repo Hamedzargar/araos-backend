@@ -342,7 +342,7 @@ class DomainAccessTest extends TestCase
         $this->getJson("/admin/supply-orders/{$order->id}")->assertForbidden();
     }
 
-    public function test_data_entry_and_product_view_can_read_sales_products(): void
+    public function test_sales_products_lookup_is_available_to_any_admin(): void
     {
         $dataEntry = $this->makeAdmin('data-entry-sales-products@example.com', ['data-entry-requests.manage']);
         $this->actingAs($dataEntry, 'admin-api');
@@ -354,7 +354,7 @@ class DomainAccessTest extends TestCase
 
         $none = $this->makeAdmin('none-sales-products@example.com');
         $this->actingAs($none, 'admin-api');
-        $this->getJson('/admin/sales/products')->assertForbidden();
+        $this->getJson('/admin/sales/products')->assertOk();
     }
 
     public function test_supply_roles_can_read_supplier_settings(): void

@@ -56,7 +56,7 @@ class ScheduleProductionAction
 
         if ($bundle === null || $bundle->assemble_time === null) {
             throw ValidationException::withMessages([
-                'production' => "باندل «{$bundle?->name}» زمان مونتاژ ندارد.",
+                'production' => "محصول «{$bundle?->name}» زمان مونتاژ ندارد.",
             ]);
         }
 
@@ -66,7 +66,7 @@ class ScheduleProductionAction
 
         if ($shortfalls !== []) {
             throw ValidationException::withMessages([
-                'production' => "ظرفیت تأمین‌کننده برای باندل «{$bundle->name}» کافی نیست.",
+                'production' => "ظرفیت تأمین‌کننده برای محصول «{$bundle->name}» کافی نیست.",
             ]);
         }
 

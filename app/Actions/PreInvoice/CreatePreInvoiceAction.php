@@ -231,7 +231,7 @@ class CreatePreInvoiceAction
 
             if (! $bundle) {
                 throw ValidationException::withMessages([
-                    'items' => 'باندل انتخاب‌شده یافت نشد.',
+                    'items' => 'محصول انتخاب‌شده یافت نشد.',
                 ]);
             }
 
@@ -243,7 +243,7 @@ class CreatePreInvoiceAction
 
             if (! empty($calculated['missing_product_ids'])) {
                 throw ValidationException::withMessages([
-                    'items' => "قیمت فروش برای برخی محصولات باندل «{$bundle->name}» ثبت نشده است.",
+                    'items' => "قیمت فروش برای برخی کالاهای محصول «{$bundle->name}» ثبت نشده است.",
                 ]);
             }
 
@@ -251,7 +251,7 @@ class CreatePreInvoiceAction
 
             if ($requiredMoq !== null && $quantity < $requiredMoq) {
                 throw ValidationException::withMessages([
-                    'items' => "حداقل سفارش باندل «{$bundle->name}» برابر {$requiredMoq} است.",
+                    'items' => "حداقل سفارش محصول «{$bundle->name}» برابر {$requiredMoq} است.",
                 ]);
             }
 
@@ -260,7 +260,7 @@ class CreatePreInvoiceAction
 
             if ($deliveryDate && $earliest && $deliveryDate->lt($earliest)) {
                 throw ValidationException::withMessages([
-                    'items' => "تاریخ تحویل باندل «{$bundle->name}» نمی‌تواند قبل از ".JalaliDate::toJalaliDate($earliest).' باشد.',
+                    'items' => "تاریخ تحویل محصول «{$bundle->name}» نمی‌تواند قبل از ".JalaliDate::toJalaliDate($earliest).' باشد.',
                 ]);
             }
 

@@ -148,10 +148,10 @@ trait ValidatesBundleProducts
     public function messages(): array
     {
         return [
-            'bom.*.product_id.exists' => 'فقط تنوع محصول غیرقابل برندینگ را می‌توان به باندل اضافه کرد',
-            'bom.*.children.*.product_id.exists' => 'فقط تنوع محصول غیرقابل برندینگ را می‌توان به باندل اضافه کرد',
-            'bom.*.alternatives.*.product_id.exists' => 'فقط تنوع محصول غیرقابل برندینگ را می‌توان به باندل اضافه کرد',
-            'brandings.*.product_id.exists' => 'برای برندینگ فقط تنوع محصول قابل برندینگ مجاز است',
+            'bom.*.product_id.exists' => 'فقط تنوع کالای غیرقابل برندینگ را می‌توان به محصول اضافه کرد',
+            'bom.*.children.*.product_id.exists' => 'فقط تنوع کالای غیرقابل برندینگ را می‌توان به محصول اضافه کرد',
+            'bom.*.alternatives.*.product_id.exists' => 'فقط تنوع کالای غیرقابل برندینگ را می‌توان به محصول اضافه کرد',
+            'brandings.*.product_id.exists' => 'برای برندینگ فقط تنوع کالای قابل برندینگ مجاز است',
         ];
     }
 }

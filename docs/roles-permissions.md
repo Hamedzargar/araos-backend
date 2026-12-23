@@ -27,11 +27,11 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
   "modules": [
     {
       "key": "products",
-      "label": "محصولات",
+      "label": "کالاها",
       "permissions": [
-        { "name": "products.view", "label": "مشاهده محصولات", "scope": "all" },
-        { "name": "products.manage", "label": "مدیریت محصولات", "scope": "all" },
-        { "name": "products.manage.own", "label": "مدیریت محصولات (فقط محصولات خودم)", "scope": "own" }
+        { "name": "products.view", "label": "مشاهده کالاها", "scope": "all" },
+        { "name": "products.manage", "label": "مدیریت کالاها", "scope": "all" },
+        { "name": "products.manage.own", "label": "مدیریت کالاها (فقط کالاهای خودم)", "scope": "own" }
       ]
     }
   ]
@@ -134,7 +134,11 @@ Behavior:
   `data-entry-requests.view|manage`, `products.view`, `marketing.leads.*`, or
   `crm.leads.cartable.*`; `/admin/sales/price-inquiries` uses
   `sales.price-inquiries.view`; `POST /admin/sales/price-inquiries` uses
-  `sales.price-inquiries.manage`.
+  `sales.price-inquiries.manage`. `GET /admin/sales/price-inquiries/{request}`
+  uses `sales.price-inquiries.view`, `price-inquiries.view`, or a supply role,
+  then enforces the record-level `PriceInquiryRequestPolicy::view` scope
+  (printed manager printed-only; officers only when their assigned supplier is
+  attached).
 - `GET /admin/sales-meetings/my`: negotiator sees own meetings; supernegotiator
   sees all meetings. Supernegotiator cannot manage other negotiators' meetings.
 - `POST /admin/sales-meetings/{meeting}/take` and
@@ -157,11 +161,21 @@ Behavior:
 - `supply.settings.manage` does not imply `supply.settings.view`; grant both for read + write.
 
 These permissions take precedence over the legacy module permissions for the
-affected supply screens (suppliers, inquiries, approval requests, supplier
-accounting). Admins without any new supply permission keep the legacy behavior
-for those screens. Supply orders are **supply-role only** (the legacy
-`production.supply-orders.*` permissions are removed). Existing `.own`
-permissions remain for other parts.
+affected supply screens (suppliers, supplier approvals, supplier accounting).
+Admins without any new supply permission keep the legacy behavior for those
+screens. Supply orders and inquiries are **supply-role only** (the legacy
+`production.supply-orders.*` and `inquiries.*` permissions are removed).
+Existing `.own` permissions remain for other parts.
+
+Removed inquiries permissions: `inquiries.view`, `inquiries.create`,
+`inquiries.edit`, `inquiries.delete`, `inquiries.submit`, `inquiries.cancel`
+and their `.own` variants. The `inquiries` module key remains as a menu/display
+gate with no permissions; the inquiries flow is gated by the supply roles.
+No automatic migration of existing role permissions.
+
+- `approvals.view` gates supplier approval (`POST /admin/suppliers/{supplier}/approve|reject`)
+  and the pending queue (`GET /admin/suppliers?status=pending_approval`); supply
+  managers also have access.
 
 - Printed roles (`supply.printed-officer`, `supply.printed-manager`) can only
   access printed items.
@@ -357,7 +371,7 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
   "modules": ["suppliers", "inquiries"],
   "permissions": [
     "suppliers.view", "suppliers.create", "suppliers.edit",
-    "inquiries.view", "inquiries.submit"
+    "supply.manager"
   ]
 }
 ```
@@ -411,9 +425,9 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 |---|---|---|---|
 | 1 | `data-entry-specialist` | کارشناس ورود اطلاعات | products, data-entry-requests |
 | 2 | `design-operations-specialist` | کارشناس عملیات طراحی | products, bundles, design |
-| 3 | `product-specialist` | کارشناس محصول | products, bundles, design, sales |
+| 3 | `product-specialist` | کارشناس کالا | products, bundles, design, sales |
 | 4 | `print-specialist` | کارشناس چاپ | suppliers, inquiries, price-inquiries, supplier-accounting, production, supply, products |
-| 5 | `product-manager` | مدیر محصول | products, bundles, design, sales, suppliers, inquiries, price-inquiries, supplier-accounting, production, supply |
+| 5 | `product-manager` | مدیر کالا | products, bundles, design, sales, suppliers, inquiries, price-inquiries, supplier-accounting, production, supply |
 | 6 | `supply-manager` | مدیر تامین | suppliers, inquiries, price-inquiries, supplier-accounting, production, supply, products, sales |
 | 7 | `supply-specialist` | کارشناس تامین | suppliers, inquiries, price-inquiries, supplier-accounting, production, supply, products |
 | 8 | `operations-manager` | مدیر عملیات | production, products, bundles, operations |
@@ -450,7 +464,7 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 {
   "is_super_admin": false,
   "modules": ["suppliers", "inquiries"],
-  "permissions": ["suppliers.view", "suppliers.edit", "inquiries.view"],
+  "permissions": ["suppliers.view", "suppliers.edit", "supply.manager"],
   "departments": [
     { "id": 2, "key": "supply", "name": "تامین" }
   ]
@@ -495,8 +509,8 @@ Fixed seeded list:
 }
 ```
 
-- `department_id` remains on `approval_requests` for filtering. It was removed
-  from `suppliers`; suppliers are grouped by their categories/work areas instead.
+- `department_id` was removed from `suppliers`; suppliers are grouped by their
+  categories/work areas instead.
 - `GET /admin/suppliers` no longer accepts `department_id`.
 
 ## 6. Admin assignment
@@ -560,6 +574,20 @@ These are lookups/reference data and do not require a module permission:
   `context`, `is_active`, `per_page`). Writes remain `approvals.reasons.manage`.
 - `GET /admin/states`, `GET /admin/cities` — geography reference data.
 - `GET /admin/notifications` — the acting admin's own notifications.
+- `GET /admin/input-sources`, `GET /admin/input-sources/{inputSource}` — input
+  source reference data. Writes remain `marketing.settings.manage`.
+- `GET /admin/lead-categories` — lead category reference data. Writes remain
+  `marketing.settings.manage`.
+- `GET /admin/showroom-slots/availability` — showroom availability lookup.
+  `GET /admin/showroom-slots` (settings list) remains
+  `marketing.showroom-slots.view`.
+- `GET /admin/sales/products`, `GET /admin/sales/bundles` — sale-side
+  product/bundle pickers.
+- `GET /admin/product-categories` — product category lookup.
+  `GET /admin/product-categories/{category}` and writes remain gated by product
+  settings/manage permissions.
+- `GET /admin/bundles/product-options` — variation options for the bundle
+  product select.
 
 ### Domain record reads
 
@@ -572,9 +600,10 @@ controller/policy decides `view`/`manage` from the record context:
   `crm.leads.*` (second leads), `crm.leads.cartable.*` (second leads),
   `sales.leads.negotiate` (own sale-stage leads), `sales.leads.super-negotiator`
   (sale-stage leads, read-only).
-- **Customers** (`CustomerPolicy`): `crm.customers.*`, lead permissions,
-  sales pre-invoice/invoice/credit/shop permissions, finance permissions,
-  supply-order permissions and supply roles.
+- **Customers** (`CustomerPolicy`): `crm.customers.*`, lead permissions
+  (including `marketing.leads.prospector*`, `sales.leads.negotiate`,
+  `sales.leads.super-negotiator`), sales pre-invoice/invoice/credit/shop
+  permissions, finance permissions, supply-order permissions and supply roles.
 - **Pre-invoices / invoices** (`SaleAccess`): sales pre-invoice/invoice
   permissions, finance pre-invoice/credits/payments/cancellation/supply-payment
   permissions, sales credits/shop permissions.
@@ -584,9 +613,11 @@ controller/policy decides `view`/`manage` from the record context:
   pre-invoice payment page can manage its credits).
 - **Products / bundles / suppliers / inquiries / warehouses / supply orders /
   design projects**: the existing policies also allow the related module
-  permissions needed by their screens (e.g. `inquiries.*`, `suppliers.*`,
+  permissions needed by their screens (e.g. `suppliers.*`,
   `design-projects.*`, `sales.price-inquiries.*`, `price-inquiries.*`,
-  `sales.shop.*`, `operation-decisions.*`, supply roles).
+  `sales.shop.*`, `sales.leads.*`, `crm.leads.cartable.*`, `marketing.leads.*`,
+  `operation-decisions.*`, supply roles). Inquiries are supply-role only for
+  actions; related read permissions still allow reading inquiries.
 - **Supply order detail** (`GET /admin/supply-orders/{order}`): supply roles,
   `operation-decisions.*`, `finance.supply-order-payment-*`, and
   `warehouses.manage` / `warehouses.manage.own` for orders with
@@ -609,20 +640,10 @@ controller/policy decides `view`/`manage` from the record context:
 
 ### Form settings lookups
 
-- `GET /admin/product-categories`, `/product-brands`, `/colors`,
-  `/unit-of-measures`: `products.settings.view` or `products.manage` /
-  `.manage.own`.
+- `GET /admin/product-brands`, `/colors`, `/unit-of-measures`:
+  `products.settings.view` or `products.manage` / `.manage.own`.
 - `GET /admin/bundle-categories`, `/bundle-tags`, `/bundle-badges`:
   `bundles.settings.view` or `bundles.manage` / `.manage.own`.
-- `GET /admin/input-sources`, `/lead-categories`: `marketing.settings.view` or
-  `marketing.leads.*`, `crm.leads.*`, `crm.leads.cartable.*`.
-- `GET /admin/showroom-slots/availability`: `marketing.showroom-slots.view` or
-  `marketing.leads.*`.
-- `GET /admin/sales/products`: `sales.price-inquiries.view`,
-  `data-entry-requests.view|manage`, `products.view`, `marketing.leads.*`, or
-  `crm.leads.cartable.*`. `GET /admin/sales/bundles`:
-  `sales.price-inquiries.view`, `sales.leads.negotiate`, `marketing.leads.*`,
-  or `crm.leads.cartable.*`.
 - `GET /admin/suppliers/work-areas`, `/categories`: `supply.settings.view`,
   supplier permissions (`suppliers.view|create|edit|delete`), or any supply
   role (`supply.officer`, `supply.printed-officer`, `supply.manager`,

@@ -24,8 +24,8 @@ class SupplierOptOutNotification extends Notification
     public function toArray(object $notifiable): array
     {
         return [
-            'title' => 'غیرفعال‌شدن استعلام تأمین‌کننده',
-            'message' => "استعلام خودکار برای «{$this->product->name}» توسط تأمین‌کننده غیرفعال شد.",
+            'title' => 'غیرفعال‌شدن قیمت‌گذاری خرید تأمین‌کننده',
+            'message' => "قیمت‌گذاری خرید خودکار برای «{$this->product->name}» توسط تأمین‌کننده غیرفعال شد.",
             'product_id' => $this->product->getKey(),
             'supplier_id' => $this->supplier->getKey(),
         ];

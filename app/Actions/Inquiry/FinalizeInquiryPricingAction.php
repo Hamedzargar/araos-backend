@@ -18,7 +18,7 @@ class FinalizeInquiryPricingAction
         return DB::transaction(function () use ($inquiry) {
             $product = $inquiry->product;
 
-            throw_if(! $product, 'محصول این استعلام یافت نشد.');
+            throw_if(! $product, 'کالای این قیمت‌گذاری خرید یافت نشد.');
 
             $sync = new SyncInquiryStatusAction;
             $derived = $sync->derive($product);

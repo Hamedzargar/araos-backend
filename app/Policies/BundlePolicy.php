@@ -90,14 +90,26 @@ class BundlePolicy
     protected function hasRelatedRead($permissions): bool
     {
         return $permissions->intersect([
-            'inquiries.view',
-            'inquiries.create',
-            'inquiries.edit',
-            'inquiries.delete',
-            'inquiries.submit',
-            'inquiries.cancel',
             'sales.shop.view',
             'sales.shop.manage',
+            'sales.leads.negotiate',
+            'sales.leads.super-negotiator',
+            'sales.price-inquiries.view',
+            'sales.price-inquiries.manage',
+            'sales.pre-invoices.view',
+            'sales.pre-invoices.manage',
+            'sales.pre-invoices.manage.own',
+            'sales.invoices.view',
+            'sales.invoices.manage',
+            'sales.invoices.manage.own',
+            'crm.leads.cartable.view',
+            'crm.leads.cartable.manage',
+            'crm.leads.cartable.manage.own',
+            'marketing.leads.view',
+            'marketing.leads.manage',
+            'marketing.leads.prospector',
+            'marketing.leads.prospector-head',
+            'marketing.leads.prospector-manager',
         ])->isNotEmpty();
     }
 

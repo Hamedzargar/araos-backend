@@ -13,7 +13,7 @@ class CreateDataEntryRequestAction
             ['lead_item_id' => $item->id],
             [
                 'lead_id' => $item->lead_id,
-                'name' => $item->custom_name ?? 'محصول سفارشی',
+                'name' => $item->custom_name ?? 'کالای سفارشی',
                 'photo_media_id' => $item->custom_photo_media_id,
                 'quantity' => $item->quantity,
                 'status' => 'pending',

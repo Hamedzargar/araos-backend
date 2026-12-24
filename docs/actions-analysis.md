@@ -44,11 +44,12 @@
 | اکشن | توضیح کوتاه | دسترسی مرتبط |
 |---|---|---|
 | `AdvanceLeadFunnelAction` | پیشبرد لید به مرحله بعدی قیف و اجرای اثرات جانبی انتقال. | `marketing.leads.manage` |
+| `AssignLeadNegotiatorAction` | تغییر مذاکره‌کننده لید در مرحله فروش و همگام‌سازی اتصال واحد و جلسات. | `sales.leads.super-negotiator` |
 | `BuildLeadEvaluationAction` | ساخت خلاصه ارزیابی لید شامل مشتری مشابه و وضعیت واحدها. | `marketing.leads.view` |
 | `BuildSecondLeadBriefAction` | ساخت خلاصه پرواسپکتورها و مذاکره‌کنندگان برای لید دوم. | `crm.leads.view` |
 | `CompleteLeadAction` | تکمیل اطلاعات لید و تحویل آن به فروش. | `marketing.leads.manage` |
 | `CreateLeadAction` | ایجاد لید بازاریابی؛ در صورت وجود مذاکره‌کننده واحد، لید دوم ساخته می‌شود. | `marketing.leads.manage` |
-| `CreateSecondLeadAction` | ایجاد لید دوم برای مشتری و واحد سازمانی موجود و ارسال به ارزیابی CRM. | `crm.leads.manage` |
+| `CreateSecondLeadAction` | ایجاد لید دوم برای مشتری و واحد سازمانی موجود و ارسال به ارزیابی CRM. | `crm.customers.manage` |
 | `EvaluateSecondLeadAction` | ارزیابی لید دوم و انتخاب پرواسپکتور و مذاکره‌کننده. | `crm.leads.manage` |
 | `FinalizeLeadAction` | نهایی‌سازی فروش و پیشبرد لید یک مرحله در قیف. | `sales.leads.negotiate` / `sales.leads.super-negotiator` |
 | `ImportLeadsAction` | ورود گروهی لیدها از فایل اکسل با کنترل تکراری‌ها. | `marketing.leads.manage` |
@@ -60,7 +61,7 @@
 | `RequestSalesLeadAction` | برداشتن یک لید فروش بدون مسئول توسط مذاکره‌کننده. | `sales.leads.negotiate` / `sales.leads.super-negotiator` |
 | `ReturnLeadToPoolAction` | بازگرداندن لید به استخر اولیه و آزادسازی تخصیص. | `marketing.leads.manage` |
 | `ReviveLeadAction` | احیای لید و بازگرداندن آن به مرحله اول قیف با ثبت یادداشت. | `marketing.leads.manage` |
-| `SaveCustomerAction` | ایجاد یا ویرایش مشتری همراه با آدرس‌ها و ارتباطات. | `crm.customers.manage` |
+| `SaveCustomerAction` | ایجاد یا ویرایش مشتری همراه با آدرس‌ها و ارتباطات. | `crm.customers.manage` / `crm.leads.manage` (edit) |
 | `SaveLeadAction` | ایجاد یا ویرایش لید و اطلاعات تماس و یادداشت. | `marketing.leads.manage` |
 | `ScheduleLeadAction` | زمان‌بندی جلسه/شوروم برای لید تحویل‌شده به فروش. | `marketing.leads.manage` |
 | `SetLeadFinalInfoAction` | ثبت بودجه و حجم خرید نهایی لید در مرحله فروش. | `sales.leads.negotiate` / `sales.leads.super-negotiator` |
@@ -142,18 +143,18 @@
 
 | اکشن | توضیح کوتاه | دسترسی مرتبط |
 |---|---|---|
-| `ApproveProductionBatchItemsAction` | تایید دریافت اقلام بچ از انبار و ثبت کسری/آسیب. | `production.batches.manage` |
+| `ApproveProductionBatchItemsAction` | تایید دریافت اقلام بچ از انبار و ثبت کسری/آسیب. | `production.operations.manage` |
 | `BuildOrderQualificationAction` | ساخت نمای پرسش‌های ارزیابی سفارش تحویل‌شده. | `production.deliveries.view` |
-| `CompleteProductionBatchAction` | اتمام بچ تولید پس از تکمیل QC. | `production.batches.manage` |
+| `CompleteProductionBatchAction` | اتمام بچ تولید پس از تکمیل QC. | `production.operations.manage` |
 | `DeliverOrderToCustomerAction` | تحویل کل سفارش به مشتری پس از تکمیل و پرداخت کامل. | `production.deliveries.manage` |
-| `HaltProductionAction` | توقف تولید و انتقال بچ‌های فعال به حالت paused. | `production.batches.manage` |
-| `RecordQcScanAction` | ثبت اسکن QC یک واحد تولیدی. | `production.batches.manage` |
-| `ReportProductionScrapsAction` | ثبت ضایعات/کسری بچ و ایجاد درخواست جایگزین. | `production.batches.manage` |
+| `HaltProductionAction` | توقف تولید و انتقال بچ‌های فعال به حالت paused. | `production.operations.manage` |
+| `RecordQcScanAction` | ثبت اسکن QC یک واحد تولیدی. | `production.operations.manage` |
+| `ReportProductionScrapsAction` | ثبت ضایعات/کسری بچ و ایجاد درخواست جایگزین. | `production.operations.manage` |
 | `ResolveProductionScrapRequestAction` | رفع درخواست ضایعات با صدور از انبار یا سفارش تامین. | `warehouses.manage` |
-| `ResumeProductionAction` | ادامه تولید و بازگرداندن بچ‌ها به وضعیت قبلی. | `production.batches.manage` |
-| `SaveOrderQualificationAction` | ثبت پاسخ‌های ارزیابی سفارش و محاسبه میانگین. | `production.batches.manage` |
-| `SendProductionBatchToDeliveryAction` | ارسال بچ تکمیل‌شده به واحد تحویل. | `production.batches.manage` |
-| `StartProductionBatchAction` | شروع بچ تولید در وضعیت آماده شروع. | `production.batches.manage` |
+| `ResumeProductionAction` | ادامه تولید و بازگرداندن بچ‌ها به وضعیت قبلی. | `production.operations.manage` |
+| `SaveOrderQualificationAction` | ثبت پاسخ‌های ارزیابی سفارش و محاسبه میانگین. | `production.deliveries.manage` |
+| `SendProductionBatchToDeliveryAction` | ارسال بچ تکمیل‌شده به واحد تحویل. | `production.finalized-batches.manage` |
+| `StartProductionBatchAction` | شروع بچ تولید در وضعیت آماده شروع. | `production.operations.manage` |
 
 ## Showroom
 
@@ -191,9 +192,9 @@
 | `CreateSupplyOrderPaymentRequestAction` | ایجاد درخواست پرداخت تامین‌کننده برای تایید مالی. | `supply.officer` / `supply.printed-officer` |
 | `DelaySupplyOrderAction` | ثبت تاخیر و تاریخ جدید تحویل اعلامی تامین‌کننده. | `supply.officer` / `supply.printed-officer` |
 | `ListOperationShiftsAction` | فهرست شیفت‌های تولید مناسب برای تاریخ آماده‌سازی مواد. | `operation-decisions.view` |
-| `PaySupplyOrderPaymentOrderAction` | پرداخت دستور پرداخت تامین. | `finance.supply-order-payment-orders.manage` |
+| `PaySupplyOrderPaymentOrderAction` | پرداخت دستور پرداخت تامین. | `finance.supply-order-payment-orders.pay` |
 | `RecordSupplyOrderPaymentAction` | ثبت پرداخت مالی به تامین‌کننده. | `supply.officer` / `supply.printed-officer` |
-| `RecordWarehouseApprovalAction` | ثبت دریافت واقعی سفارش تامین در انبار. | `warehouses.manage` / `warehouses.manage.own` |
+| `RecordWarehouseApprovalAction` | ثبت دریافت واقعی سفارش تامین در انبار. | `warehouses.manage` / `warehouses.manage.own` / `warehouses.view` (assigned warehouse) |
 | `RejectSupplyOrderPaymentOrderAction` | رد دستور پرداخت پرداخت‌شده توسط تامین‌کننده. | `supply.officer` / `supply.printed-officer` |
 | `RejectSupplyOrderRequestAction` | رد درخواست پرداخت تامین‌کننده توسط مالی. | `finance.supply-order-payment-requests.manage` / `supply.officer` / `supply.printed-officer` |
 | `RejectSupplyOrderStageAction` | رد مرحله خرید/تحویل سفارش تامین و ثبت کسری. | `supply.officer` / `supply.printed-officer` |

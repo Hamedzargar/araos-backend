@@ -46,7 +46,13 @@ class AdminResource extends JsonResource
                     ? $this->directPermissions->pluck('name')
                     : collect();
 
-                return $rolePermissions->merge($direct)->unique()->values();
+                $permissions = $rolePermissions->merge($direct)->unique();
+
+                if ($permissions->contains('sales.leads.super-negotiator')) {
+                    $permissions->push('marketing.leads.view');
+                }
+
+                return $permissions->unique()->values();
             }),
             'departments' => $this->whenLoaded('departments', fn () => $this->departments->map(fn ($department) => [
                 'id' => $department->id,

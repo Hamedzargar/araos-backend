@@ -530,7 +530,7 @@ class PreInvoiceController extends Controller
      */
     public function preview(PreInvoicePreviewRequest $request): JsonResponse
     {
-        abort_unless(SaleAccess::canCreatePreInvoice(auth('admin-api')->user()), 403);
+        abort_unless(SaleAccess::canPreviewPreInvoice(auth('admin-api')->user()), 403);
 
         $pricing = new PreInvoicePricingCalculator;
         $leadTime = new LeadTimeCalculator;

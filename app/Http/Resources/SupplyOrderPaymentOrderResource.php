@@ -4,6 +4,8 @@ namespace App\Http\Resources;
 
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
+use App\Enums\SupplyOrderPaymentOrderStatus;
+use App\Models\Admin;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -30,6 +32,7 @@ class SupplyOrderPaymentOrderResource extends JsonResource
             'cheque_url' => $this->whenLoaded('chequeMedia', fn () => $this->chequeMedia?->getUrl()),
             'status' => $this->status?->value,
             'status_label' => $this->status?->label(),
+            'can_pay' => $this->canPay($request),
             'paid_at' => JalaliDate::toJalaliDateTime($this->paid_at),
             'supplier_approved_at' => JalaliDate::toJalaliDateTime($this->supplier_approved_at),
             'supplier_approved_by' => $this->supplier_approved_by,
@@ -65,5 +68,21 @@ class SupplyOrderPaymentOrderResource extends JsonResource
             ] : null),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];
+    }
+
+    protected function canPay(Request $request): bool
+    {
+        $actor = $request->user();
+
+        if (! $actor instanceof Admin) {
+            return false;
+        }
+
+        if ($this->status !== SupplyOrderPaymentOrderStatus::Pending) {
+            return false;
+        }
+
+        return $actor->hasRole('super-admin')
+            || $actor->getAllPermissions()->pluck('name')->contains('finance.supply-order-payment-orders.pay');
     }
 }

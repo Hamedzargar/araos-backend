@@ -6,11 +6,24 @@
 - Base path: `/admin`
 - Auth: `auth:admin-api`
 - Permissions: `production.batches.view`, `production.batches.manage`,
+  `production.operations.view`, `production.operations.manage`,
   `production.monitoring.view`, `production.finalized-batches.view`,
   `production.finalized-batches.manage`, `production.deliveries.view`,
   `production.deliveries.manage`, `production.slots.view`,
   `production.slots.manage`, `warehouses.view`, `warehouses.manage`,
   `warehouses.manage.own`, `warehouses.stock.adjust`
+
+## Permissions split
+
+- **Batches screen** (`/dashboard/production/batches`): batch read endpoints
+  (`GET /admin/production-batches`, `GET /admin/production-batches/{batch}`,
+  `GET .../barcodes`) use `production.batches.view` (or `.manage`).
+- **Operations screen** (`/dashboard/production/operations`): operations read
+  endpoints (monitoring, stop reasons, active stop, config) accept
+  `production.operations.view` (or the existing `production.monitoring.view` /
+  `production.slots.view`). Operations actions use
+  `production.operations.manage`.
+- `production.batches.manage` no longer grants operations actions.
 
 ## Purpose
 
@@ -195,8 +208,7 @@ Units: `queued → assembled → qc_passed`.
 - Sets `delivered_to_delivery_at` / `delivered_to_delivery_by`.
 - Also syncs the invoice stage: when every batch is completed the invoice moves
   to `ready_for_delivery`.
-- Permission: `production.batches.manage` or
-  `production.finalized-batches.manage`.
+- Permission: `production.finalized-batches.manage` only.
 
 ### 2.7 Split
 
@@ -312,17 +324,18 @@ Key batch fields:
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/admin/production/config` | `production.slots.view` / `production.monitoring.view` | shift windows + capacity rates |
-| GET | `/admin/production/monitoring` | `production.monitoring.view` | live shift dashboard |
+| GET | `/admin/production/config` | `production.slots.view` / `production.monitoring.view` / `production.operations.view` | shift windows + capacity rates |
+| GET | `/admin/production/monitoring` | `production.monitoring.view` / `production.operations.view` | live shift dashboard |
 | GET | `/admin/production/finalized-batches` | `production.finalized-batches.view` / `.manage` | completed batches report |
 | GET | `/admin/production-batches/{batch}/barcodes` | `production.batches.view` / `.manage` | A4 barcode cards PDF |
-| GET | `/admin/production/stop-reasons` | `production.monitoring.view` | stop reasons |
-| GET | `/admin/production/stops/active` | `production.monitoring.view` | active stop |
-| POST | `/admin/production/stop` | `production.batches.manage` | total production stop |
-| POST | `/admin/production-stops/{stop}/resume` | `production.batches.manage` | resume production |
+| GET | `/admin/production/stop-reasons` | `production.monitoring.view` / `production.operations.view` | stop reasons |
+| GET | `/admin/production/stops/active` | `production.monitoring.view` / `production.operations.view` | active stop |
+| POST | `/admin/production/stop` | `production.operations.manage` | total production stop |
+| POST | `/admin/production-stops/{stop}/resume` | `production.operations.manage` | resume production |
 
-Monitoring is **view only** (`production.monitoring.view`); stop/resume actions
-use `production.batches.manage`.
+Monitoring is **view only** (`production.monitoring.view` or
+`production.operations.view`); stop/resume actions use
+`production.operations.manage`.
 
 ### Monitoring
 

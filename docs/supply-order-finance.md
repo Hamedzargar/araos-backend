@@ -4,8 +4,9 @@ Base path: `/admin` · auth: Sanctum `admin-api` Bearer token.
 Amounts use the same unit as invoice/supply-order amounts.
 
 Permissions: `finance.supply-order-payment-requests.view` / `.manage` (payment
-requests), `finance.supply-order-payment-orders.view` / `.manage` (payment
-orders), `finance.supply-orders.view` / `.manage` (supplier payments group).
+requests), `finance.supply-order-payment-orders.view` / `.manage` / `.pay`
+(payment orders), `finance.supply-orders.view` / `.manage` (supplier payments
+group). `manage` does not grant `pay`; `pay` is required to submit payment.
 
 ## 1. What changed
 
@@ -206,6 +207,9 @@ its first payment order (see 4.5).
 
 `POST /admin/finance/supply-order-payment-orders/{paymentOrder}/pay`
 
+Permission: `finance.supply-order-payment-orders.pay` (`manage` alone returns
+`403`).
+
 ```json
 { "method": "bank_transfer", "payment_date": "1405/09/05", "reference": "..." }
 ```
@@ -331,7 +335,7 @@ compatibility, but the new frontend should use the finance routes above.
 | POST | `/admin/finance/supply-order-payment-requests/{request}/reject` | finance rejects the uploaded receipt/amounts; supplier uploads again |
 | GET | `/admin/finance/supply-order-payment-orders` | treasury payment-order queue |
 | GET | `/admin/finance/supply-order-payment-orders/{paymentOrder}` | payment-order detail |
-| POST | `/admin/finance/supply-order-payment-orders/{paymentOrder}/pay` | mark payment order paid |
+| POST | `/admin/finance/supply-order-payment-orders/{paymentOrder}/pay` | mark payment order paid (`finance.supply-order-payment-orders.pay`) |
 | POST | `/admin/supply-orders/{order}/payment-orders/{paymentOrder}/approve` | supplier approves a paid order (cash and credit) |
 | POST | `/admin/supply-orders/{order}/payment-orders/{paymentOrder}/reject` | supplier rejects a paid order; finance must create a new one |
 
@@ -451,6 +455,9 @@ plus `supply_order` product/supplier summary when loaded.
 
 Payment-order resource additions:
 
+- `can_pay` (boolean) — `true` when the acting admin has
+  `finance.supply-order-payment-orders.pay` (or is super-admin) and the order is
+  `pending`
 - `supplier_approved_at`, `supplier_approved_by`, `is_supplier_approved`
 - `is_rejected`, `rejection_reason_id`, `rejection_reason_title`,
   `rejection_notes`, `rejected_at`, `rejected_by`

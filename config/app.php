@@ -107,6 +107,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Local User Switcher (Impersonation)
+    |--------------------------------------------------------------------------
+    |
+    | When enabled, exposes local-only admin auth endpoints to switch between
+    | seeded test users. Keep this false on every shared/server environment.
+    |
+    */
+
+    'impersonation_enabled' => (bool) env('IMPERSONATION_ENABLED', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Maintenance Mode Driver
     |--------------------------------------------------------------------------
     |

@@ -427,7 +427,7 @@ Response `{ "data": { "slot": { ... } } }`.
 ## 14b. Production batches — API contract
 
 Base `/admin/production-batches` · `auth:admin-api` · `production.batches.view` (read)
-/ `production.batches.manage` (write).
+/ `production.operations.manage` (operations actions).
 
 `GET /admin/production-batches?status&source&production_slot_id&production_line&invoice_item_id&sort&per_page`
 
@@ -495,8 +495,11 @@ Base `/admin/production-batches` · `auth:admin-api` · `production.batches.view
 | `status` | `waiting_for_warehouse_receipt` → `waiting_for_production_line` → `waiting_for_start` → `started` → `completed` (+ `stopped`/`cancelled`) |
 | `units[]` | `id`, `production_batch_id`, `assemble_barcode`, `status`, `status_label`, `assembled_at`, `scrap_reason` |
 
-Actions (`production.batches.manage`): `POST .../{batch}/line`, `.../{batch}/stop`,
-`.../{batch}/split`, `.../{batch}/scrap`.
+Actions (`production.operations.manage`): `POST .../{batch}/line`,
+`.../{batch}/start`, `.../{batch}/split`, `.../{batch}/approve-items`,
+`.../{batch}/scrap`, `.../{batch}/scraps`, `.../{batch}/qc-scan`,
+`.../{batch}/qc-scan-all`, `.../{batch}/complete`,
+`.../{batch}/send-to-delivery`, `POST /admin/production-units/{unit}/status`.
 
 **Package barcode cards** — `GET /admin/production-batches/{batch}/barcodes`
 (permission `production.batches.view`) returns an **A4 portrait PDF** with one
@@ -549,7 +552,8 @@ the supply-order warehouse approval (§16.11):
 ### 14c. Live monitoring — API contract
 
 `GET /admin/production/monitoring?date&shift&production_line&slot_id`
-· `auth:admin-api` · permission `production.monitoring.view`.
+· `auth:admin-api` · permission `production.monitoring.view` /
+`production.operations.view`.
 
 | Query | Notes |
 |---|---|
@@ -641,7 +645,7 @@ state is stored.
 ### 14d. QC scan — API contract
 
 `POST /admin/production-batches/{batch}/qc-scan`
-· `auth:admin-api` · permission `production.batches.manage`.
+· `auth:admin-api` · permission `production.operations.manage`.
 
 ```json
 { "barcode": "4-0001" }
@@ -683,7 +687,7 @@ Bulk scrap reporting creates a **warehouse scrap request** and records the scrap
 rows for monitoring.
 
 `POST /admin/production-batches/{batch}/scraps`
-· `auth:admin-api` · permission `production.batches.manage`.
+· `auth:admin-api` · permission `production.operations.manage`.
 
 ```json
 {
@@ -746,7 +750,8 @@ Item statuses: `pending`, `issued`, `supply_pending`.
 ### 14f. Production stop / resume — API contract
 
 `GET /admin/production/stop-reasons`
-· `auth:admin-api` · permission `production.monitoring.view`.
+· `auth:admin-api` · permission `production.monitoring.view` /
+`production.operations.view`.
 
 Returns active `rejection_reasons` with context `production_stop`:
 
@@ -760,7 +765,7 @@ shortage, quality issue, manpower shortage, other).
 #### Total production stop
 
 `POST /admin/production/stop`
-· permission `production.batches.manage`.
+· permission `production.operations.manage`.
 
 ```json
 { "reason_id": 41, "notes": "توقف کامل خط تولید", "referred_to": 5 }
@@ -778,7 +783,7 @@ shortage, quality issue, manpower shortage, other).
 #### Resume
 
 `POST /admin/production-stops/{stop}/resume`
-· permission `production.batches.manage`.
+· permission `production.operations.manage`.
 
 - Restores each paused batch to its `previous_status` when its slot is still active.
 - If the slot has ended, moves the batch to the next open slot with enough
@@ -791,7 +796,7 @@ shortage, quality issue, manpower shortage, other).
 ### 14g. Manual batch completion & delivery handoff
 
 `POST /admin/production-batches/{batch}/complete`
-· permission `production.batches.manage`.
+· permission `production.operations.manage`.
 
 - QC scan no longer auto-completes a batch.
 - The batch must be `started`.
@@ -801,7 +806,7 @@ shortage, quality issue, manpower shortage, other).
 - Advances the invoice operations stage via `SyncInvoiceStageAction`.
 
 `POST /admin/production-batches/{batch}/send-to-delivery`
-· permission `production.batches.manage`.
+· permission `production.finalized-batches.manage` only.
 
 - Allowed only for completed batches; idempotent if already delivered.
 - Stores `delivered_to_delivery_at` and `delivered_to_delivery_by`.
@@ -991,7 +996,8 @@ for assigning/unassigning (own = assigned warehouses only).
 Base: `/admin/supply-orders` · `auth:admin-api` · supply roles:
 `supply.officer` / `supply.printed-officer` (write) and `supply.manager` /
 `supply.printed-manager` (read). Warehouse approval uses `warehouses.manage` /
-`warehouses.manage.own`.
+`warehouses.manage.own` / `warehouses.view` (assigned warehouse only for
+`manage.own` and `view`).
 
 ### 16.1 Automatic vs manual
 

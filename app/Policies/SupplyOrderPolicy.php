@@ -79,6 +79,6 @@ class SupplyOrderPolicy
             return false;
         }
 
-        return WarehouseAccess::canManageWarehouse($user, $warehouse);
+        return WarehouseAccess::canHandleIncoming($user, $warehouse);
     }
 }

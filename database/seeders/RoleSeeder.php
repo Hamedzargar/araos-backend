@@ -37,7 +37,7 @@ class RoleSeeder extends Seeder
             ],
         ],
         'product-specialist' => [
-            'label' => 'کارشناس کالا',
+            'label' => 'کارشناس محصول',
             'modules' => ['products', 'bundles', 'design', 'sales'],
             'permissions' => [
                 'products.view',
@@ -47,6 +47,7 @@ class RoleSeeder extends Seeder
                 'sales.shop.view',
                 'design-projects.view',
                 'design-projects.manage.own',
+                'supply.printed-officer',
             ],
         ],
         'print-specialist' => [
@@ -58,10 +59,10 @@ class RoleSeeder extends Seeder
             ],
         ],
         'product-manager' => [
-            'label' => 'مدیر کالا',
+            'label' => 'مدیر محصول',
             'modules' => ['products', 'bundles', 'design', 'sales', 'suppliers', 'inquiries', 'price-inquiries', 'supplier-accounting', 'production', 'supply'],
             'permissions' => [
-                'supply.printed-officer',
+                'supply.printed-manager',
                 'sales.shop.view',
                 'data-entry-requests.view',
                 'products.view',
@@ -98,6 +99,8 @@ class RoleSeeder extends Seeder
             'modules' => ['production', 'products', 'bundles', 'operations'],
             'permissions' => [
                 'production.slots.view',
+                'production.operations.view',
+                'production.operations.manage',
                 'products.view',
                 'bundles.view',
                 'operation-decisions.view',
@@ -123,8 +126,6 @@ class RoleSeeder extends Seeder
             'permissions' => [
                 'products.view',
                 'warehouses.view',
-                'warehouses.manage.own',
-                'warehouses.stock.adjust',
             ],
         ],
         'sales-manager' => [
@@ -226,11 +227,14 @@ class RoleSeeder extends Seeder
             'label' => 'کارشناس CRM',
             'modules' => ['crm', 'sales', 'products'],
             'permissions' => [
-                'crm.customers.view',
+                'marketing.leads.pools.view',
                 'sales.shop.view',
                 'products.view',
+                'crm.customers.view',
                 'crm.leads.cartable.view',
-                'crm.leads.cartable.manage.own',
+                'crm.leads.cartable.manage',
+                'crm.settings.view',
+                'crm.settings.manage',
             ],
         ],
         'lead-evaluator' => [
@@ -253,6 +257,8 @@ class RoleSeeder extends Seeder
                 'production.slots.manage',
                 'production.batches.view',
                 'production.batches.manage',
+                'production.operations.view',
+                'production.operations.manage',
                 'production.monitoring.view',
                 'production.finalized-batches.view',
                 'production.finalized-batches.manage',
@@ -265,9 +271,10 @@ class RoleSeeder extends Seeder
             'permissions' => [
                 'production.batches.view',
                 'production.batches.manage',
+                'production.operations.view',
+                'production.operations.manage',
                 'production.monitoring.view',
                 'production.finalized-batches.view',
-                'production.deliveries.view',
                 'production.slots.view',
             ],
         ],
@@ -276,19 +283,20 @@ class RoleSeeder extends Seeder
             'modules' => ['production'],
             'permissions' => [
                 'production.batches.view',
-                'production.batches.manage',
+                'production.operations.view',
+                'production.operations.manage',
                 'production.monitoring.view',
                 'production.finalized-batches.view',
-                'production.slots.view',
+                'production.finalized-batches.manage',
             ],
         ],
         'delivery-specialist' => [
             'label' => 'کارشناس تحویل',
-            'modules' => ['production', 'crm'],
+            'modules' => ['production'],
             'permissions' => [
                 'production.deliveries.view',
                 'production.deliveries.manage',
-                'crm.customers.view',
+                'production.finalized-batches.view',
             ],
         ],
         'finance-manager' => [
@@ -348,7 +356,7 @@ class RoleSeeder extends Seeder
                 'finance.supply-orders.view',
                 'finance.supply-order-payment-requests.view',
                 'finance.supply-order-payment-orders.view',
-                'finance.supply-order-payment-orders.manage',
+                'finance.supply-order-payment-orders.pay',
             ],
         ],
         'system-manager' => [
@@ -363,6 +371,7 @@ class RoleSeeder extends Seeder
         $explicitPermissions = collect(self::ROLES)
             ->reject(fn (array $definition) => $definition['permissions'] === '*')
             ->flatMap(fn (array $definition) => $definition['permissions'])
+            ->push('sales.shop.view')
             ->unique();
 
         foreach ($explicitPermissions as $permission) {
@@ -394,6 +403,8 @@ class RoleSeeder extends Seeder
             $permissions = $definition['permissions'] === '*'
                 ? $allPermissions->reject(fn (string $permission) => $permission === 'admins.roles.assign')->values()->all()
                 : $definition['permissions'];
+
+            $permissions = array_values(array_unique(array_merge($permissions, ['sales.shop.view'])));
 
             $role->syncPermissions($permissions);
         }

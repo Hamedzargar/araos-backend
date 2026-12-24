@@ -33,8 +33,9 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   `marketing.leads.prospector-manager` (prospecting manager).
   `sales.leads.negotiate` is the negotiator permission and
   `sales.leads.super-negotiator` is the supernegotiator permission.
-- Supernegotiator has read-only lead listing access to sale stages
-  (`funnel_3_1` or later) and `cold_pool`.
+- Supernegotiator has built-in `marketing.leads.view` (derived in effective
+  permissions, not seeded) with read-only lead listing access to sale stages
+  (`funnel_3_1` or later) only.
 - One active admin per `(customer, organization_unit)`; reservation window
   `config('crm.lead_unit_reservation_days')` (default 7) from last release.
 - `POST /admin/leads/request` (prospector/evaluate) / `POST /admin/sales/request`
@@ -74,14 +75,21 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   reassigns the lead to the acting head. The previous active assignment is
   released with `released_reason = 'reassigned'`.
 - **Assign to other** — `PUT /admin/leads/{lead}/assignee`
-  (`marketing.leads.prospector-head` or `marketing.leads.prospector-manager`):
+  (`marketing.leads.prospector-head` or `marketing.leads.prospector-manager`
+  for marketing-stage leads; `sales.leads.super-negotiator` for sale-stage
+  leads):
   ```json
   { "assigned_admin_id": 5 }
   ```
-  Target must be active and have `marketing.leads.prospector` or
-  `marketing.leads.prospector-head`, and must not have
-  `marketing.leads.prospector-manager`; otherwise `422` on
-  `assigned_admin_id`.
+  - Marketing stage: target must be active and have
+    `marketing.leads.prospector` or `marketing.leads.prospector-head`, and must
+    not have `marketing.leads.prospector-manager`; otherwise `422` on
+    `assigned_admin_id`.
+  - Sale stage: target must be active and have `sales.leads.negotiate` or
+    `sales.leads.super-negotiator`; otherwise `422` on `assigned_admin_id`.
+    Reassigns the lead negotiator, upserts the customer-unit negotiator binding,
+    and updates the lead's sales meetings `expert_id`. Second-lead leads are not
+    assignable this way.
 - **Assignee picker** — `GET /admin/admins?lead_permission=prospector` returns
   active admins with `marketing.leads.prospector` or
   `marketing.leads.prospector-head`, excluding managers. The CRM second-lead
@@ -122,11 +130,11 @@ already has a negotiator. It bypasses marketing evaluation and starts at
 **CRM add-lead**
 - `GET /admin/customers/{customer}/units-with-negotiator` → org units that have a
   negotiator binding (`organization_unit`, `admin { id, full_name }`).
-  Permission: `crm.leads.view` (or `crm.leads.manage`).
+  Permission: `crm.leads.view` (or `crm.leads.manage` or `crm.customers.manage`).
 - `POST /admin/customers/{customer}/leads` — same fields as create-lead, with
   `organizational_unit` required (must be a unit with a negotiator). Creates the
   lead at `lead` stage with `is_second_lead = true`, `customer_locked = true`.
-  Permission: `crm.leads.manage`.
+  Permission: `crm.customers.manage`.
 
 **Second-lead evaluation (CRM)**
 - `GET /admin/crm/second-leads` — queue of second leads not yet evaluated.
@@ -564,7 +572,8 @@ return the evaluation brief. Permission: `marketing.input-requests.view` (or
 Lead detail and notes are authorized by domain access: `marketing.input-requests.*`
 can view/manage evaluation leads (`stage = lead`), `crm.leads.*` can view/manage
 second leads, and `sales.leads.negotiate` can view/manage own sale-stage leads
-(`sales.leads.super-negotiator` is read-only for sale-stage leads).
+(`sales.leads.super-negotiator` is read-only for sale-stage leads and can change
+the negotiator via `PUT /admin/leads/{lead}/assignee`).
 
 > **Second leads are excluded.** `GET /admin/input-requests` only lists
 > `is_second_lead = false` leads at `stage = lead`. CRM-created second leads

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Crm\AdvanceLeadFunnelAction;
+use App\Actions\Crm\AssignLeadNegotiatorAction;
 use App\Actions\Crm\CompleteLeadAction;
 use App\Actions\Crm\CreateLeadAction;
 use App\Actions\Crm\FinalizeLeadAction;
@@ -165,12 +166,16 @@ class LeadController extends Controller
 
         $target = Admin::findOrFail($request->validated()['assigned_admin_id']);
 
-        (new ResolveLeadAssignmentAction)->reassign(
-            $lead,
-            $target,
-            'prospector',
-            $lead->stage?->value,
-        );
+        if (in_array($lead->stage?->value, LeadStage::saleStages(), true)) {
+            (new AssignLeadNegotiatorAction)->execute($lead, $target, auth('admin-api')->id());
+        } else {
+            (new ResolveLeadAssignmentAction)->reassign(
+                $lead,
+                $target,
+                'prospector',
+                $lead->stage?->value,
+            );
+        }
 
         $lead->refresh();
 

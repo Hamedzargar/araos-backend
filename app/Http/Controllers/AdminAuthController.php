@@ -83,6 +83,52 @@ class AdminAuthController extends Controller
     }
 
     /**
+     * List admins available to the local user switcher.
+     */
+    public function switchableUsers(): JsonResponse
+    {
+        $admins = Admin::query()
+            ->with(['globalRoles.permissions', 'directPermissions', 'departments'])
+            ->orderBy('id')
+            ->get();
+
+        return response()->json([
+            'admins' => AdminResource::collection($admins),
+        ]);
+    }
+
+    /**
+     * Issue a token for another admin (local user switcher).
+     */
+    public function switch(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'admin_id' => ['required_without:email', 'integer', 'exists:admins,id'],
+            'email' => ['required_without:admin_id', 'string', 'email', 'exists:admins,email'],
+        ]);
+
+        $admin = isset($validated['admin_id'])
+            ? Admin::findOrFail($validated['admin_id'])
+            : Admin::where('email', $validated['email'])->firstOrFail();
+
+        $token = $admin->createToken('admin_auth_token')->plainTextToken;
+
+        $actor = AuditContext::actor();
+
+        event(new UserLoggedIn($admin, 'admin.switched', array_merge(
+            AuditContext::metadata(),
+            $actor ? ['switched_by' => $actor->getKey()] : [],
+        )));
+
+        return response()->json([
+            'message' => 'ورود با موفقیت انجام شد',
+            'access_token' => $token,
+            'token_type' => 'Bearer',
+            'admin' => new AdminResource($admin->load(['globalRoles.permissions', 'directPermissions', 'departments'])),
+        ]);
+    }
+
+    /**
      * Revoke current Admin token (Logout).
      */
     public function logout(Request $request): JsonResponse

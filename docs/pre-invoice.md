@@ -36,7 +36,7 @@ one-time `pre_invoice_code`. That is the **only** way to create a pre-invoice.
 ## 3. Auth & permission
 
 - Sanctum `admin-api` guard — send `Authorization: Bearer <admin_access_token>`.
-- All endpoints require the relevant sales permission: `sales.pre-invoices.view` / `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` for pre-invoices, `sales.invoices.view` / `sales.invoices.manage` / `sales.invoices.manage.own` for invoices, and `sales.shop.manage` for checkout endpoints.
+- All endpoints require the relevant sales permission: `sales.pre-invoices.view` / `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` for pre-invoices, `sales.invoices.view` / `sales.invoices.manage` / `sales.invoices.manage.own` for invoices, and `sales.shop.manage` for checkout endpoints (`sales.shop.view` can call `preview` only).
 - Base path: `/admin/pre-invoices`.
 
 ## 4. Routes
@@ -716,7 +716,7 @@ admin adds payments after the order exists (§9.1).
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing the matching sales pre-invoice/invoice permission (or `sales.shop.manage` for checkout) |
+| 403 | Missing the matching sales pre-invoice/invoice permission (or `sales.shop.manage` for checkout; `sales.shop.view` for preview) |
 | 404 | `pre_invoice_code` not found (resolve lead) |
 | 422 | Validation, plus business rules: unknown code, lead not at `invoice` stage, lead already invoiced, quantity below required MOQ, missing sale price, `delivery_date` before `earliest_date`, invalid/inactive coupon code, insufficient wallet balance, or wallet amount above the remaining payable amount |
 

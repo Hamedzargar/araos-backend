@@ -132,6 +132,14 @@ class LeadAccess
 
     public static function canAssign(Admin $admin, ?Lead $lead = null): bool
     {
+        if ($lead !== null && in_array($lead->stage?->value, LeadStage::saleStages(), true)) {
+            if (self::isSuperAdmin($admin)) {
+                return true;
+            }
+
+            return self::hasPermission($admin, self::SUPER_NEGOTIATOR) && ! $lead->is_second_lead;
+        }
+
         if ($lead !== null && ! self::isMarketingStage($lead)) {
             return false;
         }
@@ -254,10 +262,7 @@ class LeadAccess
         }
 
         if (SaleAccess::isSuperNegotiator($admin)) {
-            $conditions[] = fn (Builder $q) => $q->whereIn('stage', array_merge(
-                LeadStage::saleStages(),
-                [LeadStage::ColdPool->value],
-            ));
+            $conditions[] = fn (Builder $q) => $q->whereIn('stage', LeadStage::saleStages());
         }
 
         if (self::hasPermission($admin, self::CRM_CARTABLE_VIEW) || self::hasPermission($admin, self::CRM_CARTABLE_MANAGE)) {

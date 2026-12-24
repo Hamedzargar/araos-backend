@@ -87,6 +87,16 @@ class WarehouseAccess
             && self::isAssigned($admin, $warehouse);
     }
 
+    public static function canHandleIncoming(Admin $admin, Warehouse $warehouse): bool
+    {
+        if (self::canManageWarehouse($admin, $warehouse)) {
+            return true;
+        }
+
+        return self::hasPermission($admin, self::VIEW)
+            && self::isAssigned($admin, $warehouse);
+    }
+
     public static function canAdjustStock(Admin $admin): bool
     {
         return self::isSuperAdmin($admin)
@@ -141,11 +151,11 @@ class WarehouseAccess
 
     public static function scopeWarehouseSupplyOrders(Builder $query, Admin $admin): Builder
     {
-        if (self::canViewAll($admin)) {
+        if (self::canManageAll($admin)) {
             return $query;
         }
 
-        if (self::hasPermission($admin, self::MANAGE_OWN)) {
+        if (self::canView($admin)) {
             return $query->whereIn('warehouse_id', self::assignedWarehouseIds($admin));
         }
 

@@ -113,7 +113,7 @@ class SecondLeadTest extends TestCase
 
     public function test_crm_add_lead_creates_a_second_lead(): void
     {
-        $this->actingAs($this->makeAdmin('crm@example.com', ['crm.leads.manage']), 'admin-api');
+        $this->actingAs($this->makeAdmin('crm@example.com', ['crm.customers.manage']), 'admin-api');
 
         $customer = $this->makeCustomer();
         $source = InputSource::create(['name' => 'Source', 'is_active' => true]);
@@ -137,9 +137,43 @@ class SecondLeadTest extends TestCase
         ]);
     }
 
+    public function test_crm_add_lead_requires_customers_manage_not_leads_manage(): void
+    {
+        $customer = $this->makeCustomer();
+        $source = InputSource::create(['name' => 'Source', 'is_active' => true]);
+        $payload = [
+            'organizational_unit' => 'hr',
+            'full_name' => 'New Contact',
+            'phone' => '09120000000',
+            'lead_type' => 'pull',
+            'interaction_type' => 'phone',
+            'input_source_id' => $source->id,
+        ];
+
+        $makeScopedAdmin = function (string $email, string $permission): Admin {
+            $admin = Admin::create([
+                'first_name' => 'Test',
+                'last_name' => 'Admin',
+                'email' => $email,
+                'password' => bcrypt('password'),
+            ]);
+            Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'admin-api']);
+            $admin->givePermissionTo($permission);
+
+            return $admin;
+        };
+
+        $this->actingAs($makeScopedAdmin('crm-leads@example.com', 'crm.leads.manage'), 'admin-api');
+        $this->postJson("/admin/customers/{$customer->id}/leads", $payload)->assertForbidden();
+
+        $this->actingAs($makeScopedAdmin('crm-customers@example.com', 'crm.customers.manage'), 'admin-api');
+        $this->getJson("/admin/customers/{$customer->id}/units-with-negotiator")->assertOk();
+        $this->postJson("/admin/customers/{$customer->id}/leads", $payload)->assertCreated();
+    }
+
     public function test_crm_second_lead_is_not_listed_in_marketing_input_requests(): void
     {
-        $this->actingAs($this->makeAdmin('crm@example.com', ['crm.leads.manage', 'crm.leads.view', 'marketing.leads.view']), 'admin-api');
+        $this->actingAs($this->makeAdmin('crm@example.com', ['crm.customers.manage', 'crm.leads.manage', 'crm.leads.view', 'marketing.leads.view']), 'admin-api');
 
         $customer = $this->makeCustomer();
         $source = InputSource::create(['name' => 'Source', 'is_active' => true]);

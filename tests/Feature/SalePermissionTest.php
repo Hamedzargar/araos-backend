@@ -188,6 +188,7 @@ class SalePermissionTest extends TestCase
         $shopViewer = $this->makeAdmin('shop-viewer@example.com', ['sales.shop.view']);
         $this->actingAs($shopViewer, 'admin-api');
         $this->getJson('/admin/pre-invoices/bank-accounts')->assertForbidden();
+        $this->postJson('/admin/pre-invoices/preview', ['items' => []])->assertUnprocessable();
     }
 
     public function test_sale_pricing_and_sale_price_inquiry_permissions(): void
@@ -256,34 +257,34 @@ class SalePermissionTest extends TestCase
 
         $this->actingAs($superNegotiator, 'admin-api');
 
-        $response = $this->getJson('/admin/sales-meetings/my')->assertOk();
+        $this->getJson('/admin/sales-meetings/my')->assertOk()->assertJsonCount(0, 'data');
+
+        $response = $this->getJson('/admin/sales-meetings')->assertOk();
         $response->assertJsonCount(4, 'data');
         $rows = collect($response->json('data'))->keyBy('id');
         $this->assertTrue($rows[$meetingB->id]['can_take']);
-        $this->assertTrue($rows[$meetingB->id]['can_assign']);
+        $this->assertFalse($rows[$meetingB->id]['can_assign']);
         $this->assertFalse($rows[$meetingB->id]['can_manage']);
         $this->assertFalse($rows[$meetingSecond->id]['can_take']);
         $this->assertFalse($rows[$meetingSecond->id]['can_assign']);
         $this->assertTrue($rows[$meetingC->id]['can_take']);
-        $this->assertTrue($rows[$meetingC->id]['can_assign']);
-
-        $this->getJson('/admin/sales-meetings')->assertOk()->assertJsonCount(4, 'data');
+        $this->assertFalse($rows[$meetingC->id]['can_assign']);
 
         $this->postJson("/admin/sales-meetings/{$meetingB->id}/take")
             ->assertOk()
             ->assertJsonPath('data.expert.id', $superNegotiator->id);
         $this->putJson("/admin/sales-meetings/{$meetingC->id}/assignee", ['assigned_admin_id' => $negotiatorA->id])
-            ->assertOk()
-            ->assertJsonPath('data.expert.id', $negotiatorA->id);
+            ->assertForbidden();
         $this->postJson("/admin/sales-meetings/{$meetingB->id}/no-show", ['who' => 'customer'])->assertNoContent();
         $this->postJson("/admin/sales-meetings/{$meetingA->id}/no-show", ['who' => 'customer'])->assertForbidden();
         $this->postJson("/admin/sales-meetings/{$meetingSecond->id}/take")->assertForbidden();
         $this->putJson("/admin/sales-meetings/{$meetingSecond->id}/assignee", ['assigned_admin_id' => $negotiatorA->id])->assertForbidden();
 
         $response = $this->getJson('/admin/sales-meetings/my')->assertOk();
+        $response->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $meetingB->id);
         $row = collect($response->json('data'))->firstWhere('id', $meetingB->id);
         $this->assertFalse($row['can_take']);
-        $this->assertTrue($row['can_assign']);
+        $this->assertFalse($row['can_assign']);
         $this->assertTrue($row['can_manage']);
 
         $actor = $this->makeAdmin('picker@example.com', ['admins.view']);
@@ -335,18 +336,54 @@ class SalePermissionTest extends TestCase
 
         $this->actingAs($superNegotiator, 'admin-api');
 
+        $permissions = $this->getJson('/admin/auth/permissions')->assertOk()->json('permissions');
+        $this->assertContains('marketing.leads.view', $permissions);
+
         $ids = collect($this->getJson('/admin/leads?per_page=100')->assertOk()->json('data'))->pluck('id');
         $this->assertTrue($ids->contains($funnel31->id));
         $this->assertTrue($ids->contains($funnel4->id));
-        $this->assertTrue($ids->contains($cold->id));
+        $this->assertFalse($ids->contains($cold->id));
         $this->assertFalse($ids->contains($funnel22->id));
         $this->assertFalse($ids->contains($lead->id));
 
         $this->getJson("/admin/leads/{$funnel31->id}")->assertOk();
-        $this->getJson("/admin/leads/{$cold->id}")->assertOk();
+        $this->getJson("/admin/leads/{$cold->id}")->assertForbidden();
         $this->getJson("/admin/leads/{$funnel22->id}")->assertForbidden();
         $this->putJson("/admin/leads/{$funnel31->id}", ['request_title' => 'Blocked'])->assertForbidden();
+        $this->getJson('/admin/leads/stats')->assertOk();
         $this->getJson('/admin/leads/pool-stats?pool=cold_pool')->assertOk();
         $this->getJson("/admin/leads/{$funnel31->id}/notes")->assertOk();
+    }
+
+    public function test_supernegotiator_can_change_negotiator_inside_lead(): void
+    {
+        $superNegotiator = $this->makeAdmin('super-lead-assign@example.com', ['sales.leads.super-negotiator']);
+        $negotiator = $this->makeAdmin('negotiator-lead-assign@example.com', ['sales.leads.negotiate']);
+        $other = $this->makeAdmin('other-lead-assign@example.com', ['sales.leads.negotiate']);
+
+        $lead = $this->makeLead('funnel_3_1', ['admin_id' => $other->id]);
+        $meeting = $this->makeMeeting($lead, $other->id);
+
+        $this->actingAs($superNegotiator, 'admin-api');
+        $this->putJson("/admin/leads/{$lead->id}/assignee", ['assigned_admin_id' => $negotiator->id])
+            ->assertOk()
+            ->assertJsonPath('data.admin_id', $negotiator->id)
+            ->assertJsonPath('data.can_assign', true);
+
+        $this->assertDatabaseHas('customer_unit_negotiators', [
+            'customer_id' => $lead->customer_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $negotiator->id,
+        ]);
+        $this->assertSame($negotiator->id, $meeting->fresh()->expert_id);
+
+        $marketingLead = $this->makeLead('funnel_2_2');
+        $this->putJson("/admin/leads/{$marketingLead->id}/assignee", ['assigned_admin_id' => $negotiator->id])
+            ->assertForbidden();
+
+        $prospector = $this->makeAdmin('prospector-lead-assign@example.com', ['marketing.leads.prospector']);
+        $this->putJson("/admin/leads/{$lead->id}/assignee", ['assigned_admin_id' => $prospector->id])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('assigned_admin_id');
     }
 }

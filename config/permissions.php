@@ -198,6 +198,7 @@ $catalog = [
             'finance.supply-order-payment-requests.manage' => 'مدیریت درخواست‌های پرداخت تامین‌کننده',
             'finance.supply-order-payment-orders.view' => 'مشاهده دستورهای پرداخت',
             'finance.supply-order-payment-orders.manage' => 'مدیریت دستورهای پرداخت',
+            'finance.supply-order-payment-orders.pay' => 'پرداخت دستور پرداخت',
         ],
     ],
     'design' => [
@@ -224,6 +225,8 @@ $catalog = [
             'production.slots.manage' => 'مدیریت شیفت‌های تولید',
             'production.batches.view' => 'مشاهده بچ‌های تولید',
             'production.batches.manage' => 'مدیریت بچ‌های تولید',
+            'production.operations.view' => 'مشاهده عملیات تولید',
+            'production.operations.manage' => 'مدیریت عملیات تولید',
             'production.monitoring.view' => 'مشاهده مانیتورینگ تولید',
             'production.finalized-batches.view' => 'مشاهده بچ‌های نهایی‌شده',
             'production.finalized-batches.manage' => 'مدیریت بچ‌های نهایی‌شده',

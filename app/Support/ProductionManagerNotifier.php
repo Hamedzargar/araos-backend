@@ -14,7 +14,8 @@ class ProductionManagerNotifier
         $recipients = Admin::query()
             ->when($actorId, fn ($q) => $q->where('id', '!=', $actorId))
             ->get()
-            ->filter(fn (Admin $admin) => $admin->can('production.batches.manage'));
+            ->filter(fn (Admin $admin) => $admin->can('production.operations.manage')
+                || $admin->can('production.batches.manage'));
 
         if ($referredTo) {
             $referred = Admin::find($referredTo);

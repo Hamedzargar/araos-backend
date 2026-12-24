@@ -5598,6 +5598,127 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.0.warehouse_status', 'accepted_with_issues');
     }
 
+    public function test_warehouse_specialist_only_handles_assigned_warehouse_incoming(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $own = Warehouse::create(['name' => 'Own', 'is_main' => true]);
+        $other = Warehouse::create(['name' => 'Other']);
+
+        $makeOrder = function (Warehouse $warehouse, string $name): SupplyOrder {
+            $product = $this->makeVariation($name, 1.0);
+            $supplier = $product->primarySupplier()->first();
+
+            $order = SupplyOrder::create([
+                'supplier_id' => $supplier->id,
+                'warehouse_id' => $warehouse->id,
+                'status' => SupplyOrderStatus::Ordered->value,
+                'ordered_at' => now(),
+            ]);
+            $this->attachComponent($order, $product, 10);
+            $this->completeBuying($order);
+
+            $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+                'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+                'deliverer_name' => 'علی',
+            ])->assertOk();
+
+            return $order->fresh();
+        };
+
+        $ownOrder = $makeOrder($own, 'OwnIncoming');
+        $otherOrder = $makeOrder($other, 'OtherIncoming');
+
+        $specialist = $this->makeDesignAdmin(['warehouses.view']);
+        $own->users()->attach($specialist->id);
+
+        $this->actingAs($specialist, 'admin-api');
+
+        $this->getJson('/admin/warehouse/supply-orders')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $ownOrder->id)
+            ->assertJsonPath('meta.metrics.all', 1)
+            ->assertJsonPath('meta.metrics.incoming', 1);
+
+        $this->getJson("/admin/supply-orders/{$ownOrder->id}")->assertOk();
+        $this->getJson("/admin/supply-orders/{$otherOrder->id}")->assertForbidden();
+
+        $this->postJson("/admin/supply-orders/{$otherOrder->id}/warehouse-approve", [
+            'status' => 'accepted',
+            'delivered_quantity' => 10,
+        ])->assertForbidden();
+
+        $this->postJson("/admin/supply-orders/{$ownOrder->id}/warehouse-approve", [
+            'status' => 'accepted',
+            'delivered_quantity' => 10,
+        ])->assertOk()->assertJsonPath('data.supply_order.warehouse_status', 'accepted');
+
+        $this->postJson('/admin/warehouse-stock/adjust', [
+            'warehouse_id' => $own->id,
+            'product_id' => $ownOrder->component->product_id,
+            'quantity' => 5,
+        ])->assertForbidden();
+
+        $this->putJson("/admin/warehouses/{$own->id}", ['name' => 'Blocked'])->assertForbidden();
+    }
+
+    public function test_warehouse_manage_own_can_accept_assigned_warehouse_incoming(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('OwnAccept', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $order = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+        $this->attachComponent($order, $product, 10);
+        $this->completeBuying($order);
+
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => 'علی',
+        ])->assertOk();
+
+        $ownManager = $this->makeDesignAdmin(['warehouses.manage.own']);
+        $warehouse->users()->attach($ownManager->id);
+
+        $this->actingAs($ownManager, 'admin-api');
+        $this->getJson("/admin/supply-orders/{$order->id}")->assertOk();
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted',
+            'delivered_quantity' => 10,
+        ])->assertOk()->assertJsonPath('data.supply_order.warehouse_status', 'accepted');
+    }
+
+    public function test_send_to_delivery_requires_finalized_batches_manage_only(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+        $invoice = $this->makeInvoice($bundle, 10);
+        (new ScheduleProductionAction)->execute($invoice);
+
+        $batch = ProductionBatch::firstOrFail();
+        $batch->update(['status' => ProductionBatchStatus::Completed->value]);
+
+        $operationsManager = $this->makeDesignAdmin(['production.operations.manage']);
+        $finalizedManager = $this->makeDesignAdmin(['production.finalized-batches.manage']);
+
+        $this->actingAs($operationsManager, 'admin-api');
+        $this->postJson("/admin/production-batches/{$batch->id}/send-to-delivery")->assertForbidden();
+
+        $this->actingAs($finalizedManager, 'admin-api');
+        $this->postJson("/admin/production-batches/{$batch->id}/send-to-delivery")->assertOk();
+    }
+
     public function test_finance_cannot_create_payment_orders_for_cancelled_supply_order(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

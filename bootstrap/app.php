@@ -1,10 +1,14 @@
 <?php
 
+use App\Http\Middleware\DepartmentPermissionMiddleware;
+use App\Http\Middleware\EnsureImpersonationEnabled;
+use App\Http\Middleware\NormalizeDigits;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Spatie\Permission\Middleware\RoleMiddleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -14,16 +18,17 @@ return Application::configure(basePath: dirname(__DIR__))
         apiPrefix: '',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->prepend(\App\Http\Middleware\NormalizeDigits::class);
+        $middleware->prepend(NormalizeDigits::class);
         $middleware->redirectGuestsTo(fn () => null);
         $middleware->alias([
-            'dept.permission' => \App\Http\Middleware\DepartmentPermissionMiddleware::class,
-            'role' => \Spatie\Permission\Middleware\RoleMiddleware::class,
+            'dept.permission' => DepartmentPermissionMiddleware::class,
+            'impersonation' => EnsureImpersonationEnabled::class,
+            'role' => RoleMiddleware::class,
         ]);
         // Ensure department permission middleware runs before SubstituteBindings
         // so team context is set before route model binding and authorization
         $middleware->priority([
-            \App\Http\Middleware\DepartmentPermissionMiddleware::class => SubstituteBindings::class,
+            DepartmentPermissionMiddleware::class => SubstituteBindings::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

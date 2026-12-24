@@ -24,7 +24,8 @@ class CustomerPolicy
 
     public function update(Admin $user, Customer $customer): bool
     {
-        return $this->canManage($user);
+        return $this->canManage($user)
+            || $user->getAllPermissions()->pluck('name')->contains('crm.leads.manage');
     }
 
     public function delete(Admin $user, Customer $customer): bool

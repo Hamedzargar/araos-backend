@@ -40,19 +40,20 @@ A sales meeting represents the interaction between a delivered lead and a sales 
 - `sales.leads.negotiate` (negotiator) sees only own meetings on
   `GET /admin/sales-meetings/my`.
 - `sales.leads.super-negotiator` (supernegotiator) sees all meetings on
-  `GET /admin/sales-meetings/my` and `GET /admin/sales-meetings`, but can manage
-  only own meetings (`no-show` on another negotiator's meeting returns `403`).
-- Supernegotiator can take or assign meetings:
+  `GET /admin/sales-meetings`, but `GET /admin/sales-meetings/my` (cartable)
+  returns only own meetings, just like a negotiator. It can manage only own
+  meetings (`no-show` on another negotiator's meeting returns `403`).
+- Supernegotiator can take meetings:
   - `POST /admin/sales-meetings/{salesMeeting}/take` - sets `expert_id` to the
     acting supernegotiator.
-  - `PUT /admin/sales-meetings/{salesMeeting}/assignee` with
-    `{ "assigned_admin_id": 5 }` - target must be active with
-    `sales.leads.negotiate` or `sales.leads.super-negotiator`.
-  - Both actions are rejected (`403`) for second-lead meetings
-    (`lead.is_second_lead = true`).
+  - Rejected (`403`) for second-lead meetings (`lead.is_second_lead = true`).
+- Changing the negotiator is done inside the lead
+  (`PUT /admin/leads/{lead}/assignee`), not from the cartable.
+  `PUT /admin/sales-meetings/{salesMeeting}/assignee` is not available to
+  supernegotiators (`403`); super-admins keep access.
 - `SalesMeetingResource` returns `can_take`, `can_assign`, `can_manage`, and
-  `lead.is_second_lead` so the frontend can hide the two buttons on second
-  leads.
+  `lead.is_second_lead` so the frontend can hide the buttons on second leads.
+  `can_assign` is `false` for supernegotiators.
 - Negotiator pickers list both `sales.leads.negotiate` and
   `sales.leads.super-negotiator`; `GET /admin/admins?negotiator_permission=negotiator`
   returns both.
@@ -134,13 +135,16 @@ Response `200`:
 `GET /admin/sales-meetings/my`
 
 - `sales.leads.negotiate` - own meetings only.
-- `sales.leads.super-negotiator` - all meetings.
+- `sales.leads.super-negotiator` - own meetings only (cartable), same as
+  negotiator. Use `GET /admin/sales-meetings` for the all-meetings list.
 
 ## 3.1 Take / assign meeting
 
 `POST /admin/sales-meetings/{salesMeeting}/take` - `sales.leads.super-negotiator`.
 
-`PUT /admin/sales-meetings/{salesMeeting}/assignee` - `sales.leads.super-negotiator`.
+`PUT /admin/sales-meetings/{salesMeeting}/assignee` - super-admin only;
+supernegotiators get `403` (change the negotiator via
+`PUT /admin/leads/{lead}/assignee` instead).
 
 ```json
 { "assigned_admin_id": 5 }

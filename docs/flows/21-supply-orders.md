@@ -41,7 +41,7 @@ checks the current stage, so the frontend cannot skip steps.
   - `supply.printed-manager` sees only printed product supply orders (`component.product.product_type = printed`), read-only.
   - `supply.officer` / `supply.printed-officer` see only their own supply orders (`supplier.assigned_admin_id = current admin`) and can act on supply-side actions.
   - Supply-side actions: `index`, `show`, `store`, `update`, stages, `accept`, `payment-requirement`, `payment-requests`, receipt, `requests`, `payments`, payment-order approve/reject, `cancel`, `delivery-date`, `delay`, `decide-issue`, `delayed-receipt`, `design-approve`, `approve`.
-  - Warehouse/production/operations endpoints keep existing permissions: `warehouseIncoming` (`warehouses.view|manage|manage.own`), `warehouse-approve` (`warehouses.manage|manage.own`); operation decisions/shifts use `operation-decisions.view` / `operation-decisions.manage`. `operation-decisions.*` and `finance.supply-order-payment-requests.*` / `finance.supply-order-payment-orders.*` can read supply orders. `GET /admin/supply-orders/{order}` also allows `warehouses.manage` / `warehouses.manage.own` for orders with `promised_delivery_date` set and not cancelled (warehouse approval panel; `manage.own` is limited to the order's assigned warehouse).
+  - Warehouse/production/operations endpoints keep existing permissions: `warehouseIncoming` (`warehouses.view|manage|manage.own`), `warehouse-approve` (`warehouses.manage|manage.own|view`); operation decisions/shifts use `operation-decisions.view` / `operation-decisions.manage`. `operation-decisions.*` and `finance.supply-order-payment-requests.*` / `finance.supply-order-payment-orders.*` can read supply orders. `GET /admin/supply-orders/{order}` also allows `warehouses.manage` / `warehouses.manage.own` / `warehouses.view` for orders with `promised_delivery_date` set and not cancelled (warehouse approval panel; `manage.own` and `view` are limited to the order's assigned warehouse).
 
 ## 1. Create
 
@@ -305,6 +305,9 @@ by the supplier before `buying` can complete. Rejected/cancelled orders are dead
 and are skipped when choosing the first active order.
 
 `POST /admin/finance/supply-order-payment-orders/{paymentOrder}/pay`
+
+Permission: `finance.supply-order-payment-orders.pay` (`manage` alone returns
+`403`).
 
 ```json
 { "payment_date": "1404/01/01", "method": "bank_transfer", "reference": "..." }
@@ -643,8 +646,9 @@ decide-issue
 
 `GET /admin/warehouse/supply-orders`
 
-Permission: `warehouses.view` / `warehouses.manage` / `warehouses.manage.own`
-(`manage.own` sees only assigned warehouses).
+Permission: `warehouses.view` / `warehouses.manage` / `warehouses.manage.own`.
+`warehouses.manage` sees all warehouses; `warehouses.manage.own` and
+`warehouses.view` see only assigned warehouses (`warehouse_admin`).
 
 Dedicated warehouse queue for supply orders whose **warehouse delivery date is
 set** (`promised_delivery_date != null`). Cancelled orders are excluded.

@@ -89,9 +89,11 @@ Behavior:
   marketing-stage leads but can manage only own.
 - `POST /admin/leads/{lead}/take` — `marketing.leads.prospector-head`.
 - `PUT /admin/leads/{lead}/assignee` — `marketing.leads.prospector-head` or
-  `marketing.leads.prospector-manager`; target must be active with
-  `marketing.leads.prospector` or `marketing.leads.prospector-head` and not
-  `marketing.leads.prospector-manager`.
+  `marketing.leads.prospector-manager` for marketing-stage leads (target must be
+  active with `marketing.leads.prospector` or `marketing.leads.prospector-head`
+  and not `marketing.leads.prospector-manager`); `sales.leads.super-negotiator`
+  for sale-stage leads (target must be an active negotiator with
+  `sales.leads.negotiate` or `sales.leads.super-negotiator`).
 - Picker: `GET /admin/admins?lead_permission=prospector` lists active
   prospectors and prospector heads; excludes managers. The CRM second-lead brief
   uses the same list.
@@ -104,8 +106,9 @@ Behavior:
 - `sales.pre-invoices.view` / `sales.pre-invoices.manage` /
   `sales.pre-invoices.manage.own` - pre-invoice listing and management.
   `manage.own` is limited to `created_by = current admin`.
-- `sales.shop.view` / `sales.shop.manage` - shop access; `manage` covers adding
-  to cart, submitting the order, and using coupons.
+- `sales.shop.view` / `sales.shop.manage` - shop access; `view` can call the
+  checkout preview; `manage` covers adding to cart, submitting the order, and
+  using coupons.
 - `sale-pricing.view` / `sale-pricing.manage` - sale pricing pages and saving
   sale prices.
 - `sales.price-inquiries.view` / `sales.price-inquiries.manage` - sale-side
@@ -129,7 +132,8 @@ Behavior:
   `?type=invoice` uses the invoice permissions. `manage.own` scopes the list and
   record actions to `created_by = current admin`.
 - `sales.shop.manage` can use the checkout endpoints (`lead`, `bank-accounts`,
-  `preview`, `store`).
+  `preview`, `store`); `sales.shop.view` can use `preview` only.
+- Every seeded role includes `sales.shop.view` (added by `RoleSeeder`).
 - `GET /admin/sales/products` uses `sales.price-inquiries.view`,
   `data-entry-requests.view|manage`, `products.view`, `marketing.leads.*`, or
   `crm.leads.cartable.*`; `/admin/sales/price-inquiries` uses
@@ -139,16 +143,21 @@ Behavior:
   then enforces the record-level `PriceInquiryRequestPolicy::view` scope
   (printed manager printed-only; officers only when their assigned supplier is
   attached).
-- `GET /admin/sales-meetings/my`: negotiator sees own meetings; supernegotiator
-  sees all meetings. Supernegotiator cannot manage other negotiators' meetings.
-- `POST /admin/sales-meetings/{meeting}/take` and
-  `PUT /admin/sales-meetings/{meeting}/assignee` are supernegotiator actions;
-  both are hidden/rejected for second-lead meetings.
+- `GET /admin/sales-meetings/my`: negotiator and supernegotiator both see only
+  their own meetings (cartable). Supernegotiator still sees all meetings on
+  `GET /admin/sales-meetings` and cannot manage other negotiators' meetings.
+- `POST /admin/sales-meetings/{meeting}/take` is a supernegotiator action
+  (hidden/rejected for second-lead meetings). Changing the negotiator is done
+  inside the lead (`PUT /admin/leads/{lead}/assignee`), not from the cartable;
+  `PUT /admin/sales-meetings/{meeting}/assignee` is not available to
+  supernegotiators.
 - Negotiator pickers list both `sales.leads.negotiate` and
   `sales.leads.super-negotiator`; `GET /admin/admins?negotiator_permission=negotiator`
   returns both.
-- Supernegotiator has read-only lead listing access to sale stages
-  (`funnel_3_1` or later) and `cold_pool`.
+- Supernegotiator has built-in `marketing.leads.view` (derived in effective
+  permissions, not seeded) with read-only lead listing access to sale stages
+  (`funnel_3_1` or later) only. It can change the negotiator on sale-stage leads
+  via `PUT /admin/leads/{lead}/assignee`.
 
 ### Supply role additions
 
@@ -193,6 +202,13 @@ No automatic migration of existing role permissions.
 - `warehouses.stock.adjust` — manual stock adjustment (`POST /admin/warehouse-stock/adjust`), separate from `warehouses.manage`.
 - `warehouses.view` + `warehouses.manage.own` — view all warehouses/stock, manage only assigned warehouses.
 - `warehouses.manage.own` alone — assigned warehouses/stock are listed and manageable.
+- `warehouses.view` alone — view all warehouses/stock and the warehouse incoming
+  queue scoped to assigned warehouses; can accept/reject incoming supply orders
+  only for assigned warehouses (`warehouse-approve`). Cannot manage warehouses or
+  adjust stock.
+- Seeded `warehouse-specialist` has `warehouses.view` only (no
+  `warehouses.manage.own` / `warehouses.stock.adjust`); `warehouse-manager` keeps
+  `warehouses.view`, `warehouses.manage`, `warehouses.stock.adjust`.
 - Old `production.warehouses.view` / `production.warehouses.manage` are removed.
 
 ### Operation decisions & operation bundles permissions
@@ -263,10 +279,13 @@ Picker: `GET /admin/admins?design_permission=manage` returns admins with either 
 ### CRM second-lead additions
 
 - `crm.customers.view` / `crm.customers.manage` — customers. `manage` covers
-  create, update, delete, activate/deactivate and notes.
+  create, update, delete, activate/deactivate and notes. `crm.leads.manage` also
+  allows updating a customer (`PUT /admin/customers/{customer}`) but not
+  create/delete/activate/deactivate or notes.
 - `crm.leads.view` / `crm.leads.manage` — the second-lead queue / brief / CRM
-  cartable evaluation. `manage` covers CRM add-lead
-  (`POST /admin/customers/{customer}/leads`) and the second-lead evaluation.
+  cartable evaluation. `manage` covers the second-lead evaluation
+  (`POST /admin/crm/second-leads/{lead}/evaluate`) and customer edit. CRM add-lead
+  (`POST /admin/customers/{customer}/leads`) requires `crm.customers.manage`.
 - `crm.leads.cartable.view` / `crm.leads.cartable.manage` /
   `crm.leads.cartable.manage.own` — the CRM lead cartable
   (`GET /admin/crm/leads/my`). `view` and `manage` see all second leads;
@@ -285,11 +304,19 @@ role permissions.
 ### Production permissions
 
 - `production.batches.view` / `production.batches.manage` — production batches
-  (`/admin/production-batches`).
+  (`/admin/production-batches`) read endpoints (`view` / `manage`).
+- `production.operations.view` / `production.operations.manage` — production
+  operations screen (`/dashboard/production/operations`). `view` grants the
+  operations read endpoints (monitoring, stop reasons, active stop, config);
+  `manage` grants operations actions (batch lifecycle actions: `line`, `start`,
+  `split`, `approve-items`, `scrap`, `scraps`, `qc-scan`, `qc-scan-all`,
+  `complete`, `send-to-delivery`, unit status, and total production
+  `stop`/`resume`). Batch read endpoints stay on `production.batches.view`.
 - `production.monitoring.view` — production monitoring (view only):
   `/admin/production/monitoring`, `/admin/production/stop-reasons`,
   `/admin/production/stops/active`, and `/admin/production/config` (shared with
-  `production.slots.view`). Stop/resume actions remain `production.batches.manage`.
+  `production.slots.view` and `production.operations.view`). Stop/resume actions
+  use `production.operations.manage`.
 - `production.finalized-batches.view` / `production.finalized-batches.manage` —
   finalized batches report (`/admin/production/finalized-batches`).
 - `production.deliveries.view` / `production.deliveries.manage` — deliveries and
@@ -325,8 +352,13 @@ access on the GET routes.
   `finance.supply-order-payment-requests.manage` — Supplier Payment Requests
   (`/admin/finance/supply-order-payment-requests`).
 - `finance.supply-order-payment-orders.view` /
-  `finance.supply-order-payment-orders.manage` — Payment Orders
-  (`/admin/finance/supply-order-payment-orders`).
+  `finance.supply-order-payment-orders.manage` /
+  `finance.supply-order-payment-orders.pay` — Payment Orders
+  (`/admin/finance/supply-order-payment-orders`). `manage` covers creating and
+  rejecting payment orders; `pay` is required to submit payment
+  (`POST .../{paymentOrder}/pay`). `manage` does not grant `pay`.
+  Seeded `treasury-specialist` has `pay` (not `manage`); `finance-manager` and
+  `finance-specialist` keep `manage` (not `pay`).
 
 Removed finance permissions: `finance.pre-invoices.approve`,
 `finance.coupons.view`, `finance.coupons.manage`, `finance.credits.approve`,
@@ -425,9 +457,9 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 |---|---|---|---|
 | 1 | `data-entry-specialist` | کارشناس ورود اطلاعات | products, data-entry-requests |
 | 2 | `design-operations-specialist` | کارشناس عملیات طراحی | products, bundles, design |
-| 3 | `product-specialist` | کارشناس کالا | products, bundles, design, sales |
+| 3 | `product-specialist` | کارشناس محصول | products, bundles, design, sales |
 | 4 | `print-specialist` | کارشناس چاپ | suppliers, inquiries, price-inquiries, supplier-accounting, production, supply, products |
-| 5 | `product-manager` | مدیر کالا | products, bundles, design, sales, suppliers, inquiries, price-inquiries, supplier-accounting, production, supply |
+| 5 | `product-manager` | مدیر محصول | products, bundles, design, sales, suppliers, inquiries, price-inquiries, supplier-accounting, production, supply |
 | 6 | `supply-manager` | مدیر تامین | suppliers, inquiries, price-inquiries, supplier-accounting, production, supply, products, sales |
 | 7 | `supply-specialist` | کارشناس تامین | suppliers, inquiries, price-inquiries, supplier-accounting, production, supply, products |
 | 8 | `operations-manager` | مدیر عملیات | production, products, bundles, operations |
@@ -444,7 +476,7 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 | 19 | `production-manager` | مدیر تولید | production |
 | 20 | `production-specialist` | کارشناس تولید | production |
 | 21 | `qc-specialist` | کارشناس QC | production |
-| 22 | `delivery-specialist` | کارشناس تحویل | production, crm |
+| 22 | `delivery-specialist` | کارشناس تحویل | production |
 | 23 | `finance-manager` | مدیر مالی | finance |
 | 24 | `finance-specialist` | کارشناس مالی | finance |
 | 25 | `treasury-specialist` | کارشناس خزانه | finance |
@@ -452,9 +484,47 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 
 - `system-manager` gets every catalog permission except `admins.roles.assign`
   (it includes `admins.roles.view`).
+- Supply-role mapping: `supply-manager` → `supply.manager`, `supply-specialist`
+  → `supply.officer`, `product-manager` → `supply.printed-manager`,
+  `product-specialist` → `supply.printed-officer`.
 - `RoleSeeder` is idempotent (`updateOrCreate` + `syncPermissions`).
 - `PermissionSeeder` only creates permissions, departments and `super-admin`;
   the old `manager`/`specialist`/`viewer` definitions were removed.
+
+### Seeded test users
+
+`database/seeders/RoleTestUsersSeeder.php` seeds one active admin per role
+(password `12345678`, `first_name = تست`) for permission testing. Disable with
+`ADMIN_SEED_ROLE_TESTERS=false`.
+
+| Email | Role |
+|---|---|
+| `crm-manager@ara.com` | `crm-manager` |
+| `crm-specialist@ara.com` | `crm-specialist` |
+| `data-entry-specialist@ara.com` | `data-entry-specialist` |
+| `delivery-specialist@ara.com` | `delivery-specialist` |
+| `design-operations-specialist@ara.com` | `design-operations-specialist` |
+| `finance-manager@ara.com` | `finance-manager` |
+| `finance-specialist@ara.com` | `finance-specialist` |
+| `lead-evaluator@ara.com` | `lead-evaluator` |
+| `marketing-manager@ara.com` | `marketing-manager` |
+| `marketing-specialist@ara.com` | `marketing-specialist` |
+| `marketing-team-lead@ara.com` | `marketing-team-lead` |
+| `operations-manager@ara.com` | `operations-manager` |
+| `print-specialist@ara.com` | `print-specialist` |
+| `production-manager@ara.com` | `production-manager` |
+| `production-specialist@ara.com` | `production-specialist` |
+| `product-manager@ara.com` | `product-manager` |
+| `product-specialist@ara.com` | `product-specialist` |
+| `qc-specialist@ara.com` | `qc-specialist` |
+| `sales-manager@ara.com` | `sales-manager` |
+| `sales-specialist@ara.com` | `sales-specialist` |
+| `supply-manager@ara.com` | `supply-manager` |
+| `supply-specialist@ara.com` | `supply-specialist` |
+| `system-manager@ara.com` | `system-manager` |
+| `treasury-specialist@ara.com` | `treasury-specialist` |
+| `warehouse-manager@ara.com` | `warehouse-manager` |
+| `warehouse-specialist@ara.com` | `warehouse-specialist` |
 
 ## 4. Effective access
 
@@ -599,7 +669,8 @@ controller/policy decides `view`/`manage` from the record context:
   `marketing.input-requests.*` (evaluation leads at `stage = lead`),
   `crm.leads.*` (second leads), `crm.leads.cartable.*` (second leads),
   `sales.leads.negotiate` (own sale-stage leads), `sales.leads.super-negotiator`
-  (sale-stage leads, read-only).
+  (sale-stage leads, read-only; can reassign the negotiator via
+  `PUT /admin/leads/{lead}/assignee`).
 - **Customers** (`CustomerPolicy`): `crm.customers.*`, lead permissions
   (including `marketing.leads.prospector*`, `sales.leads.negotiate`,
   `sales.leads.super-negotiator`), sales pre-invoice/invoice/credit/shop
@@ -621,9 +692,9 @@ controller/policy decides `view`/`manage` from the record context:
   actions; related read permissions still allow reading inquiries.
 - **Supply order detail** (`GET /admin/supply-orders/{order}`): supply roles,
   `operation-decisions.*`, `finance.supply-order-payment-*`, and
-  `warehouses.manage` / `warehouses.manage.own` for orders with
-  `promised_delivery_date` set and not cancelled (warehouse approval panel;
-  `manage.own` is limited to the order's assigned warehouse).
+  `warehouses.manage` / `warehouses.manage.own` / `warehouses.view` for orders
+  with `promised_delivery_date` set and not cancelled (warehouse approval panel;
+  `manage.own` and `view` are limited to the order's assigned warehouse).
 
 ### Screen-owned actions
 
@@ -631,7 +702,7 @@ controller/policy decides `view`/`manage` from the record context:
   may only perform `finance_approved → supply`; sales/invoice managers keep the
   full transition set.
 - `POST /admin/production-batches/{batch}/send-to-delivery`:
-  `production.batches.manage` or `production.finalized-batches.manage`.
+  `production.finalized-batches.manage` only.
 - `POST /admin/pre-invoices/{invoice}/credits` and the credit mutations:
   `sales.credits.manage` or `sales.pre-invoices.manage` / `.manage.own`.
 - `GET /admin/finance/coupon-budgets/summary`: `finance.coupon-budgets.*` or
@@ -669,3 +740,36 @@ controller/policy decides `view`/`manage` from the record context:
 | 404 | Role/department not found |
 | 409 | Deleting `super-admin` or a role assigned to admins |
 | 422 | Invalid module, unknown permission, duplicate role name |
+
+## 10. Local user switcher (development only)
+
+Gated by `config('app.impersonation_enabled')` (`IMPERSONATION_ENABLED` env,
+default `false`). When disabled, both endpoints return `404`. Keep it `false`
+on every server; it is not tied to `APP_ENV`.
+
+`GET /admin/auth/switchable-users` — no auth required (local only).
+
+```json
+{
+  "admins": [
+    {
+      "id": 7,
+      "full_name": "تست CRM مدیر",
+      "email": "crm-manager@ara.com",
+      "roles": ["crm-manager"],
+      "is_active": true
+    }
+  ]
+}
+```
+
+`POST /admin/auth/switch` — no auth required (local only). Body: `admin_id`
+or `email` (one required, must exist). Returns the same shape as
+`POST /admin/auth/login` (`message`, `access_token`, `token_type`, `admin`)
+and logs an `admin.switched` audit event. The frontend replaces its stored
+token with `access_token`; no logout is needed.
+
+| HTTP | When |
+|---|---|
+| 404 | `IMPERSONATION_ENABLED` is false |
+| 422 | Missing/unknown `admin_id` or `email` |

@@ -118,6 +118,13 @@ class PermissionRestructureTest extends TestCase
             ->json('data.id');
         $this->putJson("/admin/customers/{$createdId}", ['legal_name' => 'Managed Updated'])->assertOk();
         $this->deleteJson("/admin/customers/{$createdId}")->assertNoContent();
+
+        $leadManager = $this->makeAdmin('customer-lead-manager@example.com', ['crm.leads.manage']);
+        $this->actingAs($leadManager, 'admin-api');
+        $customer = $this->makeCustomer('Lead Manager Customer');
+        $this->putJson("/admin/customers/{$customer->id}", ['legal_name' => 'Lead Manager Updated'])->assertOk();
+        $this->postJson('/admin/customers', ['legal_name' => 'Blocked'])->assertForbidden();
+        $this->deleteJson("/admin/customers/{$customer->id}")->assertForbidden();
     }
 
     public function test_crm_lead_cartable_permissions_scope_visibility(): void
@@ -220,6 +227,8 @@ class PermissionRestructureTest extends TestCase
         $monitoringViewer = $this->makeAdmin('monitoring-viewer@example.com', ['production.monitoring.view']);
         $batchesViewer = $this->makeAdmin('batches-viewer@example.com', ['production.batches.view']);
         $batchesManager = $this->makeAdmin('batches-manager@example.com', ['production.batches.manage']);
+        $operationsViewer = $this->makeAdmin('operations-viewer@example.com', ['production.operations.view']);
+        $operationsManager = $this->makeAdmin('operations-manager@example.com', ['production.operations.manage']);
         $finalizedViewer = $this->makeAdmin('finalized-viewer@example.com', ['production.finalized-batches.view']);
         $finalizedManager = $this->makeAdmin('finalized-manager@example.com', ['production.finalized-batches.manage']);
         $deliveryViewer = $this->makeAdmin('delivery-viewer@example.com', ['production.deliveries.view']);
@@ -237,7 +246,19 @@ class PermissionRestructureTest extends TestCase
 
         $this->actingAs($batchesManager, 'admin-api');
         $this->getJson('/admin/production-batches')->assertOk();
+        $this->postJson('/admin/production/stop', [])->assertForbidden();
+
+        $this->actingAs($operationsViewer, 'admin-api');
+        $this->getJson('/admin/production/monitoring')->assertOk();
+        $this->getJson('/admin/production/stop-reasons')->assertOk();
+        $this->getJson('/admin/production/stops/active')->assertOk();
+        $this->getJson('/admin/production/config')->assertOk();
+        $this->getJson('/admin/production-batches')->assertForbidden();
+        $this->postJson('/admin/production/stop', [])->assertForbidden();
+
+        $this->actingAs($operationsManager, 'admin-api');
         $this->postJson('/admin/production/stop', [])->assertStatus(422);
+        $this->getJson('/admin/production-batches')->assertForbidden();
 
         $this->actingAs($finalizedViewer, 'admin-api');
         $this->getJson('/admin/production/finalized-batches')->assertOk();
@@ -272,6 +293,7 @@ class PermissionRestructureTest extends TestCase
         $requestManager = $this->makeAdmin('finance-request-manager@example.com', ['finance.supply-order-payment-requests.manage']);
         $orderViewer = $this->makeAdmin('finance-order-viewer@example.com', ['finance.supply-order-payment-orders.view']);
         $orderManager = $this->makeAdmin('finance-order-manager@example.com', ['finance.supply-order-payment-orders.manage']);
+        $orderPayer = $this->makeAdmin('finance-order-payer@example.com', ['finance.supply-order-payment-orders.pay']);
 
         $invoice = $this->makeInvoice();
         $cancelInvoice = $this->makeInvoice();
@@ -376,6 +398,9 @@ class PermissionRestructureTest extends TestCase
 
         $this->actingAs($orderManager, 'admin-api');
         $this->getJson('/admin/finance/supply-order-payment-orders')->assertOk();
+        $this->postJson("/admin/finance/supply-order-payment-orders/{$paymentOrder->id}/pay", [])->assertForbidden();
+
+        $this->actingAs($orderPayer, 'admin-api');
         $this->postJson("/admin/finance/supply-order-payment-orders/{$paymentOrder->id}/pay", [])->assertOk();
     }
 

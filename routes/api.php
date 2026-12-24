@@ -94,6 +94,15 @@ Route::prefix('admin/auth')->group(function () {
     });
 });
 
+// Local-only user switcher (impersonation). Returns 404 unless
+// IMPERSONATION_ENABLED=true; never enable on shared/server environments.
+Route::prefix('admin/auth')
+    ->middleware('impersonation')
+    ->group(function () {
+        Route::get('/switchable-users', [AdminAuthController::class, 'switchableUsers']);
+        Route::post('/switch', [AdminAuthController::class, 'switch']);
+    });
+
 // =====================================================================
 // Admin Catalog API (Dashboard only — no public part yet)
 // All routes are protected by the 'admin-api' Sanctum guard.
@@ -497,9 +506,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('{customer}/purchases/export', [CustomerController::class, 'exportPurchases']);
         Route::get('{customer}/leads', [CustomerController::class, 'leads']);
         Route::get('{customer}/units-with-negotiator', [CustomerLeadController::class, 'unitsWithNegotiator'])
-            ->middleware('dept.permission:crm.leads.view|crm.leads.manage');
+            ->middleware('dept.permission:crm.leads.view|crm.leads.manage|crm.customers.manage');
         Route::post('{customer}/leads', [CustomerLeadController::class, 'store'])
-            ->middleware('dept.permission:crm.leads.manage');
+            ->middleware('dept.permission:crm.customers.manage');
         Route::get('{customer}/scores', [CustomerController::class, 'scores']);
         Route::get('{customer}/notes', [CustomerNoteController::class, 'index']);
         Route::post('{customer}/notes', [CustomerNoteController::class, 'store'])
@@ -511,7 +520,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('/', [CustomerController::class, 'store'])
             ->middleware('dept.permission:crm.customers.manage');
         Route::put('{customer}', [CustomerController::class, 'update'])
-            ->middleware('dept.permission:crm.customers.manage');
+            ->middleware('dept.permission:crm.customers.manage|crm.leads.manage');
         Route::delete('{customer}', [CustomerController::class, 'destroy'])
             ->middleware('dept.permission:crm.customers.manage');
         Route::post('{customer}/activate', [CustomerController::class, 'activate'])
@@ -560,7 +569,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::prefix('leads')->group(function () {
         Route::get('/', [LeadController::class, 'index']);
         Route::get('stats', [LeadController::class, 'stats'])
-            ->middleware('dept.permission:marketing.leads.view|marketing.leads.manage|marketing.leads.pools.view');
+            ->middleware('dept.permission:marketing.leads.view|marketing.leads.manage|marketing.leads.pools.view|sales.leads.super-negotiator');
         Route::get('pool-stats', [LeadController::class, 'poolStats'])
             ->middleware('dept.permission:marketing.leads.pools.view|marketing.leads.view|marketing.leads.manage|sales.leads.super-negotiator');
         Route::get('my', [LeadController::class, 'myLeads'])
@@ -579,7 +588,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{lead}/take', [LeadController::class, 'take'])
             ->middleware('dept.permission:marketing.leads.prospector-head');
         Route::put('{lead}/assignee', [LeadController::class, 'assign'])
-            ->middleware('dept.permission:marketing.leads.prospector-head|marketing.leads.prospector-manager');
+            ->middleware('dept.permission:marketing.leads.prospector-head|marketing.leads.prospector-manager|sales.leads.super-negotiator');
         Route::get('{lead}/items', [LeadItemController::class, 'index'])
             ->middleware('dept.permission:sales.leads.negotiate');
         Route::get('{lead}/items/{item}', [LeadItemController::class, 'show'])
@@ -810,7 +819,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::get('finance/supply-order-payment-orders/{paymentOrder}', [FinanceSupplyOrderPaymentRequestController::class, 'paymentOrderShow'])
         ->middleware('dept.permission:finance.supply-order-payment-orders.view|finance.supply-order-payment-orders.manage');
     Route::post('finance/supply-order-payment-orders/{paymentOrder}/pay', [FinanceSupplyOrderPaymentRequestController::class, 'payOrder'])
-        ->middleware('dept.permission:finance.supply-order-payment-orders.manage');
+        ->middleware('dept.permission:finance.supply-order-payment-orders.pay');
 
     Route::prefix('coupons')->group(function () {
         Route::get('/', [CouponController::class, 'index'])
@@ -853,25 +862,25 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     // =====================================================================
 
     Route::get('production/config', [ProductionConfigController::class, 'show'])
-        ->middleware('dept.permission:production.slots.view|production.monitoring.view');
+        ->middleware('dept.permission:production.slots.view|production.monitoring.view|production.operations.view');
 
     Route::get('production/monitoring', [ProductionMonitoringController::class, 'show'])
-        ->middleware('dept.permission:production.monitoring.view');
+        ->middleware('dept.permission:production.monitoring.view|production.operations.view');
 
     Route::get('production/finalized-batches', [ProductionFinalizedBatchController::class, 'index'])
         ->middleware('dept.permission:production.finalized-batches.view|production.finalized-batches.manage');
 
     Route::get('production/stop-reasons', [ProductionConfigController::class, 'stopReasons'])
-        ->middleware('dept.permission:production.monitoring.view');
+        ->middleware('dept.permission:production.monitoring.view|production.operations.view');
 
     Route::get('production/stops/active', [ProductionStopController::class, 'active'])
-        ->middleware('dept.permission:production.monitoring.view');
+        ->middleware('dept.permission:production.monitoring.view|production.operations.view');
 
     Route::post('production/stop', [ProductionStopController::class, 'stop'])
-        ->middleware('dept.permission:production.batches.manage');
+        ->middleware('dept.permission:production.operations.manage');
 
     Route::post('production-stops/{productionStop}/resume', [ProductionStopController::class, 'resume'])
-        ->middleware('dept.permission:production.batches.manage');
+        ->middleware('dept.permission:production.operations.manage');
 
     Route::get('warehouse/supply-orders', [SupplyOrderController::class, 'warehouseIncoming'])
         ->middleware('dept.permission:warehouses.view|warehouses.manage|warehouses.manage.own');
@@ -939,7 +948,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{supplyOrder}/delay', [SupplyOrderController::class, 'delay'])
             ->middleware('dept.permission:supply.manager|supply.printed-manager|supply.officer|supply.printed-officer');
         Route::post('{supplyOrder}/warehouse-approve', [SupplyOrderController::class, 'warehouseApprove'])
-            ->middleware('dept.permission:warehouses.manage|warehouses.manage.own');
+            ->middleware('dept.permission:warehouses.manage|warehouses.manage.own|warehouses.view');
         Route::post('{supplyOrder}/decide-issue', [SupplyOrderController::class, 'decideIssue'])
             ->middleware('dept.permission:supply.manager|supply.printed-manager|supply.officer|supply.printed-officer');
         Route::post('{supplyOrder}/operation-decision', [OperationDecisionController::class, 'storeForSupplyOrder'])
@@ -983,30 +992,30 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('{productionBatch}/barcodes', [ProductionBatchController::class, 'barcodes'])
             ->middleware('dept.permission:production.batches.view|production.batches.manage');
         Route::post('{productionBatch}/line', [ProductionBatchController::class, 'assignLine'])
-            ->middleware('dept.permission:production.batches.manage');
+            ->middleware('dept.permission:production.operations.manage');
         Route::post('{productionBatch}/start', [ProductionBatchController::class, 'start'])
-            ->middleware('dept.permission:production.batches.manage');
+            ->middleware('dept.permission:production.operations.manage');
         Route::post('{productionBatch}/split', [ProductionBatchController::class, 'split'])
-            ->middleware('dept.permission:production.batches.manage');
+            ->middleware('dept.permission:production.operations.manage');
         Route::post('{productionBatch}/approve-items', [ProductionBatchController::class, 'approveItems'])
-            ->middleware('dept.permission:production.batches.manage');
+            ->middleware('dept.permission:production.operations.manage');
         Route::post('{productionBatch}/scrap', [ProductionBatchController::class, 'scrap'])
-            ->middleware('dept.permission:production.batches.manage');
+            ->middleware('dept.permission:production.operations.manage');
         Route::post('{productionBatch}/scraps', [ProductionBatchController::class, 'scraps'])
-            ->middleware('dept.permission:production.batches.manage');
+            ->middleware('dept.permission:production.operations.manage');
         Route::post('{productionBatch}/operation-decision', [OperationDecisionController::class, 'storeForProductionBatch'])
             ->middleware('dept.permission:operation-decisions.manage');
         Route::get('{productionBatch}/operation-shifts', [OperationDecisionController::class, 'shiftsForProductionBatch'])
             ->middleware('dept.permission:operation-decisions.view');
         Route::post('{productionBatch}/qc-scan', [ProductionBatchController::class, 'scanQc'])
-            ->middleware('dept.permission:production.batches.manage');
+            ->middleware('dept.permission:production.operations.manage');
         // TEMP: mark all units as QC-passed for testing. Remove before production.
         Route::post('{productionBatch}/qc-scan-all', [ProductionBatchController::class, 'scanQcAll'])
-            ->middleware('dept.permission:production.batches.manage');
+            ->middleware('dept.permission:production.operations.manage');
         Route::post('{productionBatch}/complete', [ProductionBatchController::class, 'complete'])
-            ->middleware('dept.permission:production.batches.manage');
+            ->middleware('dept.permission:production.operations.manage');
         Route::post('{productionBatch}/send-to-delivery', [ProductionBatchController::class, 'sendToDelivery'])
-            ->middleware('dept.permission:production.batches.manage|production.finalized-batches.manage');
+            ->middleware('dept.permission:production.finalized-batches.manage');
     });
 
     Route::get('operation-decisions', [OperationDecisionController::class, 'index'])
@@ -1022,7 +1031,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     });
 
     Route::post('production-units/{productionUnit}/status', [ProductionBatchController::class, 'updateUnit'])
-        ->middleware('dept.permission:production.batches.manage');
+        ->middleware('dept.permission:production.operations.manage');
 
     Route::prefix('deliveries')->group(function () {
         Route::get('/', [DeliveryController::class, 'index'])

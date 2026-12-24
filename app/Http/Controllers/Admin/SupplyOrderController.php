@@ -564,7 +564,7 @@ class SupplyOrderController extends Controller
     public function warehouseApprove(WarehouseApproveSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
         abort_unless(
-            WarehouseAccess::canManageWarehouse($request->user(), $supplyOrder->warehouse),
+            WarehouseAccess::canHandleIncoming($request->user(), $supplyOrder->warehouse),
             403,
         );
 

@@ -5,7 +5,8 @@
 - Audience: Admin frontend
 - Base path: `/admin/customers`
 - Auth: `auth:admin-api`
-- Permissions: `crm.customers.view`, `crm.customers.manage`
+- Permissions: `crm.customers.view`, `crm.customers.manage`, `crm.leads.manage`
+  (update only)
 
 ## v2 — Customer lifecycle (implemented)
 
@@ -144,6 +145,8 @@ Response `201`:
 ## 4. Update a customer
 
 `PUT /admin/customers/{customer}`
+
+Permission: `crm.customers.manage` or `crm.leads.manage`.
 
 Payload: same as create, all optional. Addresses/relations replace the set when present.
 

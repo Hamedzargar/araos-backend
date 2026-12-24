@@ -25,6 +25,8 @@ class SaleAccess
 
     public const PRE_INVOICES_MANAGE_OWN = 'sales.pre-invoices.manage.own';
 
+    public const SHOP_VIEW = 'sales.shop.view';
+
     public const SHOP_MANAGE = 'sales.shop.manage';
 
     public const NEGOTIATOR = 'sales.leads.negotiate';
@@ -101,6 +103,12 @@ class SaleAccess
     {
         return self::canManagePreInvoicesOwn($admin)
             || self::hasPermission($admin, self::SHOP_MANAGE);
+    }
+
+    public static function canPreviewPreInvoice(Admin $admin): bool
+    {
+        return self::canCreatePreInvoice($admin)
+            || self::hasPermission($admin, self::SHOP_VIEW);
     }
 
     public static function isInvoiceRecord(Invoice $invoice): bool
@@ -294,19 +302,13 @@ class SaleAccess
 
     public static function isSuperNegotiatorViewableLead(Lead $lead): bool
     {
-        return in_array($lead->stage?->value, LeadStage::saleStages(), true)
-            || $lead->stage?->value === LeadStage::ColdPool->value;
+        return in_array($lead->stage?->value, LeadStage::saleStages(), true);
     }
 
     public static function canViewAllMeetings(Admin $admin): bool
     {
         return self::isSuperAdmin($admin)
             || self::isSuperNegotiator($admin);
-    }
-
-    public static function canSeeAllMyMeetings(Admin $admin): bool
-    {
-        return self::isSuperNegotiator($admin);
     }
 
     public static function canManageMeeting(Admin $admin, SalesMeeting $meeting): bool
@@ -332,11 +334,7 @@ class SaleAccess
 
     public static function canAssignMeeting(Admin $admin, SalesMeeting $meeting): bool
     {
-        if (self::isSuperAdmin($admin)) {
-            return true;
-        }
-
-        return self::isSuperNegotiator($admin) && ! $meeting->lead?->is_second_lead;
+        return self::isSuperAdmin($admin);
     }
 
     public static function scopeMeetingsForIndex(Builder $query, Admin $admin): Builder
@@ -354,10 +352,6 @@ class SaleAccess
 
     public static function scopeMeetingsForMy(Builder $query, Admin $admin): Builder
     {
-        if (self::canSeeAllMyMeetings($admin)) {
-            return $query;
-        }
-
         return $query->where('expert_id', $admin->id);
     }
 

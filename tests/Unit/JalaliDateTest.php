@@ -33,7 +33,8 @@ class JalaliDateTest extends TestCase
     {
         $utc = JalaliDate::parseDateTimeInput('2026-10-20 09:35:00');
 
-        $this->assertSame('2026-10-20 09:35:00', $utc?->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-10-20 06:05:00', $utc?->format('Y-m-d H:i:s'));
+        $this->assertSame('1405/07/28 09:35', JalaliDate::toJalaliDateTimeValue($utc));
     }
 
     public function test_invalid_jalali_date_is_rejected(): void

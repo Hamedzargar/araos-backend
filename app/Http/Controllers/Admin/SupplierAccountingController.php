@@ -47,7 +47,7 @@ class SupplierAccountingController extends Controller
 
         $orders = SupplyOrder::query()
             ->whereIn('supplier_id', $supplierIds)
-            ->with(['latestRequest', 'paymentOrders', 'component', 'delayedChildren'])
+            ->with(['latestRequest', 'paymentOrders.receiptMedia', 'paymentOrders.chequeMedia', 'paymentOrders.rejectedBy', 'component', 'delayedChildren'])
             ->get()
             ->groupBy('supplier_id');
 
@@ -76,13 +76,13 @@ class SupplierAccountingController extends Controller
 
         $data = $request->validate([
             'settlement_method' => ['nullable', Rule::in(['cash', 'credit'])],
-            'status' => ['nullable', Rule::in(['all', 'with_balance', 'overdue', 'settled'])],
+            'status' => ['nullable', Rule::in(['all', 'with_balance', 'overdue', 'settled', 'overpaid'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
         $allOrders = SupplyOrder::query()
             ->where('supplier_id', $supplier->id)
-            ->with(['latestRequest', 'paymentOrders', 'component.product', 'invoice', 'delayedChildren'])
+            ->with(['latestRequest', 'paymentOrders.receiptMedia', 'paymentOrders.chequeMedia', 'paymentOrders.rejectedBy', 'component.product', 'invoice', 'delayedChildren'])
             ->orderByDesc('id')
             ->get();
 
@@ -121,8 +121,8 @@ class SupplierAccountingController extends Controller
         abort_unless($order->supplier_id === $supplier->id, 404);
 
         $order->load([
-            'supplier', 'warehouse', 'component.product', 'invoice', 'latestRequest.paymentOrders',
-            'paymentOrders', 'stages', 'payments', 'delayedChildren',
+            'supplier', 'warehouse', 'component.product', 'invoice', 'latestRequest.paymentOrders.receiptMedia', 'latestRequest.paymentOrders.chequeMedia', 'latestRequest.paymentOrders.rejectedBy',
+            'paymentOrders.receiptMedia', 'paymentOrders.chequeMedia', 'paymentOrders.rejectedBy', 'stages', 'payments', 'delayedChildren',
         ]);
 
         return ApiResponse::success([
@@ -164,6 +164,7 @@ class SupplierAccountingController extends Controller
         $totalPurchase = 0.0;
         $totalPaid = 0.0;
         $openPurchase = 0.0;
+        $totalOverpaid = 0.0;
         $openOrders = 0;
 
         foreach ($orders as $order) {
@@ -172,9 +173,11 @@ class SupplierAccountingController extends Controller
             $paidMoney = $this->paidMoney($order);
             $settled = $this->settledAmount($order);
             $remaining = max(0, $requested - $settled);
+            $overpaid = max(0, $paidMoney - $invoiceAmount);
 
             $totalPurchase += $invoiceAmount;
             $totalPaid += $paidMoney;
+            $totalOverpaid += $overpaid;
 
             if ($order->status !== SupplyOrderStatus::Cancelled && $remaining > 0) {
                 $openPurchase += $remaining;
@@ -189,6 +192,7 @@ class SupplierAccountingController extends Controller
             'total_paid' => round($totalPaid, 2),
             'total_debt' => round(max(0, $openPurchase - $creditBalance), 2),
             'open_purchase' => round($openPurchase, 2),
+            'overpaid_amount' => round($totalOverpaid, 2),
             'credit_balance' => round($creditBalance, 2),
             'open_orders_count' => $openOrders,
         ];
@@ -245,11 +249,13 @@ class SupplierAccountingController extends Controller
         $requested = $order->effectiveRequestedAmount();
         $settled = $this->settledAmount($order);
         $remaining = max(0, $requested - $settled);
+        $overpaid = max(0, $this->paidMoney($order) - $order->effectiveInvoiceAmount());
 
         return match ($status) {
             'with_balance' => $remaining > 0,
             'overdue' => $this->isOverdue($order),
-            'settled' => $remaining <= 0,
+            'settled' => $remaining <= 0 && $overpaid <= 0,
+            'overpaid' => $overpaid > 0,
             default => true,
         };
     }

@@ -17,7 +17,7 @@ class JalaliDateTime implements CastsAttributes
 {
     public function get(Model $model, string $key, mixed $value, array $attributes): ?Carbon
     {
-        return $value !== null ? Carbon::parse($value) : null;
+        return $value !== null ? Carbon::parse($value, 'UTC') : null;
     }
 
     public function set(Model $model, string $key, mixed $value, array $attributes): ?string

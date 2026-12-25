@@ -129,7 +129,7 @@ class CreateOperationDecisionAction
                 }
 
                 if ($supplyDecision === 'new') {
-                    (new AdjustDelayedSupplyOrderFinanceAction)->execute($source, $delayedQuantity);
+                    (new AdjustDelayedSupplyOrderFinanceAction)->execute($source, $delayedQuantity, $adminId);
                 }
 
                 // Re-split the order's production from scratch: release the
@@ -622,7 +622,7 @@ class CreateOperationDecisionAction
             }
 
             if ($supplyDecision === 'new') {
-                (new AdjustDelayedSupplyOrderFinanceAction)->execute($parent, $quantity);
+                (new AdjustDelayedSupplyOrderFinanceAction)->execute($parent, $quantity, $adminId);
             }
         }
 

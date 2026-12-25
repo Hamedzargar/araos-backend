@@ -684,7 +684,9 @@ The discrepancy is surfaced as a badge on the supply order:
 - For cash-mode delayed orders, use
   `POST /admin/supply-orders/{order}/delayed-receipt` to upload the new receipt
   and replace the total amount. For credit mode, the backend adjusts the payment
-  request automatically.
+  request automatically. For cash mode re-sourced to a **new supplier**, any
+  paid money above the parent's effective invoice amount becomes an open
+  supplier credit (the supplier owes us the overpayment).
 
 ### After submit
 

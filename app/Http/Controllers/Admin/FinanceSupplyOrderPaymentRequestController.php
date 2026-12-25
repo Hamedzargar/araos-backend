@@ -58,7 +58,9 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
                 'supplyOrder.supplier',
                 'supplyOrder.component.product.parent',
                 'invoiceMedia',
-                'paymentOrders',
+                'paymentOrders.receiptMedia',
+                'paymentOrders.chequeMedia',
+                'paymentOrders.rejectedBy',
                 'creator',
                 'approver',
             ])
@@ -239,7 +241,7 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
         return ApiResponse::success([
             'payment_request' => new SupplyOrderRequestResource($request->load($this->relations())),
             'supply_order' => new SupplyOrderResource($request->supplyOrder->load([
-                'supplier', 'warehouse', 'stages', 'paymentOrders', 'latestRequest.paymentOrders',
+                'supplier', 'warehouse', 'stages', 'paymentOrders.receiptMedia', 'paymentOrders.chequeMedia', 'paymentOrders.rejectedBy', 'latestRequest.paymentOrders.receiptMedia', 'latestRequest.paymentOrders.chequeMedia', 'latestRequest.paymentOrders.rejectedBy',
             ])),
         ]);
     }
@@ -253,6 +255,7 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
             'request',
             'receiptMedia',
             'chequeMedia',
+            'rejectedBy',
         ];
     }
 
@@ -266,7 +269,9 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
             'supplyOrder.component.invoiceItem',
             'supplyOrder.payments',
             'invoiceMedia',
-            'paymentOrders',
+            'paymentOrders.receiptMedia',
+            'paymentOrders.chequeMedia',
+            'paymentOrders.rejectedBy',
             'creator',
             'approver',
         ];

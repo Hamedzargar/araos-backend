@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Supply\AdjustDelayedSupplyOrderFinanceAction;
 use App\Enums\SupplierCreditStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
@@ -274,6 +275,82 @@ class SupplierAccountingTest extends TestCase
         $this->actingAs($admin, 'admin-api')
             ->getJson('/admin/supplier-accounting')
             ->assertStatus(403);
+    }
+
+    public function test_cash_shortfall_resourced_to_new_supplier_creates_overpayment_credit(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $original = $this->makeSupplier('Original Supplier');
+        $new = $this->makeSupplier('New Supplier');
+
+        $product = Product::create(['name' => 'P', 'slug' => 'p-'.Str::random(4)]);
+
+        $parentComponent = InvoiceItemComponent::create([
+            'product_id' => $product->id,
+            'quantity' => 25,
+            'ordered_quantity' => 25,
+            'is_bom' => true,
+        ]);
+
+        $parent = $this->makeSupplyOrder($original, [
+            'settlement_method' => 'cash',
+            'document_amount' => 52550000,
+            'requested_amount' => 35600000,
+            'final_amount' => 52250000,
+            'missing_quantity' => 10,
+            'damaged_quantity' => 0,
+            'invoice_item_component_id' => $parentComponent->id,
+        ]);
+        $parentComponent->update(['supply_order_id' => $parent->id]);
+
+        $request = $this->makePaymentRequest($parent);
+        $this->makePaymentOrder($request, [
+            'amount' => 45600000,
+            'status' => SupplyOrderPaymentOrderStatus::Paid->value,
+            'paid_at' => now(),
+        ]);
+
+        $childComponent = InvoiceItemComponent::create([
+            'product_id' => $product->id,
+            'quantity' => 10,
+            'ordered_quantity' => 10,
+            'is_bom' => true,
+        ]);
+
+        $child = $this->makeSupplyOrder($new, [
+            'parent_supply_order_id' => $parent->id,
+            'settlement_method' => 'cash',
+            'document_amount' => 0,
+            'requested_amount' => 0,
+            'invoice_item_component_id' => $childComponent->id,
+        ]);
+        $childComponent->update(['supply_order_id' => $child->id]);
+
+        (new AdjustDelayedSupplyOrderFinanceAction)->execute($parent->fresh(), 10, auth('admin-api')->id());
+
+        $credit = SupplierCredit::firstOrFail();
+        $this->assertSame($original->id, $credit->supplier_id);
+        $this->assertSame($parent->id, $credit->source_supply_order_id);
+        $this->assertSame(13950000.0, (float) $credit->amount);
+        $this->assertSame(13950000.0, (float) $credit->remaining_amount);
+        $this->assertSame(SupplierCreditStatus::Open, $credit->status);
+
+        $this->getJson("/admin/supplier-accounting/{$original->id}")
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_purchase', 31650000)
+            ->assertJsonPath('data.summary.total_paid', 45600000)
+            ->assertJsonPath('data.summary.overpaid_amount', 13950000)
+            ->assertJsonPath('data.summary.credit_balance', 13950000)
+            ->assertJsonPath('data.summary.total_debt', 0)
+            ->assertJsonPath('data.orders.0.overpaid_amount', 13950000)
+            ->assertJsonPath('data.orders.0.status', 'overpaid')
+            ->assertJsonPath('data.orders.0.status_label', 'اضافه پرداخت');
+
+        $this->getJson("/admin/supplier-accounting/{$original->id}?status=overpaid")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.orders')
+            ->assertJsonPath('data.orders.0.id', $parent->id);
     }
 
     public function test_parent_and_child_supply_orders_do_not_double_count_debt(): void

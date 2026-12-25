@@ -4358,14 +4358,19 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.payment_order.method_label', 'انتقال بانکی');
 
         $receiptId = $this->uploadReceipt('pay-receipt.pdf');
+        $chequeId = $this->uploadReceipt('pay-cheque.pdf');
 
         $this->postJson("/admin/finance/supply-order-payment-orders/{$orders[0]['id']}/pay", [
             'method' => 'bank_transfer',
             'payment_date' => JalaliDate::toJalaliDate(now()),
             'receipt_media_id' => $receiptId,
+            'cheque_media_id' => $chequeId,
         ])->assertOk()
             ->assertJsonPath('data.payment_order.status', 'paid')
-            ->assertJsonPath('data.payment_order.receipt_media_id', $receiptId);
+            ->assertJsonPath('data.payment_order.receipt_media_id', $receiptId)
+            ->assertJsonPath('data.payment_order.cheque_media_id', $chequeId)
+            ->assertJsonPath('data.payment_order.receipt_url', fn ($url) => is_string($url) && $url !== '')
+            ->assertJsonPath('data.payment_order.cheque_url', fn ($url) => is_string($url) && $url !== '');
 
         $this->assertDatabaseHas('supply_order_stages', [
             'supply_order_id' => $order->id,
@@ -4375,7 +4380,18 @@ class ProductionWarehouseTest extends TestCase
 
         $this->postJson("/admin/supply-orders/{$order->id}/payment-orders/{$orders[0]['id']}/approve")
             ->assertOk()
-            ->assertJsonPath('data.supply_order.stages.0.state', 'done');
+            ->assertJsonPath('data.supply_order.stages.0.state', 'done')
+            ->assertJsonPath('data.supply_order.payment_orders.0.receipt_media_id', $receiptId)
+            ->assertJsonPath('data.supply_order.payment_orders.0.cheque_media_id', $chequeId)
+            ->assertJsonPath('data.supply_order.payment_orders.0.receipt_url', fn ($url) => is_string($url) && $url !== '')
+            ->assertJsonPath('data.supply_order.payment_orders.0.cheque_url', fn ($url) => is_string($url) && $url !== '');
+
+        $this->getJson("/admin/supply-orders/{$order->id}")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.payment_orders.0.receipt_media_id', $receiptId)
+            ->assertJsonPath('data.supply_order.payment_orders.0.cheque_media_id', $chequeId)
+            ->assertJsonPath('data.supply_order.payment_orders.0.receipt_url', fn ($url) => is_string($url) && $url !== '')
+            ->assertJsonPath('data.supply_order.payment_orders.0.cheque_url', fn ($url) => is_string($url) && $url !== '');
 
         $this->assertDatabaseHas('supply_order_stages', [
             'supply_order_id' => $order->id,
@@ -4607,7 +4623,8 @@ class ProductionWarehouseTest extends TestCase
 
     public function test_supplier_rejection_kills_paid_payment_order_and_requires_new_one(): void
     {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin, 'admin-api');
 
         $order = $this->makeFinanceSupplyOrder();
 
@@ -4641,6 +4658,10 @@ class ProductionWarehouseTest extends TestCase
             'rejection_notes' => 'Supplier rejected the transfer',
         ])->assertOk()
             ->assertJsonPath('data.supply_order.payment_orders.0.status', 'rejected')
+            ->assertJsonPath('data.supply_order.payment_orders.0.status_label', 'رد تامین')
+            ->assertJsonPath('data.supply_order.payment_orders.0.rejected_at', 'لحظاتی پیش')
+            ->assertJsonPath('data.supply_order.payment_orders.0.rejected_by.id', $admin->id)
+            ->assertJsonPath('data.supply_order.payment_orders.0.rejected_by.name', 'Prod Admin')
             ->assertJsonPath('data.supply_order.payment_orders.0.rejection_reason_id', $reason->id)
             ->assertJsonPath('data.supply_order.payment_orders.0.rejection_reason_title', $reason->title)
             ->assertJsonPath('data.supply_order.payment_orders.0.is_rejected', true);
@@ -4655,10 +4676,15 @@ class ProductionWarehouseTest extends TestCase
         // order and final settlement no longer counts the rejected row.
         $this->getJson("/admin/supply-orders/{$order->id}")
             ->assertOk()
-            ->assertJsonPath('data.supply_order.stages.0.state', 'awaiting_finance_approval')
+            ->assertJsonPath('data.supply_order.stages.0.state', 'awaiting_payment_order')
             ->assertJsonPath('data.supply_order.stages.0.next_action', 'create_payment_order')
             ->assertJsonPath('data.supply_order.stages.4.state', 'awaiting_payment_order')
             ->assertJsonPath('data.supply_order.stages.4.can_act', false);
+
+        $this->getJson('/admin/finance/supply-order-payment-requests')
+            ->assertOk()
+            ->assertJsonPath('data.0.latest_payment_order_status', 'rejected')
+            ->assertJsonPath('data.0.latest_payment_order_status_label', 'رد تامین');
 
         // Finance can create a replacement order on the same request; the cap
         // no longer includes the rejected amount.

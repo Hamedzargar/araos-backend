@@ -26,8 +26,9 @@ class SupplierAccountingOrderResource extends JsonResource
             ->whereNull('supplier_credit_id')
             ->sum('amount');
         $remainingAmount = max(0, $requestedAmount - $paidAmount);
+        $overpaidAmount = max(0, $paidMoneyAmount - $invoiceAmount);
         $isOverdue = $this->isOverdue($paymentOrders);
-        $status = $this->status($order, $remainingAmount, $isOverdue);
+        $status = $this->status($order, $remainingAmount, $overpaidAmount, $isOverdue);
 
         return [
             'id' => $order->id,
@@ -43,6 +44,7 @@ class SupplierAccountingOrderResource extends JsonResource
             'paid_amount' => $paidAmount,
             'paid_money_amount' => $paidMoneyAmount,
             'remaining_amount' => $remainingAmount,
+            'overpaid_amount' => $overpaidAmount,
             'status' => $status,
             'status_label' => $this->statusLabel($status),
             'settlement_method' => $order->settlement_method,
@@ -63,10 +65,14 @@ class SupplierAccountingOrderResource extends JsonResource
         ];
     }
 
-    protected function status($order, float $remainingAmount, bool $isOverdue): string
+    protected function status($order, float $remainingAmount, float $overpaidAmount, bool $isOverdue): string
     {
         if ($order->status === SupplyOrderStatus::Cancelled) {
             return 'cancelled';
+        }
+
+        if ($overpaidAmount > 0) {
+            return 'overpaid';
         }
 
         if ($remainingAmount <= 0) {
@@ -80,6 +86,7 @@ class SupplierAccountingOrderResource extends JsonResource
     {
         return match ($status) {
             'settled' => 'تسویه شده',
+            'overpaid' => 'اضافه پرداخت',
             'overdue' => 'سررسید شده',
             'with_balance' => 'مانده‌دار',
             'cancelled' => 'لغو شده',

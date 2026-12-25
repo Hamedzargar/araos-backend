@@ -103,6 +103,10 @@ class SupplyOrderStageState
         $firstPaymentOrder = $order->firstPaymentOrder();
 
         if ($firstPaymentOrder === null) {
+            if ($request->status === SupplyOrderRequestStatus::Approved) {
+                return self::state('awaiting_payment_order', 'در انتظار دستور پرداخت', 'create_payment_order', 'ایجاد دستور پرداخت');
+            }
+
             return self::state('awaiting_finance_approval', 'در انتظار تایید مالی', 'create_payment_order', 'ایجاد دستور پرداخت');
         }
 

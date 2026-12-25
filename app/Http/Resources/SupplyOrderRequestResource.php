@@ -31,6 +31,9 @@ class SupplyOrderRequestResource extends JsonResource
                 ])
                 ->exists();
         $paymentOrdersTotal = (float) $paymentOrders->sum('amount');
+        $latestPaymentOrder = $this->relationLoaded('paymentOrders')
+            ? $paymentOrders->sortByDesc('id')->first()
+            : $this->paymentOrders()->orderByDesc('id')->first();
         $paidAmount = (float) $paymentOrders
             ->filter(fn ($order) => $order->status === SupplyOrderPaymentOrderStatus::Paid)
             ->sum('amount');
@@ -145,6 +148,8 @@ class SupplyOrderRequestResource extends JsonResource
             'payment_orders' => SupplyOrderPaymentOrderResource::collection($this->whenLoaded('paymentOrders')),
             'payment_orders_total' => $paymentOrdersTotal,
             'payment_orders_count' => $paymentOrders->count(),
+            'latest_payment_order_status' => $latestPaymentOrder?->status?->value,
+            'latest_payment_order_status_label' => $latestPaymentOrder?->status?->label(),
             'paid_amount' => $paidAmount,
             'remaining_amount' => $remainingAmount,
 

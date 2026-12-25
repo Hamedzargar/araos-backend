@@ -330,13 +330,19 @@ Permission: `finance.supply-order-payment-orders.pay` (`manage` alone returns
 - Only a **paid** payment order can be rejected, and it must not already be
   supplier-approved.
 - `rejection_reason_id` must be a `payment` context reason.
-- Sets `status = rejected` and stores `rejection_reason_id`,
-  `rejection_reason_title`, `rejection_notes`, `rejected_at`, `rejected_by`.
+- Sets `status = rejected` (label «رد تامین») and stores `rejection_reason_id`,
+  `rejection_reason_title`, `rejection_notes`, `rejected_at`, `rejected_by`
+  (`{ id, name }` of the rejecting admin).
 - **The rejected payment order is dead:** it is excluded from the active totals,
   the request cap, `buying`, and final settlement. It cannot be paid or approved
   again. Finance must create a **new payment order** on the same request.
-- `buying` goes back to `awaiting_finance_approval` /
-  `next_action: create_payment_order` when no active payment order remains.
+- `buying` goes back to `awaiting_payment_order` (label «در انتظار دستور پرداخت»)
+  / `next_action: create_payment_order` when the request is already `approved`
+  and no active payment order remains. A still-`pending` request stays
+  `awaiting_finance_approval`.
+- The payment request keeps `status = approved`; its
+  `latest_payment_order_status` / `latest_payment_order_status_label` reflect the
+  most recent payment order (`rejected` / «رد تامین»).
 
 ### 3.4d Credit: invoice upload updates the payment request
 
@@ -551,6 +557,14 @@ If the supplier later rejects that same-supplier complementary order
 - a supplier credit is created for the **paid value** of the undelivered
   quantity (`paid_amount / ordered_quantity × undelivered_quantity`);
 - if nothing was paid, only the parent payable is reduced (no credit).
+
+When a **cash-mode** delayed order's shortfall is re-sourced to a **different
+supplier** (operation decision `new`), the parent's effective invoice/requested
+amounts are reduced by the shortfall's system value. If the parent was already
+paid more than the effective invoice amount (the delivered value), the
+overpayment becomes an open supplier credit (`paid money − effective invoice`),
+so the supplier accounting shows the supplier owes us. The credit is created
+once per parent order (`source_supply_order_id = parent id`).
 
 ### 5.1c Supply order labels
 
@@ -792,7 +806,7 @@ payment table. The stage only reflects the derived result.
 |---|---|
 | Supply order | `draft`, `ordered`, `delivered`, `cancelled` |
 | Stage | `pending`, `in_progress`, `done`, `rejected` |
-| Payment order | `pending`, `paid`, `rejected`, `cancelled` |
+| Payment order | `pending` (در انتظار پرداخت), `paid` (پرداخت شده), `rejected` (رد تامین), `cancelled` (لغو شده) |
 | Finance | `pending_requirement`, `pending_payment_request`, `pending_finance`, `approved`, `rejected` (`pending_payment_orders` is legacy) |
 | Warehouse | `accepted`, `accepted_with_issues`, `rejected` |
 | Warehouse delivery outcome | promised (stage `in_progress`), received (stage `done`), couldn't supply (stage `rejected`) |
@@ -855,7 +869,7 @@ next action:
 - Cash `buying` states: `pending`, `awaiting_design`,
   `awaiting_supplier_design`, `awaiting_feasibility`,
   `awaiting_finance_requirement`, `awaiting_payment_request`,
-  `awaiting_finance_approval`, `awaiting_payment`,
+  `awaiting_finance_approval`, `awaiting_payment_order`, `awaiting_payment`,
   `awaiting_supplier_approval`, `ready_to_complete`, `done`, `rejected`.
 - `warehouse_delivery` states: `awaiting_delivery_date`,
   `awaiting_warehouse_receipt`, `done`, `rejected`.
@@ -973,9 +987,11 @@ None.
 7. Supplier rejection is per payment order (`POST
    /admin/supply-orders/{order}/payment-orders/{paymentOrder}/reject`) and only
    when the order is `paid` and not already approved. A rejected order is dead:
-   hide approve/pay actions, show its rejection reason/notes/`rejected_at`, and
-   prompt finance to create a **new payment order** on the same request. Do not
-   reuse or edit the rejected row.
+   hide approve/pay actions, show its rejection reason/notes/`rejected_at`/
+   `rejected_by.name`, and prompt finance to create a **new payment order** on
+   the same request. Do not reuse or edit the rejected row. The payment order
+   status label is «رد تامین»; the payment request keeps `approved` and exposes
+   `latest_payment_order_status` / `latest_payment_order_status_label`.
 8. Finance can reject the uploaded receipt/amounts with
    `POST /admin/finance/supply-order-payment-requests/{request}/reject` when
    `can_reject = true` (request `pending`, no active payment order). The request

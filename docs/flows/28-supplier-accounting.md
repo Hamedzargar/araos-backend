@@ -22,6 +22,10 @@ owns the supplier relationship and the purchase/credit balance.
   `supplier_credit_id = null`). Supplier-credit payment orders are not new money.
 - `open_purchase` = Σ remaining (`requested_amount - paid`) for active
   (non-cancelled) orders.
+- `overpaid_amount` = Σ `max(0, paid money − effective invoice amount)` for
+  active orders. When a cash-mode delayed order's shortfall is re-sourced to a
+  different supplier and the supplier was paid more than the delivered value,
+  the overpayment is also recorded as an open supplier credit (see §6).
 - `total_debt` = `max(0, open_purchase - credit_balance)`.
 - `credit_balance` = Σ open supplier credits' `remaining_amount`.
 - `open_orders_count` = active orders with a remaining amount.
@@ -53,6 +57,7 @@ Response `200`:
       "total_paid": 900,
       "total_debt": 600,
       "open_purchase": 600,
+      "overpaid_amount": 0,
       "credit_balance": 0,
       "open_orders_count": 1
     }
@@ -63,7 +68,7 @@ Response `200`:
 
 ## 2. Supplier detail
 
-`GET /admin/supplier-accounting/{supplier}?settlement_method=cash|credit&status=all|with_balance|overdue|settled&page=&per_page=`
+`GET /admin/supplier-accounting/{supplier}?settlement_method=cash|credit&status=all|with_balance|overdue|settled|overpaid&page=&per_page=`
 
 - `settlement_method` = tab (`cash` / `credit`).
 - `status`:
@@ -71,7 +76,8 @@ Response `200`:
   - `with_balance` — active order with `remaining > 0`.
   - `overdue` — active order with a `pending` payment order whose `due_date` is
     before today.
-  - `settled` — active order with `remaining <= 0`.
+  - `settled` — active order with `remaining <= 0` and no overpayment.
+  - `overpaid` — active order with `overpaid_amount > 0` (supplier owes us).
 - `summary` is always computed over **all** supplier orders (not the filtered
   page).
 
@@ -86,6 +92,7 @@ Response `200`:
       "total_paid": 900,
       "total_debt": 600,
       "open_purchase": 600,
+      "overpaid_amount": 0,
       "credit_balance": 0,
       "open_orders_count": 1
     },
@@ -98,6 +105,7 @@ Response `200`:
         "paid_amount": 400,
         "paid_money_amount": 400,
         "remaining_amount": 600,
+        "overpaid_amount": 0,
         "status": "with_balance",
         "status_label": "مانده‌دار",
         "settlement_method": "cash",
@@ -125,7 +133,10 @@ Response `200`:
 - `paid_amount` includes supplier-credit payment orders.
 - `paid_money_amount` excludes them (actual money).
 - `remaining_amount = max(0, requested_amount - paid_amount)`.
-- `status` = `settled` / `with_balance` / `overdue` / `cancelled`.
+- `overpaid_amount = max(0, paid_money_amount - invoice_amount)` — when positive,
+  the supplier was paid more than the delivered value and owes us the difference.
+- `status` = `settled` / `with_balance` / `overdue` / `overpaid` / `cancelled`
+  (`overpaid` label: «اضافه پرداخت»).
 
 ## 3. Order drawer
 
@@ -181,6 +192,17 @@ Stage-1/stage-2 "couldn't supply" rejection is **not** a cancellation: it
 creates a pending operation decision (flow 21 §4.2) and does not create a
 supplier credit.
 
+### Shortfall overpayment credit
+
+When a **cash-mode** delayed order's shortfall is re-sourced to a **different
+supplier** (operation decision `new`) and the parent was already paid more than
+its effective invoice amount (the delivered value), the overpayment
+(`paid money − effective invoice`) becomes an open supplier credit with
+`source_supply_order_id = parent order id` and notes
+«اعتبار بابت کسری سفارش تامین #order». This is created once per parent order;
+the supplier accounting shows it in `credit_balance` and the order's
+`overpaid_amount` / `status = overpaid`.
+
 ## Errors
 
 | HTTP | When |
@@ -201,3 +223,5 @@ supplier credit.
    `method = supplier_credit`, so final settlement is unchanged.
 6. Supplier accounting is read-only; the apply-credit endpoint is removed.
 7. Supply-role visibility follows the printed/assignment rules above.
+8. Overpayment (paid money above the delivered value) is a supplier credit and
+   is surfaced as `overpaid_amount` / `status = overpaid`.

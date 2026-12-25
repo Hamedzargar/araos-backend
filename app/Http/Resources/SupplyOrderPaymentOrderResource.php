@@ -27,9 +27,9 @@ class SupplyOrderPaymentOrderResource extends JsonResource
                 ? 'اعتبار تامین‌کننده'
                 : ($this->method ? (PaymentMethod::tryFrom($this->method)?->label()) : null),
             'receipt_media_id' => $this->receipt_media_id,
-            'receipt_url' => $this->whenLoaded('receiptMedia', fn () => $this->receiptMedia?->getUrl()),
+            'receipt_url' => $this->receiptMedia?->getUrl(),
             'cheque_media_id' => $this->cheque_media_id,
-            'cheque_url' => $this->whenLoaded('chequeMedia', fn () => $this->chequeMedia?->getUrl()),
+            'cheque_url' => $this->chequeMedia?->getUrl(),
             'status' => $this->status?->value,
             'status_label' => $this->status?->label(),
             'can_pay' => $this->canPay($request),
@@ -42,7 +42,10 @@ class SupplyOrderPaymentOrderResource extends JsonResource
             'rejection_reason_title' => $this->rejection_reason_title,
             'rejection_notes' => $this->rejection_notes,
             'rejected_at' => JalaliDate::toJalaliDateTime($this->rejected_at),
-            'rejected_by' => $this->rejected_by,
+            'rejected_by' => $this->rejectedBy ? [
+                'id' => $this->rejectedBy->id,
+                'name' => trim($this->rejectedBy->first_name.' '.$this->rejectedBy->last_name),
+            ] : null,
             'payment_date' => JalaliDate::toJalaliDate($this->payment_date),
             'reference' => $this->reference,
             'bank_snapshot' => $this->bank_snapshot,

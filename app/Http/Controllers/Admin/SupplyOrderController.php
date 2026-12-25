@@ -754,7 +754,9 @@ class SupplyOrderController extends Controller
             'supplyOrder.component.invoiceItem',
             'supplyOrder.payments',
             'invoiceMedia',
-            'paymentOrders',
+            'paymentOrders.receiptMedia',
+            'paymentOrders.chequeMedia',
+            'paymentOrders.rejectedBy',
             'creator',
             'approver',
         ];
@@ -767,7 +769,7 @@ class SupplyOrderController extends Controller
             'invoice.latestCancellationRequest',
             'component.product.parent', 'component.product.category', 'component.product.parent.category',
             'component.product.unitOfMeasure', 'component.substitutedProduct', 'component.bomItem.product', 'component.invoiceItem.invoice',
-            'latestRequest.invoiceMedia', 'latestRequest.paymentOrders', 'requests.invoiceMedia', 'paymentOrders', 'payments', 'rejections', 'delays', 'scraps.product', 'financeApprover', 'financeRequirementSetter',
+            'latestRequest.invoiceMedia', 'latestRequest.paymentOrders.receiptMedia', 'latestRequest.paymentOrders.chequeMedia', 'latestRequest.paymentOrders.rejectedBy', 'requests.invoiceMedia', 'paymentOrders.receiptMedia', 'paymentOrders.chequeMedia', 'paymentOrders.rejectedBy', 'payments', 'rejections', 'delays', 'scraps.product', 'financeApprover', 'financeRequirementSetter',
         ];
     }
 }

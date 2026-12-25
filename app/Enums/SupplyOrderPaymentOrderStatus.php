@@ -14,7 +14,7 @@ enum SupplyOrderPaymentOrderStatus: string
         return match ($this) {
             self::Pending => 'در انتظار پرداخت',
             self::Paid => 'پرداخت شده',
-            self::Rejected => 'رد شده',
+            self::Rejected => 'رد تامین',
             self::Cancelled => 'لغو شده',
         };
     }

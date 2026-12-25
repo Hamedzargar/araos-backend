@@ -367,7 +367,7 @@ class PriceInquiryTest extends TestCase
             'lead_time_days' => 7,
         ])->assertOk();
 
-        PriceInquiryRequest::whereKey($requestId)->update([
+        PriceInquiryRequest::findOrFail($requestId)->update([
             'expires_at' => now()->subHour(),
         ]);
 

@@ -240,8 +240,9 @@ Marks the payment order `paid`.
 - Only a **paid** payment order can be rejected, and it must not already be
   supplier-approved.
 - `rejection_reason_id` must be a `payment` context reason.
-- Sets `status = rejected` and stores `rejection_reason_id`,
-  `rejection_reason_title`, `rejection_notes`, `rejected_at`, `rejected_by`.
+- Sets `status = rejected` (label «رد تامین») and stores `rejection_reason_id`,
+  `rejection_reason_title`, `rejection_notes`, `rejected_at`, `rejected_by`
+  (`{ id, name }` of the rejecting admin).
 - **The rejected order is dead:** it is excluded from the active totals, the
   request cap, the cash `buying` gate, and final settlement. It cannot be paid
   or approved again. Finance must create a **new payment order** on the same
@@ -298,7 +299,7 @@ without reopening finance approval. Bank selection is optional (same rules as
 - Show the order's `payment_orders` in the supplier view. Each order exposes
   `status`, `paid_at`, `supplier_approved_at`, `is_supplier_approved`,
   `is_rejected`, `rejection_reason_id`, `rejection_reason_title`,
-  `rejection_notes`, `rejected_at`, `rejected_by`.
+  `rejection_notes`, `rejected_at`, `rejected_by` (`{ id, name }`).
 - Supplier action (cash and credit): `POST .../payment-orders/{paymentOrder}/approve`
   when `status = paid` and not rejected. There is no separate invoice-level
   approval.
@@ -425,7 +426,9 @@ values (`WE`, `WS`, `BS`).
 The payment-order resource returns:
 
 `receipt_media_id`, `receipt_url`, `cheque_media_id`, `cheque_url`, `notes`,
-plus `supply_order` product/supplier summary when loaded.
+plus `supply_order` product/supplier summary when loaded. `receipt_url` /
+`cheque_url` are always present (null when no file is attached), including in
+`payment_orders[]` embedded in supply-order responses.
 
 ### Response envelopes
 
@@ -447,6 +450,8 @@ plus `supply_order` product/supplier summary when loaded.
 - `payments[] { id, amount, method, method_label, paid_at, reference, receipt_url, created_at }`
 - `payment_orders[]` (full payment-order resource)
 - `payment_orders_total`, `payment_orders_count`, `paid_amount`, `remaining_amount`
+- `latest_payment_order_status` / `latest_payment_order_status_label` — the most
+  recent payment order's status (e.g. `rejected` / «رد تامین»), null when none
 - `mismatch_amount` (`document_amount - system_amount`, null when either is missing)
 - `has_mismatch` (boolean)
 - `mismatch_type` (`WE` | `WS` | `BS` | null) - stored once on the request
@@ -466,7 +471,7 @@ Payment-order resource additions:
   `pending`
 - `supplier_approved_at`, `supplier_approved_by`, `is_supplier_approved`
 - `is_rejected`, `rejection_reason_id`, `rejection_reason_title`,
-  `rejection_notes`, `rejected_at`, `rejected_by`
+  `rejection_notes`, `rejected_at`, `rejected_by` (`{ id, name }`)
 
 ## 8. Supplier credit on cancellation
 

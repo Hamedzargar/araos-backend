@@ -73,7 +73,7 @@
             <td class="label">نوع تحویل</td>
             <td>{{ $invoice->delivery_mode?->label() ?? '-' }}</td>
             <td class="label">روش فروش</td>
-            <td>{{ $invoice->sale_method?->label() ?? '-' }}</td>
+            <td>{{ \App\Support\SaleMethods::label($invoice->sale_method) ?? '-' }}</td>
         </tr>
         <tr>
             <td class="label">نوع پرداخت</td>

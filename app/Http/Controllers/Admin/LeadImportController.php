@@ -3,14 +3,12 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Crm\ImportLeadsAction;
-use App\Enums\InteractionType;
-use App\Enums\LeadType;
-use App\Enums\OrganizationalUnit;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lead\ImportLeadsRequest;
 use App\Models\InputSource;
 use App\Support\ApiResponse;
 use App\Support\LeadAccess;
+use App\Support\LeadOptions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -172,16 +170,16 @@ class LeadImportController extends Controller
 
         $rows = [];
 
-        foreach (LeadType::cases() as $case) {
-            $rows[] = ['نوع لید', $case->value, $case->label()];
+        foreach (LeadOptions::labels('lead_type') as $key => $label) {
+            $rows[] = ['نوع لید', $key, $label];
         }
 
-        foreach (InteractionType::cases() as $case) {
-            $rows[] = ['نوع تعامل', $case->value, $case->label()];
+        foreach (LeadOptions::labels('interaction_type') as $key => $label) {
+            $rows[] = ['نوع تعامل', $key, $label];
         }
 
-        foreach (OrganizationalUnit::cases() as $case) {
-            $rows[] = ['واحد سازمانی', $case->value, $case->label()];
+        foreach (LeadOptions::labels('organizational_unit') as $key => $label) {
+            $rows[] = ['واحد سازمانی', $key, $label];
         }
 
         foreach (InputSource::query()->orderBy('id')->get(['name', 'description']) as $source) {

@@ -2,10 +2,9 @@
 
 namespace App\Http\Requests\Lead;
 
-use App\Enums\PreferredInteractionType;
 use App\Rules\JalaliDate;
+use App\Rules\ValidLeadOption;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class ScheduleLeadRequest extends FormRequest
 {
@@ -17,7 +16,7 @@ class ScheduleLeadRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'connection_type' => ['nullable', Rule::enum(PreferredInteractionType::class)],
+            'connection_type' => ['nullable', new ValidLeadOption('connection_type')],
             'showroom_slot_id' => ['nullable', 'required_if:connection_type,showroom', 'integer', 'exists:showroom_slots,id'],
             'suggested_date' => ['nullable', new JalaliDate],
             'suggested_time' => ['nullable', 'string', 'max:10'],

@@ -2,8 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\OrganizationalPosition;
-use App\Enums\OrganizationalUnit;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,8 +20,6 @@ class CustomerUser extends Model
     protected $table = 'customer_user';
 
     protected $casts = [
-        'organizational_unit' => OrganizationalUnit::class,
-        'organizational_position' => OrganizationalPosition::class,
         'is_default' => 'boolean',
     ];
 

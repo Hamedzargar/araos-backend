@@ -19,7 +19,7 @@ class EvaluateSecondLeadAction
     public function execute(Lead $lead, int $prospectorId, int $negotiatorId, ?int $assignedBy = null): Lead
     {
         return DB::transaction(function () use ($lead, $prospectorId, $negotiatorId, $assignedBy) {
-            $unit = $lead->customerUser?->organizational_unit?->value;
+            $unit = $lead->customerUser?->organizational_unit;
 
             if ($lead->customer_id === null || $unit === null) {
                 throw ValidationException::withMessages([
@@ -65,7 +65,15 @@ class EvaluateSecondLeadAction
                 'second_lead_evaluated_at' => now(),
             ]);
 
-            return (new RecalculateLeadAction)->execute($lead->fresh());
+            $lead = (new RecalculateLeadAction)->execute($lead->fresh());
+
+            $evaluator = $assignedBy !== null
+                ? Admin::find($assignedBy)
+                : auth('admin-api')->user();
+
+            (new RecordLeadEvaluationAction)->accepted($lead, $evaluator, $prospector);
+
+            return $lead;
         });
     }
 }

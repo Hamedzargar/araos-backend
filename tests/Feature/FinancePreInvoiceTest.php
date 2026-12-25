@@ -12,6 +12,7 @@ use App\Models\Customer;
 use App\Models\CustomerUser;
 use App\Models\CustomerWallet;
 use App\Models\Invoice;
+use App\Models\InvoiceCancellationRequest;
 use App\Models\Lead;
 use App\Models\RejectionReason;
 use App\Models\Supplier;
@@ -757,5 +758,67 @@ class FinancePreInvoiceTest extends TestCase
             ->assertJsonPath('data.cancellation_request.supply_orders.in_progress', 1)
             ->assertJsonPath('data.cancellation_request.refund_preview.refund_amount', 500)
             ->assertJsonPath('data.cancellation_request.customer.legal_name', 'Finance Co');
+    }
+
+    public function test_cancellation_requests_support_search_and_multi_status_filters(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $alpha = $this->makeInvoice('finance_approved');
+        $alpha->update(['pre_invoice_code' => 'ALPHA']);
+        $alpha->customer->update(['legal_name' => 'Alpha Trading', 'trade_name' => 'Alpha']);
+
+        $beta = $this->makeInvoice('finance_approved');
+        $beta->update(['pre_invoice_code' => 'BETA']);
+        $beta->customer->update(['legal_name' => 'Beta Corp', 'trade_name' => 'Beta']);
+
+        $gamma = $this->makeInvoice('finance_approved');
+        $gamma->update(['pre_invoice_code' => 'GAMMA']);
+        $gamma->customer->update(['legal_name' => 'Gamma LLC', 'trade_name' => 'Gamma']);
+
+        $pending = InvoiceCancellationRequest::create(['invoice_id' => $alpha->id, 'status' => 'pending']);
+        $approved = InvoiceCancellationRequest::create(['invoice_id' => $beta->id, 'status' => 'approved']);
+        $rejected = InvoiceCancellationRequest::create(['invoice_id' => $gamma->id, 'status' => 'rejected']);
+
+        $this->getJson('/admin/finance/pre-invoices/cancellation-requests?search=Alpha')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $pending->id);
+
+        $this->getJson('/admin/finance/pre-invoices/cancellation-requests?search=Beta')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $approved->id);
+
+        $this->getJson('/admin/finance/pre-invoices/cancellation-requests?search=GAMMA')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $rejected->id);
+
+        $this->getJson("/admin/finance/pre-invoices/cancellation-requests?search={$approved->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $approved->id);
+
+        $this->getJson('/admin/finance/pre-invoices/cancellation-requests?status=done')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->getJson('/admin/finance/pre-invoices/cancellation-requests?status[]=approved&status[]=rejected')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->getJson('/admin/finance/pre-invoices/cancellation-requests?status=approved,rejected')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->getJson('/admin/finance/pre-invoices/cancellation-requests?status=pending')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $pending->id);
+
+        $this->getJson('/admin/finance/pre-invoices/cancellation-requests?status=bogus')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('status');
     }
 }

@@ -2,12 +2,10 @@
 
 namespace App\Actions\Crm;
 
-use App\Enums\InteractionType;
-use App\Enums\LeadType;
-use App\Enums\OrganizationalUnit;
 use App\Http\Requests\Lead\StoreLeadRequest;
 use App\Models\InputSource;
 use App\Models\Lead;
+use App\Support\LeadOptions;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -52,9 +50,9 @@ class ImportLeadsAction
 
         [$headerIndex, $columnMap] = $this->resolveHeaders($rows);
 
-        $units = $this->enumMap(OrganizationalUnit::class);
-        $leadTypes = $this->enumMap(LeadType::class);
-        $interactionTypes = $this->enumMap(InteractionType::class);
+        $units = $this->optionMap('organizational_unit');
+        $leadTypes = $this->optionMap('lead_type');
+        $interactionTypes = $this->optionMap('interaction_type');
         $inputSources = $this->inputSourceMap();
 
         $summary = [
@@ -262,19 +260,15 @@ class ImportLeadsAction
     }
 
     /**
-     * @param  class-string  $enumClass
      * @return array<string, string>
      */
-    private function enumMap(string $enumClass): array
+    private function optionMap(string $type): array
     {
         $map = [];
 
-        foreach ($enumClass::cases() as $case) {
-            $map[$this->normalizeKey($case->value)] = $case->value;
-
-            if (method_exists($case, 'label')) {
-                $map[$this->normalizeKey($case->label())] = $case->value;
-            }
+        foreach (LeadOptions::labels($type) as $key => $label) {
+            $map[$this->normalizeKey($key)] = $key;
+            $map[$this->normalizeKey($label)] = $key;
         }
 
         return $map;

@@ -21,7 +21,7 @@ class ResolveEvaluationCustomerAction
 
         return DB::transaction(function () use ($lead, $existingCustomerId) {
             $existing = Customer::findOrFail($existingCustomerId);
-            $unit = $lead->customerUser?->organizational_unit?->value;
+            $unit = $lead->customerUser?->organizational_unit;
 
             if (! (new CheckUnitAvailabilityAction)->execute($existing->id, $unit, (int) $lead->id)) {
                 throw ValidationException::withMessages([

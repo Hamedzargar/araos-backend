@@ -2,18 +2,11 @@
 
 namespace App\Http\Requests\Lead;
 
-use App\Enums\Industry;
-use App\Enums\InteractionType;
-use App\Enums\LeadType;
-use App\Enums\OrderSize;
-use App\Enums\OrganizationalPosition;
-use App\Enums\OrganizationalUnit;
-use App\Enums\PreferredInteractionType;
-use App\Enums\PurchaseIntent;
 use App\Http\Requests\Lead\Concerns\ValidatesContactPhone;
 use App\Rules\JalaliDate;
+use App\Rules\ValidLeadOption;
+use App\Rules\ValidOtherValues;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class UpdateLeadRequest extends FormRequest
 {
@@ -30,25 +23,26 @@ class UpdateLeadRequest extends FormRequest
             'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
             'organization_name' => ['nullable', 'string', 'max:255'],
             'trade_name' => ['nullable', 'string', 'max:255'],
-            'industry' => ['nullable', Rule::enum(Industry::class)],
+            'industry' => ['nullable', new ValidLeadOption('industry')],
             'full_name' => ['sometimes', 'required', 'string', 'max:255'],
-            'organizational_unit' => ['nullable', Rule::enum(OrganizationalUnit::class)],
-            'organizational_position' => ['nullable', Rule::enum(OrganizationalPosition::class)],
+            'organizational_unit' => ['nullable', new ValidLeadOption('organizational_unit')],
+            'organizational_position' => ['nullable', new ValidLeadOption('organizational_position')],
             'phone' => ['sometimes', 'required', 'string', 'max:30'],
             'email' => ['nullable', 'email', 'max:255'],
             'input_source_id' => ['nullable', 'integer', 'exists:input_sources,id'],
-            'lead_type' => ['nullable', Rule::enum(LeadType::class)],
-            'interaction_type' => ['nullable', Rule::enum(InteractionType::class)],
+            'lead_type' => ['nullable', new ValidLeadOption('lead_type')],
+            'interaction_type' => ['nullable', new ValidLeadOption('interaction_type')],
             'request_title' => ['nullable', 'string'],
             'referrer_name' => ['nullable', 'string', 'max:255'],
             'referrer_phone' => ['nullable', 'string', 'max:30'],
             'other_channel_name' => ['nullable', 'string', 'max:255'],
+            'other_values' => ['nullable', 'array', new ValidOtherValues],
 
-            'order_size' => ['nullable', Rule::enum(OrderSize::class)],
-            'purchase_intent' => ['nullable', Rule::enum(PurchaseIntent::class)],
+            'order_size' => ['nullable', new ValidLeadOption('order_size')],
+            'purchase_intent' => ['nullable', new ValidLeadOption('purchase_intent')],
             'total_budget' => ['nullable', 'numeric', 'min:0'],
             'purchase_volume' => ['nullable', 'numeric', 'min:0'],
-            'connection_type' => ['nullable', Rule::enum(PreferredInteractionType::class)],
+            'connection_type' => ['nullable', new ValidLeadOption('connection_type')],
             'showroom_slot_id' => ['nullable', 'integer', 'exists:showroom_slots,id'],
             'customer_site_suggested_date' => ['nullable', new JalaliDate],
             'customer_site_suggested_time' => ['nullable', 'string', 'max:10'],

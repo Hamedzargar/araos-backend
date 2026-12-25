@@ -21,6 +21,7 @@ class CustomerNotesFeed
                     'body' => $note->body,
                     'side' => $note->side ?? 'crm',
                     'stage' => $note->stage,
+                    'lead_id' => null,
                     'lead_code' => null,
                     'author' => $note->author
                         ? trim($note->author->first_name.' '.$note->author->last_name)
@@ -45,6 +46,7 @@ class CustomerNotesFeed
                     'body' => $note->title ? "{$note->title}: {$note->body}" : $note->body,
                     'side' => $note->side,
                     'stage' => $note->stage,
+                    'lead_id' => $note->notable?->id,
                     'lead_code' => $note->notable?->lead_code,
                     'author' => $note->author
                         ? trim($note->author->first_name.' '.$note->author->last_name)

@@ -20,11 +20,11 @@ class SaveCustomerAction
         'trade_name',
         'industry',
         'other_industry',
-        'organization_size',
         'economic_code',
         'number_of_employees',
         'email',
         'is_active',
+        'other_values',
     ];
 
     /**

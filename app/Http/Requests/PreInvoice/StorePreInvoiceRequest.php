@@ -4,10 +4,10 @@ namespace App\Http\Requests\PreInvoice;
 
 use App\Enums\DeliveryMethod;
 use App\Enums\DeliveryMode;
-use App\Enums\SaleMethod;
 use App\Http\Requests\PreInvoice\Concerns\ValidatesPreInvoiceSelections;
 use App\Models\Lead;
 use App\Rules\JalaliDate;
+use App\Support\SaleMethods;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -50,7 +50,7 @@ class StorePreInvoiceRequest extends FormRequest
             'delivery_address_id' => ['nullable', 'required_if:delivery_method,ship_to_address', 'integer', 'exists:customer_addresses,id'],
             'delivery_mode' => ['required', Rule::enum(DeliveryMode::class)],
 
-            'sale_method' => ['required', Rule::enum(SaleMethod::class)],
+            'sale_method' => ['required', Rule::in(SaleMethods::keys())],
             'coupon_codes' => ['nullable', 'array'],
             'coupon_codes.*' => ['string', 'max:100'],
             'wallet_amount' => ['nullable', 'numeric', 'min:0'],

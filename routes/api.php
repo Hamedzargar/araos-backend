@@ -41,6 +41,7 @@ use App\Http\Controllers\Admin\LeadCategoryController;
 use App\Http\Controllers\Admin\LeadController;
 use App\Http\Controllers\Admin\LeadImportController;
 use App\Http\Controllers\Admin\LeadItemController;
+use App\Http\Controllers\Admin\LeadOptionController;
 use App\Http\Controllers\Admin\LeadRejectionReasonController;
 use App\Http\Controllers\Admin\MediaController;
 use App\Http\Controllers\Admin\ModuleController;
@@ -613,6 +614,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('{lead}/schedule', [LeadController::class, 'schedule']);
         Route::post('{lead}/invoice', [LeadController::class, 'invoice']);
         Route::get('{lead}/notes', [LeadController::class, 'notesIndex']);
+        Route::get('{lead}/notes-feed', [LeadController::class, 'notesFeed']);
         Route::post('{lead}/notes', [LeadController::class, 'notesStore']);
     });
 
@@ -623,6 +625,19 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::put('{leadCategory}', [LeadCategoryController::class, 'update'])
             ->middleware('dept.permission:marketing.settings.manage');
         Route::delete('{leadCategory}', [LeadCategoryController::class, 'destroy'])
+            ->middleware('dept.permission:marketing.settings.manage');
+    });
+
+    Route::prefix('lead-options')->group(function () {
+        Route::get('/', [LeadOptionController::class, 'index'])
+            ->middleware('dept.permission:marketing.settings.view');
+        Route::get('types', [LeadOptionController::class, 'types'])
+            ->middleware('dept.permission:marketing.settings.view');
+        Route::post('/', [LeadOptionController::class, 'store'])
+            ->middleware('dept.permission:marketing.settings.manage');
+        Route::put('{leadOption}', [LeadOptionController::class, 'update'])
+            ->middleware('dept.permission:marketing.settings.manage');
+        Route::delete('{leadOption}', [LeadOptionController::class, 'destroy'])
             ->middleware('dept.permission:marketing.settings.manage');
     });
 
@@ -669,6 +684,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     // Sales
     // =====================================================================
 
+    Route::get('sales/request/brief', [LeadController::class, 'salesRequestBrief'])
+        ->middleware('dept.permission:sales.leads.negotiate|sales.leads.super-negotiator');
     Route::post('sales/request', [LeadController::class, 'requestSalesLead'])
         ->middleware('dept.permission:sales.leads.negotiate|sales.leads.super-negotiator');
 
@@ -701,6 +718,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         // Literal routes must be registered before the {invoice} binding.
         Route::get('lead', [PreInvoiceController::class, 'resolveLead']);
         Route::get('bank-accounts', [PreInvoiceController::class, 'bankAccounts']);
+        Route::get('sale-methods', [PreInvoiceController::class, 'saleMethods']);
         Route::post('preview', [PreInvoiceController::class, 'preview']);
         Route::get('/', [PreInvoiceController::class, 'index']);
         Route::post('/', [PreInvoiceController::class, 'store']);

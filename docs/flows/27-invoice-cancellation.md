@@ -49,6 +49,10 @@ Cancellation request and approval are blocked with `422` when:
 - another cancellation request is already `pending`
 - the invoice is already `production`, `ready_for_delivery`, `completed`, or `cancelled`
 
+A `cancelled` invoice also rejects `POST /admin/pre-invoices/{invoice}/payments`
+with `422` (`errors.invoice`): no new payment (manual or wallet) can be added
+after cancellation.
+
 ## 3. Sales requests cancellation
 
 `POST /admin/pre-invoices/{invoice}/cancel`
@@ -83,7 +87,17 @@ Cancellation request and approval are blocked with `422` when:
 
 `GET /admin/finance/pre-invoices/cancellation-requests?status=pending`
 
-Filters: `status`, `invoice_id`, `per_page`.
+Filters:
+
+| Query | Notes |
+|---|---|
+| `status` | `pending` \| `approved` \| `rejected` \| `done` (`approved` + `rejected`). Multiple values allowed: `status[]=approved&status[]=rejected` or `status=approved,rejected`. |
+| `invoice_id` | Exact invoice id. |
+| `search` | Matches customer `legal_name` / `trade_name`, invoice `pre_invoice_code`, or the request `id` (numeric search). |
+| `per_page` | Default `20`, max `100`. |
+
+- Invalid `status` values return `422` (`errors.status`).
+- Results are ordered by `id` desc and paginated; `meta` carries pagination.
 
 ### Request detail (finance drawer)
 
@@ -305,7 +319,7 @@ cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
 | 401 | Missing/invalid admin token |
 | 403 | Missing permission |
 | 404 | Invoice / cancellation request / supply order not found |
-| 422 | Cancellation not allowed in status, pending payment, decision required, pending request, invalid reason, negative penalty, supply order not flagged, supply order already received |
+| 422 | Cancellation not allowed in status, pending payment, decision required, pending request, invalid reason, negative penalty, supply order not flagged, supply order already received, add payment on a cancelled invoice, invalid `status` filter |
 
 ## 12. Confirmed decisions
 

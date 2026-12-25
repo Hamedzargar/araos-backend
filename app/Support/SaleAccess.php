@@ -314,7 +314,7 @@ class SaleAccess
     public static function canManageMeeting(Admin $admin, SalesMeeting $meeting): bool
     {
         if (self::isSuperAdmin($admin)) {
-            return true;
+            return $meeting->expert_id === $admin->id;
         }
 
         return (self::isNegotiator($admin) || self::isSuperNegotiator($admin))

@@ -11,11 +11,13 @@ use App\Models\InputSource;
 use App\Models\Lead;
 use App\Models\LeadAssignment;
 use App\Models\RejectionReason;
+use App\Models\SalesMeeting;
 use App\Models\ShowroomSlot;
 use App\Models\State;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -80,6 +82,7 @@ class LeadTest extends TestCase
             'customer_user_id' => $customerUser->id,
             'stage' => $stage,
             'pool' => in_array($stage, ['lead', 'cold_pool', 'death_pool', 'funnel_4', 'funnel_5', 'invoiced'], true) ? null : 'second_pool',
+            'admin_id' => auth('admin-api')->id(),
         ], $overrides));
     }
 
@@ -144,10 +147,112 @@ class LeadTest extends TestCase
         $this->assertDatabaseHas('leads', ['id' => $lead->id, 'stage' => 'death_pool']);
     }
 
+    public function test_qualification_approve_records_evaluation_and_notifies_prospector(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->createLead();
+        $prospector = $this->makeProspector();
+        $this->assignProspector($lead, $prospector);
+
+        $this->postJson("/admin/input-requests/{$lead->id}/approve", ['pool' => 'second_pool'])
+            ->assertOk();
+
+        $note = $lead->notes()->firstOrFail();
+        $this->assertSame('evaluation', $note->stage);
+        $this->assertSame('marketing', $note->side);
+        $this->assertStringContainsString('پذیرفته شد', $note->body);
+        $this->assertStringContainsString('Actor Admin', $note->body);
+        $this->assertStringContainsString('Pro Spector', $note->body);
+
+        $notification = $prospector->notifications()->firstOrFail();
+        $this->assertSame('accepted', $notification->data['context']['result']);
+        $this->assertSame($lead->id, $notification->data['context']['lead_id']);
+        $this->assertStringContainsString('پذیرفته شد', $notification->data['body']);
+        $this->assertStringContainsString('به شما تخصیص یافت', $notification->data['body']);
+    }
+
+    public function test_qualification_reject_records_evaluation_and_notifies_prospector(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->createLead();
+        $reason = $this->makeReason();
+        $prospector = $this->makeProspector();
+        $this->assignProspector($lead, $prospector);
+
+        $this->postJson("/admin/input-requests/{$lead->id}/reject", [
+            'rejection_reason_id' => $reason->id,
+            'rejection_notes' => 'بودجه کافی ندارد',
+        ])->assertNoContent();
+
+        $note = $lead->notes()->firstOrFail();
+        $this->assertSame('evaluation', $note->stage);
+        $this->assertSame('marketing', $note->side);
+        $this->assertStringContainsString('رد شد', $note->body);
+        $this->assertStringContainsString('دلیل تست', $note->body);
+        $this->assertStringContainsString('بودجه کافی ندارد', $note->body);
+        $this->assertStringContainsString('استخر مرگ', $note->body);
+
+        $notification = $prospector->notifications()->firstOrFail();
+        $this->assertSame('rejected', $notification->data['context']['result']);
+        $this->assertSame($lead->id, $notification->data['context']['lead_id']);
+        $this->assertSame('دلیل تست', $notification->data['context']['reason']);
+        $this->assertSame('بودجه کافی ندارد', $notification->data['context']['description']);
+        $this->assertStringContainsString('رد شد', $notification->data['body']);
+        $this->assertStringContainsString('دلیل تست', $notification->data['body']);
+        $this->assertStringContainsString('بودجه کافی ندارد', $notification->data['body']);
+        $this->assertStringContainsString('استخر مرگ', $notification->data['body']);
+    }
+
+    public function test_qualification_does_not_notify_prospector_who_is_the_evaluator(): void
+    {
+        $prospector = $this->makeProspector();
+        Permission::firstOrCreate(['name' => 'marketing.input-requests.manage', 'guard_name' => 'admin-api']);
+        $prospector->givePermissionTo('marketing.input-requests.manage');
+        $this->actingAs($prospector, 'admin-api');
+        $lead = $this->createLead();
+
+        $this->postJson("/admin/input-requests/{$lead->id}/approve", ['pool' => 'second_pool'])
+            ->assertOk();
+
+        $this->assertSame(0, $prospector->notifications()->count());
+        $this->assertSame(1, $lead->notes()->count());
+    }
+
+    protected function makeProspector(): Admin
+    {
+        $prospector = Admin::create([
+            'first_name' => 'Pro',
+            'last_name' => 'Spector',
+            'email' => 'prospector'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        Permission::firstOrCreate(['name' => 'marketing.leads.prospector', 'guard_name' => 'admin-api']);
+        $prospector->givePermissionTo('marketing.leads.prospector');
+
+        return $prospector;
+    }
+
+    protected function assignProspector(Lead $lead, Admin $prospector): LeadAssignment
+    {
+        $lead->update(['admin_id' => $prospector->id]);
+
+        return LeadAssignment::create([
+            'lead_id' => $lead->id,
+            'customer_id' => $lead->customer_id,
+            'customer_user_id' => $lead->customer_user_id,
+            'organization_unit' => $lead->customerUser?->organizational_unit ?? 'marketing',
+            'admin_id' => $prospector->id,
+            'role' => 'prospector',
+            'stage' => $lead->stage?->value,
+            'assigned_at' => now(),
+        ]);
+    }
+
     public function test_request_lead_assigns_a_funnel_1_1_lead_to_admin(): void
     {
         $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
-        $lead = $this->makeLead('funnel_1_1');
+        $lead = $this->makeLead('funnel_1_1', ['admin_id' => null]);
 
         $this->postJson('/admin/leads/request')
             ->assertOk()
@@ -158,9 +263,9 @@ class LeadTest extends TestCase
 
     public function test_return_to_pool_and_complete(): void
     {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
 
-        $assigned = $this->makeLead('funnel_1_1', ['admin_id' => $this->makeAdmin('b@example.com')->id]);
+        $assigned = $this->makeLead('funnel_1_1', ['admin_id' => $admin->id]);
         $this->postJson("/admin/leads/{$assigned->id}/return-to-pool")
             ->assertOk()
             ->assertJsonPath('data.stage', 'funnel_1_1');
@@ -172,6 +277,9 @@ class LeadTest extends TestCase
             'order_size' => 'large',
             'purchase_intent' => 'approved_budget_defined_time',
         ])->assertOk()->assertJsonPath('data.stage', 'funnel_3_1');
+
+        $assigned2->refresh();
+        $assigned2->update(['admin_id' => $admin->id]);
 
         $slot = ShowroomSlot::create(['date' => '1405/02/01', 'start_time' => '09:00', 'end_time' => '10:00', 'status' => 'available']);
 
@@ -300,8 +408,9 @@ class LeadTest extends TestCase
 
     public function test_lead_update_syncs_additional_phones(): void
     {
-        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
         $lead = $this->createLead();
+        $lead->update(['admin_id' => $admin->id]);
 
         $this->putJson("/admin/leads/{$lead->id}", [
             'phone_type' => 'phone',
@@ -340,7 +449,6 @@ class LeadTest extends TestCase
             'contact_email' => 'contact@example.com',
             'industry' => 'other',
             'other_industry' => 'it_tech',
-            'organization_size' => 'medium',
             'number_of_employees' => 50,
             'organization_email' => 'org@example.com',
             'city_id' => $city->id,
@@ -353,15 +461,14 @@ class LeadTest extends TestCase
         $customer = $lead->customer;
         $contactUser = $lead->customerUser->user;
 
-        $this->assertSame('other', $customer->industry->value);
-        $this->assertSame('it_tech', $customer->other_industry->value);
-        $this->assertSame('medium', $customer->organization_size->value);
+        $this->assertSame('other', $customer->industry);
+        $this->assertSame('it_tech', $customer->other_industry);
         $this->assertSame(50, $customer->number_of_employees);
         $this->assertSame('org@example.com', $customer->email);
 
         $this->assertSame('02112345678', $contactUser->phone_number);
         $this->assertSame('contact@example.com', $contactUser->email);
-        $this->assertSame('manager', $lead->customerUser->organizational_position->value);
+        $this->assertSame('manager', $lead->customerUser->organizational_position);
 
         $this->assertDatabaseHas('customer_addresses', [
             'customer_id' => $customer->id,
@@ -392,7 +499,6 @@ class LeadTest extends TestCase
             'phone' => '09120000000',
             'organizational_position' => 'manager',
             'industry' => 'other',
-            'organization_size' => 'medium',
             'city_id' => $city->id,
             'address_detail' => 'آدرس',
         ])
@@ -411,7 +517,6 @@ class LeadTest extends TestCase
                 'phone',
                 'organizational_position',
                 'industry',
-                'organization_size',
                 'city_id',
                 'address_detail',
             ]);
@@ -432,7 +537,6 @@ class LeadTest extends TestCase
             'organizational_position' => 'manager',
             'contact_email' => null,
             'industry' => 'it_tech',
-            'organization_size' => 'medium',
             'city_id' => $city->id,
             'address_detail' => 'آدرس',
         ])
@@ -757,6 +861,7 @@ class LeadTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.side', 'marketing')
             ->assertJsonPath('data.stage', 'funnel_1_1')
+            ->assertJsonPath('data.lead_id', $marketingLead->id)
             ->assertJsonPath('data.lead_code', '11111');
 
         $saleLead = $this->makeLead('funnel_3_1');
@@ -766,6 +871,7 @@ class LeadTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.side', 'sale')
             ->assertJsonPath('data.stage', 'funnel_3_1')
+            ->assertJsonPath('data.lead_id', $saleLead->id)
             ->assertJsonPath('data.lead_code', '22222');
 
         $evaluationLead = $this->makeLead('lead');
@@ -822,7 +928,109 @@ class LeadTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.notes.0.side', 'sale')
             ->assertJsonPath('data.0.notes.0.stage', 'funnel_3_1')
+            ->assertJsonPath('data.0.notes.0.lead_id', $lead->id)
             ->assertJsonPath('data.0.notes.0.lead_code', '33333');
+    }
+
+    public function test_notes_feed_combines_lead_and_meeting_notes_excluding_crm(): void
+    {
+        $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
+
+        $lead = $this->makeLead('funnel_3_1');
+        $lead->update(['lead_code' => '55555']);
+
+        $meeting1 = SalesMeeting::create([
+            'lead_id' => $lead->id,
+            'route' => 'showroom',
+            'date' => '1405/08/20',
+            'time' => '09:00',
+            'status' => 'scheduled',
+        ]);
+        $meeting2 = SalesMeeting::create([
+            'lead_id' => $lead->id,
+            'route' => 'customer_site',
+            'date' => '1405/08/21',
+            'time' => '10:00',
+            'status' => 'scheduled',
+        ]);
+
+        $lead->notes()->create(['body' => 'lead note', 'side' => 'marketing', 'stage' => 'funnel_1_1', 'noted_by' => $admin->id]);
+        $meeting1->notes()->create(['body' => 'meeting 1 note', 'side' => 'sale', 'stage' => 'funnel_3_1', 'noted_by' => $admin->id]);
+        $meeting2->notes()->create(['body' => 'meeting 2 note', 'side' => 'sale', 'stage' => 'funnel_3_1', 'noted_by' => $admin->id]);
+        $meeting1->notes()->create(['body' => 'crm note', 'side' => 'crm', 'stage' => 'funnel_3_1', 'noted_by' => $admin->id]);
+
+        $otherLead = $this->makeLead('funnel_3_1');
+        $otherMeeting = SalesMeeting::create(['lead_id' => $otherLead->id, 'route' => 'showroom', 'status' => 'scheduled']);
+        $otherMeeting->notes()->create(['body' => 'other lead note', 'side' => 'sale', 'stage' => 'funnel_3_1', 'noted_by' => $admin->id]);
+
+        $response = $this->getJson("/admin/leads/{$lead->id}/notes-feed")->assertOk();
+        $response->assertJsonCount(3, 'data.notes');
+
+        $notes = collect($response->json('data.notes'));
+        $this->assertSame(['meeting 2 note', 'meeting 1 note', 'lead note'], $notes->pluck('body')->all());
+        $this->assertSame('meeting', $notes[0]['source']);
+        $this->assertSame($meeting2->id, $notes[0]['meeting']['id']);
+        $this->assertSame('customer_site', $notes[0]['meeting']['route']);
+        $this->assertSame($lead->id, $notes[0]['lead_id']);
+        $this->assertSame('55555', $notes[0]['lead_code']);
+        $this->assertSame($admin->id, $notes[0]['author']['id']);
+        $this->assertSame('lead', $notes[2]['source']);
+        $this->assertNull($notes[2]['meeting']);
+        $this->assertNotContains('crm note', $notes->pluck('body')->all());
+        $this->assertNotContains('other lead note', $notes->pluck('body')->all());
+    }
+
+    public function test_notes_feed_requires_lead_view_access(): void
+    {
+        $lead = $this->makeLead('funnel_1_1');
+
+        $outsider = Admin::create([
+            'first_name' => 'Out',
+            'last_name' => 'Sider',
+            'email' => 'outsider'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        $this->actingAs($outsider, 'admin-api');
+
+        $this->getJson("/admin/leads/{$lead->id}/notes-feed")->assertForbidden();
+    }
+
+    public function test_notes_feed_is_readable_by_super_negotiator_for_sale_stage_lead(): void
+    {
+        $lead = $this->makeLead('funnel_3_1');
+        $lead->notes()->create(['body' => 'sale note', 'side' => 'sale', 'stage' => 'funnel_3_1']);
+
+        $superNegotiator = Admin::create([
+            'first_name' => 'Super',
+            'last_name' => 'Negotiator',
+            'email' => 'superneg'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        Permission::firstOrCreate(['name' => 'sales.leads.super-negotiator', 'guard_name' => 'admin-api']);
+        $superNegotiator->givePermissionTo('sales.leads.super-negotiator');
+
+        $this->actingAs($superNegotiator, 'admin-api');
+
+        $this->getJson("/admin/leads/{$lead->id}/notes-feed")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.notes')
+            ->assertJsonPath('data.notes.0.body', 'sale note');
+    }
+
+    public function test_superadmin_must_be_assigned_to_complete_lead_data(): void
+    {
+        $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_1_1', ['admin_id' => null]);
+
+        $this->putJson("/admin/leads/{$lead->id}", ['request_title' => 'Blocked'])->assertForbidden();
+
+        $this->postJson("/admin/leads/{$lead->id}/take")
+            ->assertOk()
+            ->assertJsonPath('data.admin_id', $admin->id);
+
+        $this->putJson("/admin/leads/{$lead->id}", ['request_title' => 'Allowed'])->assertOk();
     }
 
     public function test_my_leads_only_returns_leads_assigned_to_me(): void
@@ -832,7 +1040,7 @@ class LeadTest extends TestCase
 
         $mine = $this->makeLead('funnel_2_1', ['admin_id' => $admin->id]);
         $this->makeLead('funnel_2_1', ['admin_id' => $other->id]);
-        $this->makeLead('funnel_1_1');
+        $this->makeLead('funnel_1_1', ['admin_id' => null]);
 
         $this->getJson('/admin/leads/my')
             ->assertOk()
@@ -875,7 +1083,7 @@ class LeadTest extends TestCase
     {
         $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
 
-        $lead = $this->makeLead('funnel_3_1');
+        $lead = $this->makeLead('funnel_3_1', ['admin_id' => null]);
         $this->makeLead('funnel_1_1', ['admin_id' => $this->makeAdmin('b@example.com')->id]);
 
         $this->postJson('/admin/sales/request')

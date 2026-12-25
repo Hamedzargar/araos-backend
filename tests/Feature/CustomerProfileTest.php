@@ -7,11 +7,12 @@ use App\Enums\LeadStage;
 use App\Models\Admin;
 use App\Models\Bundle;
 use App\Models\Customer;
+use App\Models\InputSource;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
-use App\Models\InputSource;
 use App\Models\Lead;
 use App\Models\Note;
+use App\Support\JalaliDate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -126,7 +127,7 @@ class CustomerProfileTest extends TestCase
             ->assertJsonPath('data.profile_stats.satisfaction_score', 8.9)
             ->assertJsonPath('data.profile_stats.loyalty_tier', 'loyal')
             ->assertJsonPath('data.profile_stats.loyalty_label', config('crm.loyalty.tiers.loyal.label'))
-            ->assertJsonPath('data.profile_stats.last_purchase_date', \App\Support\JalaliDate::toJalaliDate($second->created_at));
+            ->assertJsonPath('data.profile_stats.last_purchase_date', JalaliDate::toJalaliDate($second->created_at));
 
         $this->getJson("/admin/customers/{$customer->id}/profile")
             ->assertOk()
@@ -218,7 +219,7 @@ class CustomerProfileTest extends TestCase
         $lead = $this->makeLead($customer, $admin, $source, LeadStage::Funnel4);
 
         Note::create([
-            'notable_type' => \App\Models\Lead::class,
+            'notable_type' => Lead::class,
             'notable_id' => $lead->id,
             'title' => 'Call result',
             'body' => 'Customer asked for a new order.',
@@ -230,6 +231,7 @@ class CustomerProfileTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.source', 'lead_note')
             ->assertJsonPath('data.0.editable', false)
+            ->assertJsonPath('data.0.lead_id', $lead->id)
             ->assertJsonPath('data.0.author', 'Sales Expert');
 
         $created = $this->postJson("/admin/customers/{$customer->id}/notes", [
@@ -239,6 +241,7 @@ class CustomerProfileTest extends TestCase
             ->assertJsonPath('data.body', 'Customer wants a follow-up.')
             ->assertJsonPath('data.source', 'customer_note')
             ->assertJsonPath('data.editable', true)
+            ->assertJsonPath('data.lead_id', null)
             ->assertJsonPath('data.author', 'Sales Expert');
 
         $noteId = $created->json('data.id');

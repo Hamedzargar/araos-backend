@@ -17,6 +17,7 @@ class LeadNoteResource extends JsonResource
             'context' => $this->context,
             'side' => $this->side,
             'stage' => $this->stage,
+            'lead_id' => $this->whenLoaded('notable', fn () => $this->notable?->id),
             'lead_code' => $this->whenLoaded('notable', fn () => $this->notable?->lead_code),
             'noted_by' => $this->noted_by,
             'author' => $this->whenLoaded('author', fn () => $this->author ? [

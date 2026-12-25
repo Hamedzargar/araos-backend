@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\Admin;
 use App\Support\JalaliDate;
 use App\Support\LeadAccess;
+use App\Support\LeadOptions;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -23,10 +24,10 @@ class LeadResource extends JsonResource
                 'legal_name' => $this->customer->legal_name,
                 'trade_name' => $this->customer->trade_name,
             ] : null),
-            'organizational_unit' => $this->customerUser?->organizational_unit?->value,
-            'organizational_unit_label' => $this->customerUser?->organizational_unit?->label(),
-            'organizational_position' => $this->customerUser?->organizational_position?->value,
-            'organizational_position_label' => $this->customerUser?->organizational_position?->label(),
+            'organizational_unit' => $this->customerUser?->organizational_unit,
+            'organizational_unit_label' => LeadOptions::label('organizational_unit', $this->customerUser?->organizational_unit),
+            'organizational_position' => $this->customerUser?->organizational_position,
+            'organizational_position_label' => LeadOptions::label('organizational_position', $this->customerUser?->organizational_position),
             'phone' => $this->customerUser?->user?->phone_number,
             'phone_type' => $this->primaryPhone()?->type,
             'phone_type_label' => CustomerUserPhoneResource::labelFor($this->primaryPhone()?->type),
@@ -39,8 +40,8 @@ class LeadResource extends JsonResource
                 'id' => $this->inputSource->id,
                 'name' => $this->inputSource->name,
             ] : null),
-            'industry' => $this->customer?->industry?->value,
-            'industry_label' => $this->customer?->industry?->label(),
+            'industry' => $this->customer?->industry,
+            'industry_label' => LeadOptions::label('industry', $this->customer?->industry),
             'admin_id' => $this->admin_id,
             'admin' => $this->whenLoaded('admin', fn () => $this->admin ? [
                 'id' => $this->admin->id,
@@ -58,12 +59,12 @@ class LeadResource extends JsonResource
             'level' => $this->level()->value,
             'level_label' => $this->level()->label(),
             'completion_percent' => $this->completionPercent(),
-            'lead_type' => $this->lead_type?->value,
-            'lead_type_label' => $this->lead_type?->label(),
-            'interaction_type' => $this->interaction_type?->value,
-            'interaction_type_label' => $this->interaction_type?->label(),
-            'connection_type' => $this->connection_type?->value,
-            'connection_type_label' => $this->connection_type?->label(),
+            'lead_type' => $this->lead_type,
+            'lead_type_label' => LeadOptions::label('lead_type', $this->lead_type),
+            'interaction_type' => $this->interaction_type,
+            'interaction_type_label' => LeadOptions::label('interaction_type', $this->interaction_type),
+            'connection_type' => $this->connection_type,
+            'connection_type_label' => LeadOptions::label('connection_type', $this->connection_type),
             'request_category' => $this->whenLoaded('leadCategory', fn () => $this->leadCategory ? [
                 'id' => $this->leadCategory->id,
                 'name' => $this->leadCategory->name,
@@ -76,10 +77,11 @@ class LeadResource extends JsonResource
             'created_by' => $this->created_by,
             'total_budget' => $this->total_budget !== null ? (float) $this->total_budget : null,
             'purchase_volume' => $this->purchase_volume !== null ? (float) $this->purchase_volume : null,
-            'purchase_intent' => $this->purchase_intent?->value,
-            'purchase_intent_label' => $this->purchase_intent?->label(),
-            'order_size' => $this->order_size?->value,
-            'order_size_label' => $this->order_size?->label(),
+            'purchase_intent' => $this->purchase_intent,
+            'purchase_intent_label' => LeadOptions::label('purchase_intent', $this->purchase_intent),
+            'order_size' => $this->order_size,
+            'order_size_label' => LeadOptions::label('order_size', $this->order_size),
+            'other_values' => $this->other_values ?? [],
             'showroom_slot_id' => $this->showroom_slot_id,
             'customer_site_suggested_date' => JalaliDate::toJalaliDate($this->customer_site_suggested_date),
             'customer_site_suggested_time' => $this->customer_site_suggested_time,

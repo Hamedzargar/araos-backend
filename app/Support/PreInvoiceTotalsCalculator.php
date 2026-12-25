@@ -3,7 +3,6 @@
 namespace App\Support;
 
 use App\Enums\DeliveryTiming;
-use App\Enums\SaleMethod;
 
 /**
  * Single source of truth for the pre-invoice totals math, shared by the create
@@ -27,11 +26,11 @@ class PreInvoiceTotalsCalculator
      * @param  array<int, array{line_total: float|int|string, delivery_timing: string}>  $lines
      * @return array{items_subtotal: float, vip_amount: float, sale_method_amount: float, tax_amount: float, discount_amount: float, total: float, advance_amount: float, remaining_amount: float}
      */
-    public function calculate(array $lines, SaleMethod $saleMethod, float $discountAmount = 0.0): array
+    public function calculate(array $lines, string $saleMethod, float $discountAmount = 0.0): array
     {
         $itemsSubtotal = round(array_sum(array_map(fn ($line) => (float) $line['line_total'], $lines)), 2);
         $vipAmount = round($this->vipAmount($lines), 2);
-        $saleMethodAmount = round($itemsSubtotal * $saleMethod->rate(), 2);
+        $saleMethodAmount = round($itemsSubtotal * SaleMethods::rate($saleMethod), 2);
         $preTaxTotal = round($itemsSubtotal + $vipAmount + $saleMethodAmount, 2);
         $taxAmount = round($preTaxTotal * (float) config('pricing.pre_invoice_tax_rate'), 2);
         $total = round($preTaxTotal + $taxAmount, 2);

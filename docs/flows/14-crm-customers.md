@@ -16,8 +16,8 @@
   (activate/deactivate). Deactivation blocks new leads/assignments only.
 - `POST /admin/customers/{customer}/activate` / `deactivate`
   (`crm.customers.manage`).
-- New fields: `other_industry` (`Industry`), `organization_size` (`OrderSize`,
-  NOT NULL), `email`. Removed: `organization_work_area`, `rejection_*`.
+- New fields: `other_industry` (`Industry`), `email`. Removed:
+  `organization_work_area`, `rejection_*`, `organization_size`.
 - `trade_name` is the display name; search `trade_name` then `legal_name`.
 - Assignment history: `GET /admin/customers/{customer}/assignments?role=&organization_unit=&released_reason=`.
 
@@ -368,7 +368,10 @@ Query: `active` (boolean: `1`/`0` or `true`/`false`), `page`, `per_page`
 }
 ```
 
-- `lead_code` is `LID-{lead id}`.
+- `id` is the lead row id (`leads.id`, شناسه لید).
+- `lead_code` here is the display code `LID-{lead id}` (not the pre-invoice
+  code `leads.lead_code`). The pre-invoice code (کد لید) is exposed as
+  `lead_code` on lead and note resources (flow 13 §12, flow 14 §13).
 - `progress` is `LeadStage::completionPercent()`.
 - `status_tone` is derived from the stage (`slate`, `blue`, `purple`, `amber`,
   `green`, `red`).
@@ -422,6 +425,7 @@ customer notes and the customer's lead notes (call results), newest first.
       "body": "????? ????? ????? ??? ?????.",
       "side": "crm",
       "stage": null,
+      "lead_id": null,
       "lead_code": null,
       "author": "????? ????????",
       "created_at": "1405/12/07 12:24",
@@ -437,8 +441,12 @@ customer notes and the customer's lead notes (call results), newest first.
 - `source` is `customer_note` or `lead_note`.
 - `side` is `crm` for customer notes; `marketing` / `sale` for lead notes.
 - `stage` is `null` for CRM notes; `lead_create` / `evaluation` / the funnel
-  stage for lead notes.
-- `lead_code` is the lead's code for lead notes; `null` for customer notes.
+  stage for lead notes. Lead evaluation outcomes (flow 13 §5) are recorded as
+  lead notes and appear here with `source = lead_note` and `stage = evaluation`.
+- `lead_id` is the lead row id (`leads.id`, شناسه لید) for lead notes; `null`
+  for customer notes.
+- `lead_code` is the lead's pre-invoice code (`leads.lead_code`, کد لید) for
+  lead notes; `null` for customer notes.
 - `editable` is `true` only for `customer_note`.
 - `key` is unique across both sources (`{source}:{id}`); use it as the list key.
 - Lead notes are read-only in this feed and are written through the lead notes

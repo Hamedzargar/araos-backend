@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Support\JalaliDate;
+use App\Support\LeadOptions;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -18,12 +19,11 @@ class CustomerResource extends JsonResource
             'website' => $this->website,
             'national_id' => $this->national_id,
             'sepidar_code' => $this->sepidar_code,
-            'industry' => $this->industry?->value,
-            'industry_label' => $this->industry?->label(),
-            'other_industry' => $this->other_industry?->value,
-            'other_industry_label' => $this->other_industry?->label(),
-            'organization_size' => $this->organization_size?->value,
-            'organization_size_label' => $this->organization_size?->label(),
+            'industry' => $this->industry,
+            'industry_label' => LeadOptions::label('industry', $this->industry),
+            'other_industry' => $this->other_industry,
+            'other_industry_label' => LeadOptions::label('industry', $this->other_industry),
+            'other_values' => $this->other_values ?? [],
             'economic_code' => $this->economic_code,
             'number_of_employees' => $this->number_of_employees,
             'email' => $this->email,

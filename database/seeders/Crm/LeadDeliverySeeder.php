@@ -4,7 +4,6 @@ namespace Database\Seeders\Crm;
 
 use App\Actions\Crm\CompleteLeadAction;
 use App\Enums\LeadStage;
-use App\Enums\PreferredInteractionType;
 use App\Enums\ShowroomSlotStatus;
 use App\Models\Lead;
 use App\Models\ShowroomSlot;
@@ -30,17 +29,17 @@ class LeadDeliverySeeder extends Seeder
             ->get();
 
         foreach ($leads as $lead) {
-            $type = $lead->connection_type ?? PreferredInteractionType::CustomerSite;
+            $type = $lead->connection_type ?? 'customer_site';
 
             $data = [
-                'order_size' => $lead->order_size?->value,
-                'purchase_intent' => $lead->purchase_intent?->value,
-                'connection_type' => $type->value,
+                'order_size' => $lead->order_size,
+                'purchase_intent' => $lead->purchase_intent,
+                'connection_type' => $type,
                 'total_budget' => $lead->total_budget,
                 'purchase_volume' => $lead->purchase_volume,
             ];
 
-            if ($type === PreferredInteractionType::Showroom) {
+            if ($type === 'showroom') {
                 $slot = $slots[$slotIndex] ?? null;
 
                 if (! $slot) {
@@ -49,7 +48,7 @@ class LeadDeliverySeeder extends Seeder
 
                 $data['showroom_slot_id'] = $slot->getKey();
                 $slotIndex++;
-            } elseif ($type === PreferredInteractionType::CustomerSite) {
+            } elseif ($type === 'customer_site') {
                 $data['customer_site_suggested_date'] = JalaliDate::toJalali(now()->addDays(3), 'Y/m/d');
                 $data['customer_site_suggested_time'] = '10:00';
                 $data['customer_site_address'] = 'تهران، خیابان نمونه';

@@ -2,11 +2,10 @@
 
 namespace App\Http\Requests\Lead;
 
-use App\Enums\InteractionType;
-use App\Enums\LeadType;
-use App\Enums\OrganizationalUnit;
 use App\Http\Requests\Lead\Concerns\ValidatesContactPhone;
 use App\Models\InputSource;
+use App\Rules\ValidLeadOption;
+use App\Rules\ValidOtherValues;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -28,17 +27,18 @@ class StoreLeadRequest extends FormRequest
         return [
             // Organization info
             'trade_name' => ['required', 'string', 'max:255'],
-            'organizational_unit' => ['required', Rule::enum(OrganizationalUnit::class)],
+            'organizational_unit' => ['required', new ValidLeadOption('organizational_unit')],
             'full_name' => ['required', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:30'],
 
             // Lead info
-            'lead_type' => ['required', Rule::enum(LeadType::class)],
-            'interaction_type' => ['required', Rule::enum(InteractionType::class)],
+            'lead_type' => ['required', new ValidLeadOption('lead_type')],
+            'interaction_type' => ['required', new ValidLeadOption('interaction_type')],
             'input_source_id' => ['required', 'integer', 'exists:input_sources,id'],
             'referrer_name' => ['nullable', 'string', 'max:255', Rule::requiredIf($requiresReferrer)],
             'referrer_phone' => ['nullable', 'string', 'max:30', Rule::requiredIf($requiresReferrer)],
             'other_channel_name' => ['nullable', 'string', 'max:255', Rule::requiredIf($requiresOther)],
+            'other_values' => ['nullable', 'array', new ValidOtherValues],
             'note' => ['nullable', 'string'],
         ] + $this->contactPhoneRules();
     }

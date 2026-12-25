@@ -2,15 +2,12 @@
 
 namespace App\Http\Requests\Lead;
 
-use App\Enums\Industry;
 use App\Enums\LeadStage;
-use App\Enums\OrderSize;
-use App\Enums\OrganizationalPosition;
-use App\Enums\PreferredInteractionType;
-use App\Enums\PurchaseIntent;
 use App\Http\Requests\Lead\Concerns\ValidatesContactPhone;
 use App\Models\Lead;
 use App\Rules\JalaliDate;
+use App\Rules\ValidLeadOption;
+use App\Rules\ValidOtherValues;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -43,18 +40,17 @@ class AdvanceLeadRequest extends FormRequest
                 $required, 'string', 'max:30',
                 Rule::unique('users', 'phone_number')->ignore($contactUserId),
             ],
-            'organizational_position' => [$required, Rule::enum(OrganizationalPosition::class)],
+            'organizational_position' => [$required, new ValidLeadOption('organizational_position')],
             'contact_email' => [
                 'nullable', 'email', 'max:255',
                 Rule::unique('users', 'email')->ignore($contactUserId),
             ],
-            'industry' => [$customerRequired, Rule::enum(Industry::class)],
+            'industry' => [$customerRequired, new ValidLeadOption('industry')],
             'other_industry' => [
                 'nullable',
-                Rule::enum(Industry::class),
-                Rule::requiredIf(fn () => $isFunnel11 && ! $customerLocked && $this->input('industry') === Industry::Other->value),
+                new ValidLeadOption('industry'),
+                Rule::requiredIf(fn () => $isFunnel11 && ! $customerLocked && $this->input('industry') === 'other'),
             ],
-            'organization_size' => [$customerRequired, Rule::enum(OrderSize::class)],
             'number_of_employees' => ['nullable', 'integer', 'min:0'],
             'organization_email' => ['nullable', 'email', 'max:255'],
             'city_id' => [$customerRequired, 'integer', 'exists:cities,id'],
@@ -63,13 +59,14 @@ class AdvanceLeadRequest extends FormRequest
             'postal_code' => ['nullable', 'string', 'max:20'],
 
             // 2-1 -> 2-2
-            'order_size' => [Rule::requiredIf($isFunnel21), 'nullable', Rule::enum(OrderSize::class)],
-            'purchase_intent' => ['nullable', Rule::enum(PurchaseIntent::class)],
+            'order_size' => [Rule::requiredIf($isFunnel21), 'nullable', new ValidLeadOption('order_size')],
+            'purchase_intent' => ['nullable', new ValidLeadOption('purchase_intent')],
             'request_category_id' => ['nullable', 'integer', 'exists:lead_categories,id'],
             'request_title' => [Rule::requiredIf($isFunnel21), 'nullable', 'string'],
 
             // 2-2 -> 3-1
-            'connection_type' => ['nullable', Rule::enum(PreferredInteractionType::class)],
+            'connection_type' => ['nullable', new ValidLeadOption('connection_type')],
+            'other_values' => ['nullable', 'array', new ValidOtherValues],
             'customer_site_suggested_date' => ['nullable', new JalaliDate],
             'customer_site_suggested_time' => ['nullable', 'string', 'max:10'],
             'customer_site_address' => ['nullable', 'string'],

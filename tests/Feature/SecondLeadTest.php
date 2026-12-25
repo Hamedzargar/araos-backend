@@ -85,7 +85,7 @@ class SecondLeadTest extends TestCase
             'lead_id' => $lead->id,
             'customer_id' => $lead->customer_id,
             'customer_user_id' => $lead->customer_user_id,
-            'organization_unit' => $lead->customerUser?->organizational_unit?->value ?? 'hr',
+            'organization_unit' => $lead->customerUser?->organizational_unit ?? 'hr',
             'admin_id' => $admin->id,
             'role' => 'prospector',
             'stage' => $lead->stage?->value,
@@ -231,6 +231,17 @@ class SecondLeadTest extends TestCase
             'role' => 'prospector',
             'admin_id' => $prospector->id,
         ]);
+
+        $note = $lead->notes()->firstOrFail();
+        $this->assertSame('evaluation', $note->stage);
+        $this->assertSame('marketing', $note->side);
+        $this->assertStringContainsString('پذیرفته شد', $note->body);
+
+        $notification = $prospector->notifications()->firstOrFail();
+        $this->assertSame('accepted', $notification->data['context']['result']);
+        $this->assertSame($lead->id, $notification->data['context']['lead_id']);
+        $this->assertSame($crm->id, $notification->data['context']['evaluator_id']);
+        $this->assertStringContainsString('به شما تخصیص یافت', $notification->data['body']);
     }
 
     public function test_second_lead_brief_lists_prospectors_and_negotiators(): void
@@ -414,13 +425,14 @@ class SecondLeadTest extends TestCase
 
     public function test_locked_customer_funnel_1_1_advance_skips_customer_fields(): void
     {
-        $this->actingAs($this->makeAdmin('marketing@example.com', ['marketing.leads.manage']), 'admin-api');
+        $this->actingAs($admin = $this->makeAdmin('marketing@example.com', ['marketing.leads.manage']), 'admin-api');
 
         $customer = $this->makeCustomer('Acme');
-        $customer->update(['industry' => 'it_tech', 'organization_size' => 'medium']);
+        $customer->update(['industry' => 'it_tech']);
 
         $contact = $this->makeContact($customer);
         $lead = $this->makeLead($customer, $contact, 'funnel_1_1');
+        $lead->update(['admin_id' => $admin->id]);
 
         $this->postJson("/admin/leads/{$lead->id}/advance", [
             'phone' => '09120000000',
@@ -430,8 +442,7 @@ class SecondLeadTest extends TestCase
             ->assertJsonPath('data.stage', 'funnel_2_1');
 
         $customer->refresh();
-        $this->assertSame('it_tech', $customer->industry->value);
-        $this->assertSame('medium', $customer->organization_size->value);
+        $this->assertSame('it_tech', $customer->industry);
     }
 
     public function test_evaluation_assigning_existing_customer_locks_it(): void

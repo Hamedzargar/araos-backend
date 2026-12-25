@@ -13,7 +13,6 @@ use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentMode;
 use App\Enums\PaymentStatus;
-use App\Enums\SaleMethod;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -78,7 +77,6 @@ class Invoice extends Model
         'sla_uploaded_at' => JalaliDateTime::class,
         'delivery_method' => DeliveryMethod::class,
         'delivery_mode' => DeliveryMode::class,
-        'sale_method' => SaleMethod::class,
         'payment_mode' => PaymentMode::class,
         'items_subtotal' => 'decimal:2',
         'vip_amount' => 'decimal:2',

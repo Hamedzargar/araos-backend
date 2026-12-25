@@ -29,11 +29,12 @@ uses the settings without changing call sites.
 
 | Group | Label | Contents |
 |---|---|---|
-| `pricing` | قیمت‌گذاری | dollar rate, tax/VIP/sale-method rates, conversion threshold, validity hours, min margin |
+| `pricing` | قیمت‌گذاری | dollar rate, tax/VIP rates, sale methods (key/label/rate), conversion threshold, validity hours, min margin |
 | `production` | تولید | auto/critical rates, horizon, buffer days, warehouse buffer, shifts |
 | `crm` | CRM | reservation days, SLA hours, loyalty tiers |
 | `showroom` | شوروم | slot minutes, horizon days |
 | `supply_order` | سفارش تامین | mismatch types |
+| `marketing` | بازاریابی | dropdown scoring/other flags (`dropdowns`), lead level thresholds (`lead_levels`) |
 | `bank_accounts` | حساب‌های بانکی شرکت | company bank accounts list |
 
 ## 1. List groups
@@ -59,8 +60,16 @@ uses the settings without changing call sites.
             "key": "sale_method_rates",
             "label": "نرخ روش‌های فروش",
             "type": "array",
-            "value": { "online": 0.04, "broker": 0.08, "internal": 0.10 },
-            "default": { "online": 0.04, "broker": 0.08, "internal": 0.10 }
+            "value": [
+              { "key": "online", "label": "اینترنتی", "rate": 0.04 },
+              { "key": "broker", "label": "واسطه", "rate": 0.08 },
+              { "key": "internal", "label": "داخلی", "rate": 0.10 }
+            ],
+            "default": [
+              { "key": "online", "label": "اینترنتی", "rate": 0.04 },
+              { "key": "broker", "label": "واسطه", "rate": 0.08 },
+              { "key": "internal", "label": "داخلی", "rate": 0.10 }
+            ]
           }
         ]
       }
@@ -139,6 +148,28 @@ Array settings are sent as a whole value:
 }
 ```
 
+`sale_method_rates` is an array of sale-method rows. Each row has a unique
+`key` (letters/numbers/dashes/underscores), a Persian `label`, and a `rate`
+fraction (`0`–`1`). Add, remove, rename, or edit rows by sending the whole
+array; at least one row is required:
+
+```json
+{
+  "settings": {
+    "sale_method_rates": [
+      { "key": "online", "label": "اینترنتی", "rate": 0.04 },
+      { "key": "broker", "label": "واسطه", "rate": 0.08 },
+      { "key": "internal", "label": "داخلی", "rate": 0.10 },
+      { "key": "partner", "label": "همکار", "rate": 0.12 }
+    ]
+  }
+}
+```
+
+`marketing.dropdowns` maps each lead dropdown type to its scoring/other flags;
+`marketing.lead_levels` holds the lead level thresholds. See
+[`30-lead-options.md`](30-lead-options.md) §6 for the full shape and defaults.
+
 ## 7. Errors
 
 | HTTP | When |
@@ -154,7 +185,7 @@ Array settings are sent as a whole value:
   - `int` / `float` → number input
   - `bool` → switch
   - `string` → text input
-  - `array` → JSON editor or structured repeater (shifts, bank accounts, loyalty tiers)
+  - `array` → JSON editor or structured repeater (shifts, bank accounts, loyalty tiers, sale methods)
 - Show `default` next to each field.
 - **Double confirm** before saving `pricing` and before any reset.
 - After a successful save, the backend already applies the new values to the

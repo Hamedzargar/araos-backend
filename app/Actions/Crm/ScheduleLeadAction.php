@@ -2,7 +2,6 @@
 
 namespace App\Actions\Crm;
 
-use App\Enums\PreferredInteractionType;
 use App\Models\Lead;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -21,7 +20,7 @@ class ScheduleLeadAction
 
             $slot = null;
 
-            if ($type === PreferredInteractionType::Showroom) {
+            if ($type === 'showroom') {
                 if (empty($data['showroom_slot_id'])) {
                     throw ValidationException::withMessages([
                         'showroom_slot_id' => 'انتخاب بازه زمانی شوروم الزامی است.',
@@ -34,7 +33,7 @@ class ScheduleLeadAction
             }
 
             $lead->update([
-                'connection_type' => $type?->value,
+                'connection_type' => $type,
                 'customer_site_suggested_date' => $data['suggested_date'] ?? null,
                 'customer_site_suggested_time' => $data['suggested_time'] ?? null,
                 'customer_site_address' => $data['customer_address'] ?? null,
@@ -45,8 +44,8 @@ class ScheduleLeadAction
                 (new SyncLeadMeetingAction)->execute(
                     $lead,
                     $type,
-                    $type === PreferredInteractionType::Showroom ? $slot?->date : ($data['suggested_date'] ?? null),
-                    $type === PreferredInteractionType::Showroom ? $slot?->start_time : ($data['suggested_time'] ?? null),
+                    $type === 'showroom' ? $slot?->date : ($data['suggested_date'] ?? null),
+                    $type === 'showroom' ? $slot?->start_time : ($data['suggested_time'] ?? null),
                 );
             }
 
@@ -57,14 +56,14 @@ class ScheduleLeadAction
     /**
      * @param  array<string, mixed>  $data
      */
-    protected function resolveType(Lead $lead, array $data): ?PreferredInteractionType
+    protected function resolveType(Lead $lead, array $data): ?string
     {
         if (! empty($data['connection_type'])) {
-            return PreferredInteractionType::from($data['connection_type']);
+            return $data['connection_type'];
         }
 
         if (! empty($data['showroom_slot_id'])) {
-            return PreferredInteractionType::Showroom;
+            return 'showroom';
         }
 
         return $lead->connection_type;

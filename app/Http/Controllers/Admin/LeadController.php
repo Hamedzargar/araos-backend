@@ -19,6 +19,7 @@ use App\Actions\Crm\SaveLeadAction;
 use App\Actions\Crm\ScheduleLeadAction;
 use App\Actions\Crm\SetLeadFinalInfoAction;
 use App\Actions\Crm\SetLeadProductsAction;
+use App\Actions\Sales\BuildSalesRequestBriefAction;
 use App\Enums\LeadStage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lead\AdvanceLeadRequest;
@@ -32,10 +33,13 @@ use App\Http\Requests\Lead\StoreLeadRequest;
 use App\Http\Requests\Lead\UpdateLeadRequest;
 use App\Http\Requests\Sales\UpdateSalesLeadFinalInfoRequest;
 use App\Http\Requests\Sales\UpdateSalesLeadProductsRequest;
+use App\Http\Resources\LeadNoteFeedResource;
 use App\Http\Resources\LeadNoteResource;
 use App\Http\Resources\LeadResource;
 use App\Models\Admin;
 use App\Models\Lead;
+use App\Models\Note;
+use App\Models\SalesMeeting;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
 use App\Support\LeadAccess;
@@ -85,10 +89,6 @@ class LeadController extends Controller
         if ($cartable) {
             $query->whereIn('stage', LeadStage::marketingStages());
             LeadAccess::scopeCartable($query, $user);
-
-            if (LeadAccess::canSeeAllCartable($user) && $adminFilter !== null) {
-                $query->where('admin_id', $adminFilter);
-            }
         } else {
             LeadAccess::scopeLeadsForView($query, $user);
 
@@ -265,11 +265,32 @@ class LeadController extends Controller
     }
 
     /**
+     * Short brief for the next random sales lead, shown before accepting.
+     */
+    public function salesRequestBrief(Request $request): JsonResponse
+    {
+        $lead = (new RequestSalesLeadAction)->preview();
+
+        if (! $lead) {
+            return ApiResponse::error('no_leads', 'هیچ لیدی در صف فروش موجود نیست.', [], 404);
+        }
+
+        return ApiResponse::success([
+            'lead_id' => $lead->id,
+            'brief' => (new BuildSalesRequestBriefAction)->execute($lead),
+        ]);
+    }
+
+    /**
      * A sales admin requests a random lead from the sales queue (Reached to Sale).
      */
     public function requestSalesLead(Request $request): JsonResponse
     {
-        $lead = (new RequestSalesLeadAction)->execute($request->user());
+        $data = $request->validate([
+            'lead_id' => ['nullable', 'integer', 'exists:leads,id'],
+        ]);
+
+        $lead = (new RequestSalesLeadAction)->execute($request->user(), $data['lead_id'] ?? null);
 
         if (! $lead) {
             return ApiResponse::error('no_leads', 'هیچ لیدی در صف فروش موجود نیست.', [], 404);
@@ -302,8 +323,10 @@ class LeadController extends Controller
      * Finalize the sale: record the visit and advance the lead one step along
      * the pipeline (the pre-invoice code is generated on reaching Invoice).
      */
-    public function finalizeSalesLead(Lead $lead): JsonResponse
+    public function finalizeSalesLead(Request $request, Lead $lead): JsonResponse
     {
+        abort_unless($lead->admin_id === $request->user()->id, 403);
+
         $lead = (new FinalizeLeadAction)->execute($lead);
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
@@ -357,8 +380,8 @@ class LeadController extends Controller
             'lead_id' => $lead->id,
             'total_budget' => $lead->total_budget !== null ? (float) $lead->total_budget : null,
             'purchase_volume' => $lead->purchase_volume !== null ? (float) $lead->purchase_volume : null,
-            'order_size' => $lead->order_size?->value,
-            'purchase_intent' => $lead->purchase_intent?->value,
+            'order_size' => $lead->order_size,
+            'purchase_intent' => $lead->purchase_intent,
             'requested_products' => $lead->items->where('type', 'bundle')->map(fn ($item) => [
                 'bundle_id' => $item->bundle_id,
                 'name' => $item->bundle?->name,
@@ -389,7 +412,7 @@ class LeadController extends Controller
             'suggested_time' => $lead->customer_site_suggested_time,
             'customer_address' => $lead->customer_site_address,
             'showroom_slot_id' => $lead->showroom_slot_id,
-            'connection_type' => $lead->connection_type?->value,
+            'connection_type' => $lead->connection_type,
         ]);
     }
 
@@ -439,6 +462,39 @@ class LeadController extends Controller
         return ApiResponse::success(
             LeadNoteResource::collection($lead->notes()->with(['author', 'notable'])->get())
         );
+    }
+
+    public function notesFeed(Request $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canViewLead($request->user(), $lead), 403);
+
+        $meetingIds = $lead->salesMeetings()->pluck('id');
+
+        $notes = Note::query()
+            ->where(function ($query) use ($lead, $meetingIds) {
+                $query->where(fn ($q) => $q
+                    ->where('notable_type', Lead::class)
+                    ->where('notable_id', $lead->id))
+                    ->orWhere(fn ($q) => $q
+                        ->where('notable_type', SalesMeeting::class)
+                        ->whereIn('notable_id', $meetingIds));
+            })
+            ->where(fn ($query) => $query
+                ->whereNull('side')
+                ->orWhere('side', '!=', 'crm'))
+            ->with(['author', 'notable'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get()
+            ->unique('id')
+            ->values();
+
+        return ApiResponse::success([
+            'notes' => $notes
+                ->map(fn (Note $note) => (new LeadNoteFeedResource($note, $lead))->resolve($request))
+                ->values()
+                ->all(),
+        ]);
     }
 
     public function notesStore(StoreLeadNoteRequest $request, Lead $lead): JsonResponse

@@ -58,12 +58,15 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   `marketing.leads.prospector-manager`, and non-prospector admins with
   `marketing.leads.manage`. A prospector cannot upload, even with
   `marketing.leads.manage`.
-- **Cartable (`GET /admin/leads/my`)**:
-  - `marketing.leads.prospector` sees only leads assigned to self.
-  - `marketing.leads.prospector-head` and `marketing.leads.prospector-manager`
-    see all marketing-stage leads; `admin_id` query filter is honored for them.
-  - Head/manager can manage only their own leads; write endpoints return `403`
-    for leads assigned to another admin.
+- **Cartable (`GET /admin/leads/my`)**: always person-specific — every admin
+  (prospector, head, manager, super-admin) sees only leads assigned to self
+  (`admin_id = current admin`). Use the lead listing (`GET /admin/leads`) to
+  see all marketing-stage leads.
+- **Super-admin**: must be the lead's assignee to manage/complete lead data
+  (update, advance, complete, schedule, final-info, products, invoice). It can
+  take/assign the lead to itself first (`POST /admin/leads/{lead}/take` or
+  `PUT /admin/leads/{lead}/assignee`). Pool actions on pool-stage leads remain
+  available.
 - **Card actions** (`LeadResource`): `can_take`, `can_assign`, `can_manage`.
   - Head: `can_take` true for marketing-stage leads not assigned to self;
     `can_assign` true; `can_manage` true only for own leads.
@@ -168,7 +171,10 @@ already has a negotiator. It bypasses marketing evaluation and starts at
   - upserts the persistent negotiator binding (`customer_unit_negotiators`) for
     the customer + org unit;
   - assigns the prospector;
-  - moves the lead to `funnel_2_1` and stamps `second_lead_evaluated_at`.
+  - moves the lead to `funnel_2_1` and stamps `second_lead_evaluated_at`;
+  - records a read-only lead note (`side = marketing`, `stage = evaluation`)
+    and notifies the selected prospector (`LeadEvaluatedNotification`, accepted
+    message). The CRM evaluator is not notified if they are the prospector.
 
 **CRM lead cartable**
 - `GET /admin/crm/leads/my` — second leads in `funnel_2_1` / `funnel_2_2`.
@@ -193,7 +199,7 @@ already has a negotiator. It bypasses marketing evaluation and starts at
   is independent of `is_second_lead`.
 - When locked, the 1-1→2-1 advance does **not** update customer/address fields;
   only the contact person fields (phone, position, email) are editable. The
-  customer-level fields (`industry`, `other_industry`, `organization_size`,
+  customer-level fields (`industry`, `other_industry`,
   `number_of_employees`, `organization_email`, `city_id`, `address_detail`,
   `address_name`, `postal_code`) are optional on the wire and ignored.
 
@@ -210,7 +216,7 @@ The acting admin's marketing cartable: leads in the marketing stages (`lead`,
 
 - `marketing.leads.prospector` — only leads assigned to self.
 - `marketing.leads.prospector-head` / `marketing.leads.prospector-manager` —
-  all marketing-stage leads; `admin_id` filter is honored.
+  only leads assigned to self (cartable is always person-specific).
 - `marketing.leads.view` (without a prospecting role) — own leads.
 
 Query: `stage`, `exclude_stage`, `pool`, `admin_id`, `search`, `page`, `per_page`.
@@ -218,7 +224,8 @@ Query: `stage`, `exclude_stage`, `pool`, `admin_id`, `search`, `page`, `per_page
 - `exclude_stage` — optional stage value. When present, that stage is omitted.
   Pass `exclude_stage=lead` to hide not-yet-evaluated leads (they stay in the
   evaluation queue, `GET /admin/input-requests`).
-- `admin_id` — honored only for head/manager; ignored for prospector.
+- `admin_id` — ignored for the cartable; use `GET /admin/leads` for the full
+  listing.
 
 ### New lead fields
 `lead_type` (`pull`/`push`), `interaction_type` (`phone`/`in_person`/`direct`),
@@ -405,7 +412,6 @@ Payload:
 | `contact_email` | contact `users.email` | optional, email, max 255, unique per user (ignores the current contact). |
 | `industry` | `customers.industry` | required, `Industry` enum. |
 | `other_industry` | `customers.other_industry` | **required when `industry = other`**; nullable otherwise (cleared when not `other`). |
-| `organization_size` | `customers.organization_size` | required, `OrderSize` enum. |
 | `number_of_employees` | `customers.number_of_employees` | optional, integer, min 0. |
 | `organization_email` | `customers.email` | optional, email, max 255. |
 | `city_id` | default address `city_id` | required, exists `cities.id`. |
@@ -416,7 +422,7 @@ Payload:
 Rules:
 
 - **Locked customer:** when `customer_locked = true`, the customer/address fields
-  (`industry`, `other_industry`, `organization_size`, `number_of_employees`,
+  (`industry`, `other_industry`, `number_of_employees`,
   `organization_email`, `city_id`, `address_detail`, `address_name`,
   `postal_code`) are **not required** and are ignored; only `phone`,
   `organizational_position` (and optional `contact_email` / `phones[]`) are
@@ -437,7 +443,7 @@ Rules:
   `customer_site_suggested_date/time`, `customer_site_address` and
   `showroom_slot_id` at **2-2→3-1**.
 - **422 keys:** `phone`, `organizational_position`, `industry`,
-  `other_industry` (when `industry = other`), `organization_size`, `city_id`,
+  `other_industry` (when `industry = other`), `city_id`,
   `address_detail`; plus `phone_extension` / `phones.{index}.extension` when an
   extension is sent with a non-`fixed` type.
 
@@ -590,7 +596,7 @@ the negotiator via `PUT /admin/leads/{lead}/assignee`).
   "similar_customers": [
     {
       "customer": { "id": 4, "legal_name": "...", "trade_name": "...", "industry": "...",
-                    "organization_size": "...", "is_active": true },
+                    "is_active": true },
       "match": ["trade_name", "national_id"],
       "units": [
         { "organization_unit": "marketing", "organization_unit_label": "مارکتینگ",
@@ -733,7 +739,9 @@ Response `200`:
 
 `GET /admin/leads/{lead}`
 
-Response `200`: full lead with `customer`, `customer_user.user`, `input_source`, `admin`, `showroom_slot`, `bundles`, `sales_meetings`, `notes`, `milestones`, `completion_percent`.
+Response `200`: full lead (`LeadResource`). `LeadResource` does **not** embed
+`sales_meetings` or `notes`; use `GET /admin/sales-meetings` (or `/my`) for
+meetings and `GET /admin/leads/{lead}/notes` / `notes-feed` for notes.
 
 ## 4. Update a lead
 
@@ -746,7 +754,7 @@ Payload: same as create, all optional. Pipeline fields are backend-owned.
 `POST /admin/input-requests/{lead}/approve`
 
 ```json
-{ "pool": "first_pool" }
+{ "pool": "first_pool", "existing_customer_id": null }
 ```
 
 `POST /admin/input-requests/{lead}/reject`
@@ -756,8 +764,24 @@ Payload: same as create, all optional. Pipeline fields are backend-owned.
 ```
 
 Transitions:
-- approve → `base_pool` + chosen pool
+- approve → `funnel_1_1` + chosen pool
 - reject → `death_pool` + rejection fields
+
+Evaluation record & notification:
+- Both outcomes append a read-only lead note (`side = marketing`,
+  `stage = evaluation`, `context = lead`, `noted_by = evaluator`) with the
+  outcome message and timestamp. It appears in `GET /admin/leads/{lead}/notes`,
+  `GET /admin/leads/{lead}/notes-feed`, and the customer notes history
+  (flow 14 §13).
+- The lead's active prospector (`lead_assignments` role `prospector`, falling
+  back to `leads.admin_id`) receives a database notification
+  (`LeadEvaluatedNotification`):
+  - accepted: «لید توسط {evaluator} در {date} پذیرفته شد و به شما تخصیص یافت.»
+  - rejected: «لید توسط {evaluator} در {date} رد شد. دلیل: {reason}. توضیحات: {description}. منتقل شد به {pool}.»
+  - The evaluator is not notified when they are the prospector.
+- `{date}` is the Jalali datetime (`Y/m/d H:i`). `{pool}` is the stage label
+  (`استخر مرگ` for rejection). `{reason}` is `rejection_reason_title`;
+  `{description}` is `rejection_notes`.
 
 ## 6. Request a lead (marketing assignment)
 
@@ -795,9 +819,56 @@ Side effects:
 
 ## 8. Request a sales lead (sales assignment)
 
+`GET /admin/sales/request/brief`
+
+Returns a short brief for the next random unassigned sale-stage lead, before
+accepting. Permission: `sales.leads.negotiate` or `sales.leads.super-negotiator`.
+
+```json
+{
+  "data": {
+    "lead_id": 12,
+    "brief": {
+      "type": "showroom",
+      "type_label": "شوروم",
+      "date": "1405/08/01",
+      "time": "10:00",
+      "address": null,
+      "text": "این یک جلسه شوروم در تاریخ 1405/08/01 ساعت 10:00 است."
+    }
+  }
+}
+```
+
+- `type` is the lead's `connection_type` (`showroom` | `customer_site` |
+  `fast_track`), falling back to the meeting route.
+- `date`/`time` come from the lead's sales meeting (fallback: showroom slot or
+  `customer_site_suggested_date/time`).
+- `address` is only set for `customer_site` (`customer_site_address`, fallback
+  to the customer's default address `address_detail`).
+- `text`:
+  - `showroom`: «این یک جلسه شوروم در تاریخ {date} ساعت {time} است.»
+  - `customer_site`: «این یک بازدید از محل مشتری در تاریخ {date} ساعت {time} به آدرس {address} است.»
+  - `fast_track`: «این یک مشتری فست‌ترک است.»
+- No candidate → `404` `no_leads`.
+- The preview does **not** reserve the lead.
+
 `POST /admin/sales/request`
 
-Picks a random unassigned `reached_to_sale` lead → `sale_assigned`, sets `admin_id` and the meeting `expert_id`.
+Picks a random unassigned sale-stage lead → assigns it to the requester as
+`negotiator`, sets `admin_id` and the meeting `expert_id`.
+
+Optional body:
+
+```json
+{ "lead_id": 12 }
+```
+
+- When `lead_id` is sent (the previewed lead), that specific lead is claimed
+  (still must be unassigned and in a sale stage). If it is no longer claimable →
+  `422` on `lead_id`.
+- When omitted, a random lead is picked (previous behavior).
+- No candidate → `404` `no_leads`.
 
 ## 9. Sales final info + products
 
@@ -837,8 +908,74 @@ Side effects:
 
 ## 12. Notes
 
-- `GET /admin/leads/{lead}/notes`
+- `GET /admin/leads/{lead}/notes` — lead notes only (`LeadNoteResource[]`).
+- `GET /admin/leads/{lead}/notes-feed` — combined read-only timeline of the
+  lead's notes + notes of **all** sales meetings of that lead.
 - `POST /admin/leads/{lead}/notes` → `{ "title": "...", "body": "...", "lead_stage": "funnel_1_1" }`
+
+### Notes feed
+
+`GET /admin/leads/{lead}/notes-feed`
+
+- Permission: same as `GET /admin/leads/{lead}` (domain access via
+  `LeadAccess::canViewLead`) — any role that can view the lead (including
+  super-admin and read-only super-negotiator for sale-stage leads).
+- Includes: notes where `notable` is the lead, plus notes where `notable` is any
+  `sales_meetings` row with `lead_id = lead`.
+- Excludes: `side = "crm"` notes (and `side = null` is included).
+- Order: newest first (`created_at` desc, then `id` desc). Deduplicated by note
+  `id`.
+- Response:
+
+```json
+{
+  "data": {
+    "notes": [
+      {
+        "id": 1,
+        "body": "...",
+        "title": null,
+        "side": "marketing",
+        "stage": "funnel_1_1",
+        "lead_id": 12,
+        "lead_code": "12345",
+        "author": { "id": 7, "full_name": "..." },
+        "created_at": "1405/08/20 10:00",
+        "source": "lead",
+        "meeting": null
+      },
+      {
+        "id": 2,
+        "body": "...",
+        "title": null,
+        "side": "sale",
+        "stage": "funnel_3_1",
+        "lead_id": 12,
+        "lead_code": "12345",
+        "author": { "id": 5, "full_name": "..." },
+        "created_at": "1405/08/20 11:00",
+        "source": "meeting",
+        "meeting": {
+          "id": 9,
+          "route": "showroom",
+          "route_label": "شوروم",
+          "date": "1405/08/20",
+          "time": "09:00"
+        }
+      }
+    ]
+  }
+}
+```
+
+- `source`: `lead` | `meeting`.
+- `meeting`: `null` for lead notes; for meeting notes `{ id, route, route_label,
+  date, time }`.
+- `lead_id` is the lead row id (`leads.id`, شناسه لید) for both sources.
+- `lead_code` is the lead's pre-invoice code (`leads.lead_code`, کد لید) for
+  both sources.
+- `GET /admin/leads/{lead}` does not embed `sales_meetings[].notes`; use this
+  endpoint for the combined timeline.
 
 Each note carries:
 
@@ -846,7 +983,8 @@ Each note carries:
 |---|---|
 | `side` | `marketing` or `sale` (derived from the lead stage at creation). |
 | `stage` | `lead_create` (note added at lead creation), `evaluation` (note added while the lead is at `lead`), or the funnel stage value (`funnel_1_1` … `funnel_5`). |
-| `lead_code` | the lead's code (for display). |
+| `lead_id` | the lead row id (`leads.id`, شناسه لید). |
+| `lead_code` | the lead's pre-invoice code (`leads.lead_code`, کد لید) for display. |
 
 - `lead_stage` is optional; when omitted, the lead's current stage is used.
 - Notes created at lead creation (`POST /admin/leads` with `note`) get
@@ -936,6 +1074,46 @@ Response `200`:
   queue instead of evaluation.
 - A missing header row returns `422` with `errors.file`.
 
+## Dropdowns, scoring & other values
+
+Lead/customer dropdowns are admin-managed through `lead_options` (flow
+[`30-lead-options.md`](30-lead-options.md)) instead of hard-coded enums:
+
+- `industry`, `organizational_unit`, `organizational_position`, `order_size`,
+  `purchase_intent`, `lead_type`, `interaction_type`, `connection_type` —
+  options in `lead_options`. (`phone_type` stays fixed: `phone` / `fixed`.)
+- `input_source` (`input_sources`) and `lead_category` (`lead_categories`) —
+  own tables, each with a `score` column.
+
+Validation accepts any active option of the matching type. `*_label` fields in
+`LeadResource`/`CustomerResource` resolve from the option table (enum labels
+remain as fallback).
+
+Scoring:
+
+```text
+lead.score = Σ (coefficient × option.score) over scored dropdown types
+```
+
+- Per-dropdown `scored`, `coefficient`, `allows_other`, `other_score` live in
+  `PUT /admin/settings/marketing` (`settings.dropdowns`).
+- "Other" scoring: when the selected key is `other` or `other_values.{type}` is
+  non-empty, `other_score` is used if set, else 0. `other` is a synthetic choice
+  when `allows_other = true` (no option row; key `other` is reserved).
+  `other_score` is required when the type is scored and allows other.
+- Lead level thresholds (`diamond`/`golden`/`silver`) live in
+  `settings.lead_levels`; below `silver` is `stone`.
+- Defaults preserve the previous weights (industry 2, organizational_unit 1,
+  organizational_position 2, order_size 3, purchase_intent 2; max 100).
+
+"Other" values:
+
+- When `allows_other = true` for a type, lead/customer payloads may send
+  `other_values: { "<type>": "<text>" }`; stored as jsonb on `leads` and
+  `customers` and returned by the resources.
+- `other_values` for a type with `allows_other = false` returns `422`.
+- Existing `customers.other_industry` and `leads.other_channel_name` remain.
+
 ## Seed data
 
 `LeadCategorySeeder` creates the 5 request categories (`lead_categories`):
@@ -982,5 +1160,5 @@ Fixed:
   returned by `LeadResource`. `referrer_phone` stays a single string.
 - Funnel 1-1 → 2-1 is a combined `POST /admin/leads/{lead}/advance` payload that
   writes the contact (phone/position/email), customer (industry/other industry/
-  organization size/employees/email) and the default address in one transaction.
+  employees/email) and the default address in one transaction.
   `order_size` moved to 2-1 → 2-2.

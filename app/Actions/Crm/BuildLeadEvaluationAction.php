@@ -5,6 +5,7 @@ namespace App\Actions\Crm;
 use App\Models\Customer;
 use App\Models\Lead;
 use App\Models\LeadAssignment;
+use App\Support\LeadOptions;
 
 class BuildLeadEvaluationAction
 {
@@ -31,8 +32,8 @@ class BuildLeadEvaluationAction
                 'trade_name' => $newCustomer?->trade_name,
                 'contact_name' => $lead->contactName(),
                 'phone' => $phone,
-                'organizational_unit' => $lead->customerUser?->organizational_unit?->value,
-                'organizational_unit_label' => $lead->customerUser?->organizational_unit?->label(),
+                'organizational_unit' => $lead->customerUser?->organizational_unit,
+                'organizational_unit_label' => LeadOptions::label('organizational_unit', $lead->customerUser?->organizational_unit),
                 'input_source' => $lead->inputSource ? [
                     'id' => $lead->inputSource->id,
                     'name' => $lead->inputSource->name,
@@ -109,8 +110,8 @@ class BuildLeadEvaluationAction
             $units = $customer->customerUsers
                 ->pluck('organizational_unit')
                 ->filter()
-                ->unique(fn ($unit) => $unit->value)
-                ->map(fn ($unit) => $this->unitStatus($customer, $unit->value, $unit->label()))
+                ->unique()
+                ->map(fn ($unit) => $this->unitStatus($customer, $unit, LeadOptions::label('organizational_unit', $unit) ?? $unit))
                 ->values()
                 ->all();
 
@@ -119,8 +120,7 @@ class BuildLeadEvaluationAction
                     'id' => $customer->id,
                     'legal_name' => $customer->legal_name,
                     'trade_name' => $customer->trade_name,
-                    'industry' => $customer->industry?->value,
-                    'organization_size' => $customer->organization_size?->value,
+                    'industry' => $customer->industry,
                     'is_active' => $customer->is_active,
                 ],
                 'match' => array_values(array_unique($match)),

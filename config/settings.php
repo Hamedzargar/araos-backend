@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\LeadOptionDefaults;
+
 /**
  * Editable application settings catalog.
  *
@@ -59,12 +61,22 @@ return [
             'sale_method_rates' => [
                 'type' => 'array',
                 'label' => 'نرخ روش‌های فروش',
-                'default' => ['online' => 0.04, 'broker' => 0.08, 'internal' => 0.10],
-                'rules' => ['required', 'array'],
+                'default' => [
+                    ['key' => 'online', 'label' => 'اینترنتی', 'rate' => 0.04],
+                    ['key' => 'broker', 'label' => 'واسطه', 'rate' => 0.08],
+                    ['key' => 'internal', 'label' => 'داخلی', 'rate' => 0.10],
+                ],
+                'rules' => ['required', 'array', 'min:1'],
                 'schema' => [
-                    'online' => ['type' => 'float', 'rules' => ['required', 'numeric', 'min:0', 'max:1']],
-                    'broker' => ['type' => 'float', 'rules' => ['required', 'numeric', 'min:0', 'max:1']],
-                    'internal' => ['type' => 'float', 'rules' => ['required', 'numeric', 'min:0', 'max:1']],
+                    '*' => [
+                        'type' => 'array',
+                        'rules' => ['required', 'array'],
+                        'schema' => [
+                            'key' => ['type' => 'string', 'rules' => ['required', 'string', 'max:100', 'alpha_dash', 'distinct']],
+                            'label' => ['type' => 'string', 'rules' => ['required', 'string', 'max:100']],
+                            'rate' => ['type' => 'float', 'rules' => ['required', 'numeric', 'min:0', 'max:1']],
+                        ],
+                    ],
                 ],
             ],
         ],
@@ -262,9 +274,43 @@ return [
         ],
     ],
 
-    'bank_accounts' => [
-        'label' => 'حساب‌های بانکی شرکت',
+    'marketing' => [
+        'label' => 'بازاریابی',
         'settings' => [
+            'dropdowns' => [
+                'type' => 'array',
+                'label' => 'تنظیمات لیست‌های بازشو',
+                'default' => LeadOptionDefaults::types(),
+                'rules' => ['required', 'array'],
+                'schema' => [
+                    '*' => [
+                        'type' => 'array',
+                        'rules' => ['required', 'array'],
+                        'schema' => [
+                            'scored' => ['type' => 'bool', 'rules' => ['required', 'boolean']],
+                            'coefficient' => ['type' => 'int', 'rules' => ['required', 'integer', 'min:0', 'max:10']],
+                            'allows_other' => ['type' => 'bool', 'rules' => ['required', 'boolean']],
+                            'other_score' => ['type' => 'int', 'rules' => ['nullable', 'integer', 'min:0', 'max:10']],
+                        ],
+                    ],
+                ],
+            ],
+            'lead_levels' => [
+                'type' => 'array',
+                'label' => 'سطوح امتیاز سرنخ',
+                'default' => ['diamond' => 90, 'golden' => 75, 'silver' => 60],
+                'rules' => ['required', 'array'],
+                'schema' => [
+                    'diamond' => ['type' => 'int', 'rules' => ['required', 'integer', 'min:0', 'max:100']],
+                    'golden' => ['type' => 'int', 'rules' => ['required', 'integer', 'min:0', 'max:100']],
+                    'silver' => ['type' => 'int', 'rules' => ['required', 'integer', 'min:0', 'max:100']],
+                ],
+            ],
+        ],
+    ],
+
+    'bank_accounts' => [
+        'label' => 'حساب‌های بانکی شرکت',        'settings' => [
             'accounts' => [
                 'type' => 'array',
                 'label' => 'حساب‌ها',

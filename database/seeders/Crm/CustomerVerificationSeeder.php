@@ -32,7 +32,6 @@ class CustomerVerificationSeeder extends Seeder
                 'legal_name' => $definition['organization_name'],
                 'trade_name' => $definition['trade_name'],
                 'industry' => $definition['industry'],
-                'organization_size' => $definition['organization_size'],
                 'email' => 'info'.($index + 1).'@demo.test',
                 'national_id' => '10'.str_pad((string) ($index + 1), 9, '0', STR_PAD_LEFT),
                 'economic_code' => '20'.str_pad((string) ($index + 1), 10, '0', STR_PAD_LEFT),

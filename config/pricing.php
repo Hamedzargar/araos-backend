@@ -55,8 +55,8 @@ return [
     'pre_invoice_validity_hours' => 72,
 
     'sale_method_rates' => [
-        'online' => 0.04,
-        'broker' => 0.08,
-        'internal' => 0.10,
+        ['key' => 'online', 'label' => 'اینترنتی', 'rate' => 0.04],
+        ['key' => 'broker', 'label' => 'واسطه', 'rate' => 0.08],
+        ['key' => 'internal', 'label' => 'داخلی', 'rate' => 0.10],
     ],
 ];

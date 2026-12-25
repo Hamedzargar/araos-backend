@@ -16,6 +16,7 @@ class CustomerNoteResource extends JsonResource
             'body' => $this->body,
             'side' => $this->side,
             'stage' => $this->stage,
+            'lead_id' => null,
             'lead_code' => null,
             'author' => $this->author
                 ? trim($this->author->first_name.' '.$this->author->last_name)

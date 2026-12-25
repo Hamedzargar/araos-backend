@@ -118,4 +118,20 @@ class NotificationTest extends TestCase
     {
         $this->getJson('/admin/notifications')->assertUnauthorized();
     }
+
+    public function test_notification_dates_are_absolute_jalali_datetimes(): void
+    {
+        $admin = $this->makeAdmin();
+
+        $admin->notify(new UserLoggedInNotification($admin));
+
+        $this->actingAs($admin, 'admin-api');
+
+        $response = $this->getJson('/admin/notifications')->assertOk();
+
+        $this->assertMatchesRegularExpression(
+            '/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/',
+            $response->json('data.0.created_at'),
+        );
+    }
 }

@@ -2,10 +2,10 @@
 
 namespace App\Http\Resources;
 
-use App\Enums\PreferredInteractionType;
 use App\Enums\SalesMeetingStatus;
 use App\Models\Admin;
 use App\Support\JalaliDate;
+use App\Support\LeadOptions;
 use App\Support\SaleAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -33,7 +33,8 @@ class SalesMeetingResource extends JsonResource
             'can_take' => $this->canTake($request),
             'can_assign' => $this->canAssign($request),
             'can_manage' => $this->canManage($request),
-            'route' => $this->route?->value,
+            'route' => $this->route,
+            'route_label' => LeadOptions::label('connection_type', $this->route),
             'date' => $this->date,
             'time' => $this->time,
             'schedule_label' => $this->scheduleLabel(),
@@ -48,6 +49,7 @@ class SalesMeetingResource extends JsonResource
                 'body' => $note->body,
                 'side' => $note->side,
                 'stage' => $note->stage,
+                'lead_id' => $this->lead_id,
                 'lead_code' => $this->lead?->lead_code,
                 'author' => $note->relationLoaded('author') && $note->author
                     ? trim($note->author->first_name.' '.$note->author->last_name)
@@ -90,7 +92,7 @@ class SalesMeetingResource extends JsonResource
      */
     protected function scheduleLabel(): ?string
     {
-        if ($this->route?->value === PreferredInteractionType::FastTrack->value) {
+        if ($this->route === 'fast_track') {
             return 'فست‌ترک';
         }
 
@@ -106,7 +108,7 @@ class SalesMeetingResource extends JsonResource
      */
     protected function statusLabel(): ?string
     {
-        if ($this->route?->value === PreferredInteractionType::FastTrack->value
+        if ($this->route === 'fast_track'
             && $this->status === SalesMeetingStatus::Scheduled) {
             return 'در انتظار انجام';
         }

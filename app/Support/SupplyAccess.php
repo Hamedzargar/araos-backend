@@ -370,6 +370,11 @@ class SupplyAccess
             return false;
         }
 
+        if (self::isSuperAdmin($admin)) {
+            return $supplier->assigned_admin_id === null
+                || $supplier->assigned_admin_id === $admin->id;
+        }
+
         if ($supplier->assigned_admin_id !== $admin->id) {
             return false;
         }
@@ -387,6 +392,10 @@ class SupplyAccess
     {
         if (! self::hasAny($admin)) {
             return false;
+        }
+
+        if (self::isSuperAdmin($admin)) {
+            return self::hasUnassignedOrOwnSupplier($admin, $inquiry);
         }
 
         $isPrinted = $inquiry->product?->product_type === ProductType::Printed;
@@ -442,6 +451,10 @@ class SupplyAccess
             return true;
         }
 
+        if (self::isSuperAdmin($admin)) {
+            return self::hasUnassignedOrOwnSupplier($admin, $inquiry);
+        }
+
         $isPrinted = $inquiry->product?->product_type === ProductType::Printed;
 
         if (self::isPrintedOnly($admin) && ! $isPrinted) {
@@ -454,6 +467,16 @@ class SupplyAccess
 
         return $inquiry->product?->suppliers()
             ->where('suppliers.assigned_admin_id', $admin->id)
+            ->exists() ?? false;
+    }
+
+    protected static function hasUnassignedOrOwnSupplier(Admin $admin, Inquiry $inquiry): bool
+    {
+        return $inquiry->product?->suppliers()
+            ->where(function (Builder $query) use ($admin) {
+                $query->whereNull('suppliers.assigned_admin_id')
+                    ->orWhere('suppliers.assigned_admin_id', $admin->id);
+            })
             ->exists() ?? false;
     }
 

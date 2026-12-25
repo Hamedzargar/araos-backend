@@ -16,6 +16,7 @@ class UpdateLeadCategoryRequest extends FormRequest
         return [
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'is_active' => ['sometimes', 'boolean'],
+            'score' => ['nullable', 'integer', 'min:0', 'max:10'],
         ];
     }
 }

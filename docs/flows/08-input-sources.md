@@ -17,6 +17,9 @@ Input sources are a flat lookup list used by **leads** (`leads.input_source_id`)
 - `name` is required.
 - `description` is optional.
 - `is_active` defaults to `true`.
+- `score` (nullable integer `0..10`) is used by lead scoring when the
+  `input_source` dropdown type is marked `scored` in `marketing.dropdowns`
+  (flow 30). Returned by `InputSourceResource`.
 - Delete is blocked (`409`) when the source is used by any lead.
 - Input sources are marketing-only and use the marketing settings permissions
   (`marketing.settings.view` / `marketing.settings.manage`).
@@ -44,7 +47,8 @@ Response `200`:
       "id": 1,
       "name": "اینستاگرام",
       "description": "ورودی از صفحه اینستاگرام",
-      "is_active": true
+      "is_active": true,
+      "score": null
     }
   ],
   "meta": {
@@ -70,7 +74,8 @@ Response `200`:
     "id": 1,
     "name": "اینستاگرام",
     "description": "ورودی از صفحه اینستاگرام",
-    "is_active": true
+    "is_active": true,
+    "score": null
   }
 }
 ```
@@ -96,6 +101,7 @@ Validation:
 | `name` | required, string, max 255 |
 | `description` | nullable, string |
 | `is_active` | nullable, boolean |
+| `score` | nullable, integer, min 0, max 10 |
 
 Response `201`:
 
@@ -105,7 +111,8 @@ Response `201`:
     "id": 13,
     "name": "نمایشگاه",
     "description": "ورودی از نمایشگاه‌ها و رویدادها",
-    "is_active": true
+    "is_active": true,
+    "score": null
   }
 }
 ```

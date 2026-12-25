@@ -17,6 +17,7 @@ class StoreInputSourceRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'is_active' => ['nullable', 'boolean'],
+            'score' => ['nullable', 'integer', 'min:0', 'max:10'],
         ];
     }
 }

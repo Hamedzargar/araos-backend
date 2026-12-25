@@ -83,6 +83,9 @@ class DesignProjectController extends Controller
         $data = $request->validated();
         $approved = (bool) ($data['approved'] ?? false);
 
+        $oldControlStatus = $item->design_control_status?->value;
+        $oldSubstitutedProductId = $item->substituted_product_id;
+
         // Resolve (and validate) the file replacement mapping before mutating,
         // so an invalid mapping does not leave a partial update.
         $designFiles = $this->prepareDesignFiles($item, $data);
@@ -109,6 +112,14 @@ class DesignProjectController extends Controller
 
         if ($designFiles !== null) {
             $this->applyDesignFiles($item, $designFiles);
+        }
+
+        $newControlStatus = $item->design_control_status?->value;
+        $newSubstitutedProductId = $item->substituted_product_id;
+
+        if ($newControlStatus !== $oldControlStatus
+            || $newSubstitutedProductId !== $oldSubstitutedProductId) {
+            $project->finalBrief()->update(['approved_at' => null]);
         }
 
         (new SyncDesignProjectAction)->execute($project);

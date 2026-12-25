@@ -14,6 +14,7 @@ use App\Http\Resources\LeadResource;
 use App\Models\Lead;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
+use App\Support\LeadOptions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -42,10 +43,10 @@ class InputRequestController extends Controller
                     'id' => $lead->id,
                     'name' => $lead->contactName(),
                     'company' => $lead->customer?->trade_name ?? $lead->customer?->legal_name,
-                    'organizational_unit' => $lead->customerUser?->organizational_unit?->value,
-                    'organizational_unit_label' => $lead->customerUser?->organizational_unit?->label(),
-                    'organizational_role' => $lead->customerUser?->organizational_position?->value,
-                    'organizational_role_label' => $lead->customerUser?->organizational_position?->label(),
+                    'organizational_unit' => $lead->customerUser?->organizational_unit,
+                    'organizational_unit_label' => LeadOptions::label('organizational_unit', $lead->customerUser?->organizational_unit),
+                    'organizational_role' => $lead->customerUser?->organizational_position,
+                    'organizational_role_label' => LeadOptions::label('organizational_position', $lead->customerUser?->organizational_position),
                     'input_source' => $lead->inputSource ? [
                         'id' => $lead->inputSource->id,
                         'name' => $lead->inputSource->name,

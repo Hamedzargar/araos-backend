@@ -19,8 +19,8 @@ the signed SLA are added afterwards (§5).
 ## Rules
 
 - `sales.shop.manage` can use the checkout endpoints (`lead`, `bank-accounts`,
-  `preview`, `store`); `sales.pre-invoices.manage.own` can also use them.
-  `sales.shop.view` can use `preview` only.
+  `sale-methods`, `preview`, `store`); `sales.pre-invoices.manage.own` can also
+  use them. `sales.shop.view` can use `sale-methods` and `preview` only.
 - One lead ↔ one **active** pre-invoice. A pre-invoice cancelled before
   conversion frees the code for reuse.
 - `pre_invoice_code` is the only way to create a pre-invoice. It is entered at
@@ -69,11 +69,34 @@ The same choices are sent in each cart item under `selections` (§2 / §4).
 
 ## 2. Preview the cart
 
+### Sale methods
+
+`GET /admin/pre-invoices/sale-methods`
+
+Returns the configured sale methods for the checkout select. The list is
+editable in app settings (`pricing.sale_method_rates`, flow 29 §6); rows can be
+added, removed, renamed, and re-rated.
+
+```json
+{
+  "data": {
+    "sale_methods": [
+      { "key": "online", "label": "اینترنتی", "rate": 0.04 },
+      { "key": "broker", "label": "واسطه", "rate": 0.08 },
+      { "key": "internal", "label": "داخلی", "rate": 0.10 }
+    ]
+  }
+}
+```
+
+### Preview
+
 `POST /admin/pre-invoices/preview`
 
 Request (one entry per cart line, same shape as create `items`). `sale_method` is
 **optional** — send it once the user has chosen it at checkout to get the full
-totals breakdown:
+totals breakdown. It must be one of the keys returned by
+`GET /admin/pre-invoices/sale-methods`:
 
 ```json
 {
@@ -300,7 +323,7 @@ Validation:
 | `delivery_method` | required, `ship_to_address` \| `customer_pickup` |
 | `delivery_address_id` | nullable, required when `delivery_method = ship_to_address`, exists `customer_addresses.id` |
 | `delivery_mode` | required, `consolidated` \| `split` |
-| `sale_method` | required, `online` \| `broker` \| `internal` |
+| `sale_method` | required, one of the configured sale method keys (`GET /admin/pre-invoices/sale-methods`) |
 | `coupon_codes` | nullable, array of strings (max 100 each) |
 | `wallet_amount` | nullable, numeric, `>= 0` |
 | `notes` | nullable, string |
@@ -565,7 +588,8 @@ remaining_amount    = 0
 ```
 
 Rates live in `config/pricing.php` (`pre_invoice_tax_rate`, `vip_delivery_rate`,
-`sale_method_rates`).
+`sale_method_rates`). `sale_method_rates` is editable in app settings (flow 29
+§6) as a list of `{ key, label, rate }` rows.
 
 ## Enums
 
@@ -574,7 +598,7 @@ Rates live in `config/pricing.php` (`pre_invoice_tax_rate`, `vip_delivery_rate`,
 | `delivery_method` | `ship_to_address`, `customer_pickup` |
 | `delivery_mode` | `consolidated`, `split` |
 | `delivery_timing` | `normal`, `vip` |
-| `sale_method` | `online` (4%), `broker` (8%), `internal` (10%) |
+| `sale_method` | configured keys from `pricing.sale_method_rates` (default: `online` 4%, `broker` 8%, `internal` 10%) |
 | `payment_mode` (read) | always `full` on create; kept for backward compatibility |
 | `payments[].method` | `cash`, `bank_transfer`, `check`, `wallet`, `coupon` |
 | `payments[].role` | `advance`, `settlement` (optional on add-payment; defaults to `settlement`) |
@@ -585,7 +609,7 @@ Rates live in `config/pricing.php` (`pre_invoice_tax_rate`, `vip_delivery_rate`,
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` / `sales.shop.manage` (or `sales.shop.view` for preview) |
+| 403 | Missing `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` / `sales.shop.manage` (or `sales.shop.view` for `sale-methods` and preview) |
 | 404 | `pre_invoice_code` not found (resolve lead) |
 | 422 | Validation, plus the business rules in §4, invalid/inactive coupon codes, insufficient wallet balance, or wallet amount above the remaining payable amount |
 

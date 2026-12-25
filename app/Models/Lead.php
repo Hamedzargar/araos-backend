@@ -4,14 +4,9 @@ namespace App\Models;
 
 use App\Casts\JalaliDate;
 use App\Casts\JalaliDateTime;
-use App\Enums\InteractionType;
 use App\Enums\LeadLevel;
 use App\Enums\LeadPool;
 use App\Enums\LeadStage;
-use App\Enums\LeadType;
-use App\Enums\OrderSize;
-use App\Enums\PreferredInteractionType;
-use App\Enums\PurchaseIntent;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -64,6 +59,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'referrer_name',
     'referrer_phone',
     'other_channel_name',
+    'other_values',
 ])]
 class Lead extends Model
 {
@@ -72,11 +68,6 @@ class Lead extends Model
     protected $casts = [
         'stage' => LeadStage::class,
         'pool' => LeadPool::class,
-        'order_size' => OrderSize::class,
-        'purchase_intent' => PurchaseIntent::class,
-        'connection_type' => PreferredInteractionType::class,
-        'lead_type' => LeadType::class,
-        'interaction_type' => InteractionType::class,
         'score' => 'integer',
         'is_duplicate' => 'boolean',
         'is_correctable' => 'boolean',
@@ -85,6 +76,7 @@ class Lead extends Model
         'information_discrepancy' => 'boolean',
         'total_budget' => 'decimal:2',
         'purchase_volume' => 'decimal:2',
+        'other_values' => 'array',
         'customer_site_suggested_date' => JalaliDate::class,
         'entered_stage_at' => JalaliDateTime::class,
         'pre_invoice_created_at' => JalaliDateTime::class,
@@ -120,7 +112,7 @@ class Lead extends Model
 
     public function unitNegotiator(): ?CustomerUnitNegotiator
     {
-        $unit = $this->customerUser?->organizational_unit?->value;
+        $unit = $this->customerUser?->organizational_unit;
 
         if ($this->customer_id === null || $unit === null) {
             return null;

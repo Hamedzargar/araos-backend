@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Admin;
 use App\Models\AppSetting;
 use App\Support\AppSettings;
+use App\Support\SaleMethods;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -113,5 +114,45 @@ class AppSettingTest extends TestCase
         $this->assertDatabaseHas('audit_logs', [
             'subject_type' => AppSetting::class,
         ]);
+    }
+
+    public function test_sale_method_rates_support_custom_methods(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $methods = [
+            ['key' => 'online', 'label' => 'اینترنتی', 'rate' => 0.04],
+            ['key' => 'broker', 'label' => 'واسطه', 'rate' => 0.08],
+            ['key' => 'internal', 'label' => 'داخلی', 'rate' => 0.10],
+            ['key' => 'partner', 'label' => 'همکار', 'rate' => 0.12],
+        ];
+
+        $this->putJson('/admin/settings/pricing', [
+            'settings' => ['sale_method_rates' => $methods],
+        ])->assertOk()
+            ->assertJsonPath('data.settings.7.value.3.key', 'partner')
+            ->assertJsonPath('data.settings.7.value.3.label', 'همکار')
+            ->assertJsonPath('data.settings.7.value.3.rate', 0.12);
+
+        $this->assertSame('همکار', SaleMethods::label('partner'));
+        $this->assertSame(0.12, SaleMethods::rate('partner'));
+    }
+
+    public function test_sale_method_rates_reject_duplicate_keys_and_empty_list(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->putJson('/admin/settings/pricing', [
+            'settings' => [
+                'sale_method_rates' => [
+                    ['key' => 'online', 'label' => 'الف', 'rate' => 0.04],
+                    ['key' => 'online', 'label' => 'ب', 'rate' => 0.05],
+                ],
+            ],
+        ])->assertStatus(422)->assertJsonValidationErrors('settings.sale_method_rates.1.key');
+
+        $this->putJson('/admin/settings/pricing', [
+            'settings' => ['sale_method_rates' => []],
+        ])->assertStatus(422)->assertJsonValidationErrors('settings.sale_method_rates');
     }
 }

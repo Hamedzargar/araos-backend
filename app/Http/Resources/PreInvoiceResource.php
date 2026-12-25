@@ -6,6 +6,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\PreInvoiceStageKey;
 use App\Support\JalaliDate;
 use App\Support\PreInvoiceStageState;
+use App\Support\SaleMethods;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -49,9 +50,9 @@ class PreInvoiceResource extends JsonResource
             'delivery_mode_label' => $this->delivery_mode?->label(),
             'delivery_address' => new CustomerAddressResource($this->whenLoaded('deliveryAddress')),
 
-            'sale_method' => $this->sale_method?->value,
-            'sale_method_label' => $this->sale_method?->label(),
-            'sale_method_rate' => $this->sale_method?->rate(),
+            'sale_method' => $this->sale_method,
+            'sale_method_label' => SaleMethods::label($this->sale_method),
+            'sale_method_rate' => SaleMethods::rate($this->sale_method),
             'payment_mode' => $this->payment_mode?->value,
             'payment_mode_label' => $this->payment_mode?->label(),
 

@@ -43,6 +43,7 @@ Canonical, frontend-readable flow documentation for the AraOS API.
 | 27 | Invoice cancellation | `sales.invoice-cancellation` | canonical |
 | 28 | Supplier accounting | `supply.supplier-accounting` | draft |
 | 29 | App settings | `settings.app-settings` | canonical |
+| 30 | Lead options | `marketing.lead-options` | canonical |
 
 ## Conventions
 

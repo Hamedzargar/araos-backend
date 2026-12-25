@@ -18,7 +18,14 @@ The meeting is created at the marketing handoff (`funnel_2_2 → funnel_3_1`).
   assignment is released (`released_reason = 'handoff'`) and `lead.admin_id` is
   cleared; the meeting is created with `expert_id = null`.
 - `POST /admin/sales/request` claims the lead (negotiator) and sets the meeting
-  `expert_id` to the claiming admin.
+  `expert_id` to the claiming admin. `GET /admin/sales/request/brief` returns a
+  short brief (type/date/time/address/text) for the next random lead before
+  accepting; `POST /admin/sales/request` accepts optional `lead_id` to claim the
+  previewed lead (see flow 13 §8).
+- Meeting completion (`no-show`, `finalize`) requires the acting admin to be the
+  meeting expert / lead assignee (`expert_id = admin` / `lead.admin_id = admin`),
+  including super-admin. Super-admin must take/assign the meeting first.
+- `GET /admin/sales-meetings/my` is always person-specific (own meetings only).
 - When the lead advances to `funnel_4` (3-2→4), any `scheduled` meeting is marked
   `completed` (`completion_percent = 100`) and the showroom slot is booked, so
   the card is no longer actionable.
@@ -97,6 +104,7 @@ Response `200`:
           "body": "یادداشت جلسه",
           "side": "sale",
           "stage": "funnel_3_1",
+          "lead_id": 1,
           "lead_code": "12345",
           "author": "کارشناس فروش",
           "created_at": "1405/08/20 10:00"
@@ -118,9 +126,16 @@ Response `200`:
 - `status_label` for a `fast_track` meeting with `status = scheduled` is
   «در انتظار انجام» (not «زمان‌بندی شده»); a completed fast-track meeting shows
   «انجام شده».
+- `lead.id` is the lead row id (`leads.id`, شناسه لید); `lead.lead_code` is the
+  lead's pre-invoice code (`leads.lead_code`, کد لید).
 - `notes[]` is the meeting's shared notes: `side` (`sale` / `marketing` / `crm`),
-  `stage` (`lead_create` / `evaluation` / funnel stage, `null` for CRM), and
-  `lead_code` for display.
+  `stage` (`lead_create` / `evaluation` / funnel stage, `null` for CRM),
+  `lead_id` (the lead row id, شناسه لید), and `lead_code` (the pre-invoice code,
+  کد لید) for display.
+- For a combined lead + all-meetings timeline (excluding `side = "crm"`), use
+  `GET /admin/leads/{lead}/notes-feed` (flow 13 §12; same permission as
+  `GET /admin/leads/{lead}`). `GET /admin/leads/{lead}` does not embed
+  `sales_meetings[].notes`.
 - `completion_percent` is **synced with the lead's stage completion** (the same
   value as `LeadResource.completion_percent`): `funnel_3_1` = 45,
   `funnel_3_2` = 55, `funnel_4` = 75, `funnel_5` = 90, `invoiced` = 100. It

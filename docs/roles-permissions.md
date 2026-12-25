@@ -85,8 +85,9 @@ Behavior:
 - Upload (`GET /admin/leads/import/template`, `POST /admin/leads/import`):
   head/manager and non-prospector `marketing.leads.manage`; prospector cannot
   upload.
-- Cartable (`GET /admin/leads/my`): prospector sees own; head/manager see all
-  marketing-stage leads but can manage only own.
+- Cartable (`GET /admin/leads/my`): always person-specific — every admin
+  (prospector, head, manager, super-admin) sees only leads assigned to self.
+  Use `GET /admin/leads` for the full listing.
 - `POST /admin/leads/{lead}/take` — `marketing.leads.prospector-head`.
 - `PUT /admin/leads/{lead}/assignee` — `marketing.leads.prospector-head` or
   `marketing.leads.prospector-manager` for marketing-stage leads (target must be
@@ -146,6 +147,10 @@ Behavior:
 - `GET /admin/sales-meetings/my`: negotiator and supernegotiator both see only
   their own meetings (cartable). Supernegotiator still sees all meetings on
   `GET /admin/sales-meetings` and cannot manage other negotiators' meetings.
+- Super-admin must be the lead/meeting assignee to complete lead data or
+  meetings (it can take/assign itself first). In inquiry stage 2, super-admin
+  can submit/finalize pricing only when the supplier has no assigned specialist
+  (or is assigned to super-admin).
 - `POST /admin/sales-meetings/{meeting}/take` is a supernegotiator action
   (hidden/rejected for second-lead meetings). Changing the negotiator is done
   inside the lead (`PUT /admin/leads/{lead}/assignee`), not from the cartable;
@@ -643,7 +648,8 @@ These are lookups/reference data and do not require a module permission:
 - `GET /admin/rejection-reasons` — active rejection reasons (optional
   `context`, `is_active`, `per_page`). Writes remain `approvals.reasons.manage`.
 - `GET /admin/states`, `GET /admin/cities` — geography reference data.
-- `GET /admin/notifications` — the acting admin's own notifications.
+- `GET /admin/notifications` — the acting admin's own notifications (see
+  `docs/notifications.md`).
 - `GET /admin/input-sources`, `GET /admin/input-sources/{inputSource}` — input
   source reference data. Writes remain `marketing.settings.manage`.
 - `GET /admin/lead-categories` — lead category reference data. Writes remain

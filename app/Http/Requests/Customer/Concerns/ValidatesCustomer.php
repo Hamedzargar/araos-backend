@@ -2,11 +2,9 @@
 
 namespace App\Http\Requests\Customer\Concerns;
 
-use App\Enums\Industry;
-use App\Enums\OrderSize;
-use App\Enums\OrganizationalPosition;
-use App\Enums\OrganizationalUnit;
 use App\Models\CrmDataRule;
+use App\Rules\ValidLeadOption;
+use App\Rules\ValidOtherValues;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -34,13 +32,13 @@ trait ValidatesCustomer
                 Rule::unique('customers', 'sepidar_code')->whereNull('deleted_at')->ignore($id),
             ],
             'trade_name' => array_merge(['nullable', 'string', 'max:255'], $unique('trade_name')),
-            'industry' => ['nullable', Rule::enum(Industry::class)],
-            'other_industry' => ['nullable', Rule::enum(Industry::class)],
-            'organization_size' => ['nullable', Rule::enum(OrderSize::class)],
+            'industry' => ['nullable', new ValidLeadOption('industry')],
+            'other_industry' => ['nullable', new ValidLeadOption('industry')],
             'economic_code' => ['nullable', 'string', 'max:255'],
             'number_of_employees' => ['nullable', 'integer', 'min:0'],
             'email' => ['nullable', 'email', 'max:255'],
             'is_active' => ['nullable', 'boolean'],
+            'other_values' => ['nullable', 'array', new ValidOtherValues],
 
             'addresses' => ['nullable', 'array'],
             'addresses.*.id' => ['nullable', 'integer'],
@@ -57,8 +55,8 @@ trait ValidatesCustomer
             'relations.*.full_name' => ['nullable', 'string', 'max:255'],
             'relations.*.phone' => ['required', 'string', 'max:30'],
             'relations.*.email' => ['nullable', 'email', 'max:255'],
-            'relations.*.organizational_unit' => ['nullable', Rule::enum(OrganizationalUnit::class)],
-            'relations.*.organizational_position' => ['nullable', Rule::enum(OrganizationalPosition::class)],
+            'relations.*.organizational_unit' => ['nullable', new ValidLeadOption('organizational_unit')],
+            'relations.*.organizational_position' => ['nullable', new ValidLeadOption('organizational_position')],
             'relations.*.is_default' => ['nullable', 'boolean'],
             'relations.*.relationship_description' => ['nullable', 'string'],
         ];

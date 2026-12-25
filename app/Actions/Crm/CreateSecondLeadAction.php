@@ -56,6 +56,7 @@ class CreateSecondLeadAction
                 'referrer_name' => $data['referrer_name'] ?? null,
                 'referrer_phone' => $data['referrer_phone'] ?? null,
                 'other_channel_name' => $data['other_channel_name'] ?? null,
+                'other_values' => $data['other_values'] ?? null,
                 'stage' => LeadStage::Lead->value,
                 'entered_stage_at' => now(),
                 'is_second_lead' => true,

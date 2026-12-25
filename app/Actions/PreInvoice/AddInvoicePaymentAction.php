@@ -3,6 +3,7 @@
 namespace App\Actions\PreInvoice;
 
 use App\Actions\Wallet\DebitCustomerWalletAction;
+use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentRole;
 use App\Enums\PaymentSource;
@@ -22,6 +23,12 @@ class AddInvoicePaymentAction
      */
     public function execute(Invoice $invoice, array $data, ?int $createdBy = null): Invoice
     {
+        if ($invoice->status === InvoiceStatus::Cancelled) {
+            throw ValidationException::withMessages([
+                'invoice' => 'برای سفارش لغو شده امکان ثبت پرداخت وجود ندارد.',
+            ]);
+        }
+
         $amount = round((float) $data['amount'], 2);
 
         if ($amount <= 0) {

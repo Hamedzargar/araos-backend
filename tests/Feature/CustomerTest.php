@@ -42,7 +42,6 @@ class CustomerTest extends TestCase
         $payload = [
             'legal_name' => 'شرکت الف',
             'industry' => 'it_tech',
-            'organization_size' => 'medium',
             'email' => 'info@example.com',
             'number_of_employees' => 10,
             'addresses' => [[
@@ -68,7 +67,6 @@ class CustomerTest extends TestCase
         $this->postJson('/admin/customers', $payload)
             ->assertOk()
             ->assertJsonPath('data.legal_name', 'شرکت الف')
-            ->assertJsonPath('data.organization_size', 'medium')
             ->assertJsonPath('data.addresses.0.is_default', true)
             ->assertJsonPath('data.relations.0.phone', '09120000000');
 
@@ -119,6 +117,7 @@ class CustomerTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.side', 'crm')
             ->assertJsonPath('data.stage', null)
+            ->assertJsonPath('data.lead_id', null)
             ->assertJsonPath('data.lead_code', null);
     }
 

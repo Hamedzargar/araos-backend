@@ -48,7 +48,11 @@ An inquiry is a **variation-scoped** sourcing request. It collects supplier quot
   - `supply.officer` sees only inquiries where at least one supplier with `assigned_admin_id = current admin` is attached; `supply.printed-officer` sees the same for printed products only.
   - Officers see only their own supplier quote card in `inquiry_suppliers`; they must not see other suppliers.
   - Stage 1 `assign_suppliers` and stage 3 `approval` are manager-only. Officers see those checklist steps as visible but cannot open/act (`can_act = false`).
-  - Stage 2 `pricing` is officer-only. Managers see the step as visible but cannot open/act (`can_act = false`).
+  - Stage 2 `pricing` is officer-only. Managers see the step as visible but
+    cannot open/act (`can_act = false`). Super-admin can act on stage 2
+    (`savePricing`, `finalizePricing`, checklist `can_act`) only when the
+    supplier has no assigned specialist (`assigned_admin_id = null`) or is
+    assigned to super-admin; if a specialist is assigned, super-admin cannot.
   - `finalize-pricing` is officer-only; `reject-all` and `cancel` are manager-only.
   - Printed product: both printed and non-printed officer/manager can see and manage. Non-printed product: only non-printed officer/manager can see and edit. Printed roles can only access printed products.
   - Manual 24h `price-inquiries` are out of scope for this rule.

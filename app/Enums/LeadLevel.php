@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\LeadOptions;
+
 enum LeadLevel: string
 {
     case Diamond = 'diamond';
@@ -20,14 +22,16 @@ enum LeadLevel: string
     }
 
     /**
-     * System level derived from the lead score.
+     * System level derived from the lead score and the configured thresholds.
      */
     public static function fromScore(int $score): self
     {
+        $thresholds = LeadOptions::levelThresholds();
+
         return match (true) {
-            $score >= 90 => self::Diamond,
-            $score >= 75 => self::Golden,
-            $score >= 60 => self::Silver,
+            $score >= $thresholds['diamond'] => self::Diamond,
+            $score >= $thresholds['golden'] => self::Golden,
+            $score >= $thresholds['silver'] => self::Silver,
             default => self::Stone,
         };
     }

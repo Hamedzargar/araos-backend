@@ -26,7 +26,6 @@ use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Validation\Rule;
 
 /**
  * Finance approval queue for pre-invoices. The listing is payment-centric: one
@@ -110,19 +109,101 @@ class FinancePreInvoiceController extends Controller
     public function cancellationRequests(Request $request): AnonymousResourceCollection
     {
         $data = $request->validate([
-            'status' => ['nullable', Rule::enum(InvoiceCancellationRequestStatus::class)],
+            'status' => ['nullable', function (string $attribute, mixed $value, \Closure $fail) {
+                $items = is_array($value) ? $value : [$value];
+
+                foreach ($items as $item) {
+                    if (! is_string($item)) {
+                        $fail('وضعیت انتخاب‌شده معتبر نیست.');
+
+                        return;
+                    }
+
+                    foreach (explode(',', $item) as $part) {
+                        $part = trim($part);
+
+                        if ($part === '') {
+                            continue;
+                        }
+
+                        if ($part !== 'done' && InvoiceCancellationRequestStatus::tryFrom($part) === null) {
+                            $fail('وضعیت انتخاب‌شده معتبر نیست.');
+
+                            return;
+                        }
+                    }
+                }
+            }],
             'invoice_id' => ['nullable', 'integer', 'exists:invoices,id'],
+            'search' => ['nullable', 'string', 'max:255'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
+        $statuses = $this->parseStatuses($data['status'] ?? null);
+
+        if (in_array('done', $statuses, true)) {
+            $statuses = array_merge($statuses, [
+                InvoiceCancellationRequestStatus::Approved->value,
+                InvoiceCancellationRequestStatus::Rejected->value,
+            ]);
+        }
+
+        $statuses = array_values(array_unique(array_filter(
+            $statuses,
+            fn (string $status) => $status !== 'done',
+        )));
+
+        $search = isset($data['search']) ? trim($data['search']) : null;
+
         $requests = InvoiceCancellationRequest::query()
             ->with(['invoice.customer', 'requester', 'decider'])
-            ->when(isset($data['status']), fn ($q) => $q->where('status', $data['status']))
+            ->when($statuses !== [], fn ($q) => $q->whereIn('status', $statuses))
             ->when(isset($data['invoice_id']), fn ($q) => $q->where('invoice_id', (int) $data['invoice_id']))
+            ->when($search !== null && $search !== '', function ($q) use ($search) {
+                $q->where(function ($q) use ($search) {
+                    $q->whereHas('invoice', fn ($invoice) => $invoice->where('pre_invoice_code', 'like', "%{$search}%"))
+                        ->orWhereHas('invoice.customer', fn ($customer) => $customer
+                            ->where('legal_name', 'like', "%{$search}%")
+                            ->orWhere('trade_name', 'like', "%{$search}%"));
+
+                    if (ctype_digit($search)) {
+                        $q->orWhere('id', (int) $search);
+                    }
+                });
+            })
             ->orderByDesc('id')
             ->paginate((int) ($data['per_page'] ?? 20));
 
         return InvoiceCancellationRequestResource::collection($requests);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function parseStatuses(mixed $value): array
+    {
+        if ($value === null) {
+            return [];
+        }
+
+        $items = is_array($value) ? $value : [$value];
+        $statuses = [];
+
+        foreach ($items as $item) {
+            if (! is_string($item)) {
+                continue;
+            }
+
+            foreach (explode(',', $item) as $part) {
+                $part = trim($part);
+
+                if ($part !== '') {
+                    $statuses[] = $part;
+                }
+            }
+        }
+
+        return $statuses;
     }
 
     public function cancellationRequestDetail(InvoiceCancellationRequest $cancellationRequest): JsonResponse

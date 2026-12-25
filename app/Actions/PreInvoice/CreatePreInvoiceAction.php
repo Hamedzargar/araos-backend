@@ -12,7 +12,6 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentRole;
 use App\Enums\PaymentSource;
 use App\Enums\PaymentStatus;
-use App\Enums\SaleMethod;
 use App\Models\Bundle;
 use App\Models\BundleBranding;
 use App\Models\Invoice;
@@ -23,6 +22,7 @@ use App\Support\JalaliDate;
 use App\Support\LeadTimeCalculator;
 use App\Support\PreInvoicePricingCalculator;
 use App\Support\PreInvoiceTotalsCalculator;
+use App\Support\SaleMethods;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -39,7 +39,14 @@ class CreatePreInvoiceAction
     {
         $lead = $this->resolveLead($data['pre_invoice_code']);
 
-        $saleMethod = SaleMethod::from($data['sale_method']);
+        $saleMethod = (string) $data['sale_method'];
+
+        if (! SaleMethods::exists($saleMethod)) {
+            throw ValidationException::withMessages([
+                'sale_method' => 'روش فروش انتخاب‌شده معتبر نیست.',
+            ]);
+        }
+
         $resolvedCoupons = (new ResolveCouponCodesAction)->execute($data['coupon_codes'] ?? []);
 
         return DB::transaction(function () use ($data, $lead, $createdBy, $saleMethod, $resolvedCoupons) {
@@ -64,7 +71,7 @@ class CreatePreInvoiceAction
                 'delivery_method' => $data['delivery_method'],
                 'delivery_address_id' => $data['delivery_address_id'] ?? null,
                 'delivery_mode' => $data['delivery_mode'],
-                'sale_method' => $saleMethod->value,
+                'sale_method' => $saleMethod,
                 'payment_mode' => 'full',
                 'items_subtotal' => $itemsSubtotal,
                 'vip_amount' => $vipAmount,

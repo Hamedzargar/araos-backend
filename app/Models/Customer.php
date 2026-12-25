@@ -2,8 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\Industry;
-use App\Enums\OrderSize;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -24,19 +22,17 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'number_of_employees',
     'is_active',
     'other_industry',
-    'organization_size',
     'email',
+    'other_values',
 ])]
 class Customer extends Model
 {
     use HasAuditLog, SoftDeletes;
 
     protected $casts = [
-        'industry' => Industry::class,
-        'other_industry' => Industry::class,
-        'organization_size' => OrderSize::class,
         'number_of_employees' => 'integer',
         'is_active' => 'boolean',
+        'other_values' => 'array',
     ];
 
     public function addresses(): HasMany

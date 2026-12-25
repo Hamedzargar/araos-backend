@@ -53,6 +53,12 @@ component list is always dense.
 - `design_projects` + `design_final_briefs` are created (one per invoice item).
 - Supply order lines are assigned (see `production-warehouse.md`).
 
+### Product / substitution change
+Changing a component's product/substitution (`design_control_status` or
+`substituted_product_id`) via `PUT /admin/design-projects/{project}/items/{item}`
+resets the project's final brief to pending (`approved_at = null`) so it must be
+re-reviewed.
+
 ### Derived flags (not stored)
 
 | Flag | True when |

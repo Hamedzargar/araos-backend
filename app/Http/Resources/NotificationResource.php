@@ -14,9 +14,9 @@ class NotificationResource extends JsonResource
             'id' => $this->id,
             'type' => $this->type,
             'data' => $this->data,
-            'read_at' => JalaliDate::toJalaliDateTime($this->read_at),
-            'seen_at' => JalaliDate::toJalaliDateTime($this->seen_at),
-            'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
+            'read_at' => JalaliDate::toJalaliDateTimeValue($this->read_at),
+            'seen_at' => JalaliDate::toJalaliDateTimeValue($this->seen_at),
+            'created_at' => JalaliDate::toJalaliDateTimeValue($this->created_at),
         ];
     }
 }

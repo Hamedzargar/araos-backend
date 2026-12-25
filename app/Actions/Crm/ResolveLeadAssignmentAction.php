@@ -13,7 +13,7 @@ class ResolveLeadAssignmentAction
     public function assign(Lead $lead, Admin $admin, string $role, ?string $stage = null, bool $force = false): LeadAssignment
     {
         return DB::transaction(function () use ($lead, $admin, $role, $stage, $force) {
-            $unit = $lead->customerUser?->organizational_unit?->value;
+            $unit = $lead->customerUser?->organizational_unit;
 
             if ($unit === null) {
                 throw ValidationException::withMessages([

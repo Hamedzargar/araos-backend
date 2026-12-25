@@ -11,8 +11,10 @@ use App\Models\SupplierQuote;
 use App\Models\SupplierQuoteHistory;
 use App\Models\UnitOfMeasure;
 use App\Support\JalaliDate;
+use App\Support\SupplyAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -32,6 +34,23 @@ class InquiryFlowTest extends TestCase
         ]);
 
         $admin->assignRole($role);
+
+        return $admin;
+    }
+
+    protected function makeAdminWith(array $permissions): Admin
+    {
+        $admin = Admin::create([
+            'first_name' => 'Actor',
+            'last_name' => 'Admin',
+            'email' => 'actor'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        foreach ($permissions as $permission) {
+            Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'admin-api']);
+            $admin->givePermissionTo($permission);
+        }
 
         return $admin;
     }
@@ -100,6 +119,34 @@ class InquiryFlowTest extends TestCase
     protected function pricingUrl(Inquiry $inquiry, Supplier $supplier): string
     {
         return "/admin/inquiries/{$inquiry->id}/suppliers/{$supplier->id}/pricing";
+    }
+
+    public function test_superadmin_can_act_on_pricing_only_when_supplier_has_no_specialist(): void
+    {
+        $super = $this->makeAdmin();
+        $this->actingAs($super, 'admin-api');
+
+        $product = $this->makeProduct();
+        $supplier = $this->makeSupplier('Unassigned Supplier');
+        $inquiry = $this->makeInquiry($product, [$supplier->id]);
+        $uom = $this->makeUom();
+
+        $this->getJson("/admin/inquiries/{$inquiry->id}")
+            ->assertOk()
+            ->assertJsonPath('data.checklist.steps.1.key', 'pricing')
+            ->assertJsonPath('data.checklist.steps.1.can_act', true);
+
+        $this->assertTrue(SupplyAccess::canSaveInquiryPricing($super, $inquiry, $supplier));
+        $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom))->assertOk();
+
+        $specialist = $this->makeAdminWith(['supply.officer']);
+        $supplier->update(['assigned_admin_id' => $specialist->id]);
+
+        $this->getJson("/admin/inquiries/{$inquiry->id}")
+            ->assertOk()
+            ->assertJsonPath('data.checklist.steps.1.can_act', false);
+
+        $this->assertFalse(SupplyAccess::canSaveInquiryPricing($super, $inquiry, $supplier));
     }
 
     public function test_supplier_bank_returns_approved_active_suppliers(): void

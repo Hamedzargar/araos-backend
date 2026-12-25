@@ -33,7 +33,7 @@ class NormalizeDigits
         'design_control_status', 'item_type', 'check_mode', 'change_type', 'delivery_method',
         'delivery_mode', 'delivery_timing', 'sale_method', 'payment_mode', 'settlement_method',
         'invoice_type', 'payment_execution', 'nature', 'industry', 'other_industry',
-        'organization_type', 'organization_size', 'purchase_intent', 'order_size', 'lead_type',
+        'organization_type', 'purchase_intent', 'order_size', 'lead_type',
         'interaction_type', 'connection_type', 'phone_type', 'organizational_unit',
         'organizational_position', 'size_type', 'product_type', 'context', 'side', 'format',
         'currency', 'locale', 'timezone', 'direction',

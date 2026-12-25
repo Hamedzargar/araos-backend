@@ -42,7 +42,11 @@ class PreInvoiceTest extends TestCase
             'pricing.dollar_to_rial' => 1000000,
             'pricing.pre_invoice_tax_rate' => 0.10,
             'pricing.vip_delivery_rate' => 0.05,
-            'pricing.sale_method_rates' => ['online' => 0.04, 'broker' => 0.08, 'internal' => 0.10],
+            'pricing.sale_method_rates' => [
+                ['key' => 'online', 'label' => 'اینترنتی', 'rate' => 0.04],
+                ['key' => 'broker', 'label' => 'واسطه', 'rate' => 0.08],
+                ['key' => 'internal', 'label' => 'داخلی', 'rate' => 0.10],
+            ],
         ]);
     }
 
@@ -641,6 +645,55 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.totals.advance_amount', 0)
             ->assertJsonPath('data.totals.remaining_amount', 0)
             ->assertJsonPath('data.totals.complete', true);
+    }
+
+    public function test_custom_sale_method_label_and_rate_are_used(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        config(['pricing.sale_method_rates' => [
+            ['key' => 'online', 'label' => 'اینترنتی', 'rate' => 0.04],
+            ['key' => 'partner', 'label' => 'همکار', 'rate' => 0.12],
+        ]]);
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], ['sale_method' => 'partner']))
+            ->assertOk()
+            ->assertJsonPath('data.invoice.sale_method', 'partner')
+            ->assertJsonPath('data.invoice.sale_method_label', 'همکار')
+            ->assertJsonPath('data.invoice.sale_method_rate', 0.12)
+            ->assertJsonPath('data.invoice.sale_method_amount', 84000000);
+    }
+
+    public function test_sale_methods_endpoint_returns_configured_methods(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        config(['pricing.sale_method_rates' => [
+            ['key' => 'online', 'label' => 'اینترنتی', 'rate' => 0.04],
+            ['key' => 'partner', 'label' => 'همکار', 'rate' => 0.12],
+        ]]);
+
+        $this->getJson('/admin/pre-invoices/sale-methods')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.sale_methods')
+            ->assertJsonPath('data.sale_methods.1.key', 'partner')
+            ->assertJsonPath('data.sale_methods.1.label', 'همکار')
+            ->assertJsonPath('data.sale_methods.1.rate', 0.12);
+    }
+
+    public function test_unknown_sale_method_is_rejected(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $this->makeLead();
+
+        $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], ['sale_method' => 'unknown']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sale_method');
     }
 
     public function test_preview_reports_no_slots_when_none_are_open(): void
@@ -1375,6 +1428,48 @@ class PreInvoiceTest extends TestCase
             'method' => 'bank_transfer',
             'amount' => 300000000,
             'status' => 'pending',
+        ]);
+    }
+
+    public function test_add_payment_is_rejected_on_cancelled_invoice(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        [$bundle] = $this->makeBundle();
+        $lead = $this->makeLead();
+
+        $invoiceId = $this->postJson('/admin/pre-invoices', $this->payload($bundle))->json('data.invoice.id');
+
+        CustomerWallet::create([
+            'customer_id' => $lead->customer_id,
+            'balance' => 1000000000,
+        ]);
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'لغو سفارش', 'is_active' => true]);
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/cancel", ['rejection_reason_id' => $reason->id])
+            ->assertOk()
+            ->assertJsonPath('data.invoice.status', 'cancelled');
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 10000000,
+            'method' => 'cash',
+            'receipt_media_id' => $this->makeMedia(),
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
+
+        $this->postJson("/admin/pre-invoices/{$invoiceId}/payments", [
+            'amount' => 10000000,
+            'method' => 'wallet',
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
+
+        $this->assertDatabaseCount('invoice_payments', 0);
+        $this->assertDatabaseHas('customer_wallets', [
+            'customer_id' => $lead->customer_id,
+            'balance' => 1000000000,
         ]);
     }
 

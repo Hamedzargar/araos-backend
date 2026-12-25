@@ -694,8 +694,10 @@ remaining_amount  = 0
 ```
 
 Rates live in `config/pricing.php` (`pre_invoice_tax_rate`, `vip_delivery_rate`,
-`sale_method_rates`). `advance_payment_rate` is no longer used by creation; the
-admin adds payments after the order exists (§9.1).
+`sale_method_rates`). `sale_method_rates` is editable in app settings as a list
+of `{ key, label, rate }` rows (flow 29 §6); `GET /admin/pre-invoices/sale-methods`
+returns the configured list. `advance_payment_rate` is no longer used by
+creation; the admin adds payments after the order exists (§9.1).
 
 ## 12. Enums
 
@@ -704,7 +706,7 @@ admin adds payments after the order exists (§9.1).
 | `delivery_method` | `ship_to_address`, `customer_pickup` |
 | `delivery_mode` | `consolidated`, `split` |
 | `delivery_timing` | `normal`, `vip` |
-| `sale_method` | `online` (4%), `broker` (8%), `internal` (10%) |
+| `sale_method` | configured keys from `pricing.sale_method_rates` (default: `online` 4%, `broker` 8%, `internal` 10%) |
 | `payment_mode` (read) | always `full` on create; kept for backward compatibility |
 | `payments[].method` | `cash`, `bank_transfer`, `check`, `wallet` (add-payment only) |
 | `payments[].role` | `advance`, `settlement` (optional on add-payment; defaults to `settlement`) |

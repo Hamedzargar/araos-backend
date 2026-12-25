@@ -3,7 +3,6 @@
 namespace App\Actions\Crm;
 
 use App\Enums\LeadStage;
-use App\Enums\PreferredInteractionType;
 use App\Models\Lead;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +19,7 @@ class CompleteLeadAction
         'customer_site_suggested_date',
         'customer_site_suggested_time',
         'customer_site_address',
+        'other_values',
     ];
 
     /**
@@ -30,20 +30,18 @@ class CompleteLeadAction
     public function execute(Lead $lead, array $data): Lead
     {
         return DB::transaction(function () use ($lead, $data) {
-            $type = PreferredInteractionType::from(
-                $data['connection_type']
-                    ?? $lead->connection_type?->value
-                    ?? PreferredInteractionType::CustomerSite->value
-            );
+            $type = $data['connection_type']
+                ?? $lead->connection_type
+                ?? 'customer_site';
 
             $attributes = Arr::only($data, self::COLUMNS);
-            $attributes['connection_type'] = $type->value;
+            $attributes['connection_type'] = $type;
             $attributes['stage'] = LeadStage::Funnel31->value;
             $attributes['entered_stage_at'] = now();
             $attributes['final_info_submitted_at'] = now();
             $attributes['admin_id'] = null;
 
-            if ($type !== PreferredInteractionType::Showroom) {
+            if ($type !== 'showroom') {
                 $attributes['showroom_slot_id'] = null;
             }
 
@@ -60,9 +58,9 @@ class CompleteLeadAction
     /**
      * @param  array<string, mixed>  $data
      */
-    protected function syncShowroom(Lead $lead, PreferredInteractionType $type, array $data): void
+    protected function syncShowroom(Lead $lead, string $type, array $data): void
     {
-        if ($type !== PreferredInteractionType::Showroom) {
+        if ($type !== 'showroom') {
             (new ReleaseShowroomSlotAction)->execute($lead);
 
             (new SyncLeadMeetingAction)->execute(

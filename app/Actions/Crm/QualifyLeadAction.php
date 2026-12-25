@@ -25,7 +25,11 @@ class QualifyLeadAction
                 'entered_stage_at' => now(),
             ]);
 
-            return (new RecalculateLeadAction)->execute($lead->fresh());
+            $lead = (new RecalculateLeadAction)->execute($lead->fresh());
+
+            (new RecordLeadEvaluationAction)->accepted($lead, auth('admin-api')->user());
+
+            return $lead;
         });
     }
 
@@ -45,7 +49,17 @@ class QualifyLeadAction
                 'entered_stage_at' => now(),
             ]);
 
-            return (new RecalculateLeadAction)->execute($lead->fresh());
+            $lead = (new RecalculateLeadAction)->execute($lead->fresh());
+
+            (new RecordLeadEvaluationAction)->rejected(
+                $lead,
+                auth('admin-api')->user(),
+                $reason,
+                $notes,
+                LeadStage::DeathPool,
+            );
+
+            return $lead;
         });
     }
 }

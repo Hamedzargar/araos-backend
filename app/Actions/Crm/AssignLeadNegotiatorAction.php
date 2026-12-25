@@ -18,7 +18,7 @@ class AssignLeadNegotiatorAction
                 $lead->stage?->value,
             );
 
-            $unit = $lead->customerUser?->organizational_unit?->value;
+            $unit = $lead->customerUser?->organizational_unit;
 
             if ($lead->customer_id !== null && $unit !== null) {
                 (new ResolveCustomerUnitNegotiatorAction)->execute(

@@ -7,6 +7,7 @@ use App\Enums\CreditStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStatus;
 use App\Support\JalaliDate;
+use App\Support\LeadOptions;
 use App\Support\SupplyOrderWorkflow;
 use Illuminate\Http\Request;
 
@@ -63,8 +64,8 @@ class InvoiceCancellationRequestDetailResource extends InvoiceCancellationReques
                 'national_id' => $customer->national_id,
                 'economic_code' => $customer->economic_code,
                 'trade_name' => $customer->trade_name,
-                'industry' => $customer->industry?->value,
-                'industry_label' => $customer->industry?->label(),
+                'industry' => $customer->industry,
+                'industry_label' => LeadOptions::label('industry', $customer->industry),
                 'contact' => $primaryContact ? [
                     'full_name' => trim($primaryContact->first_name.' '.$primaryContact->last_name),
                     'phone' => $primaryContact->phone_number,

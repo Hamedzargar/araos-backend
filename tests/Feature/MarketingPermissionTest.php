@@ -303,9 +303,13 @@ class MarketingPermissionTest extends TestCase
         $this->actingAs($head, 'admin-api');
 
         $response = $this->getJson('/admin/leads/my')->assertOk();
-        $response->assertJsonCount(5, 'data');
-        $rows = collect($response->json('data'))->keyBy('id');
+        $response->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $headLead->id);
+        $headOwn = $response->json('data.0');
+        $this->assertFalse($headOwn['can_take']);
+        $this->assertTrue($headOwn['can_assign']);
+        $this->assertTrue($headOwn['can_manage']);
 
+        $rows = collect($this->getJson('/admin/leads?per_page=100')->assertOk()->json('data'))->keyBy('id');
         $this->assertTrue($rows[$otherLead->id]['can_take']);
         $this->assertTrue($rows[$otherLead->id]['can_assign']);
         $this->assertFalse($rows[$otherLead->id]['can_manage']);
@@ -325,9 +329,13 @@ class MarketingPermissionTest extends TestCase
         $this->actingAs($manager, 'admin-api');
 
         $response = $this->getJson('/admin/leads/my')->assertOk();
-        $response->assertJsonCount(5, 'data');
-        $rows = collect($response->json('data'))->keyBy('id');
+        $response->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $managerLead->id);
+        $managerOwn = $response->json('data.0');
+        $this->assertFalse($managerOwn['can_take']);
+        $this->assertTrue($managerOwn['can_assign']);
+        $this->assertTrue($managerOwn['can_manage']);
 
+        $rows = collect($this->getJson('/admin/leads?per_page=100')->assertOk()->json('data'))->keyBy('id');
         $this->assertFalse($rows[$otherLead->id]['can_take']);
         $this->assertTrue($rows[$otherLead->id]['can_assign']);
         $this->assertFalse($rows[$otherLead->id]['can_manage']);

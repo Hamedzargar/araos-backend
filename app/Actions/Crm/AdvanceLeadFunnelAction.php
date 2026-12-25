@@ -2,7 +2,6 @@
 
 namespace App\Actions\Crm;
 
-use App\Enums\Industry;
 use App\Enums\LeadStage;
 use App\Enums\SalesMeetingStatus;
 use App\Models\City;
@@ -97,13 +96,9 @@ class AdvanceLeadFunnelAction
 
             if (array_key_exists('industry', $data)) {
                 $customerAttributes['industry'] = $data['industry'];
-                $customerAttributes['other_industry'] = $data['industry'] === Industry::Other->value
+                $customerAttributes['other_industry'] = $data['industry'] === 'other'
                     ? ($data['other_industry'] ?? null)
                     : null;
-            }
-
-            if (array_key_exists('organization_size', $data)) {
-                $customerAttributes['organization_size'] = $data['organization_size'];
             }
 
             if (array_key_exists('number_of_employees', $data)) {
@@ -184,6 +179,10 @@ class AdvanceLeadFunnelAction
 
         $attributes = array_intersect_key($data, array_flip($allowed));
 
+        if (array_key_exists('other_values', $data)) {
+            $attributes['other_values'] = $data['other_values'];
+        }
+
         if ($from === LeadStage::Funnel31 && array_key_exists('information_discrepancy', $attributes)) {
             if (! filter_var($attributes['information_discrepancy'], FILTER_VALIDATE_BOOLEAN)) {
                 $attributes['information_discrepancy_notes'] = null;
@@ -198,7 +197,7 @@ class AdvanceLeadFunnelAction
         $binding = $lead->unitNegotiator();
 
         $lead->salesMeetings()->create([
-            'route' => $data['connection_type'] ?? $lead->connection_type?->value,
+            'route' => $data['connection_type'] ?? $lead->connection_type,
             'date' => $data['customer_site_suggested_date'] ?? null,
             'time' => $data['customer_site_suggested_time'] ?? null,
             'status' => SalesMeetingStatus::Scheduled->value,

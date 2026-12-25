@@ -29,6 +29,7 @@ class SaveLeadAction
         'referrer_name',
         'referrer_phone',
         'other_channel_name',
+        'other_values',
     ];
 
     /**

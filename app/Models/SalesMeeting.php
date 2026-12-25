@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\PreferredInteractionType;
 use App\Enums\SalesMeetingStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -23,7 +22,6 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 class SalesMeeting extends Model
 {
     protected $casts = [
-        'route' => PreferredInteractionType::class,
         'status' => SalesMeetingStatus::class,
         'completion_percent' => 'integer',
     ];

@@ -33,7 +33,7 @@ class LeadFinalizeSeeder extends Seeder
 
             if ($lead->stage === LeadStage::Funnel32) {
                 (new AdvanceLeadFunnelAction)->execute($lead, [
-                    'order_size' => $lead->order_size?->value ?? 'medium',
+                    'order_size' => $lead->order_size ?? 'medium',
                     'purchase_volume' => $lead->purchase_volume ?? 1000,
                     'total_budget' => $lead->total_budget ?? 5000000000,
                 ]);

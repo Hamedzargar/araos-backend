@@ -211,10 +211,13 @@ Wallet:
 - Cash / bank / check start `pending`; wallet is `paid` immediately and debits
   the wallet.
 - `wallet` amount must be `<=` wallet balance and `<=` remaining payable.
-- **Allowed in every status**, including after conversion (`finance_approved`,
-  `supply`, `production`, `ready_for_delivery`, `completed`), so the remaining
-  unpaid amount can be collected. The `settlement` stage exposes `add_payment`
-  for converted, non-cancelled orders with `remaining_amount > 0`.
+- **Allowed in every status except `cancelled`**, including after conversion
+  (`finance_approved`, `supply`, `production`, `ready_for_delivery`,
+  `completed`), so the remaining unpaid amount can be collected. The
+  `settlement` stage exposes `add_payment` for converted, non-cancelled orders
+  with `remaining_amount > 0`.
+- A `cancelled` invoice rejects the request with `422` (`errors.invoice`); no
+  payment row is created and a `wallet` payment does not debit the wallet.
 
 ## 4. Coupons (after creation)
 
@@ -458,7 +461,7 @@ remaining_amount       = conversion_base_amount - conversion_paid_amount
 | 401 | Missing/invalid admin token |
 | 403 | Missing sales/finance permission |
 | 404 | Invoice/payment/credit not found |
-| 422 | Invalid status transition, payment not pending, invoice not `pre_invoice`, customer not approved, paid share below threshold, credit not in the required status, credit due date not reached, duplicate active credit, invalid rejection reason |
+| 422 | Invalid status transition, payment not pending, invoice not `pre_invoice`, invoice `cancelled` (add payment), customer not approved, paid share below threshold, credit not in the required status, credit due date not reached, duplicate active credit, invalid rejection reason |
 
 ## Seed data
 

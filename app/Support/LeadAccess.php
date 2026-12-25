@@ -96,12 +96,6 @@ class LeadAccess
             || self::hasPermission($admin, self::MANAGE);
     }
 
-    public static function canSeeAllCartable(Admin $admin): bool
-    {
-        return self::isProspectorHead($admin)
-            || self::isProspectorManager($admin);
-    }
-
     public static function canUpload(Admin $admin): bool
     {
         return self::isSuperAdmin($admin)
@@ -151,7 +145,11 @@ class LeadAccess
 
     public static function canManageLead(Admin $admin, Lead $lead): bool
     {
-        if (self::isSuperAdmin($admin) || self::hasPermission($admin, self::MANAGE)) {
+        if (self::isSuperAdmin($admin)) {
+            return $lead->admin_id === $admin->id || self::isPoolStage($lead);
+        }
+
+        if (self::hasPermission($admin, self::MANAGE)) {
             return true;
         }
 
@@ -298,10 +296,6 @@ class LeadAccess
 
     public static function scopeCartable(Builder $query, Admin $admin): Builder
     {
-        if (self::canSeeAllCartable($admin)) {
-            return $query;
-        }
-
         return $query->where('admin_id', $admin->id);
     }
 

@@ -14,7 +14,6 @@ use App\Enums\DeliveryTiming;
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
-use App\Enums\SaleMethod;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\PreInvoice\CancelPreInvoiceRequest;
 use App\Http\Requests\PreInvoice\PreInvoicePreviewRequest;
@@ -46,6 +45,7 @@ use App\Support\PreInvoicePricingCalculator;
 use App\Support\PreInvoiceTotalsCalculator;
 use App\Support\ProductionCapacitySimulator;
 use App\Support\SaleAccess;
+use App\Support\SaleMethods;
 use App\Support\SupplierCapacityChecker;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -320,6 +320,16 @@ class PreInvoiceController extends Controller
         abort_unless(SaleAccess::canCreatePreInvoice(auth('admin-api')->user()), 403);
 
         return ApiResponse::success(['bank_accounts' => BankAccount::all()]);
+    }
+
+    /**
+     * Sale methods (key, label, rate) for the checkout select.
+     */
+    public function saleMethods(): JsonResponse
+    {
+        abort_unless(SaleAccess::canPreviewPreInvoice(auth('admin-api')->user()), 403);
+
+        return ApiResponse::success(['sale_methods' => SaleMethods::all()]);
     }
 
     /**
@@ -799,7 +809,7 @@ class PreInvoiceController extends Controller
             ];
         }
 
-        $totals = $calculator->calculate($lines, SaleMethod::from($saleMethodValue), $discountAmount);
+        $totals = $calculator->calculate($lines, (string) $saleMethodValue, $discountAmount);
         $remainingAfterCoupons = round(max(0, $totals['total'] - $totals['discount_amount']), 2);
 
         return [

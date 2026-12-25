@@ -1000,6 +1000,33 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.project.parts.3.progress.total', 1);
     }
 
+    public function test_substituting_product_resets_final_brief_to_pending(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $bundle = $this->makeBundle();
+        $this->makeProductionSlots();
+
+        $invoice = $this->makeInvoice($bundle, 10, 'pre_invoice');
+        $this->postJson("/admin/pre-invoices/{$invoice->id}/status", ['status' => 'finance_approved'])->assertOk();
+
+        $project = DesignProject::firstOrFail();
+        $brief = $project->finalBrief()->firstOrFail();
+        $this->assertNotNull($brief->approved_at);
+
+        $item = $project->items()->firstOrFail();
+        $alternative = $this->makeVariation('Alt', 3.0);
+
+        $this->putJson("/admin/design-projects/{$project->id}/items/{$item->id}", [
+            'design_control_status' => 'substituted',
+            'substituted_product_id' => $alternative->id,
+        ])->assertOk();
+
+        $this->assertNull($brief->fresh()->approved_at);
+        $this->assertNotSame(DesignProjectStatus::Completed, $project->fresh()->status);
+    }
+
     public function test_design_parts_expose_status_and_action(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

@@ -1061,6 +1061,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
 
     Route::get('operation-decisions', [OperationDecisionController::class, 'index'])
         ->middleware('dept.permission:operation-decisions.view');
+    // sady: آمار وضعیت تصمیم‌ها برای کارت‌های صفحه
+    Route::get('operation-decisions/stats', [OperationDecisionController::class, 'stats'])
+        ->middleware('dept.permission:operation-decisions.view');
 
     Route::prefix('production-scrap-requests')->group(function () {
         Route::get('/', [ProductionScrapRequestController::class, 'index'])

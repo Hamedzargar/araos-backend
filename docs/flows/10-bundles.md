@@ -122,6 +122,29 @@ Response `200`:
         "is_changeable": false,
         "change_type": null,
         "alternatives": [],
+        "product": {
+          "id": 10,
+          "name": "جعبه مقوایی - خاکستری",
+          "slug": "cardboard-box-gray",
+          "sku": "ap-9-10",
+          "product_type": "printed",
+          "product_type_label": "چاپی",
+          "is_brandable": false,
+          "category": { "id": 1, "name": "جعبه", "slug": "box" },
+          "category_path": "جعبه",
+          "unit_of_measure": { "id": 1, "name": "تعداد", "symbol": "عدد" },
+          "color": { "id": 3, "name": "خاکستری", "hex": "#808080" },
+          "brand": null,
+          "weight": 0.2,
+          "length": 20,
+          "width": 15,
+          "height": 10,
+          "material": "مقوا",
+          "short_description": "جعبه مقوایی",
+          "long_description": "جعبه مقوایی درب‌دار",
+          "has_files": true,
+          "featured_image": "https://example.test/storage/10/sample.svg"
+        },
         "children": []
       },
       {
@@ -131,7 +154,14 @@ Response `200`:
         "check_mode": "normal",
         "is_changeable": true,
         "change_type": "alternative",
-        "alternatives": [{ "product_id": 12, "quantity": 1 }],
+        "alternatives": [
+          {
+            "product_id": 12,
+            "quantity": 1,
+            "product": { "id": 12, "name": "جعبه مقوایی - سفید", "sku": "ap-9-12" }
+          }
+        ],
+        "product": { "id": 11, "name": "جعبه مقوایی - مشکی", "sku": "ap-9-11" },
         "children": []
       }
     ],
@@ -160,6 +190,18 @@ Response `200`:
   }
 }
 ```
+
+BOM item fields:
+
+- `quantity` is returned as a number (e.g. `1`, not `"1.0000"`).
+- `product` is the product summary for the BOM node (loaded on `index` and `show`).
+- `alternatives[].product` is the same product summary for each alternative.
+- `product` summary fields: `id`, `name`, `slug`, `sku`, `product_type`,
+  `product_type_label`, `is_brandable`, `category`, `category_path`,
+  `unit_of_measure`, `color` (`{ id, name, hex }` or `null`), `brand`
+  (`{ id, name }` or `null`), `weight`, `length`, `width`, `height` (numbers or
+  `null`), `material`, `short_description`, `long_description`, `has_files`,
+  `featured_image`.
 
 ## 3. Product options for BOM / branding
 

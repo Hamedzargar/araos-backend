@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+// sady: رابطه مدیا برای برگرداندن آدرس عکس آپلودشده درخواست
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 #[Fillable([
     'lead_id',
@@ -36,6 +38,12 @@ class DataEntryRequest extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    // sady: عکس آپلودشده درخواست ورود اطلاعات
+    public function photo(): BelongsTo
+    {
+        return $this->belongsTo(Media::class, 'photo_media_id');
     }
 
     public function assignee(): BelongsTo

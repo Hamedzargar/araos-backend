@@ -16,7 +16,7 @@ class DataEntryRequestController extends Controller
     public function index(Request $request): JsonResponse
     {
         $requests = DataEntryRequest::query()
-            ->with(['product', 'leadItem', 'assignee'])
+            ->with(['product', 'leadItem', 'assignee', 'photo'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
             ->orderByDesc('id')
@@ -32,7 +32,7 @@ class DataEntryRequestController extends Controller
     {
         return ApiResponse::success([
             'data_entry_request' => new DataEntryRequestResource(
-                $dataEntryRequest->load(['product', 'leadItem', 'assignee']),
+                $dataEntryRequest->load(['product', 'leadItem', 'assignee', 'photo']),
             ),
         ]);
     }

@@ -34,15 +34,29 @@ class SalePriceInquiryController extends Controller
         ]);
 
         $saleQuery = new SaleProductQuery;
+        $search = trim((string) ($data['search'] ?? ''));
 
-        $query = $saleQuery->base()
-            ->when(isset($data['search']), fn ($q) => $q->where(
-                fn ($search) => $search
-                    ->where('name', 'like', "%{$data['search']}%")
-                    ->orWhere('sku', 'like', "%{$data['search']}%")
-            ));
-
+        $query = $saleQuery->base();
         $query = $saleQuery->applyFilters($query, $data);
+
+        if ($search !== '') {
+            // sady: جست‌وجوی بدون حساسیت به حروف بزرگ/کوچک (مثلاً SKU با حروف بزرگ)
+            $like = '%'.mb_strtolower($search).'%';
+
+            // sady: اول جست‌وجو روی نام محصول (والد)، کد کالای والد و کد کالای مدل؛
+            // اگر نتیجه‌ای نبود، سراغ مدل (نام متغیر) برود
+            $byName = (clone $query)->where(function ($q) use ($like) {
+                $q->whereHas('parent', fn ($parent) => $parent
+                    ->whereRaw('LOWER(name) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(sku) LIKE ?', [$like]))
+                    ->orWhereRaw('LOWER(sku) LIKE ?', [$like]);
+            });
+
+            $query = (clone $byName)->exists()
+                ? $byName
+                : $query->whereRaw('LOWER(name) LIKE ?', [$like]);
+        }
+
         $query = $saleQuery->applySort($query, $data['sort'] ?? null);
 
         $products = $query->paginate((int) ($data['per_page'] ?? 15));

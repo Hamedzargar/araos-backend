@@ -51,8 +51,13 @@ Query:
 |---|---|---|
 | `search` | string | Matches bundle name. |
 | `bundle_category_id` | int | Filter by bundle category. |
+| `bundle_type` | `odm` \| `oem` | Filter by bundle type. |
+| `is_sellable` | bool | Filter by sellable flag. |
+| `bundle_tag_id` | int | Filter bundles that have this tag. |
+| `bundle_badge_id` | int | Filter bundles that have this badge. |
 | `in_stock_only` | bool | `1` returns sellable bundles. |
 | `archived` | bool | `1` returns archived bundles; default returns non-archived. |
+| `sort` | string | `price_asc`, `price_desc`, `oldest`, or default newest. Price sort uses `COALESCE(bundle_price, price)` with nulls last. |
 | `page` | int | Page number. |
 | `per_page` | int | Page size, default `15`, max `100`. |
 
@@ -90,6 +95,27 @@ Response `200`:
   }
 }
 ```
+
+### Shop filters
+
+`GET /admin/bundles/shop-filters`
+
+Permission: `bundles.view` (same as the bundle listing).
+
+Returns the filter options for the storefront:
+
+```json
+{
+  "data": {
+    "categories": [{ "id": 1, "name": "پکیج‌های هدیه", "slug": "gift-packages" }],
+    "tags": [{ "id": 1, "name": "پرفروش", "slug": "best-seller" }],
+    "badges": [{ "id": 1, "name": "پرفروش", "slug": "best-seller", "color": "#FF7A00", "icon": "fire" }]
+  }
+}
+```
+
+- `categories` only includes categories that have at least one non-archived bundle.
+- `tags` and `badges` include all defined rows (even if unused).
 
 ## 2. Show a bundle
 
@@ -177,7 +203,18 @@ Response `200`:
         "width": 10,
         "height": 5,
         "mockup_media_id": null,
-        "description": "چاپ لوگو"
+        "description": "چاپ لوگو",
+        "product": {
+          "id": 1,
+          "name": "پلاک - طلایی",
+          "slug": "plaque-gold",
+          "featured_image": "https://example.test/storage/1/sample.svg",
+          "product_type": "general",
+          "is_brandable": true,
+          "category": { "id": 1, "name": "پلاک", "slug": "plaque" },
+          "category_path": "پلاک",
+          "unit_of_measure": { "id": 1, "name": "تعداد", "symbol": "عدد" }
+        }
       }
     ],
     "featured_image": "https://example.test/storage/1/sample.svg",
@@ -210,6 +247,8 @@ BOM item fields:
   (`{ id, name }` or `null`), `weight`, `length`, `width`, `height` (numbers or
   `null`), `material`, `short_description`, `long_description`, `has_files`,
   `featured_image`.
+- Branding `product` summary fields: `id`, `name`, `slug`, `featured_image`,
+  `product_type`, `is_brandable`, `category`, `category_path`, `unit_of_measure`.
 
 ## 3. Product options for BOM / branding
 
@@ -221,11 +260,11 @@ Query:
 |---|---|---|
 | `search` | string | Matches variation name, SKU, or parent name. |
 | `parent_id` | int | Filter by root product. |
-| `is_active` | bool | Filter by active flag. |
 | `is_brandable` | bool | `0` for BOM, `1` for branding. |
 | `page` | int | Page number. |
 | `per_page` | int | Page size, default `25`, max `100`. |
 
+- Archived products are excluded.
 - BOM selector: `?is_brandable=0`
 - Branding selector: `?is_brandable=1`
 
@@ -242,7 +281,6 @@ Response `200`:
       "variation_name": "خاکستری",
       "sku": "ap-9-10",
       "product_type": "printed",
-      "is_active": true,
       "is_brandable": false,
       "can_be_branded": false,
       "has_files": true,

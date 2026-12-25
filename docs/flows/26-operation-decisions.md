@@ -139,6 +139,9 @@ Query params:
 The list includes both pending decisions (auto-created at the control event) and
 completed decisions. Use `status=pending` for the operations queue.
 
+- `supply_decision` is `same` / `new` once decided; pending decisions carry
+  `none` (no decision yet).
+
 Response: paginated `OperationDecisionResource` collection.
 
 ```json
@@ -186,6 +189,24 @@ Response: paginated `OperationDecisionResource` collection.
   "meta": { "...": "..." }
 }
 ```
+
+### 1a. Status stats
+
+`GET /admin/operation-decisions/stats`
+
+Permission: `operation-decisions.view`.
+
+```json
+{
+  "data": {
+    "total": 12,
+    "pending": 4,
+    "completed": 8
+  }
+}
+```
+
+- `pending` = decisions with `decided_at = null`; `completed` = the rest.
 
 ## 1b. Systematic suppliers for the picker
 

@@ -59,6 +59,25 @@ class InquiryController extends Controller
         return InquiryResource::collection($inquiries);
     }
 
+    // sady: آمار تعداد درخواست‌ها به تفکیک وضعیت برای کارت‌های صفحه قیمت‌گذاری خرید
+    public function stats(): JsonResponse
+    {
+        $this->authorize('viewAny', Inquiry::class);
+
+        $byStatus = $this->scopeFor(Inquiry::query(), Inquiry::class)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $data = [];
+        foreach (InquiryStatus::cases() as $status) {
+            $data[$status->value] = (int) ($byStatus[$status->value] ?? 0);
+        }
+        $data['total'] = $this->scopeFor(Inquiry::query(), Inquiry::class)->count();
+
+        return ApiResponse::success($data);
+    }
+
     public function show(Inquiry $inquiry): InquiryResource
     {
         $this->authorize('view', $inquiry);

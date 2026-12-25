@@ -44,6 +44,8 @@ class SalesMeetingController extends Controller
         return SalesMeeting::query()
             ->with(['lead.customer', 'lead.customerUser.user', 'expert', 'notes.author'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
+            // sady: فیلتر بر اساس مرحله فانل لید
+            ->when($request->filled('stage'), fn ($q) => $q->whereHas('lead', fn ($l) => $l->where('stage', $request->input('stage'))))
             ->when($request->filled('search'), fn ($q) => $q->whereHas('lead', fn ($l) => $l
                 ->whereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"))
                 ->orWhereHas('customerUser.user', fn ($u) => $u
@@ -63,14 +65,19 @@ class SalesMeetingController extends Controller
         );
     }
 
-    public function stats(): JsonResponse
+    // sady: آمار وضعیت‌ها فقط برای ملاقات‌های خود کاربر (هم‌خوان با لیست my)
+    public function stats(Request $request): JsonResponse
     {
-        $byStatus = SalesMeeting::query()
+        $query = SalesMeeting::query();
+        SaleAccess::scopeMeetingsForMy($query, $request->user());
+
+        $byStatus = (clone $query)
             ->selectRaw('status, COUNT(*) as total')
             ->groupBy('status')
             ->pluck('total', 'status');
 
         return ApiResponse::success([
+            'total' => (int) $query->count(),
             'scheduled' => (int) ($byStatus['scheduled'] ?? 0),
             'completed' => (int) ($byStatus['completed'] ?? 0),
             'customer_no_show' => (int) ($byStatus['customer_no_show'] ?? 0),

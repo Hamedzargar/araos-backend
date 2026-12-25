@@ -347,6 +347,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:bundles.manage|bundles.manage.own');
         // Variations-only options for the bundle product select field
         Route::get('product-options', [BundleController::class, 'productOptions']);
+        // sady: دسته‌بندی/تگ/نشان‌های موجود روی محصولات برای فیلتر فروشگاه
+        Route::get('shop-filters', [BundleController::class, 'shopFilters']);
         Route::get('{bundle}', [BundleController::class, 'show']);
         Route::put('{bundle}', [BundleController::class, 'update'])
             ->middleware('dept.permission:bundles.manage|bundles.manage.own');

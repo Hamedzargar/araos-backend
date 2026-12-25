@@ -28,6 +28,8 @@ class BundleBrandingResource extends JsonResource
             'id' => $this->product->id,
             'name' => $this->product->displayName(),
             'slug' => $this->product->slug,
+            // sady: تصویر محصول برای نمایش در بخش برندینگ (به‌جای موکاپ)
+            'featured_image' => $this->product->resolvedFeaturedImageUrl(),
             'product_type' => $this->product->product_type->value,
             'is_brandable' => $this->product->is_brandable,
             'category' => $this->product->resolvedCategory()

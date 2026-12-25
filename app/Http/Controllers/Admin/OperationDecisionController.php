@@ -36,6 +36,19 @@ class OperationDecisionController extends Controller
         return OperationDecisionResource::collection($decisions);
     }
 
+    // sady: آمار وضعیت تصمیم‌ها برای کارت‌های صفحه
+    public function stats(): JsonResponse
+    {
+        $total = OperationDecision::query()->count();
+        $pending = OperationDecision::query()->whereNull('decided_at')->count();
+
+        return ApiResponse::success([
+            'total' => $total,
+            'pending' => $pending,
+            'completed' => $total - $pending,
+        ]);
+    }
+
     public function shiftsForSupplyOrder(Request $request, SupplyOrder $supplyOrder): JsonResponse
     {
         $data = (new ListOperationShiftsAction)->execute(

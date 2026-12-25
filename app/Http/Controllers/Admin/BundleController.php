@@ -9,9 +9,15 @@ use App\Actions\Bundle\UpdateBundleAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Bundle\StoreBundleRequest;
 use App\Http\Requests\Bundle\UpdateBundleRequest;
+use App\Http\Resources\BundleBadgeResource;
+use App\Http\Resources\BundleCategoryResource;
 use App\Http\Resources\BundleResource;
+use App\Http\Resources\BundleTagResource;
 use App\Http\Resources\ProductOptionResource;
 use App\Models\Bundle;
+use App\Models\BundleBadge;
+use App\Models\BundleCategory;
+use App\Models\BundleTag;
 use App\Models\Product;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -45,12 +51,61 @@ class BundleController extends Controller
             ])
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
             ->when($request->filled('bundle_category_id'), fn ($q) => $q->where('bundle_category_id', $request->bundle_category_id))
+            // sady: فیلترهای فروشگاه (نوع محصول، وضعیت فروش، تگ، نشان)
+            ->when($request->filled('bundle_type'), fn ($q) => $q->where('bundle_type', $request->input('bundle_type')))
+            ->when($request->filled('is_sellable'), fn ($q) => $q->where('is_sellable', $request->boolean('is_sellable')))
+            ->when($request->filled('bundle_tag_id'), fn ($q) => $q->whereHas(
+                'tags',
+                fn ($t) => $t->where('bundle_tags.id', $request->integer('bundle_tag_id'))
+            ))
+            ->when($request->filled('bundle_badge_id'), fn ($q) => $q->whereHas(
+                'badges',
+                fn ($b) => $b->where('bundle_badges.id', $request->integer('bundle_badge_id'))
+            ))
             ->when($request->boolean('in_stock_only'), fn ($q) => $q->where('is_sellable', true))
             ->when($request->boolean('archived'), fn ($q) => $q->where('is_archived', true), fn ($q) => $q->where('is_archived', false))
-            ->orderByDesc('id')
+            // sady: سورت فروشگاه (قیمت صعودی/نزولی یا جدیدترین)
+            ->when($request->filled('sort'), function ($q) use ($request) {
+                match ($request->input('sort')) {
+                    'price_asc' => $q->orderByRaw('COALESCE(bundle_price, price) ASC NULLS LAST'),
+                    'price_desc' => $q->orderByRaw('COALESCE(bundle_price, price) DESC NULLS LAST'),
+                    'oldest' => $q->orderBy('id'),
+                    default => $q->orderByDesc('id'),
+                };
+            }, fn ($q) => $q->orderByDesc('id'))
             ->paginate($request->integer('per_page', 15));
 
         return BundleResource::collection($bundles);
+    }
+
+    /**
+     * sady: دسته‌بندی‌ها، تگ‌ها و نشان‌های موجود روی محصولات غیرآرشیوی برای فیلتر فروشگاه.
+     */
+    public function shopFilters(): JsonResponse
+    {
+        $this->authorize('viewAny', Bundle::class);
+
+        $notArchived = fn ($q) => $q->where('is_archived', false);
+
+        return ApiResponse::success([
+            'categories' => BundleCategoryResource::collection(
+                BundleCategory::query()
+                    ->whereHas('bundles', $notArchived)
+                    ->orderBy('name')
+                    ->get()
+            ),
+            // sady: همه تگ‌ها و نشان‌های تعریف‌شده (حتی بدون محصول) برای فیلتر فروشگاه
+            'tags' => BundleTagResource::collection(
+                BundleTag::query()
+                    ->orderBy('name')
+                    ->get()
+            ),
+            'badges' => BundleBadgeResource::collection(
+                BundleBadge::query()
+                    ->orderBy('name')
+                    ->get()
+            ),
+        ]);
     }
 
     /**

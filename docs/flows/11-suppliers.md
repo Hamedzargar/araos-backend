@@ -161,6 +161,26 @@ Response `200`:
 }
 ```
 
+### 1.1 Status stats
+
+`GET /admin/suppliers/stats`
+
+Permission: same as the supplier listing (`suppliers.view` or the supply/approval permissions).
+
+```json
+{
+  "data": {
+    "pending_approval": 2,
+    "approved": 5,
+    "rejected": 1,
+    "total": 8
+  }
+}
+```
+
+- Counts follow the same scope as `GET /admin/suppliers`.
+- Every `SupplierStatus` value is always present (0 when none).
+
 ## 2. Show a supplier
 
 `GET /admin/suppliers/{supplier}`

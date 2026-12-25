@@ -57,6 +57,7 @@ Exchange rate lives in `config/pricing.php`:
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
+| GET | `/admin/sale-pricing/stats` | `sale-pricing.view` | Status counts for the products and bundles tabs |
 | GET | `/admin/sale-pricing/products` | `sale-pricing.view` | Products tab (inquiries + supply/sale prices) |
 | GET | `/admin/sale-pricing/bundles` | `sale-pricing.view` | Bundles tab |
 | GET | `/admin/sale-pricing/bundles/{bundle}` | `sale-pricing.view` | Bundle sale-pricing page |
@@ -103,6 +104,7 @@ Exchange rate lives in `config/pricing.php`:
 - `bundles_count` = how many bundles use this product.
 - `need_sale_review` = the chosen supplier's price changed after the sale price was set.
 - `updated_at` = Jalali datetime (there is **no** `sale_price_set_at` on this row).
+- Filter `need_sale_review=1` returns only inquiries flagged for sale review.
 
 ### 6.2 Bundles tab
 
@@ -121,6 +123,11 @@ Returns the standard `BundleResource` collection, now including:
   "profit_margin": 50
 }
 ```
+
+Filters:
+- `status=active` — `profit_margin >= pricing.bundle_min_profit_margin` (default `30`).
+- `status=inactive` — `profit_margin` is `null` or below the minimum.
+- `need_sale_review=1` — bundles using any product whose inquiry has `need_sale_review = true`.
 
 ### 6.3 Live preview (modal, as the user types)
 
@@ -339,6 +346,24 @@ Response `200`:
 - `alternatives` replaces the BOM node's default product; `branding` includes the branding only when `needed = true`; `custom_design` only affects `required_moq` (the node is always priced).
 - `required_moq` follows the same rules as the cart: `level_one` base, raised to `level_two` when an alternative is used and `level_three` when custom design is requested.
 - `missing_product_ids` lists products without a sale price; `supply_price` / `sale_price` / `bundle_price` are `null` when a required price is missing.
+
+### 6.7 Status stats
+
+`GET /admin/sale-pricing/stats`
+
+```json
+{
+  "data": {
+    "products": { "total": 12, "priced": 9, "unpriced": 3, "need_review": 2 },
+    "bundles": { "total": 5, "active": 3, "inactive": 2, "need_review": 1 }
+  }
+}
+```
+
+- Products counts only inquiries whose product is not archived.
+- Bundles counts only non-archived bundles.
+- `active` / `inactive` use the same minimum profit margin as the bundles tab filter.
+- `need_review` uses the same rule as the `need_sale_review=1` filters.
 
 ## 7. Notes for the frontend
 

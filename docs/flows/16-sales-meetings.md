@@ -77,7 +77,9 @@ A sales meeting represents the interaction between a delivered lead and a sales 
 
 `GET /admin/sales-meetings`
 
-Query: `status`, `search`, `page`, `per_page`.
+Query: `status`, `stage`, `search`, `page`, `per_page`.
+
+- `stage` filters meetings by the lead's funnel stage (`leads.stage`).
 
 Response `200`:
 
@@ -152,6 +154,21 @@ Response `200`:
 ## 2. Stats
 
 `GET /admin/sales-meetings/stats`
+
+Scoped to the acting admin's own meetings (same scope as `GET /admin/sales-meetings/my`).
+
+```json
+{
+  "data": {
+    "total": 6,
+    "scheduled": 2,
+    "completed": 3,
+    "customer_no_show": 1,
+    "expert_no_show": 0,
+    "cancelled": 0
+  }
+}
+```
 
 ## 3. My meetings
 

@@ -133,6 +133,31 @@ Response `200`:
 
 `request_code` is a unique short code in the form `p-#####` (e.g. `p-04217`).
 
+### 1.1 Status stats
+
+`GET /admin/inquiries/stats`
+
+Permission: same as the inquiry listing (`inquiries.view` / department scope).
+
+```json
+{
+  "data": {
+    "supplier_assignment": 1,
+    "pricing": 2,
+    "pending": 0,
+    "review": 3,
+    "approved": 4,
+    "rejected": 1,
+    "cancelled": 0,
+    "expired": 0,
+    "total": 11
+  }
+}
+```
+
+- Counts follow the same scope as `GET /admin/inquiries`.
+- Every `InquiryStatus` value is always present (0 when none).
+
 ## 2. Show an inquiry
 
 `GET /admin/inquiries/{inquiry}`

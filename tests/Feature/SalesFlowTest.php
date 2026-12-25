@@ -67,7 +67,7 @@ class SalesFlowTest extends TestCase
         ]);
         $lead->items()->create(['type' => 'bundle', 'bundle_id' => $bundle->id, 'quantity' => 1]);
 
-        $meeting = SalesMeeting::create(['lead_id' => $lead->id, 'status' => 'scheduled']);
+        $meeting = SalesMeeting::create(['lead_id' => $lead->id, 'expert_id' => $admin->id, 'status' => 'scheduled']);
 
         $this->getJson('/admin/sales-meetings/stats')
             ->assertOk()

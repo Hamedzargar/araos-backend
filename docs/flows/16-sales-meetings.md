@@ -44,6 +44,14 @@ A sales meeting represents the interaction between a delivered lead and a sales 
 - Reaching `funnel_4` (3-2→4) marks any `scheduled` meeting `completed`
   (`completion_percent = 100`) and books the showroom slot.
 - No-show endpoints mark the meeting as `customer_no_show` or `expert_no_show`.
+- A no-show reopens the lead: the active negotiator assignment is released
+  (`released_reason = 'no_show'`), the latest prospector assignment is
+  reactivated, the lead moves back to `funnel_2_2`, and the prospector is
+  notified (`LeadReopenedNotification`). The showroom slot is released and the
+  meeting schedule fields are cleared.
+- When a new meeting is created with an expert/negotiator (unit negotiator
+  binding), the negotiator is notified (`SalesMeetingCreatedNotification`).
+  This applies to any new meeting, not only after a no-show.
 - `sales.leads.negotiate` (negotiator) sees only own meetings on
   `GET /admin/sales-meetings/my`.
 - `sales.leads.super-negotiator` (supernegotiator) sees all meetings on
@@ -188,6 +196,23 @@ meetings only.
 - `who`: `customer` | `expert` (optional, defaults to `customer`).
 - `reason` / `notes`: optional.
 - Response: `204 No Content`.
+
+Side effects:
+- Meeting status → `customer_no_show` or `expert_no_show`; `no_show_reason`
+  saved.
+- Active assignments released with `released_reason = 'no_show'`; the latest
+  prospector assignment (`lead_assignments` role `prospector`, by id desc) is
+  reassigned and `leads.admin_id` is set to that prospector.
+- Lead reopened to `funnel_2_2`; `final_info_submitted_at`, `showroom_slot_id`,
+  `customer_site_suggested_date`, `customer_site_suggested_time`, and
+  `customer_site_address` are cleared. The showroom slot is released back to
+  `available` when it was `reserved`.
+- The prospector is notified (`LeadReopenedNotification`).
+- The old meeting keeps its no-show status. The prospector re-submits the
+  handoff (`POST /admin/leads/{lead}/advance` with `connection_type` =
+  `showroom` / `customer_site` / `fast_track`) to create a new meeting. If a
+  unit negotiator binding exists, the new meeting is assigned to that negotiator
+  and they are notified (`SalesMeetingCreatedNotification`).
 
 ## Seed data
 

@@ -5,7 +5,6 @@ namespace App\Support;
 use App\Models\Bundle;
 use App\Models\BundleBomItem;
 use App\Models\BundleBranding;
-use Illuminate\Support\Facades\DB;
 
 class BundleProductUsage
 {
@@ -22,6 +21,10 @@ class BundleProductUsage
         foreach (BundleBomItem::where('bundle_id', $bundle->getKey())->get() as $item) {
             $ids[] = (int) $item->product_id;
 
+            if ($item->change_type !== 'alternative') {
+                continue;
+            }
+
             foreach ($item->alternatives ?? [] as $alternative) {
                 if (! empty($alternative['product_id'])) {
                     $ids[] = (int) $alternative['product_id'];
@@ -37,25 +40,58 @@ class BundleProductUsage
     }
 
     /**
-     * Distinct bundle ids that use the product as a price-affecting node:
-     * BOM rows at any depth + brandings (alternatives excluded).
+     * Every place a product is used in a bundle: main BOM row, branding, or
+     * alternative. `usage_id` is the BOM item id (main/alternative) or the
+     * branding id.
+     *
+     * @return array<int, array{bundle_id: int, role: string, usage_id: int}>
+     */
+    public function usagesForProduct(int $productId): array
+    {
+        $usages = [];
+
+        foreach (BundleBomItem::where('product_id', $productId)->get(['id', 'bundle_id']) as $item) {
+            $usages[] = [
+                'bundle_id' => (int) $item->bundle_id,
+                'role' => 'main',
+                'usage_id' => (int) $item->id,
+            ];
+        }
+
+        foreach (BundleBranding::where('product_id', $productId)->get(['id', 'bundle_id']) as $branding) {
+            $usages[] = [
+                'bundle_id' => (int) $branding->bundle_id,
+                'role' => 'branding',
+                'usage_id' => (int) $branding->id,
+            ];
+        }
+
+        foreach (BundleBomItem::where('change_type', 'alternative')->whereNotNull('alternatives')->get(['id', 'bundle_id', 'alternatives']) as $item) {
+            foreach ($item->alternatives ?? [] as $alternative) {
+                if ((int) ($alternative['product_id'] ?? 0) === $productId) {
+                    $usages[] = [
+                        'bundle_id' => (int) $item->bundle_id,
+                        'role' => 'alternative',
+                        'usage_id' => (int) $item->id,
+                    ];
+
+                    break;
+                }
+            }
+        }
+
+        return $usages;
+    }
+
+    /**
+     * Distinct bundle ids that use the product as any price-affecting node:
+     * BOM rows at any depth, brandings, or alternatives.
      *
      * @return array<int, int>
      */
     public function bundleIdsUsingProduct(int $productId): array
     {
-        return BundleBomItem::query()
-            ->where('product_id', $productId)
-            ->pluck('bundle_id')
-            ->merge(
-                BundleBranding::query()
-                    ->where('product_id', $productId)
-                    ->pluck('bundle_id')
-            )
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
+        return array_values(array_unique(array_column($this->usagesForProduct($productId), 'bundle_id')));
     }
 
     /**
@@ -74,6 +110,7 @@ class BundleProductUsage
         }
 
         $hasAlternative = BundleBomItem::query()
+            ->where('change_type', 'alternative')
             ->whereNotNull('alternatives')
             ->when($exceptBundleId, fn ($q) => $q->where('bundle_id', '!=', $exceptBundleId))
             ->get()
@@ -91,29 +128,19 @@ class BundleProductUsage
     }
 
     /**
-     * Distinct bundle count per product: BOM (any depth) + brandings.
+     * Distinct bundle count per product: BOM (any depth) + brandings + alternatives.
      *
      * @param  array<int, int>  $productIds
      * @return array<int, int>
      */
     public function bundleCounts(array $productIds): array
     {
-        if (empty($productIds)) {
-            return [];
+        $counts = [];
+
+        foreach (array_unique($productIds) as $productId) {
+            $counts[(int) $productId] = count($this->bundleIdsUsingProduct((int) $productId));
         }
 
-        $rows = DB::table('bundle_bom_items')
-            ->whereIn('product_id', $productIds)
-            ->select('product_id', 'bundle_id')
-            ->union(
-                DB::table('bundle_brandings')
-                    ->whereIn('product_id', $productIds)
-                    ->select('product_id', 'bundle_id')
-            )
-            ->get();
-
-        return $rows->groupBy('product_id')
-            ->map(fn ($group) => $group->pluck('bundle_id')->unique()->count())
-            ->all();
+        return $counts;
     }
 }

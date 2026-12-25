@@ -463,6 +463,10 @@ Side effects (all in the same transaction):
 - A `sales_meetings` row is created (`route = connection_type`, `date`, `time`,
   `status = scheduled`, `expert_id = null`). See
   [`16-sales-meetings.md`](16-sales-meetings.md).
+- If a unit negotiator binding exists, the new meeting's `expert_id` is set to
+  that negotiator and they are notified (`SalesMeetingCreatedNotification`).
+- A no-show on the meeting reopens the lead to `funnel_2_2` and reassigns the
+  latest prospector (flow 16 §4).
 
 After the handoff, marketing has no further action. The lead leaves the
 marketing cartable and appears in the sales queue.

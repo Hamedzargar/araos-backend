@@ -79,12 +79,18 @@ class BundleResource extends JsonResource
     protected function nodes(): array
     {
         return array_map(fn (array $node) => [
+            'key' => $node['key'],
             'type' => $node['type'],
             'id' => $node['id'],
             'parent_id' => $node['parent_id'],
+            'bom_item_id' => $node['bom_item_id'],
             'product_id' => $node['product']->getKey(),
             'name' => $node['product']->displayName(),
             'quantity' => $node['quantity'],
+            'change_type' => $node['change_type'],
+            'is_custom_design' => $node['is_custom_design'],
+            'included_in_base_price' => $node['included_in_base_price'],
+            'optional' => $node['optional'],
             'badge' => $node['badge'],
             'supply_price' => [
                 'dollar' => $node['supply_price_dollar'],
@@ -95,6 +101,10 @@ class BundleResource extends JsonResource
                 'rial' => $node['sale_price_rial'],
             ],
             'profit_margin' => $node['profit_margin'],
+            'price_delta' => $node['price_delta_dollar'] !== null ? [
+                'dollar' => $node['price_delta_dollar'],
+                'rial' => $node['price_delta_rial'],
+            ] : null,
         ], (new BundlePricingCalculator)->breakdown($this->resource));
     }
 }

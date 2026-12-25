@@ -432,6 +432,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:sale-pricing.view');
         Route::get('bundles/{bundle}', [SalePricingController::class, 'showBundle'])
             ->middleware('dept.permission:sale-pricing.view');
+        Route::post('bundles/{bundle}/simulate', [SalePricingController::class, 'simulate'])
+            ->middleware('dept.permission:sale-pricing.view');
     });
 
     Route::post('inquiries/{inquiry}/sale-price/preview', [SalePricingController::class, 'preview'])

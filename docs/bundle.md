@@ -128,6 +128,8 @@ product to have files. Disable that button/option when `has_files` is `false`.
 
 `change_type` semantics for the cart (see `pre-invoice.md`):
 
-- `alternative` → let the user pick the node's product or one of `alternatives[]`.
-- `custom_design` → ask **needed** yes/no (only when `has_files` is `true`).
+- `alternative` → let the user pick the node's product or one of `alternatives[]`; the selected product replaces the node.
+- `custom_design` → ask **needed** yes/no (only when `has_files` is `true`); the node is always included in price, `needed` only raises MOQ.
 - `null` → nothing, always included.
+
+Brandings are optional add-ons: they are included in the order only when `needed = true` and are excluded from the base bundle price.

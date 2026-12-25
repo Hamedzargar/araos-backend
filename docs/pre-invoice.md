@@ -88,6 +88,10 @@ branding row      → branding.product.sale_price × 1         (only when needed
 unit_price        = Σ above × (1 + bundle.extra_fees%)
 ```
 
+> The base bundle price (catalog / sale-pricing page) is the default configuration:
+> default BOM products, `custom_design` included, no optional brandings, no
+> alternatives. The cart price above is selection-aware.
+
 **Required MOQ** (depends on the selections):
 
 ```

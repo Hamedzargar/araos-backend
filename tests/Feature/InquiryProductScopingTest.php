@@ -142,6 +142,7 @@ class InquiryProductScopingTest extends TestCase
                 'product_id' => $v1->id,
                 'quantity' => 1,
                 'check_mode' => 'mandatory',
+                'change_type' => 'alternative',
                 'alternatives' => [['product_id' => $v3->id, 'quantity' => 1]],
                 'children' => [['product_id' => $v2->id, 'quantity' => 1]],
             ]],

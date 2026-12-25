@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Casts\JalaliDateTime;
 use App\Enums\BundleType;
 use App\Support\BundleProductUsage;
+use App\Support\BundleSelectionResolver;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -140,6 +141,7 @@ class Bundle extends Model implements HasMedia
         $brandingCount = $this->brandings()->count();
 
         $alternativesCount = (int) ($this->bomItems()
+            ->where('change_type', 'alternative')
             ->whereNotNull('alternatives')
             ->selectRaw('COALESCE(SUM(jsonb_array_length(alternatives)), 0) as total')
             ->first()?->total ?? 0);
@@ -189,17 +191,16 @@ class Bundle extends Model implements HasMedia
     }
 
     /**
-     * Lead time of the chosen suppliers: the slowest node (BOM any depth +
-     * brandings) determines when the bundle is ready.
+     * Base lead time (default configuration): the slowest BOM node (any depth)
+     * determines when the bundle is ready. Optional brandings and alternatives
+     * are excluded; the pre-invoice preview is selection-aware.
      */
     public function leadTime(): ?int
     {
-        $productIds = $this->bomItems()->pluck('product_id')
-            ->merge($this->brandings()->pluck('product_id'))
-            ->unique();
+        $lines = (new BundleSelectionResolver)->lines($this);
 
-        $leadTimes = Product::whereIn('id', $productIds)->get()
-            ->map(fn (Product $product) => $product->chosenLeadTime())
+        $leadTimes = collect($lines)
+            ->map(fn (array $line) => $line['product']->chosenLeadTime())
             ->filter(fn ($leadTime) => $leadTime !== null);
 
         return $leadTimes->isEmpty() ? null : (int) $leadTimes->max();

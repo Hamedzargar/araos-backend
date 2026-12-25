@@ -2,6 +2,7 @@
 
 namespace App\Actions\Crm;
 
+use App\Actions\Sales\NotifySalesMeetingCreatedAction;
 use App\Enums\LeadStage;
 use App\Enums\SalesMeetingStatus;
 use App\Models\City;
@@ -196,13 +197,15 @@ class AdvanceLeadFunnelAction
     {
         $binding = $lead->unitNegotiator();
 
-        $lead->salesMeetings()->create([
+        $meeting = $lead->salesMeetings()->create([
             'route' => $data['connection_type'] ?? $lead->connection_type,
             'date' => $data['customer_site_suggested_date'] ?? null,
             'time' => $data['customer_site_suggested_time'] ?? null,
             'status' => SalesMeetingStatus::Scheduled->value,
             'expert_id' => $binding?->admin_id,
         ]);
+
+        (new NotifySalesMeetingCreatedAction)->execute($meeting, auth('admin-api')->user());
     }
 
     /**

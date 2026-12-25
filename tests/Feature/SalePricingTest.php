@@ -194,6 +194,8 @@ class SalePricingTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.price_dollar', 1.5)
             ->assertJsonPath('data.bundles.0.bundle_id', $bundle->id)
+            ->assertJsonPath('data.bundles.0.role', 'main')
+            ->assertJsonPath('data.bundles.0.included_in_base_price', true)
             // Preview bypasses the completeness gate -> numbers are never null.
             ->assertJsonPath('data.bundles.0.current.profit_margin', 0)
             ->assertJsonPath('data.bundles.0.current.bundle_price_rial', 0)
@@ -202,6 +204,130 @@ class SalePricingTest extends TestCase
 
         // Preview must not persist anything.
         $this->assertDatabaseHas('inquiries', ['id' => $inquiry->id, 'sale_price_dollar' => null]);
+    }
+
+    public function test_preview_simulates_alternative_selection(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $supplier = $this->makeSupplier();
+        $a = $this->makeVariation();
+        $b = $this->makeVariation();
+        $c = $this->makeVariation();
+        $this->priceProduct($a, $supplier, 1000000);
+        $this->priceProduct($b, $supplier, 2000000);
+        $this->priceProduct($c, $supplier, 3000000);
+
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Bundle '.Str::random(4),
+            'bundle_type' => 'oem',
+            'bom' => [[
+                'product_id' => $a->id,
+                'quantity' => 1,
+                'change_type' => 'alternative',
+                'alternatives' => [['product_id' => $b->id, 'quantity' => 1]],
+            ]],
+            'brandings' => [['product_id' => $c->id]],
+        ]);
+
+        foreach ([[$a, 1500000], [$b, 2500000], [$c, 3500000]] as [$product, $saleRial]) {
+            $inquiry = Inquiry::where('product_id', $product->id)->firstOrFail();
+            $inquiry->update(['sale_price_dollar' => ExchangeRate::rialToDollar($saleRial)]);
+        }
+
+        $inquiryB = Inquiry::where('product_id', $b->id)->firstOrFail();
+
+        $this->postJson("/admin/inquiries/{$inquiryB->id}/sale-price/preview", ['price_rial' => 3000000])
+            ->assertOk()
+            ->assertJsonPath('data.bundles.0.bundle_id', $bundle->id)
+            ->assertJsonPath('data.bundles.0.role', 'alternative')
+            ->assertJsonPath('data.bundles.0.included_in_base_price', false)
+            ->assertJsonPath('data.bundles.0.current.bundle_price_rial', 2500000)
+            ->assertJsonPath('data.bundles.0.current.profit_margin', 20)
+            ->assertJsonPath('data.bundles.0.after.bundle_price_rial', 3000000)
+            ->assertJsonPath('data.bundles.0.after.profit_margin', 33.33);
+    }
+
+    public function test_preview_simulates_branding_inclusion(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $supplier = $this->makeSupplier();
+        $a = $this->makeVariation();
+        $b = $this->makeVariation();
+        $c = $this->makeVariation();
+        $this->priceProduct($a, $supplier, 1000000);
+        $this->priceProduct($b, $supplier, 2000000);
+        $this->priceProduct($c, $supplier, 3000000);
+
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Bundle '.Str::random(4),
+            'bundle_type' => 'oem',
+            'bom' => [[
+                'product_id' => $a->id,
+                'quantity' => 1,
+                'change_type' => 'alternative',
+                'alternatives' => [['product_id' => $b->id, 'quantity' => 1]],
+            ]],
+            'brandings' => [['product_id' => $c->id]],
+        ]);
+
+        foreach ([[$a, 1500000], [$b, 2500000], [$c, 3500000]] as [$product, $saleRial]) {
+            $inquiry = Inquiry::where('product_id', $product->id)->firstOrFail();
+            $inquiry->update(['sale_price_dollar' => ExchangeRate::rialToDollar($saleRial)]);
+        }
+
+        $inquiryC = Inquiry::where('product_id', $c->id)->firstOrFail();
+
+        $this->postJson("/admin/inquiries/{$inquiryC->id}/sale-price/preview", ['price_rial' => 4000000])
+            ->assertOk()
+            ->assertJsonPath('data.bundles.0.bundle_id', $bundle->id)
+            ->assertJsonPath('data.bundles.0.role', 'branding')
+            ->assertJsonPath('data.bundles.0.included_in_base_price', false)
+            ->assertJsonPath('data.bundles.0.current.bundle_price_rial', 5000000)
+            ->assertJsonPath('data.bundles.0.current.profit_margin', 20)
+            ->assertJsonPath('data.bundles.0.after.bundle_price_rial', 5500000)
+            ->assertJsonPath('data.bundles.0.after.profit_margin', 27.27);
+    }
+
+    public function test_save_sale_price_returns_branding_and_alternative_bundles(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $supplier = $this->makeSupplier();
+        $a = $this->makeVariation();
+        $b = $this->makeVariation();
+        $c = $this->makeVariation();
+        $this->priceProduct($a, $supplier, 1000000);
+        $this->priceProduct($b, $supplier, 2000000);
+        $this->priceProduct($c, $supplier, 3000000);
+
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Bundle '.Str::random(4),
+            'bundle_type' => 'oem',
+            'bom' => [[
+                'product_id' => $a->id,
+                'quantity' => 1,
+                'change_type' => 'alternative',
+                'alternatives' => [['product_id' => $b->id, 'quantity' => 1]],
+            ]],
+            'brandings' => [['product_id' => $c->id]],
+        ]);
+
+        foreach ([[$a, 1500000], [$b, 2500000], [$c, 3500000]] as [$product, $saleRial]) {
+            $inquiry = Inquiry::where('product_id', $product->id)->firstOrFail();
+            $inquiry->update(['sale_price_dollar' => ExchangeRate::rialToDollar($saleRial)]);
+        }
+
+        $inquiryC = Inquiry::where('product_id', $c->id)->firstOrFail();
+        $this->putJson("/admin/inquiries/{$inquiryC->id}/sale-price", ['price_rial' => 4000000])
+            ->assertOk()
+            ->assertJsonPath('data.bundles.0.id', $bundle->id);
+
+        $inquiryB = Inquiry::where('product_id', $b->id)->firstOrFail();
+        $this->putJson("/admin/inquiries/{$inquiryB->id}/sale-price", ['price_rial' => 3000000])
+            ->assertOk()
+            ->assertJsonPath('data.bundles.0.id', $bundle->id);
     }
 
     public function test_bundle_sale_pricing_page_returns_products_and_totals(): void

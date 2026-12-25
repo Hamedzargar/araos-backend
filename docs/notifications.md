@@ -58,3 +58,26 @@ when a lead is evaluated (flow 13 §5 and second-lead evaluation).
 - `context`: `{ lead_id, result: "accepted"|"rejected", evaluator_id, reason, description, pool }`
   (`pool` is the stage label, e.g. `استخر مرگ`; `reason` / `description` are
   `null` for accepted).
+
+## Lead reopened after meeting no-show
+
+`App\Notifications\LeadReopenedNotification` is sent to the lead's latest
+prospector when a sales meeting is marked as a no-show (flow 16 §4).
+
+- `title`: `لید برای جلسه جدید بازگشایی شد`
+- `body`: `جلسه لید «{customer}» با وضعیت «{status_label}» ثبت شد و لید برای تنظیم جلسه جدید به شما بازگشت.` plus `دلیل: {reason}.` when a reason is given.
+- `action_url`: `/leads/{lead_id}`
+- `severity`: `warning`
+- `context`: `{ lead_id, meeting_id, status: "customer_no_show"|"expert_no_show", reason, notes }`
+
+## New sales meeting
+
+`App\Notifications\SalesMeetingCreatedNotification` is sent to the meeting's
+negotiator (`expert_id`) when a new meeting is created with a negotiator
+(handoff with a unit negotiator binding, or a newly created scheduled meeting).
+
+- `title`: `جلسه فروش جدید`
+- `body`: `جلسه جدید ({route_label}) برای لید «{customer}» در تاریخ {date} ساعت {time} تنظیم شد.` (date/time omitted when both are null, e.g. fast-track).
+- `action_url`: `/sales-meetings`
+- `severity`: `info`
+- `context`: `{ meeting_id, lead_id, route, date, time, expert_id, actor_id }`

@@ -6,6 +6,7 @@ use App\Actions\Inquiry\PreviewInquirySalePriceAction;
 use App\Actions\Inquiry\SaveInquirySalePriceAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Inquiry\SaveInquirySalePriceRequest;
+use App\Http\Requests\SalePricing\SimulateBundlePriceRequest;
 use App\Http\Resources\BundleResource;
 use App\Http\Resources\InquiryResource;
 use App\Http\Resources\SalePricingBundleResource;
@@ -13,7 +14,9 @@ use App\Http\Resources\SalePricingProductResource;
 use App\Models\Bundle;
 use App\Models\Inquiry;
 use App\Support\ApiResponse;
+use App\Support\BundlePricingCalculator;
 use App\Support\BundleProductUsage;
+use App\Support\BundleSelectionResolver;
 use App\Support\ExchangeRate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -76,9 +79,60 @@ class SalePricingController extends Controller
             'bomItems.product.category',
             'bomItems.product.brand',
             'bomItems.product.unitOfMeasure',
+            'brandings.product.parent',
+            'brandings.product.category',
+            'brandings.product.brand',
+            'brandings.product.unitOfMeasure',
         ]);
 
         return ApiResponse::success(new SalePricingBundleResource($bundle));
+    }
+
+    /**
+     * Simulate the bundle price with selected alternatives/brandings/custom design.
+     */
+    public function simulate(SimulateBundlePriceRequest $request, Bundle $bundle): JsonResponse
+    {
+        $resolver = BundleSelectionResolver::fromArray($request->validated());
+        $result = (new BundlePricingCalculator)->simulate($bundle, $resolver);
+
+        return ApiResponse::success([
+            'supply_price' => [
+                'dollar' => $result['supply_price_dollar'],
+                'rial' => $result['supply_price_rial'],
+            ],
+            'sale_price' => [
+                'dollar' => $result['sale_price_dollar'],
+                'rial' => $result['sale_price_rial'],
+            ],
+            'bundle_price' => [
+                'dollar' => $result['bundle_price_dollar'],
+                'rial' => $result['bundle_price_rial'],
+            ],
+            'extra_fees' => $result['extra_fees'],
+            'extra_fees_amount' => [
+                'dollar' => $result['extra_fees_amount_dollar'],
+                'rial' => $result['extra_fees_amount_rial'],
+            ],
+            'profit_margin' => $result['profit_margin'],
+            'required_moq' => $result['required_moq'],
+            'missing_product_ids' => $result['missing_product_ids'],
+            'lines' => array_map(fn (array $line) => [
+                'type' => $line['type'],
+                'product_id' => $line['product']->getKey(),
+                'name' => $line['product']->displayName(),
+                'quantity' => $line['quantity'],
+                'supply_price' => [
+                    'dollar' => $line['supply_price_dollar'],
+                    'rial' => ExchangeRate::dollarToRialValue($line['supply_price_dollar']),
+                ],
+                'sale_price' => [
+                    'dollar' => $line['sale_price_dollar'],
+                    'rial' => ExchangeRate::dollarToRialValue($line['sale_price_dollar']),
+                ],
+                'profit_margin' => $line['profit_margin'],
+            ], $result['lines']),
+        ]);
     }
 
     /**
@@ -108,7 +162,7 @@ class SalePricingController extends Controller
         );
 
         $bundles = Bundle::query()
-            ->whereHas('bomItems', fn ($q) => $q->where('product_id', $inquiry->product_id))
+            ->whereIn('id', (new BundleProductUsage)->bundleIdsUsingProduct($inquiry->product_id))
             ->orderBy('id')
             ->get();
 

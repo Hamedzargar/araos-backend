@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Sales\AssignSalesMeetingAction;
+use App\Actions\Sales\ReopenLeadAfterMeetingNoShowAction;
 use App\Enums\SalesMeetingStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SalesMeeting\AssignSalesMeetingRequest;
@@ -108,11 +109,12 @@ class SalesMeetingController extends Controller
             ? SalesMeetingStatus::ExpertNoShow
             : SalesMeetingStatus::CustomerNoShow;
 
-        $salesMeeting->update([
-            'status' => $status->value,
-            'no_show_reason' => $request->input('reason'),
-            'notes' => $request->input('notes'),
-        ]);
+        (new ReopenLeadAfterMeetingNoShowAction)->execute(
+            $salesMeeting,
+            $status,
+            $request->input('reason'),
+            $request->input('notes'),
+        );
 
         return response()->noContent();
     }

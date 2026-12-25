@@ -2,6 +2,7 @@
 
 namespace App\Actions\Crm;
 
+use App\Actions\Sales\NotifySalesMeetingCreatedAction;
 use App\Enums\SalesMeetingStatus;
 use App\Models\Lead;
 use App\Models\SalesMeeting;
@@ -12,7 +13,7 @@ class SyncLeadMeetingAction
     {
         $lead->salesMeetings()->where('route', '!=', $type)->delete();
 
-        return $lead->salesMeetings()->updateOrCreate(
+        $meeting = $lead->salesMeetings()->updateOrCreate(
             ['route' => $type],
             [
                 'expert_id' => $lead->admin_id,
@@ -21,5 +22,11 @@ class SyncLeadMeetingAction
                 'status' => SalesMeetingStatus::Scheduled->value,
             ],
         );
+
+        if ($meeting->wasRecentlyCreated) {
+            (new NotifySalesMeetingCreatedAction)->execute($meeting, auth('admin-api')->user());
+        }
+
+        return $meeting;
     }
 }

@@ -30,11 +30,15 @@ Exchange rate lives in `config/pricing.php`:
 
 - **Product cost (dollar)** = the chosen (primary) supplier's `last_quoted_price_dollar`. No lowest-valid fallback.
 - **Product sale price (dollar)** = inquiry `sale_price_dollar`; null until the sale team sets it.
-- **Bundle cost** = Σ(chosen supplier price × BOM quantity) over BOM rows (any depth) + brandings.
-- **Bundle price** = Σ(sale price × BOM quantity) + the operations `extra_fees` percentage (applied on top).
+- **Base bundle cost** = Σ(chosen supplier price × BOM quantity) over BOM rows (any depth), default products only. Optional brandings and alternatives are excluded.
+- **Base bundle price** = Σ(sale price × BOM quantity) + the operations `extra_fees` percentage (applied on top). `custom_design` nodes are always included; the choice only raises MOQ.
+- **Optional parts**:
+  - `brandings` are optional add-ons; they are included only when selected and are not part of the base price.
+  - `alternatives` replace the BOM node's default product when selected; they are not part of the base price.
+- **Configured/order price** = selection-aware: selected alternative replaces the node, `custom_design` is always included, brandings are included only when `needed = true`, then `extra_fees` is applied.
 - **Profit margin** = `(sale_total − cost_total) / sale_total × 100` (on sale; extra fees excluded).
 - **Rial display** = `dollar × current rate`.
-- **Sellable** = every BOM node + branding has a chosen supplier and a sale price, margin ≥ 30%, and `/operations/bundles` `assemble_time` + `extra_fees` are set. Alternatives are ignored.
+- **Sellable** = every base BOM node has a chosen supplier and a sale price, margin ≥ 30%, and `/operations/bundles` `assemble_time` + `extra_fees` are set. Optional brandings and alternatives do not block sellability.
 
 ## 4. Data model (what changed)
 
@@ -56,6 +60,7 @@ Exchange rate lives in `config/pricing.php`:
 | GET | `/admin/sale-pricing/products` | `sale-pricing.view` | Products tab (inquiries + supply/sale prices) |
 | GET | `/admin/sale-pricing/bundles` | `sale-pricing.view` | Bundles tab |
 | GET | `/admin/sale-pricing/bundles/{bundle}` | `sale-pricing.view` | Bundle sale-pricing page |
+| POST | `/admin/sale-pricing/bundles/{bundle}/simulate` | `sale-pricing.view` | Simulate price with selected alternatives/brandings/custom design |
 | POST | `/admin/inquiries/{inquiry}/sale-price/preview` | `sale-pricing.view` | Live preview (no write) |
 | PUT | `/admin/inquiries/{inquiry}/sale-price` | `sale-pricing.manage` | Save sale price |
 
@@ -139,6 +144,9 @@ Response:
     {
       "bundle_id": 7,
       "bundle_name": "Bundle A",
+      "role": "main",
+      "usage_id": 21,
+      "included_in_base_price": true,
       "current": { "profit_margin": 0, "bundle_price_rial": 0 },
       "after": { "profit_margin": 33.33, "bundle_price_rial": 8400000 }
     }
@@ -147,6 +155,11 @@ Response:
 ```
 
 `current` = bundle pricing before the change, `after` = with the proposed sale price applied. Each is just `{ profit_margin, bundle_price_rial }`. The preview bypasses the completeness gate (unpriced nodes are ignored), so the numbers are never null. Nothing is persisted.
+
+- `role` is `main` | `branding` | `alternative`; `usage_id` is the BOM item id (main/alternative) or branding id.
+- `included_in_base_price` is `true` only for `main`.
+- For `branding` and `alternative`, the simulation includes that option (branding added / alternative selected) so `current`/`after` show the configured price if the option is used.
+- A product used in multiple roles/bundles returns one row per usage.
 
 ### 6.4 Save sale price
 
@@ -210,17 +223,112 @@ Response:
     "price_computed_at": "1405/07/28 13:05",
     "nodes": [
       {
+        "key": "bom:21",
         "type": "bom",
         "id": 21,
         "parent_id": null,
+        "bom_item_id": null,
         "product_id": 12,
         "inquiry_id": 4,
         "name": "ماگ سرامیکی",
         "quantity": 2,
+        "change_type": null,
+        "is_custom_design": false,
+        "included_in_base_price": true,
+        "optional": false,
         "badge": null,
         "bundles_count": 3,
         "supply_price": { "dollar": 1, "rial": 2800000 },
         "sale_price": { "dollar": 1.5, "rial": 4200000 },
+        "profit_margin": 33.33,
+        "price_delta": null
+      }
+    ],
+    "brandings": [
+      {
+        "key": "branding:9",
+        "type": "branding",
+        "id": 9,
+        "product_id": 15,
+        "inquiry_id": 8,
+        "name": "پلاک زرد",
+        "quantity": 1,
+        "included_in_base_price": false,
+        "optional": true,
+        "badge": "برندینگ",
+        "supply_price": { "dollar": 1, "rial": 2800000 },
+        "sale_price": { "dollar": 1.5, "rial": 4200000 },
+        "profit_margin": 33.33,
+        "price_delta": null
+      }
+    ],
+    "alternatives": [
+      {
+        "key": "alternative:21:55",
+        "type": "alternative",
+        "id": 21,
+        "bom_item_id": 21,
+        "product_id": 55,
+        "inquiry_id": 12,
+        "name": "ماگ سرامیکی - آبی",
+        "quantity": 2,
+        "included_in_base_price": false,
+        "optional": true,
+        "badge": "جایگزین",
+        "supply_price": { "dollar": 1.2, "rial": 3360000 },
+        "sale_price": { "dollar": 1.8, "rial": 5040000 },
+        "profit_margin": 33.33,
+        "price_delta": { "dollar": 0.6, "rial": 1680000 }
+      }
+    ]
+  }
+}
+```
+
+- Top-level `supply_price` / `sale_price` / `bundle_price` / `profit_margin` are the **base** price (default BOM products, `custom_design` included, no optional brandings, no alternatives).
+- `nodes` = base BOM rows (any depth), with `change_type` (`null` | `alternative` | `custom_design`), `is_custom_design`, `included_in_base_price = true`.
+- `brandings` = optional add-ons (`optional = true`, `included_in_base_price = false`).
+- `alternatives` = options for `change_type = alternative` BOM rows, with `bom_item_id` (the node it replaces), `quantity`, `price_delta` vs the default product, `included_in_base_price = false`.
+- `key` is unique across all rows (`bom:{id}`, `branding:{id}`, `alternative:{bom_item_id}:{product_id}`); use it as the list key.
+- `id` is the BOM item id (or branding id); for alternatives `bom_item_id` + `product_id` identify the option.
+- `inquiry_id` is the product's latest inquiry (for the sale-price modal); `bundles_count` is how many bundles use the product.
+- `price_computed_at` is a Jalali datetime.
+
+### 6.6 Simulate the bundle price
+
+`POST /admin/sale-pricing/bundles/7/simulate`
+
+Request (all optional; send the selections to simulate):
+
+```json
+{
+  "alternatives": [{ "bundle_bom_item_id": 21, "product_id": 55 }],
+  "custom_design": [{ "bundle_bom_item_id": 22, "needed": true }],
+  "branding": [{ "bundle_branding_id": 9, "needed": true }]
+}
+```
+
+Response `200`:
+
+```json
+{
+  "data": {
+    "supply_price": { "dollar": 2.2, "rial": 6160000 },
+    "sale_price": { "dollar": 3.3, "rial": 9240000 },
+    "bundle_price": { "dollar": 3.63, "rial": 10164000 },
+    "extra_fees": 10,
+    "extra_fees_amount": { "dollar": 0.33, "rial": 924000 },
+    "profit_margin": 33.33,
+    "required_moq": 100,
+    "missing_product_ids": [],
+    "lines": [
+      {
+        "type": "alternative",
+        "product_id": 55,
+        "name": "ماگ سرامیکی - آبی",
+        "quantity": 2,
+        "supply_price": { "dollar": 1.2, "rial": 3360000 },
+        "sale_price": { "dollar": 1.8, "rial": 5040000 },
         "profit_margin": 33.33
       }
     ]
@@ -228,18 +336,15 @@ Response:
 }
 ```
 
-- `nodes` is a **flat** list of every BOM row (any depth) + brandings + alternatives.
-  `type` is `bom` | `branding` | `alternative`; `badge` is «جایگزین» for alternatives.
-  Alternatives are shown for completeness but never affect the bundle price.
-- `id` is the BOM item id (or branding id / product id for alternatives); `parent_id`
-  links a nested BOM row to its parent.
-- `inquiry_id` is the product's latest inquiry (for the sale-price modal); `bundles_count`
-  is how many bundles use the product.
-- `price_computed_at` is a Jalali datetime.
+- `alternatives` replaces the BOM node's default product; `branding` includes the branding only when `needed = true`; `custom_design` only affects `required_moq` (the node is always priced).
+- `required_moq` follows the same rules as the cart: `level_one` base, raised to `level_two` when an alternative is used and `level_three` when custom design is requested.
+- `missing_product_ids` lists products without a sale price; `supply_price` / `sale_price` / `bundle_price` are `null` when a required price is missing.
 
 ## 7. Notes for the frontend
 
 - The modal should call **preview** on input change (debounced) and render `current` vs `after` per affected bundle; call **save** on confirm.
+- The preview returns one row per usage (`role` = `main` | `branding` | `alternative`). For `branding`/`alternative` the simulation includes that option, so the modal shows the configured price if the option is used.
+- The bundle page should render the base price from the top-level fields and use `nodes` / `brandings` / `alternatives` to build the switcher; call **simulate** with the selected options to show the configured price.
 - Always display both currencies. Rial is derived from dollar at the current rate, so it can change without any write.
 - A product with no sale price yet shows `sale_price.dollar = null`; the bundle calculation falls back to its supply price (so `after`/`current` still resolve).
 - `profit_margin` is `null` when supply is 0 or missing.

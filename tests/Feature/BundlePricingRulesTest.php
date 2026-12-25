@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Models\UnitOfMeasure;
+use App\Support\BundlePricingCalculator;
 use App\Support\ExchangeRate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -84,17 +85,17 @@ class BundlePricingRulesTest extends TestCase
         ]);
     }
 
-    protected function makeBundle(array $bom, array $brandings = []): Bundle
+    protected function makeBundle(array $bom, array $brandings = [], string $type = 'odm'): Bundle
     {
         return (new CreateBundleAction)->execute([
             'name' => 'Bundle '.Str::random(4),
-            'bundle_type' => 'odm',
+            'bundle_type' => $type,
             'bom' => $bom,
             'brandings' => $brandings,
         ]);
     }
 
-    public function test_bundle_price_includes_sub_nodes_and_brandings(): void
+    public function test_bundle_base_price_includes_sub_nodes_but_excludes_optional_brandings(): void
     {
         $supplier = $this->makeSupplier();
         $a = $this->makeVariation();
@@ -112,9 +113,15 @@ class BundlePricingRulesTest extends TestCase
             [['product_id' => $c->id]],
         );
 
-        // 1 + 2 + 3 = 6.00
-        $this->assertSame('6.00', $bundle->fresh()->supply_price_dollar);
-        $this->assertSame('6000000.00', $bundle->fresh()->price);
+        // Base = A (1) + B (2) = 3.00; branding C is optional and excluded.
+        $this->assertSame('3.00', $bundle->fresh()->supply_price_dollar);
+        $this->assertSame('3000000.00', $bundle->fresh()->price);
+
+        $brandings = (new BundlePricingCalculator)->brandingNodes($bundle->fresh());
+        $this->assertCount(1, $brandings);
+        $this->assertSame(3.0, $brandings[0]['supply_price_dollar']);
+        $this->assertFalse($brandings[0]['included_in_base_price']);
+        $this->assertTrue($brandings[0]['optional']);
     }
 
     public function test_bundle_loses_supply_price_when_any_node_unpriced(): void
@@ -285,7 +292,7 @@ class BundlePricingRulesTest extends TestCase
         $this->priceProduct($c, $supplier, 3000000);
 
         $bundle = $this->makeBundle(
-            [['product_id' => $a->id, 'quantity' => 1, 'alternatives' => [['product_id' => $alt->id]], 'children' => [
+            [['product_id' => $a->id, 'quantity' => 1, 'change_type' => 'alternative', 'alternatives' => [['product_id' => $alt->id]], 'children' => [
                 ['product_id' => $b->id, 'quantity' => 1],
             ]]],
             [['product_id' => $c->id]],
@@ -324,7 +331,7 @@ class BundlePricingRulesTest extends TestCase
             ->assertJsonPath('data.nodes.0.bundles_count', 1);
     }
 
-    public function test_branding_supply_change_recalculates_bundle(): void
+    public function test_branding_supply_change_does_not_change_base_price_but_updates_branding_node(): void
     {
         $supplier = $this->makeSupplier();
         $bom = $this->makeVariation();
@@ -336,12 +343,12 @@ class BundlePricingRulesTest extends TestCase
             [['product_id' => $branding->id]],
         );
 
-        // BOM is priced; the branding has no chosen supplier yet -> supply null.
+        // BOM is priced; the branding has no chosen supplier yet -> base is still 1.00.
         $this->priceProduct($bom, $supplier, 1000000);
         (new RecalculateBundlePriceAction)->execute($bundle);
-        $this->assertNull($bundle->fresh()->supply_price_dollar);
+        $this->assertSame('1.00', $bundle->fresh()->supply_price_dollar);
 
-        // Choosing + quoting a supplier for the BRANDING must recalc the bundle.
+        // Choosing + quoting a supplier for the BRANDING updates the branding node only.
         $this->priceProduct($branding, $supplier, 2000000);
         $inquiry = Inquiry::where('product_id', $branding->id)->firstOrFail();
 
@@ -353,8 +360,10 @@ class BundlePricingRulesTest extends TestCase
             'price_ttl' => '1405/06/15',
         ]);
 
-        // 1.00 (bom) + 2.00 (branding) = 3.00
-        $this->assertSame('3.00', $bundle->fresh()->supply_price_dollar);
+        $this->assertSame('1.00', $bundle->fresh()->supply_price_dollar);
+
+        $brandings = (new BundlePricingCalculator)->brandingNodes($bundle->fresh());
+        $this->assertSame(2.0, $brandings[0]['supply_price_dollar']);
     }
 
     public function test_nodes_show_parent_name_and_alternative_badge(): void
@@ -367,18 +376,143 @@ class BundlePricingRulesTest extends TestCase
         $this->priceProduct($a, $supplier, 1000000);
 
         $bundle = $this->makeBundle([
-            ['product_id' => $a->id, 'quantity' => 1, 'alternatives' => [['product_id' => $alt->id]]],
+            ['product_id' => $a->id, 'quantity' => 1, 'change_type' => 'alternative', 'alternatives' => [['product_id' => $alt->id]]],
         ]);
 
         $this->getJson("/admin/sale-pricing/bundles/{$bundle->id}")
             ->assertOk()
-            // Node name = parent product name + child name.
+            // Base node name = parent product name + child name.
             ->assertJsonPath('data.nodes.0.name', $a->parent->name.' - '.$a->name)
-            // Alternative is listed with the جایگزین badge.
-            ->assertJsonFragment([
-                'type' => 'alternative',
-                'product_id' => $alt->id,
-                'badge' => 'جایگزین',
-            ]);
+            ->assertJsonPath('data.nodes.0.change_type', 'alternative')
+            ->assertJsonPath('data.nodes.0.included_in_base_price', true)
+            // Alternative is listed separately with the جایگزین badge.
+            ->assertJsonPath('data.alternatives.0.badge', 'جایگزین')
+            ->assertJsonPath('data.alternatives.0.product_id', $alt->id)
+            ->assertJsonPath('data.alternatives.0.included_in_base_price', false);
+    }
+
+    public function test_simulate_endpoint_applies_alternatives_and_brandings(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $supplier = $this->makeSupplier();
+        $a = $this->makeVariation();
+        $b = $this->makeVariation();
+        $c = $this->makeVariation();
+        $this->priceProduct($a, $supplier, 1000000); // supply 1.00
+        $this->priceProduct($b, $supplier, 2000000); // supply 2.00
+        $this->priceProduct($c, $supplier, 3000000); // supply 3.00
+
+        $bundle = $this->makeBundle(
+            [[
+                'product_id' => $a->id,
+                'quantity' => 1,
+                'change_type' => 'alternative',
+                'alternatives' => [['product_id' => $b->id, 'quantity' => 1]],
+            ]],
+            [['product_id' => $c->id]],
+            'oem',
+        );
+
+        foreach ([[$a, 1500000], [$b, 2500000], [$c, 3500000]] as [$product, $saleRial]) {
+            $inquiry = Inquiry::where('product_id', $product->id)->firstOrFail();
+            $inquiry->update(['sale_price_dollar' => ExchangeRate::rialToDollar($saleRial)]);
+        }
+
+        $bundle->update([
+            'moq' => ['level_one' => 10, 'level_two' => 50, 'level_three' => 100],
+            'minimum_order_quantity' => 10,
+            'extra_fees' => 10,
+            'assemble_time' => 30,
+        ]);
+        (new RecalculateBundlePriceAction)->execute($bundle);
+
+        $bomItem = $bundle->bomItems()->firstOrFail();
+        $branding = $bundle->brandings()->firstOrFail();
+
+        // Base: A only -> sale 1.50, bundle 1.65, margin 33.33.
+        $this->getJson("/admin/sale-pricing/bundles/{$bundle->id}")
+            ->assertOk()
+            ->assertJsonPath('data.sale_price.dollar', 1.5)
+            ->assertJsonPath('data.bundle_price.dollar', 1.65)
+            ->assertJsonPath('data.profit_margin', 33.33)
+            ->assertJsonCount(1, 'data.nodes')
+            ->assertJsonCount(1, 'data.brandings')
+            ->assertJsonCount(1, 'data.alternatives');
+
+        // Alternative B selected -> sale 2.50, bundle 2.75, margin 20, MOQ level_two.
+        $this->postJson("/admin/sale-pricing/bundles/{$bundle->id}/simulate", [
+            'alternatives' => [['bundle_bom_item_id' => $bomItem->id, 'product_id' => $b->id]],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.sale_price.dollar', 2.5)
+            ->assertJsonPath('data.bundle_price.dollar', 2.75)
+            ->assertJsonPath('data.profit_margin', 20)
+            ->assertJsonPath('data.required_moq', 50);
+
+        // Branding C included -> sale 1.50 + 3.50 = 5.00, bundle 5.50, margin 20.
+        $this->postJson("/admin/sale-pricing/bundles/{$bundle->id}/simulate", [
+            'branding' => [['bundle_branding_id' => $branding->id, 'needed' => true]],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.sale_price.dollar', 5)
+            ->assertJsonPath('data.bundle_price.dollar', 5.5)
+            ->assertJsonPath('data.profit_margin', 20);
+
+        // Both -> sale 2.50 + 3.50 = 6.00, bundle 6.60, margin 16.67.
+        $this->postJson("/admin/sale-pricing/bundles/{$bundle->id}/simulate", [
+            'alternatives' => [['bundle_bom_item_id' => $bomItem->id, 'product_id' => $b->id]],
+            'branding' => [['bundle_branding_id' => $branding->id, 'needed' => true]],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.sale_price.dollar', 6)
+            ->assertJsonPath('data.bundle_price.dollar', 6.6)
+            ->assertJsonPath('data.profit_margin', 16.67);
+    }
+
+    public function test_custom_design_is_always_included_and_raises_moq(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $supplier = $this->makeSupplier();
+        $a = $this->makeVariation();
+        $c = $this->makeVariation();
+        $this->priceProduct($a, $supplier, 1000000);
+        $this->priceProduct($c, $supplier, 5000000);
+
+        $bundle = $this->makeBundle([
+            ['product_id' => $a->id, 'quantity' => 1],
+            ['product_id' => $c->id, 'quantity' => 1, 'change_type' => 'custom_design'],
+        ], [], 'oem');
+
+        foreach ([[$a, 1500000], [$c, 5000000]] as [$product, $saleRial]) {
+            $inquiry = Inquiry::where('product_id', $product->id)->firstOrFail();
+            $inquiry->update(['sale_price_dollar' => ExchangeRate::rialToDollar($saleRial)]);
+        }
+
+        $bundle->update([
+            'moq' => ['level_one' => 10, 'level_two' => 50, 'level_three' => 100],
+            'minimum_order_quantity' => 10,
+            'extra_fees' => 0,
+            'assemble_time' => 30,
+        ]);
+        (new RecalculateBundlePriceAction)->execute($bundle);
+
+        $designItem = $bundle->bomItems()->where('change_type', 'custom_design')->firstOrFail();
+
+        // Base includes custom design: sale 1.50 + 5.00 = 6.50.
+        $this->getJson("/admin/sale-pricing/bundles/{$bundle->id}")
+            ->assertOk()
+            ->assertJsonPath('data.sale_price.dollar', 6.5)
+            ->assertJsonPath('data.nodes.1.is_custom_design', true)
+            ->assertJsonPath('data.nodes.1.badge', 'طراحی اختصاصی');
+
+        // Custom design needed raises MOQ to level_three; price unchanged.
+        $this->postJson("/admin/sale-pricing/bundles/{$bundle->id}/simulate", [
+            'custom_design' => [['bundle_bom_item_id' => $designItem->id, 'needed' => true]],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.sale_price.dollar', 6.5)
+            ->assertJsonPath('data.required_moq', 100);
     }
 }

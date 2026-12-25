@@ -84,6 +84,20 @@ trait ValidatesBundleProducts
                     }
                 }
 
+                if (! empty($node['alternatives']) && $changeType !== 'alternative') {
+                    $validator->errors()->add(
+                        "{$nodePath}.change_type",
+                        'Alternatives are only allowed when change_type is alternative.'
+                    );
+                }
+
+                if ($changeType === 'alternative' && empty($node['alternatives'])) {
+                    $validator->errors()->add(
+                        "{$nodePath}.alternatives",
+                        'At least one alternative is required.'
+                    );
+                }
+
                 if (! empty($node['children'])) {
                     $walk($node['children'], "{$nodePath}.children");
                 }

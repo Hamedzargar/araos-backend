@@ -39,6 +39,7 @@ Bundles are the **sellable packages**. Products are components; a bundle combine
 - Bundles use `bundle_category_id` only; product categories are not used.
 - Inquiries are auto-created on create/edit for every BOM node (any depth), alternative, and branding.
 - `is_sellable` is derived from pricing + operation.
+- **Pricing:** the base bundle price uses default BOM products (`custom_design` included); optional brandings and alternatives are excluded. `alternatives` are only used when `change_type = alternative`. The sale-pricing page exposes base `nodes`, optional `brandings`, and `alternatives` separately, and supports a price simulator. See `docs/sale-pricing.md` §3 and §6.5–6.6.
 
 ## 1. List bundles
 
@@ -196,6 +197,7 @@ BOM item fields:
 - `quantity` is returned as a number (e.g. `1`, not `"1.0000"`).
 - `product` is the product summary for the BOM node (loaded on `index` and `show`).
 - `alternatives[].product` is the same product summary for each alternative.
+- `nodes` is the flat pricing breakdown: base BOM rows (`included_in_base_price = true`), optional brandings (`optional = true`), and alternatives (`included_in_base_price = false`, `price_delta`). See `docs/sale-pricing.md` §6.5.
 - `product` summary fields: `id`, `name`, `slug`, `sku`, `product_type`,
   `product_type_label`, `is_brandable`, `category`, `category_path`,
   `unit_of_measure`, `color` (`{ id, name, hex }` or `null`), `brand`

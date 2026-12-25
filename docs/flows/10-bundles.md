@@ -396,6 +396,11 @@ Tags and badges are set through `bundle_tag_ids` / `bundle_badge_ids` on create/
 
 `GET /admin/operation/bundles` — `operation-bundles.view`
 
+List items (`OperationBundleResource`): `id`, `name`, `bundle_type`,
+`bundle_type_label`, `bundle_price { dollar, rial }`, `status`, `created_at`,
+`updated_at`. `bundle_price` is the shop price (dollar source, rial derived at
+the current rate); both values are `null` when the bundle has no price yet.
+
 `GET /admin/operation/bundles/{bundle}` — `operation-bundles.view`
 
 `PUT /admin/operation/bundles/{bundle}` — `operation-bundles.manage`

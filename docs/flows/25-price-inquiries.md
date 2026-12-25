@@ -140,6 +140,11 @@ Filters:
 - `price_min` / `price_max` — display price range
 - `sort` — `price_asc` | `price_desc` | `newest`
 
+Search (`search`):
+- Case-insensitive (`LOWER(...) LIKE`), trimmed.
+- Matches parent product name, parent SKU, or variation SKU first.
+- If that returns no rows, falls back to matching the variation name.
+
 Display rule:
 - valid systematic price → show it, no request button
 - else manual price (lowest quote) → show it

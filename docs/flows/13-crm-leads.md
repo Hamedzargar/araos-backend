@@ -562,13 +562,14 @@ bundle{id,name,featured_image}|null, custom_name, custom_photo_media_id,
 custom_photo_url, quantity, status, price_status, components[],
 data_entry_request|null`.
 `LeadItemComponentResource`: `id, product{id,name,featured_image}|null, quantity, status, price_status`.
-`DataEntryRequestResource`: `id, name, photo_media_id, quantity, status,
+`DataEntryRequestResource`: `id, name, photo_media_id, photo_url, quantity, status,
 product{id,name}|null, assigned_to`.
 `LeadCategoryResource`: `id, name, slug, is_active`.
 
 - `product.featured_image` / `bundle.featured_image` are the row image URLs
   (`null` / `""` when none).
 - `custom_photo_url` is the uploaded custom-product photo URL (`null` when none).
+- `photo_url` is the uploaded data-entry request photo URL (`null` when none).
 
 ### Evaluation brief (v2)
 

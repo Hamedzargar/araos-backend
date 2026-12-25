@@ -827,6 +827,12 @@ class PreInvoiceTest extends TestCase
             ->assertJsonPath('data.0.total', 800800000)
             ->assertJsonPath('data.0.remaining_amount', 800800000)
             ->assertJsonPath('data.0.expired', false)
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 1)
+            ->assertJsonPath('meta.per_page', 15)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.from', 1)
+            ->assertJsonPath('meta.to', 1)
             ->assertJsonPath('meta.stages.all', 1)
             ->assertJsonPath('meta.stages.receipt_registered', 1)
             ->assertJsonPath('meta.stages.expired', 0);

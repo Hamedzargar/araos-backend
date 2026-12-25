@@ -158,7 +158,7 @@ class SupplierController extends Controller
         return ProductResource::collection($goods);
     }
 
-    public function productQuoteHistory(Request $request, Supplier $supplier, Product $product): AnonymousResourceCollection
+    public function productQuoteHistory(Request $request, Supplier $supplier, Product $product): JsonResponse
     {
         $this->authorize('view', $supplier);
 
@@ -174,15 +174,16 @@ class SupplierController extends Controller
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 30));
 
-        return SupplierQuoteHistoryResource::collection($history)->additional([
-            'meta' => array_merge(
+        return ApiResponse::success(
+            SupplierQuoteHistoryResource::collection($history),
+            array_merge(
                 ApiResponse::paginationMeta($history),
                 [
                     'supplier' => ['id' => $supplier->id, 'name' => $supplier->name],
                     'product' => ['id' => $product->id, 'name' => $product->displayName()],
                 ],
             ),
-        ]);
+        );
     }
 
     public function attachGoods(AttachSupplierGoodsRequest $request, Supplier $supplier): JsonResponse

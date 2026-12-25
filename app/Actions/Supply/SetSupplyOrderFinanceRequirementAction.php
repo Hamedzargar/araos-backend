@@ -4,6 +4,7 @@ namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderRequestStatus;
+use App\Enums\SupplyOrderStatus;
 use App\Models\SupplyOrder;
 use App\Support\SupplyOrderSystemAmount;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +14,18 @@ class SetSupplyOrderFinanceRequirementAction
 {
     public function execute(SupplyOrder $order, bool $requiresFinanceApproval, ?int $adminId = null): SupplyOrder
     {
+        if ($order->status === SupplyOrderStatus::Cancelled) {
+            throw ValidationException::withMessages([
+                'requires_finance_approval' => 'برای سفارش تامین لغو شده امکان تعیین نیاز مالی وجود ندارد.',
+            ]);
+        }
+
+        if ($order->isFree()) {
+            throw ValidationException::withMessages([
+                'requires_finance_approval' => 'این سفارش تامین رایگان است و نیازی به تایید مالی ندارد.',
+            ]);
+        }
+
         return DB::transaction(function () use ($order, $requiresFinanceApproval, $adminId) {
             $hasActive = $order->requests()
                 ->whereIn('status', [

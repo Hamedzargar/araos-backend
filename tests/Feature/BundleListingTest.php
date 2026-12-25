@@ -125,6 +125,24 @@ class BundleListingTest extends TestCase
             ->assertJsonValidationErrors('bundle_sepidar_code');
     }
 
+    public function test_bundle_resource_exposes_creator(): void
+    {
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin, 'admin-api');
+
+        $variation = $this->makeVariationWithSupplier(8, 2);
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Creator Bundle',
+            'bundle_type' => 'odm',
+            'bom' => [['product_id' => $variation->id, 'quantity' => 1]],
+        ]);
+
+        $this->getJson("/admin/bundles/{$bundle->id}")
+            ->assertOk()
+            ->assertJsonPath('data.created_by', $admin->id)
+            ->assertJsonPath('data.creator.id', $admin->id);
+    }
+
     public function test_bundle_listing_exposes_sepidar_code_lead_times_and_calculated_price(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Support\SaleProductQuery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -122,6 +123,27 @@ class ProductBundleArchiveTest extends TestCase
         $parent = $this->makeProduct('Parent', 'parent');
         $variation = $this->makeVariation($parent, 'Red');
 
+        $this->postJson("/admin/products/{$parent->id}/archive")->assertOk();
+        $this->deleteJson("/admin/products/{$parent->id}")->assertNoContent();
+
+        $this->assertSoftDeleted('products', ['id' => $parent->id]);
+        $this->assertSoftDeleted('products', ['id' => $variation->id]);
+    }
+
+    public function test_product_delete_requires_archive(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $parent = $this->makeProduct('Parent', 'parent');
+        $variation = $this->makeVariation($parent, 'Red');
+
+        $this->deleteJson("/admin/products/{$parent->id}")
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'product_not_archived');
+
+        $this->assertNotSoftDeleted('products', ['id' => $parent->id]);
+
+        $this->postJson("/admin/products/{$parent->id}/archive")->assertOk();
         $this->deleteJson("/admin/products/{$parent->id}")->assertNoContent();
 
         $this->assertSoftDeleted('products', ['id' => $parent->id]);
@@ -136,12 +158,86 @@ class ProductBundleArchiveTest extends TestCase
         $variation = $this->makeVariation($parent, 'Red');
         $bundle = $this->makeBundle($variation);
 
+        $this->postJson("/admin/products/{$parent->id}/archive")->assertOk();
+        $bundle->refresh()->update(['is_archived' => false]);
+
         $this->deleteJson("/admin/products/{$parent->id}")
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'product_in_bundles')
             ->assertJsonPath('error.details.bundles.0.id', $bundle->id);
 
         $this->assertNotSoftDeleted('products', ['id' => $parent->id]);
+    }
+
+    public function test_bundle_delete_requires_archive(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $parent = $this->makeProduct('Parent', 'parent');
+        $variation = $this->makeVariation($parent, 'Red');
+        $bundle = $this->makeBundle($variation);
+
+        $this->deleteJson("/admin/bundles/{$bundle->id}")
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'bundle_not_archived');
+
+        $this->assertNotSoftDeleted('bundles', ['id' => $bundle->id]);
+
+        $this->postJson("/admin/bundles/{$bundle->id}/archive")->assertOk();
+        $this->deleteJson("/admin/bundles/{$bundle->id}")->assertNoContent();
+
+        $this->assertSoftDeleted('bundles', ['id' => $bundle->id]);
+    }
+
+    public function test_only_super_admin_can_delete_products_and_bundles(): void
+    {
+        $this->makeAdmin();
+        $parent = $this->makeProduct('Parent', 'parent');
+        $variation = $this->makeVariation($parent, 'Red');
+        $bundle = $this->makeBundle($variation);
+
+        $parent->update(['is_archived' => true]);
+        $bundle->update(['is_archived' => true]);
+
+        $manager = Admin::create([
+            'first_name' => 'Product',
+            'last_name' => 'Manager',
+            'email' => 'manager'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $manager->givePermissionTo(Permission::firstOrCreate([
+            'name' => 'products.manage',
+            'guard_name' => 'admin-api',
+        ]));
+        $manager->givePermissionTo(Permission::firstOrCreate([
+            'name' => 'bundles.manage',
+            'guard_name' => 'admin-api',
+        ]));
+
+        $this->actingAs($manager, 'admin-api');
+
+        $this->deleteJson("/admin/products/{$parent->id}")->assertForbidden();
+        $this->deleteJson("/admin/bundles/{$bundle->id}")->assertForbidden();
+    }
+
+    public function test_super_admin_can_change_bundle_owner(): void
+    {
+        $superAdmin = $this->makeAdmin();
+        $this->actingAs($superAdmin, 'admin-api');
+
+        $parent = $this->makeProduct('Parent', 'parent');
+        $variation = $this->makeVariation($parent, 'Red');
+        $bundle = $this->makeBundle($variation);
+
+        $newOwner = $this->makeAdmin();
+
+        $this->putJson("/admin/bundles/{$bundle->id}/owner", [
+            'created_by' => $newOwner->id,
+        ])->assertOk()
+            ->assertJsonPath('data.created_by', $newOwner->id)
+            ->assertJsonPath('data.creator.id', $newOwner->id);
+
+        $this->assertSame($newOwner->id, $bundle->fresh()->created_by);
     }
 
     public function test_product_archive_cascades_to_variations_and_bundles(): void
@@ -167,6 +263,27 @@ class ProductBundleArchiveTest extends TestCase
         $this->assertFalse($parent->fresh()->is_archived);
         $this->assertFalse($variation->fresh()->is_archived);
         $this->assertTrue($bundle->fresh()->is_archived);
+    }
+
+    public function test_bundle_unarchive_unarchives_its_products(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $parent = $this->makeProduct('Parent', 'parent');
+        $variation = $this->makeVariation($parent, 'Red');
+        $bundle = $this->makeBundle($variation);
+
+        $this->postJson("/admin/products/{$parent->id}/archive")->assertOk();
+
+        $this->assertTrue($bundle->fresh()->is_archived);
+        $this->assertTrue($parent->fresh()->is_archived);
+        $this->assertTrue($variation->fresh()->is_archived);
+
+        $this->postJson("/admin/bundles/{$bundle->id}/unarchive")->assertOk();
+
+        $this->assertFalse($bundle->fresh()->is_archived);
+        $this->assertFalse($parent->fresh()->is_archived);
+        $this->assertFalse($variation->fresh()->is_archived);
     }
 
     public function test_bundle_archive_and_unarchive_endpoints(): void

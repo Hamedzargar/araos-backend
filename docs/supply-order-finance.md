@@ -111,6 +111,8 @@ No finance gate at creation. `buying` stage is pending.
   - supply order `finance_status = approved`
   - `buying` stage becomes `done`
   - The request **still appears** in the finance payment-requests listing.
+- Blocked `422` (`requires_finance_approval`) for a cancelled supply order or a
+  free (same-supplier complementary) supply order.
 
 ### 4.3 Payment request creation (gate required)
 
@@ -128,6 +130,8 @@ No finance gate at creation. `buying` stage is pending.
 - `document_amount` is the stated total.
 - `requested_amount` can be from 1 upward, independent of `system_amount`.
 - Request status becomes `pending`; supply order `finance_status = pending_finance`.
+- Blocked `422` (`payment_request`) for a cancelled supply order or a free
+  (same-supplier complementary) supply order.
 - **Supplier profile gate:** the order's supplier must have `is_profile_completed = true`, otherwise `422` with `errors.supplier` («پروفایل تامین‌کننده تکمیل نشده است.»). The automatic `not_required` request (credit/no-gate path) is **not** gated.
 - **Bank selection:** send `supplier_bank_account_id` (an account saved on the supplier) **or** plain-text `bank_name` / `bank_account_holder` / `bank_account_number` / `bank_card_number` / `bank_sheba_number`. Plain text is snapshotted on the request (`bank_snapshot`) and is **not** saved to the supplier. If neither is sent, the supplier's default account is snapshotted. See `docs/flows/11-suppliers.md` §11.
 
@@ -188,6 +192,8 @@ its first payment order (see 4.5).
 ```
 
 - Allowed for a `pending` or `approved` request.
+- Blocked `422` (`payment_request`) for a cancelled supply order or a free
+  (same-supplier complementary) supply order.
 - Creates payment-order rows with status `pending`.
 - The **mismatch type** belongs to the payment request, not the payment order.
   When the request has a mismatch (`has_mismatch = true`) and no type is stored

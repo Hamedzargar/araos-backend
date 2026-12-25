@@ -77,8 +77,8 @@ Query:
 | `category_id` | int | Filter by category. |
 | `brand_id` | int | Filter by brand. |
 | `has_sale_price` | bool | `1` only products with a sale price; `0` only without. |
-| `sale_price_min` | number | Minimum sale price (rial). |
-| `sale_price_max` | number | Maximum sale price (rial). |
+| `sale_price_min` | number | Minimum of the sale price range (rial). |
+| `sale_price_max` | number | Maximum of the sale price range (rial). |
 | `parent_id` | int | Filter variations of a root product. |
 | `include_variations` | bool | Include variations in the list. |
 | `archived` | bool | `1` returns archived products; default returns non-archived. |
@@ -104,9 +104,13 @@ Response `200`:
       "has_files": true,
       "is_archived": false,
       "sale_price": 500000,
+      "sale_price_min": 500000,
+      "sale_price_max": 500000,
       "sale_price_dollar": 0.5,
       "has_sale_price": true,
-      "variations_count": 1
+      "variations_count": 1,
+      "created_by": 3,
+      "creator": { "id": 3, "full_name": "Prod Admin" }
     }
   ],
   "meta": {
@@ -159,8 +163,12 @@ Response `200`:
     "needs_serial": false,
     "is_archived": false,
     "sale_price": 500000,
+    "sale_price_min": 500000,
+    "sale_price_max": 500000,
     "sale_price_dollar": 0.5,
     "has_sale_price": true,
+    "created_by": 3,
+    "creator": { "id": 3, "full_name": "Prod Admin" },
     "files": [
       {
         "id": 10,
@@ -296,6 +304,19 @@ Response `200`:
 }
 ```
 
+### 4.1 Change product owner (super-admin only)
+
+`PUT /admin/products/{product}/owner`
+
+```json
+{ "created_by": 5 }
+```
+
+- `created_by` required, exists `admins.id`.
+- Only **super-admin** can call this; other admins get `403`.
+- Updates the product's `created_by` (ownership) and returns the refreshed
+  product resource (`created_by`, `creator`).
+
 ## 5. Archive / unarchive a product
 
 `POST /admin/products/{product}/archive`
@@ -307,7 +328,9 @@ Response `200`:
 - Archive sets `is_archived = true` on the product and all its variations.
 - Unarchive sets `is_archived = false` on the product and all its variations.
 - Archiving a product also archives **every bundle that uses it** (BOM,
-  alternatives, or brandings). Unarchiving does **not** unarchive those bundles.
+  alternatives, or brandings). Unarchiving the product does **not** unarchive
+  those bundles; unarchiving a bundle unarchives the products (and variations)
+  it uses.
 - Archived products are excluded from all flow queries (product options,
   BOM/branding validation, sale price inquiry, pre-invoice creation).
 
@@ -339,19 +362,21 @@ frontend can show the confirmation modal before archiving:
 
 `DELETE /admin/products/{product}`
 
+- **Super-admin only**; other admins get `403`.
 - Soft delete only; hard delete is never allowed (even for super-admin).
+- The product must be **archived first**; otherwise `422` `product_not_archived`.
 - Operates on the **root product** only; calling it on a variation returns
   `422` `variation_operation_not_allowed`.
 - Soft-deletes the root product **and all its variations**.
-- Blocked `409` when the product is used in a bundle:
+- Blocked `409` when the product is used in an **active (non-archived)** bundle:
 
 ```json
 {
   "error": {
     "code": "product_in_bundles",
-    "message": "Product is used in bundles.",
+    "message": "Product is used in active bundles.",
     "details": {
-      "bundles": [{ "id": 1, "name": "مهنا", "roles": ["main"] }]
+      "bundles": [{ "id": 1, "name": "مهنا", "is_archived": false, "roles": ["main"] }]
     }
   }
 }
@@ -474,8 +499,10 @@ Fixed:
 8. Archiving a product archives every bundle that uses it; unarchiving does not
    unarchive those bundles. `GET /admin/products/{product}/bundle-usage` feeds
    the confirmation modal.
-9. Soft delete cascades to variations. Deleting a product used in a bundle is
-   blocked with `409 product_in_bundles`. Hard delete is never allowed.
+9. Soft delete cascades to variations. Deleting a product requires it to be
+   archived first (`422 product_not_archived`), is super-admin only, and is
+   blocked with `409 product_in_bundles` when used in an active bundle. Hard
+   delete is never allowed.
 10. Archived products are excluded from all flow queries (product options,
     BOM/branding validation, sale price inquiry, pre-invoice creation).
 11. `product_sepidar_code` is a nullable unique product field.
@@ -490,3 +517,15 @@ Fixed:
 15. `expiration_date` is required when `has_expiration = true` and cleared when
     `has_expiration = false`. The seeder sets `has_expiration`/`expiration_date`
     for the paper/cardboard products.
+16. Inquiries are variation-scoped, so for a root product the sale price is a
+    range across the product's variations' latest inquiries: `sale_price_min` /
+    `sale_price_max` (rial) and `sale_price_dollar_min` /
+    `sale_price_dollar_max`. A single variation yields min === max. `sale_price`
+    / `sale_price_dollar` remain the minimum for backward compatibility.
+    `has_sale_price` is true when any variation has a sale price.
+    `sale_price_min` filters on the range min, `sale_price_max` on the range max;
+    search matches both.
+17. `created_by` is auto-recorded on creation and exposed with `creator` in the
+    product resource. `products.manage.own` scopes management to own products.
+18. Ownership can be changed only via `PUT /admin/products/{product}/owner`,
+    super-admin only.

@@ -97,7 +97,7 @@ Response `200`:
       "id": 1,
       "product_id": 10,
       "product": { "id": 10, "name": "جعبه مقوایی - خاکستری" },
-      "request_code": "INQ-20260926103045-Ab3xYz",
+      "request_code": "p-04217",
       "status": "review",
       "currency": "IRR",
       "sale_price_rial": null,
@@ -130,6 +130,8 @@ Response `200`:
   }
 }
 ```
+
+`request_code` is a unique short code in the form `p-#####` (e.g. `p-04217`).
 
 ## 2. Show an inquiry
 

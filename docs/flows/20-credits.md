@@ -111,7 +111,7 @@ Response `200`: `{ "data": { "credit": { ... } } }` with `status = requested`.
 
 - Only `signed_document_uploaded`.
 - `approved_amount` must be `<=` the invoice's remaining amount (see Rules).
-- Generates `credit_code = CR-{jalaliYear}-{id}`.
+- Generates a unique 6-digit random `credit_code` (e.g. `482913`).
 - Status: `approved`.
 - If the invoice is eligible, it may convert to `finance_approved` (flow 19).
 
@@ -183,7 +183,7 @@ Finance list metrics: `awaiting_finance`, `awaiting_finance_amount`, `approved`,
   "sale_note": "توضیح اختیاری",
   "customer_name": "علی رضایی",
   "customer_phone": "09120000000",
-  "credit_code": "CR-1405-00010",
+  "credit_code": "482913",
   "invoice": {
     "id": 31,
     "pre_invoice_code": "12345",

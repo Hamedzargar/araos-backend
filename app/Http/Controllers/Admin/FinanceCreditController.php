@@ -16,12 +16,11 @@ use App\Support\ApiResponse;
 use App\Support\JalaliDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\Rule;
 
 class FinanceCreditController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request): JsonResponse
     {
         $data = $request->validate([
             'status' => ['nullable', Rule::enum(CreditStatus::class)],
@@ -84,9 +83,10 @@ class FinanceCreditController extends Controller
             'total_approved_amount' => (float) (clone $approvedCredits)->sum('approved_amount'),
         ];
 
-        return CreditResource::collection($credits)->additional([
-            'meta' => array_merge(ApiResponse::paginationMeta($credits), ['metrics' => $metrics]),
-        ]);
+        return ApiResponse::success(
+            CreditResource::collection($credits),
+            array_merge(ApiResponse::paginationMeta($credits), ['metrics' => $metrics]),
+        );
     }
 
     public function show(Credit $credit): JsonResponse

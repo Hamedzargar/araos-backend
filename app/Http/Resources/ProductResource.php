@@ -11,6 +11,9 @@ class ProductResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $salePriceRial = $this->salePriceRialRange();
+        $salePriceDollar = $this->salePriceDollarRange();
+
         return [
             'id' => $this->id,
             'product_type' => $this->product_type?->value,
@@ -90,9 +93,13 @@ class ProductResource extends JsonResource
                 'reupload_on_replacement' => (bool) $m->getCustomProperty('reupload_on_replacement', false),
             ]),
             'lowest_valid_price' => $this->lowestValidPrice(),
-            'sale_price' => $this->salePriceRial(),
-            'sale_price_dollar' => $this->salePriceDollar(),
-            'has_sale_price' => $this->hasSalePrice(),
+            'sale_price' => $salePriceRial['min'],
+            'sale_price_min' => $salePriceRial['min'],
+            'sale_price_max' => $salePriceRial['max'],
+            'sale_price_dollar' => $salePriceDollar['min'],
+            'sale_price_dollar_min' => $salePriceDollar['min'],
+            'sale_price_dollar_max' => $salePriceDollar['max'],
+            'has_sale_price' => $salePriceRial['min'] !== null,
             'minimum_lead_time' => $this->minimumLeadTime(),
             'allow_inquiry' => $this->allowInquiry(),
             'featured_image' => $this->resolvedFeaturedImageUrl(),
@@ -101,6 +108,11 @@ class ProductResource extends JsonResource
                 'id' => $m->getKey(),
                 'url' => $m->getUrl(),
             ]),
+            'created_by' => $this->created_by,
+            'creator' => $this->whenLoaded('creator', fn () => $this->creator ? [
+                'id' => $this->creator->id,
+                'full_name' => trim($this->creator->first_name.' '.$this->creator->last_name),
+            ] : null),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];

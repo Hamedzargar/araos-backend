@@ -60,14 +60,13 @@ use App\Support\SupplyOrderWorkflow;
 use App\Support\WarehouseAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class SupplyOrderController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request): JsonResponse
     {
         $this->authorize('viewAny', SupplyOrder::class);
 
@@ -100,9 +99,10 @@ class SupplyOrderController extends Controller
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
-        return SupplyOrderResource::collection($orders)->additional([
-            'meta' => array_merge(ApiResponse::paginationMeta($orders), ['metrics' => $this->metrics($actor)]),
-        ]);
+        return ApiResponse::success(
+            SupplyOrderResource::collection($orders),
+            array_merge(ApiResponse::paginationMeta($orders), ['metrics' => $this->metrics($actor)]),
+        );
     }
 
     /**
@@ -110,7 +110,7 @@ class SupplyOrderController extends Controller
      * set. Cards show the overall counts per warehouse state; the list is
      * filtered by `warehouse_status`.
      */
-    public function warehouseIncoming(Request $request): AnonymousResourceCollection
+    public function warehouseIncoming(Request $request): JsonResponse
     {
         $data = $request->validate([
             'warehouse_status' => ['nullable', Rule::in(['all', 'incoming', 'accepted', 'accepted_with_issues', 'rejected'])],
@@ -154,12 +154,13 @@ class SupplyOrderController extends Controller
             'rejected' => (clone $base)->where('warehouse_status', SupplyOrderWarehouseStatus::Rejected->value)->count(),
         ];
 
-        return SupplyOrderResource::collection($orders)->additional([
-            'meta' => array_merge(
+        return ApiResponse::success(
+            SupplyOrderResource::collection($orders),
+            array_merge(
                 ApiResponse::paginationMeta($orders),
                 ['warehouse_status' => $status, 'metrics' => $metrics],
             ),
-        ]);
+        );
     }
 
     /**

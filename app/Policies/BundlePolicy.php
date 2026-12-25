@@ -58,12 +58,17 @@ class BundlePolicy
 
     public function delete(Admin $user, Bundle $bundle): bool
     {
-        return $this->manages($user, $bundle);
+        return $user->hasRole('super-admin');
     }
 
     public function archive(Admin $user, Bundle $bundle): bool
     {
         return $this->manages($user, $bundle);
+    }
+
+    public function changeOwner(Admin $user, Bundle $bundle): bool
+    {
+        return $user->hasRole('super-admin');
     }
 
     protected function manages(Admin $user, Bundle $bundle): bool

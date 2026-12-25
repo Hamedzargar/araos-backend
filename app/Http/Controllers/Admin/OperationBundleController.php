@@ -22,7 +22,9 @@ class OperationBundleController extends Controller
     {
         $bundles = Bundle::query()
             ->where('is_archived', false)
+            ->with(['bundleCategory', 'bomItems.product.suppliers'])
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
+            ->when($request->filled('bundle_category_id'), fn ($q) => $q->where('bundle_category_id', $request->integer('bundle_category_id')))
             ->when($request->filled('status'), fn ($q) => $this->filterByStatus($q, (string) $request->input('status')))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));

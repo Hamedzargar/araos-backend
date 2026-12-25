@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use App\Enums\SupplyOrderPaymentOrderStatus;
+use App\Enums\SupplyOrderStatus;
+use App\Models\SupplyOrder;
 use App\Models\SupplyOrderRequest;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
@@ -18,6 +20,25 @@ use Illuminate\Validation\Validator;
  */
 class SupplyOrderPaymentOrderGuard
 {
+    /**
+     * A payment order cannot be created for a cancelled supply order or for a
+     * free (same-supplier complementary) supply order.
+     */
+    public static function assertEligible(SupplyOrder $order, string $attribute = 'payment_request'): void
+    {
+        if ($order->status === SupplyOrderStatus::Cancelled) {
+            throw ValidationException::withMessages([
+                $attribute => 'برای سفارش تامین لغو شده امکان ایجاد دستور پرداخت وجود ندارد.',
+            ]);
+        }
+
+        if ($order->isFree()) {
+            throw ValidationException::withMessages([
+                $attribute => 'این سفارش تامین رایگان است و نیازی به دستور پرداخت ندارد.',
+            ]);
+        }
+    }
+
     /**
      * The maximum amount that may be covered by payment orders on this request.
      */

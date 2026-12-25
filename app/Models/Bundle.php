@@ -82,6 +82,11 @@ class Bundle extends Model implements HasMedia
         return $this->belongsTo(BundleCategory::class, 'bundle_category_id');
     }
 
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'created_by');
+    }
+
     /**
      * Register media collections (Spatie Media Library).
      */

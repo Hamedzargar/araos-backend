@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
-use Illuminate\Support\Str;
 
 #[Fillable([
     'product_id',
@@ -131,11 +130,15 @@ class Inquiry extends Model
     }
 
     /**
-     * Human-readable unique inquiry identifier, e.g. INQ-20260926103045-Ab3xYz.
+     * Human-readable unique inquiry identifier, e.g. p-04217.
      */
     public static function generateRequestCode(): string
     {
-        return 'INQ-'.now()->format('YmdHis').'-'.Str::random(6);
+        do {
+            $code = 'p-'.str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
+        } while (static::query()->where('request_code', $code)->exists());
+
+        return $code;
     }
 
     /**

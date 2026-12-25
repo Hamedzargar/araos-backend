@@ -21,12 +21,11 @@ use App\Support\ApiResponse;
 use App\Support\JalaliDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\Rule;
 
 class FinancePaymentController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request): JsonResponse
     {
         $data = $request->validate([
             'source' => ['nullable', Rule::in([
@@ -136,9 +135,10 @@ class FinancePaymentController extends Controller
             'credit_amount' => (float) (clone $credit)->sum('amount'),
         ];
 
-        return FinanceDuePaymentResource::collection($payments)->additional([
-            'meta' => array_merge(ApiResponse::paginationMeta($payments), ['metrics' => $metrics]),
-        ]);
+        return ApiResponse::success(
+            FinanceDuePaymentResource::collection($payments),
+            array_merge(ApiResponse::paginationMeta($payments), ['metrics' => $metrics]),
+        );
     }
 
     public function pay(PayInvoicePaymentRequest $request, InvoicePayment $payment): JsonResponse

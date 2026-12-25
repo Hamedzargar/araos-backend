@@ -17,7 +17,6 @@ use App\Models\InvoiceItemComponent;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
@@ -28,7 +27,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  */
 class DesignProjectController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request): JsonResponse
     {
         $this->authorize('viewAny', DesignProject::class);
 
@@ -63,9 +62,10 @@ class DesignProjectController extends Controller
                 ->count(),
         ];
 
-        return DesignProjectListResource::collection($projects)->additional([
-            'meta' => array_merge(ApiResponse::paginationMeta($projects), ['metrics' => $metrics]),
-        ]);
+        return ApiResponse::success(
+            DesignProjectListResource::collection($projects),
+            array_merge(ApiResponse::paginationMeta($projects), ['metrics' => $metrics]),
+        );
     }
 
     public function show(DesignProject $project): JsonResponse

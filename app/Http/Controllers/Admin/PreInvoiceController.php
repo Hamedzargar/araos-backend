@@ -51,7 +51,6 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
 
@@ -79,7 +78,7 @@ class PreInvoiceController extends Controller
      * filters and per-stage counts. `type` separates the two pages:
      * `pre_invoice` (sales phase) / `invoice` (operations phase) / omitted = all.
      */
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request): JsonResponse
     {
         $user = $request->user();
         $type = $request->input('type');
@@ -140,12 +139,13 @@ class PreInvoiceController extends Controller
             ->mapWithKeys(fn (string $stage) => [$stage => $this->applyStage(clone $base, $stage)->count()])
             ->all();
 
-        return PreInvoiceCardResource::collection($invoices)->additional([
-            'meta' => array_merge(
+        return ApiResponse::success(
+            PreInvoiceCardResource::collection($invoices),
+            array_merge(
                 ApiResponse::paginationMeta($invoices),
                 ['type' => $type, 'stages' => $stages],
             ),
-        ]);
+        );
     }
 
     protected function authorizeView(Invoice $invoice): void

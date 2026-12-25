@@ -13,6 +13,7 @@ use App\Support\ExchangeRate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -162,6 +163,124 @@ class ProductListingTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.sale_price', null)
             ->assertJsonPath('data.has_sale_price', false);
+    }
+
+    public function test_root_product_sale_price_falls_back_to_variation_inquiry(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $parent = $this->makeProduct(['name' => 'Root With Variation']);
+        $variation = Product::create([
+            'name' => 'Red',
+            'slug' => 'root-red-'.Str::random(4),
+            'parent_id' => $parent->id,
+        ]);
+        $this->makeInquiry($variation, 750000);
+
+        $this->getJson('/admin/products')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $parent->id)
+            ->assertJsonPath('data.0.sale_price', 750000)
+            ->assertJsonPath('data.0.sale_price_min', 750000)
+            ->assertJsonPath('data.0.sale_price_max', 750000)
+            ->assertJsonPath('data.0.has_sale_price', true);
+
+        $this->getJson('/admin/products?has_sale_price=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $parent->id);
+
+        $this->getJson('/admin/products?sale_price_min=700000&sale_price_max=800000')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $parent->id);
+    }
+
+    public function test_root_product_sale_price_range_across_variations(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $parent = $this->makeProduct(['name' => 'Root Range']);
+        $v1 = Product::create([
+            'name' => 'Red',
+            'slug' => 'root-range-red-'.Str::random(4),
+            'parent_id' => $parent->id,
+        ]);
+        $v2 = Product::create([
+            'name' => 'Blue',
+            'slug' => 'root-range-blue-'.Str::random(4),
+            'parent_id' => $parent->id,
+        ]);
+        $this->makeInquiry($v1, 500000);
+        $this->makeInquiry($v2, 900000);
+
+        $this->getJson('/admin/products')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $parent->id)
+            ->assertJsonPath('data.0.sale_price', 500000)
+            ->assertJsonPath('data.0.sale_price_min', 500000)
+            ->assertJsonPath('data.0.sale_price_max', 900000);
+
+        $this->getJson('/admin/products?sale_price_min=600000')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        $this->getJson('/admin/products?sale_price_max=800000')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        $this->getJson('/admin/products?sale_price_min=400000&sale_price_max=1000000')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $parent->id);
+    }
+
+    public function test_product_resource_exposes_creator_and_super_admin_can_change_owner(): void
+    {
+        $superAdmin = $this->makeAdmin();
+        $this->actingAs($superAdmin, 'admin-api');
+
+        $product = $this->makeProduct(['created_by' => $superAdmin->id]);
+
+        $this->getJson("/admin/products/{$product->id}")
+            ->assertOk()
+            ->assertJsonPath('data.created_by', $superAdmin->id)
+            ->assertJsonPath('data.creator.id', $superAdmin->id);
+
+        $newOwner = $this->makeAdmin();
+
+        $this->putJson("/admin/products/{$product->id}/owner", [
+            'created_by' => $newOwner->id,
+        ])->assertOk()
+            ->assertJsonPath('data.created_by', $newOwner->id)
+            ->assertJsonPath('data.creator.id', $newOwner->id);
+
+        $this->assertSame($newOwner->id, $product->fresh()->created_by);
+    }
+
+    public function test_non_super_admin_cannot_change_product_owner(): void
+    {
+        $owner = $this->makeAdmin();
+        $product = $this->makeProduct(['created_by' => $owner->id]);
+
+        $manager = Admin::create([
+            'first_name' => 'Product',
+            'last_name' => 'Manager',
+            'email' => 'manager'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $manager->givePermissionTo(Permission::firstOrCreate([
+            'name' => 'products.manage',
+            'guard_name' => 'admin-api',
+        ]));
+
+        $this->actingAs($manager, 'admin-api');
+
+        $this->putJson("/admin/products/{$product->id}/owner", [
+            'created_by' => $manager->id,
+        ])->assertForbidden();
+
+        $this->assertSame($owner->id, $product->fresh()->created_by);
     }
 
     public function test_product_listing_filters_and_search(): void

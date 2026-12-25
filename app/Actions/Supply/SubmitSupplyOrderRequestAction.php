@@ -3,6 +3,7 @@
 namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderRequestStatus;
+use App\Enums\SupplyOrderStatus;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderRequest;
 use App\Support\SupplierBankSnapshot;
@@ -19,6 +20,12 @@ class SubmitSupplyOrderRequestAction
      */
     public function execute(SupplyOrder $order, array $data): SupplyOrderRequest
     {
+        if ($order->status === SupplyOrderStatus::Cancelled) {
+            throw ValidationException::withMessages([
+                'supply_order' => 'برای سفارش تامین لغو شده امکان ثبت درخواست وجود ندارد.',
+            ]);
+        }
+
         if (! $order->supplier?->is_profile_completed) {
             throw ValidationException::withMessages([
                 'supplier' => 'پروفایل تامین‌کننده تکمیل نشده است.',

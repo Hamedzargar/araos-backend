@@ -33,6 +33,7 @@ class BundleController extends Controller
         $bundles = $this->scopeFor(Bundle::query(), Bundle::class)
             ->with([
                 'bundleCategory',
+                'creator',
                 'tags',
                 'badges',
                 'bomItems.product.parent',
@@ -141,6 +142,7 @@ class BundleController extends Controller
 
         $bundle->load([
             'bundleCategory',
+            'creator',
             'tags',
             'badges',
             'priceHistory',
@@ -199,9 +201,34 @@ class BundleController extends Controller
     {
         $this->authorize('delete', $bundle);
 
+        if (! $bundle->is_archived) {
+            return ApiResponse::error(
+                'bundle_not_archived',
+                'Bundle must be archived before it can be deleted.',
+                [],
+                422,
+            );
+        }
+
         (new DeleteBundleAction)->execute($bundle);
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * Change the bundle owner (created_by). Super-admin only.
+     */
+    public function changeOwner(Request $request, Bundle $bundle): JsonResponse
+    {
+        $this->authorize('changeOwner', $bundle);
+
+        $data = $request->validate([
+            'created_by' => ['required', 'integer', 'exists:admins,id'],
+        ]);
+
+        $bundle->update(['created_by' => (int) $data['created_by']]);
+
+        return ApiResponse::success(new BundleResource($bundle->fresh(['creator'])));
     }
 
     public function archive(Bundle $bundle): JsonResponse

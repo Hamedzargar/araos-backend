@@ -82,7 +82,9 @@ Response `200`:
       "minimum_order_quantity": 100,
       "moq": { "level_one": 100, "level_two": 200, "level_three": 300 },
       "bundle_category": { "id": 1, "name": "پکیج‌های هدیه", "slug": "gift-packages" },
-      "products_count": 4
+      "products_count": 4,
+      "created_by": 3,
+      "creator": { "id": 3, "full_name": "Prod Admin" }
     }
   ],
   "meta": {
@@ -230,7 +232,9 @@ Response `200`:
     "lead_time_normal": 8,
     "lead_time_vip": 2,
     "need_sale_review": false,
-    "price_computed_at": "1405/08/17 12:30"
+    "price_computed_at": "1405/08/17 12:30",
+    "created_by": 3,
+    "creator": { "id": 3, "full_name": "Prod Admin" }
   }
 }
 ```
@@ -407,6 +411,8 @@ Response `200`:
 `POST /admin/bundles/{bundle}/unarchive`
 
 No body. Archive sets `is_archived = true`; unarchive sets `is_archived = false`.
+Unarchiving a bundle also unarchives the products (and their variations) it uses,
+so the bundle never stays active while its products are archived.
 Archived bundles are excluded from all flow queries (bundle listing default,
 operation bundles, sale pricing, sale price inquiry, pre-invoice creation).
 
@@ -416,12 +422,27 @@ Response `200`:
 { "data": { "id": 1, "is_archived": true } }
 ```
 
+## 6.1 Change bundle owner (super-admin only)
+
+`PUT /admin/bundles/{bundle}/owner`
+
+```json
+{ "created_by": 5 }
+```
+
+- `created_by` required, exists `admins.id`.
+- Only **super-admin** can call this; other admins get `403`.
+- Updates the bundle's `created_by` (ownership) and returns the refreshed
+  bundle resource (`created_by`, `creator`).
+
 ## 7. Delete a bundle
 
 `DELETE /admin/bundles/{bundle}`
 
-Soft delete only; hard delete is never allowed (even for super-admin). Also
-disables inquiries for products no longer used by another bundle.
+- **Super-admin only**; other admins get `403`.
+- Soft delete only; hard delete is never allowed (even for super-admin).
+- The bundle must be **archived first**; otherwise `422` `bundle_not_archived`.
+- Also disables inquiries for products no longer used by another bundle.
 
 Success: `204 No Content`.
 
@@ -433,10 +454,16 @@ Tags and badges are set through `bundle_tag_ids` / `bundle_badge_ids` on create/
 
 `GET /admin/operation/bundles` — `operation-bundles.view`
 
-List items (`OperationBundleResource`): `id`, `name`, `bundle_type`,
-`bundle_type_label`, `bundle_price { dollar, rial }`, `status`, `created_at`,
-`updated_at`. `bundle_price` is the shop price (dollar source, rial derived at
-the current rate); both values are `null` when the bundle has no price yet.
+Query: `search`, `bundle_category_id`, `status` (`completed` | `pending`),
+`per_page`.
+
+List items (`OperationBundleResource`): `id`, `name`, `bundle_sepidar_code`,
+`bundle_type`, `bundle_type_label`, `bundle_category`, `bundle_price { dollar, rial }`,
+`lead_time_normal`, `lead_time_vip`, `created_at`, `updated_at`. `bundle_price` is
+the calculated final price (dollar source, rial derived at the current rate); both
+values are `null` when the bundle has no price yet. `lead_time_normal` /
+`lead_time_vip` are the chosen supplier's max normal/vip days (render as
+`normal(vip)`, e.g. `8(2)`). The listing has no `status` field.
 
 `GET /admin/operation/bundles/{bundle}` — `operation-bundles.view`
 
@@ -567,3 +594,11 @@ Fixed:
     lines; render as `normal(vip)`, e.g. `8(2)`). `price` is the calculated
     supply cost (rial) and `bundle_price` is the calculated final price (rial).
 14. The listing has no `status` field; the status column is removed from the UI.
+15. `created_by` is auto-recorded on creation and exposed with `creator` in the
+    bundle resource. `bundles.manage.own` scopes management to own bundles.
+16. Ownership can be changed only via `PUT /admin/bundles/{bundle}/owner`,
+    super-admin only.
+17. Delete requires the bundle to be archived first (`422 bundle_not_archived`)
+    and is super-admin only.
+18. Unarchiving a bundle also unarchives the products (and their variations) it
+    uses.

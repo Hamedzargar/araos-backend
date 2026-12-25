@@ -164,7 +164,7 @@ class CreditTest extends TestCase
 
         $this->assertSame(CreditStatus::Approved, $credit->status);
         $this->assertNotNull($credit->credit_code);
-        $this->assertMatchesRegularExpression('/^CR-[0-9]{4}-[0-9]{5}$/', $credit->credit_code);
+        $this->assertMatchesRegularExpression('/^[0-9]{6}$/', $credit->credit_code);
         $this->assertSame('pre_invoice', $invoice->status->value);
         $this->assertDatabaseMissing('invoice_payments', [
             'invoice_id' => $invoice->id,
@@ -226,6 +226,12 @@ class CreditTest extends TestCase
 
         $this->getJson('/admin/finance/credits')
             ->assertOk()
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 1)
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.from', 1)
+            ->assertJsonPath('meta.to', 1)
             ->assertJsonPath('meta.metrics.approved', 1)
             ->assertJsonPath('meta.metrics.approved_amount', 800000)
             ->assertJsonPath('meta.metrics.total_requested_amount', 800000)
@@ -237,6 +243,12 @@ class CreditTest extends TestCase
 
         $this->getJson('/admin/finance/payments')
             ->assertOk()
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 1)
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.from', 1)
+            ->assertJsonPath('meta.to', 1)
             ->assertJsonPath('meta.metrics.pending', 0)
             ->assertJsonPath('meta.metrics.pending_amount', 0)
             ->assertJsonPath('meta.metrics.paid', 1)

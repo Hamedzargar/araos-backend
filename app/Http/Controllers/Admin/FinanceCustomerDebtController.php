@@ -9,11 +9,10 @@ use App\Models\Customer;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class FinanceCustomerDebtController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request): JsonResponse
     {
         $customers = Customer::query()
             ->whereHas('invoices')
@@ -29,9 +28,10 @@ class FinanceCustomerDebtController extends Controller
             ->orderBy('legal_name')
             ->paginate($request->integer('per_page', 15));
 
-        return FinanceCustomerDebtResource::collection($customers)->additional([
-            'meta' => ApiResponse::paginationMeta($customers),
-        ]);
+        return ApiResponse::success(
+            FinanceCustomerDebtResource::collection($customers),
+            ApiResponse::paginationMeta($customers),
+        );
     }
 
     public function show(Customer $customer): JsonResponse

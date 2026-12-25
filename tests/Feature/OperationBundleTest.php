@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Actions\Bundle\CreateBundleAction;
 use App\Models\Admin;
 use App\Models\Bundle;
+use App\Models\BundleCategory;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
@@ -102,7 +103,7 @@ class OperationBundleTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.id', $bundle->id)
             ->assertJsonPath('data.0.bundle_type', 'odm')
-            ->assertJsonPath('data.0.status', 'pending');
+            ->assertJsonMissingPath('data.0.status');
 
         // Show.
         $this->getJson("/admin/operation/bundles/{$bundle->id}")
@@ -129,7 +130,7 @@ class OperationBundleTest extends TestCase
         // Listing now shows completed.
         $this->getJson('/admin/operation/bundles?status=completed')
             ->assertOk()
-            ->assertJsonPath('data.0.status', 'completed');
+            ->assertJsonPath('data.0.id', $bundle->id);
     }
 
     public function test_operation_bundles_listing_excludes_archived(): void
@@ -164,6 +165,31 @@ class OperationBundleTest extends TestCase
         $this->getJson("/admin/operation/bundles/{$bundle->id}")
             ->assertOk()
             ->assertJsonPath('bundle.lead_time', 10);
+
+        $this->getJson('/admin/operation/bundles')
+            ->assertOk()
+            ->assertJsonPath('data.0.lead_time_normal', 10)
+            ->assertJsonPath('data.0.lead_time_vip', 8);
+    }
+
+    public function test_operation_bundle_listing_includes_bundle_category_and_filter(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $categoryA = BundleCategory::create(['name' => 'Cat A', 'slug' => 'cat-a']);
+        $categoryB = BundleCategory::create(['name' => 'Cat B', 'slug' => 'cat-b']);
+
+        $a = $this->makeBundle([]);
+        $a->update(['bundle_category_id' => $categoryA->id]);
+
+        $b = $this->makeBundle([]);
+        $b->update(['bundle_category_id' => $categoryB->id]);
+
+        $this->getJson("/admin/operation/bundles?bundle_category_id={$categoryA->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $a->id)
+            ->assertJsonPath('data.0.bundle_category.id', $categoryA->id);
     }
 
     protected function attachQuote(Product $product, Supplier $supplier, float $rial, int $normalDays, bool $primary): void

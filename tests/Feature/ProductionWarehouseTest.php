@@ -885,6 +885,12 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.0.progress.total', 3)
             ->assertJsonPath('data.0.progress.approved', 3)
             ->assertJsonPath('data.0.progress.remaining', 0)
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 1)
+            ->assertJsonPath('meta.per_page', 15)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.from', 1)
+            ->assertJsonPath('meta.to', 1)
             ->assertJsonPath('meta.metrics.total_incoming_projects', 1);
 
         $row = $response->json('data.0');
@@ -4121,7 +4127,13 @@ class ProductionWarehouseTest extends TestCase
         $this->getJson('/admin/supply-orders')
             ->assertOk()
             ->assertJsonPath('data.0.overall_status', 'awaiting_finance_requirement')
-            ->assertJsonPath('data.0.overall_status_label', 'در انتظار تعیین نیاز مالی');
+            ->assertJsonPath('data.0.overall_status_label', 'در انتظار تعیین نیاز مالی')
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 1)
+            ->assertJsonPath('meta.per_page', 15)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.from', 1)
+            ->assertJsonPath('meta.to', 1);
 
         $this->getJson("/admin/supply-orders/{$order->id}")
             ->assertOk()
@@ -4279,6 +4291,12 @@ class ProductionWarehouseTest extends TestCase
 
         $this->getJson('/admin/finance/supply-order-payment-requests')
             ->assertOk()
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 1)
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.from', 1)
+            ->assertJsonPath('meta.to', 1)
             ->assertJsonPath('meta.metrics.pending', 1)
             ->assertJsonPath('meta.metrics.pending_amount', 1000)
             ->assertJsonPath('meta.metrics.total_system_amount', 1000);
@@ -4324,6 +4342,12 @@ class ProductionWarehouseTest extends TestCase
 
         $this->getJson('/admin/finance/supply-order-payment-orders')
             ->assertOk()
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 1)
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('meta.from', 1)
+            ->assertJsonPath('meta.to', 2)
             ->assertJsonPath('meta.metrics.pending', 2)
             ->assertJsonPath('meta.metrics.pending_amount', 1000)
             ->assertJsonCount(2, 'data');
@@ -5683,6 +5707,12 @@ class ProductionWarehouseTest extends TestCase
         $this->getJson('/admin/warehouse/supply-orders')
             ->assertOk()
             ->assertJsonCount(4, 'data')
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 1)
+            ->assertJsonPath('meta.per_page', 15)
+            ->assertJsonPath('meta.total', 4)
+            ->assertJsonPath('meta.from', 1)
+            ->assertJsonPath('meta.to', 4)
             ->assertJsonPath('meta.metrics.all', 4)
             ->assertJsonPath('meta.metrics.incoming', 1)
             ->assertJsonPath('meta.metrics.accepted', 1)
@@ -5895,6 +5925,112 @@ class ProductionWarehouseTest extends TestCase
             'orders' => [['amount' => 1, 'due_date' => JalaliDate::toJalaliDate(now())]],
         ])->assertStatus(422)
             ->assertJsonValidationErrors('payment_request');
+    }
+
+    public function test_cannot_create_payment_request_for_cancelled_or_free_supply_order(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('CancelledReq', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $cancelled = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Cancelled->value,
+            'ordered_at' => now(),
+            'requires_finance_approval' => true,
+            'finance_status' => 'pending_payment_request',
+        ]);
+        $this->attachComponent($cancelled, $product, 10);
+
+        $this->postJson("/admin/supply-orders/{$cancelled->id}/payment-requests", [
+            'document_amount' => 1000,
+            'requested_amount' => 1000,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors('payment_request');
+
+        $parent = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+
+        $free = SupplyOrder::create([
+            'parent_supply_order_id' => $parent->id,
+            'is_delayed' => true,
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'settlement_method' => 'cash',
+            'requires_finance_approval' => false,
+            'net_total' => 0,
+            'tax_amount' => 0,
+            'final_amount' => 0,
+            'document_amount' => 0,
+            'requested_amount' => 0,
+        ]);
+        $this->attachComponent($free, $product, 10);
+
+        $this->postJson("/admin/supply-orders/{$free->id}/payment-requests", [
+            'document_amount' => 1000,
+            'requested_amount' => 1000,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors('payment_request');
+    }
+
+    public function test_cannot_set_finance_requirement_for_cancelled_or_free_supply_order(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('CancelledFinance', 1.0);
+        $supplier = $product->primarySupplier()->first();
+
+        $cancelled = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Cancelled->value,
+            'ordered_at' => now(),
+        ]);
+        $this->attachComponent($cancelled, $product, 10);
+
+        $this->patchJson("/admin/supply-orders/{$cancelled->id}/payment-requirement", [
+            'requires_finance_approval' => true,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors('requires_finance_approval');
+
+        $parent = SupplyOrder::create([
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+        ]);
+
+        $free = SupplyOrder::create([
+            'parent_supply_order_id' => $parent->id,
+            'is_delayed' => true,
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'status' => SupplyOrderStatus::Ordered->value,
+            'ordered_at' => now(),
+            'settlement_method' => 'cash',
+            'requires_finance_approval' => false,
+            'net_total' => 0,
+            'tax_amount' => 0,
+            'final_amount' => 0,
+            'document_amount' => 0,
+            'requested_amount' => 0,
+        ]);
+        $this->attachComponent($free, $product, 10);
+
+        $this->patchJson("/admin/supply-orders/{$free->id}/payment-requirement", [
+            'requires_finance_approval' => true,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors('requires_finance_approval');
     }
 
     public function test_design_project_assignment_take_and_manager_change_admin(): void

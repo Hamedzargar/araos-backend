@@ -107,6 +107,14 @@ class Product extends Model implements HasMedia
     }
 
     /**
+     * Non-deleted variations, used to resolve a root product's sale price.
+     */
+    public function salePriceVariations(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id')->whereNull('deleted_at');
+    }
+
+    /**
      * Root of the variation chain (product without a parent).
      */
     public function rootParent(): ?Product
@@ -318,6 +326,11 @@ class Product extends Model implements HasMedia
     public function brand(): BelongsTo
     {
         return $this->belongsTo(Brand::class);
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'created_by');
     }
 
     public function color(): BelongsTo
@@ -558,39 +571,104 @@ class Product extends Model implements HasMedia
 
     /**
      * Sale price (dollars) set by the sale team on the product's latest inquiry.
+     * Root products fall back to the minimum sale price across their variations.
      */
     public function salePriceDollar(): ?float
     {
+        return $this->salePriceDollarRange()['min'];
+    }
+
+    /**
+     * Sale price range (dollars) across the product's variations' latest
+     * inquiries. A single variation (or the product's own inquiry) yields
+     * min === max.
+     *
+     * @return array{min: float|null, max: float|null}
+     */
+    public function salePriceDollarRange(): array
+    {
         $inquiry = $this->latestInquiry;
 
-        return $inquiry?->sale_price_dollar !== null
-            ? (float) $inquiry->sale_price_dollar
-            : null;
+        if ($inquiry?->sale_price_dollar !== null) {
+            $value = (float) $inquiry->sale_price_dollar;
+
+            return ['min' => $value, 'max' => $value];
+        }
+
+        if ($inquiry?->sale_price_rial !== null) {
+            $value = ExchangeRate::rialToDollar((float) $inquiry->sale_price_rial);
+
+            return ['min' => $value, 'max' => $value];
+        }
+
+        if ($this->parent_id !== null) {
+            return ['min' => null, 'max' => null];
+        }
+
+        $prices = $this->salePriceVariationsCollection()
+            ->map(fn (Product $variation) => $variation->salePriceDollar())
+            ->filter(fn ($price) => $price !== null);
+
+        return $prices->isEmpty()
+            ? ['min' => null, 'max' => null]
+            : ['min' => (float) $prices->min(), 'max' => (float) $prices->max()];
     }
 
     /**
      * Sale price (rial) set by the sale team on the product's latest inquiry.
      * Falls back to converting the dollar price when only that is stored.
+     * Root products fall back to the minimum sale price across their variations.
      */
     public function salePriceRial(): ?float
+    {
+        return $this->salePriceRialRange()['min'];
+    }
+
+    /**
+     * Sale price range (rial) across the product's variations' latest inquiries.
+     * A single variation (or the product's own inquiry) yields min === max.
+     *
+     * @return array{min: float|null, max: float|null}
+     */
+    public function salePriceRialRange(): array
     {
         $inquiry = $this->latestInquiry;
 
         if ($inquiry?->sale_price_rial !== null) {
-            return (float) $inquiry->sale_price_rial;
+            $value = (float) $inquiry->sale_price_rial;
+
+            return ['min' => $value, 'max' => $value];
         }
 
-        $dollar = $this->salePriceDollar();
+        if ($inquiry?->sale_price_dollar !== null) {
+            $value = ExchangeRate::dollarToRialValue((float) $inquiry->sale_price_dollar);
 
-        return $dollar !== null ? ExchangeRate::dollarToRialValue($dollar) : null;
+            return ['min' => $value, 'max' => $value];
+        }
+
+        if ($this->parent_id !== null) {
+            return ['min' => null, 'max' => null];
+        }
+
+        $prices = $this->salePriceVariationsCollection()
+            ->map(fn (Product $variation) => $variation->salePriceRial())
+            ->filter(fn ($price) => $price !== null);
+
+        return $prices->isEmpty()
+            ? ['min' => null, 'max' => null]
+            : ['min' => (float) $prices->min(), 'max' => (float) $prices->max()];
     }
 
     public function hasSalePrice(): bool
     {
-        $inquiry = $this->latestInquiry;
+        return $this->salePriceRialRange()['min'] !== null;
+    }
 
-        return $inquiry !== null
-            && ($inquiry->sale_price_rial !== null || $inquiry->sale_price_dollar !== null);
+    protected function salePriceVariationsCollection()
+    {
+        return $this->relationLoaded('salePriceVariations')
+            ? $this->salePriceVariations
+            : $this->salePriceVariations()->with('latestInquiry')->get();
     }
 
     /**

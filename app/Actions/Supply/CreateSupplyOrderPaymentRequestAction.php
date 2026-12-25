@@ -4,6 +4,7 @@ namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderRequestStatus;
+use App\Enums\SupplyOrderStatus;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderRequest;
 use App\Support\SupplierBankSnapshot;
@@ -15,6 +16,12 @@ class CreateSupplyOrderPaymentRequestAction
 {
     public function execute(SupplyOrder $order, array $data, ?int $adminId = null): SupplyOrderRequest
     {
+        if ($order->status === SupplyOrderStatus::Cancelled) {
+            throw ValidationException::withMessages([
+                'payment_request' => 'برای سفارش تامین لغو شده امکان ایجاد درخواست پرداخت وجود ندارد.',
+            ]);
+        }
+
         if ($order->requires_finance_approval !== true) {
             throw ValidationException::withMessages([
                 'payment_request' => 'این سفارش نیاز به تایید مالی ندارد.',

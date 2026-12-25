@@ -59,12 +59,17 @@ class ProductPolicy
 
     public function delete(Admin $user, Product $product): bool
     {
-        return $this->manages($user, $product);
+        return $user->hasRole('super-admin');
     }
 
     public function archive(Admin $user, Product $product): bool
     {
         return $this->manages($user, $product);
+    }
+
+    public function changeOwner(Admin $user, Product $product): bool
+    {
+        return $user->hasRole('super-admin');
     }
 
     public function manageSupplierInquiry(Admin $user, Product $product): bool

@@ -5,7 +5,6 @@ namespace App\Actions\SupplierAccounting;
 use App\Enums\SupplierCreditStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
-use App\Enums\SupplyOrderStatus;
 use App\Models\SupplierCredit;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderPaymentOrder;
@@ -38,11 +37,7 @@ class ApplySupplierCreditAction
             ]);
         }
 
-        if ($order->status === SupplyOrderStatus::Cancelled) {
-            throw ValidationException::withMessages([
-                'supply_order_id' => 'سفارش تامین لغو شده است.',
-            ]);
-        }
+        SupplyOrderPaymentOrderGuard::assertEligible($order, 'supply_order_id');
 
         if ($amount <= 0 || $amount > (float) $credit->remaining_amount) {
             throw ValidationException::withMessages([

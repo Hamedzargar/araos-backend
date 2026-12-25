@@ -69,6 +69,11 @@ class BundleResource extends JsonResource
                 'reason' => $h->reason,
                 'created_at' => JalaliDate::toJalaliDateTime($h->created_at),
             ])),
+            'created_by' => $this->created_by,
+            'creator' => $this->whenLoaded('creator', fn () => $this->creator ? [
+                'id' => $this->creator->id,
+                'full_name' => trim($this->creator->first_name.' '.$this->creator->last_name),
+            ] : null),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];

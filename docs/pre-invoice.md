@@ -622,7 +622,6 @@ filtered list.
       ]
     }
   ],
-  "links": { "...": "..." },
   "meta": { "current_page": 1, "last_page": 1, "per_page": 15, "total": 5, "from": 1, "to": 5,
             "stages": { "all": 5, "customer_approved": 1, "receipt_registered": 1,
                         "payment_rejected": 0, "finance_approved": 2, "ready_for_operations": 1, "expired": 3 } }

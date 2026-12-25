@@ -21,12 +21,11 @@ use App\Support\ApiResponse;
 use App\Support\SupplyOrderWorkflow;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\Rule;
 
 class FinanceSupplyOrderPaymentRequestController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request): JsonResponse
     {
         $data = $request->validate([
             'status' => ['nullable', Rule::enum(SupplyOrderRequestStatus::class)],
@@ -93,9 +92,10 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
             'total_requested_amount' => (float) (clone $base)->sum('requested_amount'),
         ];
 
-        return SupplyOrderRequestResource::collection($requests)->additional([
-            'meta' => array_merge(ApiResponse::paginationMeta($requests), ['metrics' => $metrics]),
-        ]);
+        return ApiResponse::success(
+            SupplyOrderRequestResource::collection($requests),
+            array_merge(ApiResponse::paginationMeta($requests), ['metrics' => $metrics]),
+        );
     }
 
     public function show(SupplyOrderRequest $supplyOrderRequest): JsonResponse
@@ -162,7 +162,7 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
         ]);
     }
 
-    public function paymentOrderIndex(Request $request): AnonymousResourceCollection
+    public function paymentOrderIndex(Request $request): JsonResponse
     {
         $data = $request->validate([
             'status' => ['nullable', Rule::enum(SupplyOrderPaymentOrderStatus::class)],
@@ -212,9 +212,10 @@ class FinanceSupplyOrderPaymentRequestController extends Controller
             'total_amount' => (float) (clone $base)->sum('amount'),
         ];
 
-        return SupplyOrderPaymentOrderResource::collection($orders)->additional([
-            'meta' => array_merge(ApiResponse::paginationMeta($orders), ['metrics' => $metrics]),
-        ]);
+        return ApiResponse::success(
+            SupplyOrderPaymentOrderResource::collection($orders),
+            array_merge(ApiResponse::paginationMeta($orders), ['metrics' => $metrics]),
+        );
     }
 
     public function paymentOrderShow(SupplyOrderPaymentOrder $paymentOrder): JsonResponse

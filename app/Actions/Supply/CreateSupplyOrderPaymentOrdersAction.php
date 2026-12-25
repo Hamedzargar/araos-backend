@@ -4,7 +4,6 @@ namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
-use App\Enums\SupplyOrderStatus;
 use App\Models\SupplyOrderPaymentOrder;
 use App\Models\SupplyOrderRequest;
 use App\Support\SupplyOrderPaymentOrderGuard;
@@ -33,17 +32,7 @@ class CreateSupplyOrderPaymentOrdersAction
             ]);
         }
 
-        if ($order->status === SupplyOrderStatus::Cancelled) {
-            throw ValidationException::withMessages([
-                'payment_request' => 'برای سفارش تامین لغو شده امکان ایجاد دستور پرداخت وجود ندارد.',
-            ]);
-        }
-
-        if ($order->isFree()) {
-            throw ValidationException::withMessages([
-                'payment_request' => 'این سفارش تامین رایگان است و نیازی به دستور پرداخت ندارد.',
-            ]);
-        }
+        SupplyOrderPaymentOrderGuard::assertEligible($order);
 
         // The sum of active payment orders may never exceed the request cap.
         SupplyOrderPaymentOrderGuard::assert($request, $orders);

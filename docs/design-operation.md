@@ -164,7 +164,7 @@ Part-approve approves every row of a row-part or the final brief.
 
 ### Dashboard list row (`GET /admin/design-projects`)
 
-Paginated `data[]` + `links` + `meta` (with `metrics`). Each row is **light**:
+Paginated `data[]` + `meta` (with `metrics`). Each row is **light**:
 
 ```json
 {

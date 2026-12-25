@@ -2,7 +2,6 @@
 
 namespace App\Actions\Credit;
 
-use App\Enums\CouponSeason;
 use App\Enums\CreditStatus;
 use App\Enums\InvoiceStatus;
 use App\Models\Credit;
@@ -40,10 +39,22 @@ class ApproveCreditAction
             ]);
 
             $credit->update([
-                'credit_code' => 'CR-'.CouponSeason::currentYear().'-'.str_pad((string) $credit->id, 5, '0', STR_PAD_LEFT),
+                'credit_code' => $this->generateCreditCode(),
             ]);
 
             return $credit->fresh(['invoice.customer', 'signedMedia', 'approver', 'rejectionReason']);
         });
+    }
+
+    /**
+     * Unique 6-digit random credit code.
+     */
+    protected function generateCreditCode(): string
+    {
+        do {
+            $code = (string) random_int(100000, 999999);
+        } while (Credit::query()->where('credit_code', $code)->exists());
+
+        return $code;
     }
 }

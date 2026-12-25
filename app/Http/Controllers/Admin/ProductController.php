@@ -32,7 +32,7 @@ class ProductController extends Controller
         $includeVariations = $request->boolean('include_variations') || $request->filled('parent_id');
 
         $products = $this->scopeFor(Product::query(), Product::class)
-            ->with(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers', 'latestInquiry'])
+            ->with(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers', 'latestInquiry', 'salePriceVariations.latestInquiry', 'creator'])
             ->when($includeVariations, fn ($q) => $q->with('variations.color'))
             ->withCount(['variations' => fn ($q) => $q->whereNull('deleted_at')])
             ->when($request->filled('id'), fn ($q) => $q->where('id', $request->integer('id')))
@@ -42,16 +42,14 @@ class ProductController extends Controller
             ->when($request->filled('category_id'), fn ($q) => $q->where('category_id', $request->category_id))
             ->when($request->filled('brand_id'), fn ($q) => $q->where('brand_id', $request->brand_id))
             ->when($request->filled('has_sale_price'), function ($q) use ($request) {
-                $hasSalePrice = fn ($i) => $i->where(fn ($x) => $x
-                    ->whereNotNull('sale_price_rial')
-                    ->orWhereNotNull('sale_price_dollar'));
+                $sql = $this->effectiveSalePriceSql();
 
                 $request->boolean('has_sale_price')
-                    ? $q->whereHas('latestInquiry', $hasSalePrice)
-                    : $q->whereDoesntHave('latestInquiry', $hasSalePrice);
+                    ? $q->whereRaw("{$sql} IS NOT NULL")
+                    : $q->whereRaw("{$sql} IS NULL");
             })
-            ->when($request->filled('sale_price_min'), fn ($q) => $q->whereHas('latestInquiry', fn ($i) => $i->where('sale_price_rial', '>=', (float) $request->sale_price_min)))
-            ->when($request->filled('sale_price_max'), fn ($q) => $q->whereHas('latestInquiry', fn ($i) => $i->where('sale_price_rial', '<=', (float) $request->sale_price_max)))
+            ->when($request->filled('sale_price_min'), fn ($q) => $q->whereRaw("{$this->effectiveSalePriceSql()} >= ?", [(float) $request->sale_price_min]))
+            ->when($request->filled('sale_price_max'), fn ($q) => $q->whereRaw("{$this->effectiveSalePriceMaxSql()} <= ?", [(float) $request->sale_price_max]))
             ->when($request->filled('parent_id'), fn ($q) => $q->where('parent_id', $request->parent_id))
             ->when(! $includeVariations, fn ($q) => $q->whereNull('parent_id'))
             ->when($request->boolean('archived'), fn ($q) => $q->where('is_archived', true), fn ($q) => $q->where('is_archived', false))
@@ -62,14 +60,50 @@ class ProductController extends Controller
     }
 
     /**
+     * Effective sale price (rial): the product's own latest inquiry, or for a
+     * root product the minimum sale price across its variations' latest
+     * inquiries.
+     */
+    protected function effectiveSalePriceSql(): string
+    {
+        $own = '(SELECT i.sale_price_rial FROM inquiries i WHERE i.product_id = products.id ORDER BY i.id DESC LIMIT 1)';
+        $variation = '(SELECT MIN(i.sale_price_rial)
+            FROM inquiries i
+            JOIN products v ON v.id = i.product_id
+            WHERE v.parent_id = products.id
+              AND v.deleted_at IS NULL
+              AND i.id = (SELECT MAX(i2.id) FROM inquiries i2 WHERE i2.product_id = i.product_id))';
+
+        return "COALESCE({$own}, {$variation})";
+    }
+
+    /**
+     * Maximum effective sale price (rial) for the product's variation range.
+     */
+    protected function effectiveSalePriceMaxSql(): string
+    {
+        $own = '(SELECT i.sale_price_rial FROM inquiries i WHERE i.product_id = products.id ORDER BY i.id DESC LIMIT 1)';
+        $variation = '(SELECT MAX(i.sale_price_rial)
+            FROM inquiries i
+            JOIN products v ON v.id = i.product_id
+            WHERE v.parent_id = products.id
+              AND v.deleted_at IS NULL
+              AND i.id = (SELECT MAX(i2.id) FROM inquiries i2 WHERE i2.product_id = i.product_id))';
+
+        return "COALESCE({$own}, {$variation})";
+    }
+
+    /**
      * Broad search across every listing column: id, name, sku, slug, sepidar
      * code, type (value + label), brand, category, and sale price.
      */
     protected function applySearch($query, string $search)
     {
         $like = "%{$search}%";
+        $salePriceMinSql = $this->effectiveSalePriceSql();
+        $salePriceMaxSql = $this->effectiveSalePriceMaxSql();
 
-        return $query->where(function ($q) use ($search, $like) {
+        return $query->where(function ($q) use ($search, $like, $salePriceMinSql, $salePriceMaxSql) {
             $q->where('name', 'like', $like)
                 ->orWhere('sku', 'like', $like)
                 ->orWhere('slug', 'like', $like)
@@ -78,9 +112,8 @@ class ProductController extends Controller
                 ->orWhereRaw('CAST(products.id AS TEXT) LIKE ?', [$like])
                 ->orWhereHas('brand', fn ($b) => $b->where('name', 'like', $like))
                 ->orWhereHas('category', fn ($c) => $c->where('name', 'like', $like))
-                ->orWhereHas('latestInquiry', fn ($i) => $i
-                    ->whereRaw('CAST(sale_price_rial AS TEXT) LIKE ?', [$like])
-                    ->orWhereRaw('CAST(sale_price_dollar AS TEXT) LIKE ?', [$like]));
+                ->orWhereRaw("CAST({$salePriceMinSql} AS TEXT) LIKE ?", [$like])
+                ->orWhereRaw("CAST({$salePriceMaxSql} AS TEXT) LIKE ?", [$like]);
 
             if (str_contains($search, 'غیرچاپی')) {
                 $q->orWhere('product_type', 'general');
@@ -94,7 +127,7 @@ class ProductController extends Controller
     {
         $this->authorize('view', $product);
 
-        $product->load(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers', 'latestInquiry', 'variations.color']);
+        $product->load(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers', 'latestInquiry', 'salePriceVariations.latestInquiry', 'variations.color', 'creator']);
         $product->loadCount(['variations' => fn ($q) => $q->whereNull('deleted_at')]);
 
         return new ProductResource($product);
@@ -147,12 +180,24 @@ class ProductController extends Controller
             );
         }
 
-        $bundles = $this->bundlesUsingProduct($product);
+        if (! $product->is_archived) {
+            return ApiResponse::error(
+                'product_not_archived',
+                'Product must be archived before it can be deleted.',
+                [],
+                422,
+            );
+        }
+
+        $bundles = array_values(array_filter(
+            $this->bundlesUsingProduct($product),
+            fn (array $bundle) => ! $bundle['is_archived'],
+        ));
 
         if ($bundles !== []) {
             return ApiResponse::error(
                 'product_in_bundles',
-                'Product is used in bundles.',
+                'Product is used in active bundles.',
                 ['bundles' => $bundles],
                 409,
             );
@@ -213,7 +258,23 @@ class ProductController extends Controller
     }
 
     /**
-     * @return array<int, array{id: int, name: string, roles: array<int, string>}>
+     * Change the product owner (created_by). Super-admin only.
+     */
+    public function changeOwner(Request $request, Product $product): JsonResponse
+    {
+        $this->authorize('changeOwner', $product);
+
+        $data = $request->validate([
+            'created_by' => ['required', 'integer', 'exists:admins,id'],
+        ]);
+
+        $product->update(['created_by' => (int) $data['created_by']]);
+
+        return ApiResponse::success(new ProductResource($product->fresh(['creator'])));
+    }
+
+    /**
+     * @return array<int, array{id: int, name: string, is_archived: bool, roles: array<int, string>}>
      */
     protected function bundlesUsingProduct(Product $product): array
     {
@@ -240,6 +301,7 @@ class ProductController extends Controller
             ->map(fn (Bundle $bundle) => [
                 'id' => $bundle->getKey(),
                 'name' => $bundle->name,
+                'is_archived' => (bool) $bundle->is_archived,
                 'roles' => array_values(array_unique($roles[$bundle->getKey()] ?? [])),
             ])
             ->values()

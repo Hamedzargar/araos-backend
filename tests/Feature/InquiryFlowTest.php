@@ -526,6 +526,14 @@ class InquiryFlowTest extends TestCase
             ]);
     }
 
+    public function test_inquiry_request_code_uses_short_p_format(): void
+    {
+        $codes = collect(range(1, 20))->map(fn () => Inquiry::generateRequestCode());
+
+        $codes->each(fn (string $code) => $this->assertMatchesRegularExpression('/^p-[0-9]{5}$/', $code));
+        $this->assertCount(20, $codes->unique());
+    }
+
     public function test_price_ttl_is_stored_as_date_and_returned_jalali(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

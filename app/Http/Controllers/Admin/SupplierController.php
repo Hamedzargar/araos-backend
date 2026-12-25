@@ -9,6 +9,7 @@ use App\Actions\Supplier\RejectSupplierAction;
 use App\Actions\Supplier\UpdateSupplierAction;
 use App\Enums\InquiryActivityType;
 use App\Enums\InquiryStatus;
+use App\Enums\SupplierStatus;
 use App\Events\SupplierGoodsDetached;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Supplier\ApproveSupplierRequest;
@@ -65,6 +66,25 @@ class SupplierController extends Controller
             ->paginate($request->integer('per_page', 15));
 
         return SupplierResource::collection($suppliers);
+    }
+
+    // sady: شمارش تأمین‌کنندگان به تفکیک وضعیت برای کارت‌های صفحه تأمین‌کنندگان
+    public function stats(): JsonResponse
+    {
+        $this->authorize('viewAny', Supplier::class);
+
+        $byStatus = $this->scopeFor(Supplier::query(), Supplier::class)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $data = [];
+        foreach (SupplierStatus::cases() as $status) {
+            $data[$status->value] = (int) ($byStatus[$status->value] ?? 0);
+        }
+        $data['total'] = $this->scopeFor(Supplier::query(), Supplier::class)->count();
+
+        return ApiResponse::success($data);
     }
 
     public function show(Supplier $supplier): SupplierResource

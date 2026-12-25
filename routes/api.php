@@ -202,6 +202,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::post('suppliers/import', [SupplierImportController::class, 'import'])
         ->middleware('dept.permission:suppliers.create|supply.manager|supply.printed-manager|supply.officer|supply.printed-officer');
 
+    // sady: آمار وضعیت تأمین‌کنندگان باید قبل از apiResource ثبت شود
+    Route::get('suppliers/stats', [SupplierController::class, 'stats'])
+        ->middleware('dept.permission:suppliers.view|suppliers.create|suppliers.edit|suppliers.delete|supply.manager|supply.printed-manager|supply.officer|supply.printed-officer|approvals.view');
+
     Route::apiResource('suppliers', SupplierController::class)
         ->middleware('dept.permission:suppliers.view|suppliers.create|suppliers.edit|suppliers.delete|supply.manager|supply.printed-manager|supply.officer|supply.printed-officer|approvals.view'); // index, show
     Route::post('suppliers', [SupplierController::class, 'store'])
@@ -382,6 +386,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     // Inquiries - Department-scoped
     Route::prefix('inquiries')->group(function () {
         Route::get('/', [InquiryController::class, 'index']);
+        // sady: آمار وضعیت‌ها باید قبل از {inquiry} ثبت شود
+        Route::get('stats', [InquiryController::class, 'stats']);
         Route::get('{inquiry}', [InquiryController::class, 'show']);
         Route::post('{inquiry}/suppliers', [InquiryController::class, 'assignSuppliers'])
             ->middleware('dept.permission:supply.manager|supply.printed-manager');
@@ -438,6 +444,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('dept.permission:supply.manager|supply.printed-manager');
     // Sale-side pricing (قیمت‌گذاری از سمت فروش)
     Route::prefix('sale-pricing')->group(function () {
+        // sady: آمار وضعیت‌ها برای کارت‌های صفحه قیمت‌گذاری فروش
+        Route::get('stats', [SalePricingController::class, 'stats'])
+            ->middleware('dept.permission:sale-pricing.view');
         Route::get('products', [SalePricingController::class, 'products'])
             ->middleware('dept.permission:sale-pricing.view');
         Route::get('bundles', [SalePricingController::class, 'bundles'])

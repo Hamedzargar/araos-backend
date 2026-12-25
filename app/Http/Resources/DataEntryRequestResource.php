@@ -13,6 +13,8 @@ class DataEntryRequestResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'photo_media_id' => $this->photo_media_id,
+            // sady: آدرس عکس آپلودشده درخواست برای نمایش کنار نام
+            'photo_url' => $this->whenLoaded('photo', fn () => $this->photo?->getUrl()),
             'quantity' => (float) $this->quantity,
             'status' => $this->status,
             'product' => $this->whenLoaded('product', fn () => $this->product ? [

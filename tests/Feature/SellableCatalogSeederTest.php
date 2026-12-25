@@ -98,9 +98,8 @@ class SellableCatalogSeederTest extends TestCase
         $this->seedCatalog();
 
         $bundle = Bundle::where('slug', 'simple-package')->firstOrFail();
-        $bundle->update(['is_active' => false, 'is_archived' => true]);
+        $bundle->update(['is_archived' => true]);
 
-        $this->assertFalse((bool) $bundle->fresh()->is_active);
         $this->assertTrue((bool) $bundle->fresh()->is_archived);
     }
 

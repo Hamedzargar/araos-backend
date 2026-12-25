@@ -43,6 +43,6 @@ class SupplierOptInNotification extends Notification
         return BundleBomItem::where('product_id', $this->product->getKey())
             ->get()
             ->map(fn ($item) => $item->bundle)
-            ->filter(fn ($b) => $b !== null && $b->is_active && ! $b->is_archived);
+            ->filter(fn ($b) => $b !== null && ! $b->is_archived);
     }
 }

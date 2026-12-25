@@ -14,7 +14,9 @@ class ProductRules
      */
     public static function variation(): Exists
     {
-        return Rule::exists('products', 'id')->whereNotNull('parent_id');
+        return Rule::exists('products', 'id')
+            ->whereNotNull('parent_id')
+            ->where(fn ($query) => $query->where('is_archived', false));
     }
 
     /**
@@ -24,9 +26,10 @@ class ProductRules
     {
         return Rule::exists('products', 'id')
             ->whereNotNull('parent_id')
+            ->where(fn ($query) => $query->where('is_archived', false))
             ->where(fn ($query) => $query->whereIn(
                 'id',
-                Product::query()->notBrandable()->pluck('id')->all(),
+                Product::query()->notBrandable()->where('is_archived', false)->pluck('id')->all(),
             ));
     }
 
@@ -37,9 +40,10 @@ class ProductRules
     {
         return Rule::exists('products', 'id')
             ->whereNotNull('parent_id')
+            ->where(fn ($query) => $query->where('is_archived', false))
             ->where(fn ($query) => $query->whereIn(
                 'id',
-                Product::query()->brandable()->pluck('id')->all(),
+                Product::query()->brandable()->where('is_archived', false)->pluck('id')->all(),
             ));
     }
 }

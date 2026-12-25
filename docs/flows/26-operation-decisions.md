@@ -284,6 +284,16 @@ Every supply order carries a `label` used for filtering:
   second decision for another product tops up the first one instead of adding
   duplicate batches.
 - The invoice badge is recomputed.
+- The chosen shift also updates the order's delivery date: the source supply
+  order and the complementary order get
+  `expected_date = delayed_delivery_date`
+  (`max(supply_lead_time, production_shift_date) + buffer_days`), so the
+  supplier's delivery-date selector (`promised_delivery_date` bounded by
+  `expected_date`) reflects the new date.
+- When the invoice's `delayed_delivery_date` changes, the order's negotiator
+  (the invoice lead's admin, falling back to the invoice creator) and every
+  active super-negotiator (`sales.leads.super-negotiator`) receive
+  `SupplyOrderDeliveryDateChangedNotification` (see `docs/notifications.md`).
 
 Response:
 
@@ -590,6 +600,9 @@ max(supply_lead_time, production_shift_date) + buffer_days
 - `supply_lead_time` comes from the chosen supplier's systematic quote
   (`normal_days` for the quantity tier).
 - `buffer_days` comes from `config('production.buffer_days')`.
+- The same date is stored as `expected_date` on the source supply order and the
+  complementary order, so the supplier's delivery-date selector is bounded by
+  the new date.
 
 ### Delivery gate
 
@@ -777,6 +790,11 @@ The discrepancy is surfaced as a badge on the supply order:
     (including the critical reserve). One delayed batch is created per shift and
     exposed as `delayed_batches[]`; `delayed_batch_id` remains the first batch.
     If the total capacity is insufficient, the decision returns `422`.
+25. The chosen shift updates the source and complementary supply orders'
+    `expected_date` to the delayed delivery date
+    (`max(supply_lead_time, production_shift_date) + buffer_days`). When the
+    invoice's `delayed_delivery_date` changes, the negotiator and active
+    super-negotiators receive `SupplyOrderDeliveryDateChangedNotification`.
 
 ## Frontend brief (operation shifts / shortfall)
 

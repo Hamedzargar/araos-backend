@@ -20,6 +20,7 @@ class StoreBundleRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'slug' => ['nullable', 'string', 'max:255', 'unique:bundles,slug'],
+            'bundle_sepidar_code' => ['nullable', 'string', 'max:255', Rule::unique('bundles', 'bundle_sepidar_code')],
             'bundle_type' => ['required', Rule::in(['odm', 'oem'])],
             'short_description' => ['nullable', 'string'],
             'long_description' => ['nullable', 'string'],
@@ -30,8 +31,6 @@ class StoreBundleRequest extends FormRequest
             'moq.level_one' => ['nullable', 'integer', 'min:0'],
             'moq.level_two' => ['nullable', 'integer', 'min:0'],
             'moq.level_three' => ['nullable', 'integer', 'min:0'],
-            'is_active' => ['nullable', 'boolean'],
-            'is_archived' => ['nullable', 'boolean'],
             'minimum_order_quantity' => ['nullable', 'integer', 'min:1'],
             'unit_packing_time_min' => ['nullable', 'integer', 'min:0'],
             'bundle_category_id' => ['nullable', 'integer', 'exists:bundle_categories,id'],

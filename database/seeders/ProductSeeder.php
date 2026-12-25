@@ -23,7 +23,7 @@ class ProductSeeder extends Seeder
 
         $sampleFile = database_path('seeders/samples/sample.svg');
 
-        foreach ($this->products() as $definition) {
+        foreach ($this->products() as $index => $definition) {
             $category = Category::where('slug', $definition['category'])->first();
             $color = Color::where('name', $definition['color'])->first();
 
@@ -38,6 +38,7 @@ class ProductSeeder extends Seeder
                     'product_type' => $definition['product_type'],
                     'name' => $definition['name'],
                     'slug' => $definition['slug'],
+                    'product_sepidar_code' => 'PRD-'.str_pad((string) ($index + 1), 4, '0', STR_PAD_LEFT),
                     'is_brandable' => $definition['is_brandable'],
                     'category_id' => $category->getKey(),
                     'brand_id' => $brand->getKey(),
@@ -56,13 +57,12 @@ class ProductSeeder extends Seeder
                     'material' => $definition['material'],
                     'storage_info' => $definition['storage_info'],
                     'has_expiration' => $definition['has_expiration'],
+                    'expiration_date' => $definition['expiration_date'],
                     'needs_serial' => $definition['needs_serial'],
-                    'is_active' => true,
                     'variations' => [[
                         'name' => $definition['variation_name'],
                         'slug' => $definition['variation_slug'],
                         'color_id' => $color->getKey(),
-                        'is_active' => true,
                     ]],
                 ]);
             }
@@ -100,17 +100,17 @@ class ProductSeeder extends Seeder
             $this->product('قاب عکس', 'photo-frame', 'photo-frame-sefid', 'general', false, true, 'pottery-and-ceramics', 'سفید', 'قاب عکس سرامیکی', 'سرامیک', 0.3, 15, 20, 2, 'boxed', 16, 21, 3),
             $this->product('گلدان سرامیکی', 'ceramic-pot', 'ceramic-pot-sefid', 'general', false, true, 'pottery-and-ceramics', 'سفید', 'گلدان سرامیکی تزئینی', 'سرامیک', 0.5, 12, 12, 20, 'boxed', 13, 13, 21),
             $this->product('مجسمه تزئینی', 'decorative-statue', 'decorative-statue-khakestari', 'general', false, true, 'pottery-and-ceramics', 'خاکستری', 'مجسمه تزئینی سرامیکی', 'سرامیک', 0.4, 10, 8, 18, 'boxed', 11, 9, 19),
-            $this->product('لیوان کاغذی', 'paper-cup', 'paper-cup-sefid', 'general', false, false, 'boxes-and-cartons', 'سفید', 'لیوان کاغذی تبلیغاتی', 'کاغذ', 0.01, 8, 8, 10, 'unboxed'),
-            $this->product('بشقاب کاغذی', 'paper-plate', 'paper-plate-sefid', 'general', false, false, 'boxes-and-cartons', 'سفید', 'بشقاب کاغذی تبلیغاتی', 'کاغذ', 0.01, 20, 20, 1, 'unboxed'),
-            $this->product('دستمال کاغذی', 'paper-napkin', 'paper-napkin-sefid', 'general', false, false, 'boxes-and-cartons', 'سفید', 'دستمال کاغذی تبلیغاتی', 'کاغذ', 0.005, 15, 15, 0.5, 'unboxed'),
+            $this->product('لیوان کاغذی', 'paper-cup', 'paper-cup-sefid', 'general', false, false, 'boxes-and-cartons', 'سفید', 'لیوان کاغذی تبلیغاتی', 'کاغذ', 0.01, 8, 8, 10, 'unboxed', null, null, null, true),
+            $this->product('بشقاب کاغذی', 'paper-plate', 'paper-plate-sefid', 'general', false, false, 'boxes-and-cartons', 'سفید', 'بشقاب کاغذی تبلیغاتی', 'کاغذ', 0.01, 20, 20, 1, 'unboxed', null, null, null, true),
+            $this->product('دستمال کاغذی', 'paper-napkin', 'paper-napkin-sefid', 'general', false, false, 'boxes-and-cartons', 'سفید', 'دستمال کاغذی تبلیغاتی', 'کاغذ', 0.005, 15, 15, 0.5, 'unboxed', null, null, null, true),
             $this->product('باندرول', 'banderole', 'banderole-ghermez', 'printed', true, true, 'bags-and-sacks', 'قرمز', 'باندرول چاپی', 'کاغذ', 0.01, 20, 5, 0.1, 'unboxed'),
             $this->product('برچسب', 'label', 'label-abi', 'printed', true, true, 'bags-and-sacks', 'آبی', 'برچسب چاپی', 'کاغذ', 0.005, 10, 10, 0.1, 'unboxed'),
             $this->product('کارت ویزیت', 'business-card', 'business-card-sefid', 'printed', true, false, 'stationery', 'سفید', 'کارت ویزیت چاپی', 'کاغذ', 0.005, 9, 5, 0.1, 'unboxed'),
             $this->product('کارت پستال', 'postcard', 'postcard-zard', 'printed', true, false, 'stationery', 'زرد', 'کارت پستال چاپی', 'کاغذ', 0.01, 15, 10, 0.1, 'unboxed'),
-            $this->product('جعبه مقوایی', 'cardboard-box', 'cardboard-box-khakestari', 'printed', false, true, 'boxes-and-cartons', 'خاکستری', 'جعبه مقوایی چاپی', 'مقوا', 0.2, 20, 15, 10, 'boxed', 21, 16, 11),
-            $this->product('فلوک', 'fluke', 'fluke-narenji', 'printed', false, true, 'boxes-and-cartons', 'نارنجی', 'فلوک چاپی', 'مقوا', 0.15, 18, 12, 8, 'boxed', 19, 13, 9),
-            $this->product('هاردباکس', 'hardbox', 'hardbox-meshki', 'printed', false, false, 'boxes-and-cartons', 'مشکی', 'هاردباکس چاپی', 'مقوا', 0.25, 25, 20, 12, 'boxed', 26, 21, 13),
-            $this->product('پاکت نامه', 'envelope', 'envelope-sefid', 'printed', false, false, 'boxes-and-cartons', 'سفید', 'پاکت نامه چاپی', 'کاغذ', 0.01, 22, 11, 0.2, 'unboxed'),
+            $this->product('جعبه مقوایی', 'cardboard-box', 'cardboard-box-khakestari', 'printed', false, true, 'boxes-and-cartons', 'خاکستری', 'جعبه مقوایی چاپی', 'مقوا', 0.2, 20, 15, 10, 'boxed', 21, 16, 11, true),
+            $this->product('فلوک', 'fluke', 'fluke-narenji', 'printed', false, true, 'boxes-and-cartons', 'نارنجی', 'فلوک چاپی', 'مقوا', 0.15, 18, 12, 8, 'boxed', 19, 13, 9, true),
+            $this->product('هاردباکس', 'hardbox', 'hardbox-meshki', 'printed', false, false, 'boxes-and-cartons', 'مشکی', 'هاردباکس چاپی', 'مقوا', 0.25, 25, 20, 12, 'boxed', 26, 21, 13, true),
+            $this->product('پاکت نامه', 'envelope', 'envelope-sefid', 'printed', false, false, 'boxes-and-cartons', 'سفید', 'پاکت نامه چاپی', 'کاغذ', 0.01, 22, 11, 0.2, 'unboxed', null, null, null, true),
         ];
     }
 
@@ -136,6 +136,8 @@ class ProductSeeder extends Seeder
         ?float $boxLength = null,
         ?float $boxWidth = null,
         ?float $boxHeight = null,
+        bool $hasExpiration = false,
+        ?string $expirationDate = null,
     ): array {
         return [
             'name' => $name,
@@ -160,7 +162,8 @@ class ProductSeeder extends Seeder
             'box_height' => $boxHeight,
             'material' => $material,
             'storage_info' => 'دور از رطوبت و نور مستقیم نگهداری شود',
-            'has_expiration' => false,
+            'has_expiration' => $hasExpiration,
+            'expiration_date' => $hasExpiration ? ($expirationDate ?? now()->addYear()->toDateString()) : null,
             'needs_serial' => false,
         ];
     }

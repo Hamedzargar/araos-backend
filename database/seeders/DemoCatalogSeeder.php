@@ -139,7 +139,6 @@ class DemoCatalogSeeder extends Seeder
                 'slug' => $product->slug.'-default',
                 'product_type' => $product->product_type->value,
                 'parent_id' => $product->getKey(),
-                'is_active' => true,
                 'brand_id' => $product->brand_id,
                 'unit_of_measure_id' => $product->unit_of_measure_id,
             ]);
@@ -161,12 +160,12 @@ class DemoCatalogSeeder extends Seeder
         $bundle = (new CreateBundleAction)->execute([
             'name' => 'پکیج شروع تبلیغات',
             'slug' => 'starter-promo-pack',
+            'bundle_sepidar_code' => 'BND-DEMO-1',
             'bundle_type' => 'oem',
             'site_description' => 'پکیج کامل برای شروع تبلیغات برند',
             'sale_description' => 'پکیج کامل برای شروع تبلیغات برند',
             'brief_description' => 'پکیج شروع تبلیغات',
             'moq' => ['level_one' => 10, 'level_two' => 50, 'level_three' => 100],
-            'is_active' => true,
             'is_archived' => false,
             'minimum_order_quantity' => 1,
             'unit_packing_time_min' => 30,

@@ -10,7 +10,7 @@ enum ProductType: string
     public function label(): string
     {
         return match ($this) {
-            self::General => 'عمومی',
+            self::General => 'غیرچاپی',
             self::Printed => 'چاپی',
         };
     }

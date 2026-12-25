@@ -67,6 +67,7 @@ class SalePriceInquiryController extends Controller
     public function bundles(Request $request): JsonResponse
     {
         $bundles = Bundle::query()
+            ->where('is_archived', false)
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
             ->orderBy('name')
             ->paginate($request->integer('per_page', 15));

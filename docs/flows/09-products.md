@@ -70,13 +70,18 @@ Query:
 
 | Param | Type | Description |
 |---|---|---|
-| `search` | string | Matches name, sku, slug. |
+| `id` | int | Filter by product id. |
+| `product_sepidar_code` | string | Partial match on `product_sepidar_code`. |
+| `search` | string | Matches id, name, sku, slug, `product_sepidar_code`, type (value + label), brand name, category name, and sale price. |
 | `product_type` | `general` \| `printed` | Filter by type. |
 | `category_id` | int | Filter by category. |
 | `brand_id` | int | Filter by brand. |
+| `has_sale_price` | bool | `1` only products with a sale price; `0` only without. |
+| `sale_price_min` | number | Minimum sale price (rial). |
+| `sale_price_max` | number | Maximum sale price (rial). |
 | `parent_id` | int | Filter variations of a root product. |
 | `include_variations` | bool | Include variations in the list. |
-| `archived` | bool | `1` returns archived products. |
+| `archived` | bool | `1` returns archived products; default returns non-archived. |
 | `page` | int | Page number. |
 | `per_page` | int | Page size, default `15`, max `100`. |
 
@@ -88,15 +93,19 @@ Response `200`:
     {
       "id": 1,
       "product_type": "general",
-      "product_type_label": "عمومی",
+      "product_type_label": "غیرچاپی",
       "name": "پلاک",
       "display_name": "پلاک",
+      "sku": "ap-1-1",
+      "product_sepidar_code": "PRD-0001",
       "parent_id": null,
       "is_variation": false,
       "is_brandable": true,
       "has_files": true,
-      "is_active": true,
       "is_archived": false,
+      "sale_price": 500000,
+      "sale_price_dollar": 0.5,
+      "has_sale_price": true,
       "variations_count": 1
     }
   ],
@@ -122,9 +131,11 @@ Response `200`:
   "data": {
     "id": 1,
     "product_type": "general",
-    "product_type_label": "عمومی",
+    "product_type_label": "غیرچاپی",
     "name": "پلاک",
     "display_name": "پلاک",
+    "sku": "ap-1-1",
+    "product_sepidar_code": "PRD-0001",
     "parent_id": null,
     "is_variation": false,
     "is_brandable": true,
@@ -146,8 +157,10 @@ Response `200`:
     "storage_info": "دور از رطوبت نگهداری شود",
     "has_expiration": false,
     "needs_serial": false,
-    "is_active": true,
     "is_archived": false,
+    "sale_price": 500000,
+    "sale_price_dollar": 0.5,
+    "has_sale_price": true,
     "files": [
       {
         "id": 10,
@@ -166,8 +179,7 @@ Response `200`:
         "display_name": "پلاک - طلایی",
         "sku": "ap-1-2",
         "color_id": 7,
-        "color": { "id": 7, "name": "زرد", "hex": "#FFD400" },
-        "is_active": true
+        "color": { "id": 7, "name": "زرد", "hex": "#FFD400" }
       }
     ]
   }
@@ -184,6 +196,7 @@ Payload:
 {
   "product_type": "general",
   "name": "پلاک",
+  "product_sepidar_code": "PRD-0001",
   "is_brandable": true,
   "category_id": 5,
   "brand_id": 1,
@@ -199,8 +212,8 @@ Payload:
   "material": "فلز",
   "storage_info": "دور از رطوبت نگهداری شود",
   "has_expiration": false,
+  "expiration_date": null,
   "needs_serial": false,
-  "is_active": true,
   "featured_media_id": 1,
   "product_files": [
     {
@@ -212,8 +225,7 @@ Payload:
   "variations": [
     {
       "name": "طلایی",
-      "color_id": 7,
-      "is_active": true
+      "color_id": 7
     }
   ]
 }
@@ -228,6 +240,7 @@ Validation:
 | `is_brandable` | nullable, boolean |
 | `category_id` | nullable, exists `categories.id` |
 | `brand_id` | nullable, exists `brands.id` |
+| `product_sepidar_code` | nullable, string, max 255, unique |
 | `unit_of_measure_id` | nullable, exists `unit_of_measures.id` |
 | `short_description` | nullable, string |
 | `long_description` | nullable, string |
@@ -238,7 +251,7 @@ Validation:
 | `material` | nullable, string |
 | `storage_info` | nullable, string |
 | `has_expiration` | nullable, boolean |
-| `expiration_date` | nullable, Jalali date |
+| `expiration_date` | required when `has_expiration = true`; nullable Jalali date otherwise. Cleared when `has_expiration = false`. |
 | `needs_serial` | nullable, boolean |
 | `product_files` | nullable array |
 | `product_files.*.media_id` | required, exists `media.id` |
@@ -246,7 +259,6 @@ Validation:
 | `variations` | required for root products, array, min 1 |
 | `variations.*.name` | required, string, max 255 |
 | `variations.*.color_id` | required, exists `colors.id` |
-| `variations.*.is_active` | required, boolean |
 
 Response `201`:
 
@@ -284,9 +296,20 @@ Response `200`:
 }
 ```
 
-## 5. Archive a product
+## 5. Archive / unarchive a product
 
 `POST /admin/products/{product}/archive`
+
+`POST /admin/products/{product}/unarchive`
+
+- Both operate on the **root product** only; calling them on a variation returns
+  `422` `variation_operation_not_allowed`.
+- Archive sets `is_archived = true` on the product and all its variations.
+- Unarchive sets `is_archived = false` on the product and all its variations.
+- Archiving a product also archives **every bundle that uses it** (BOM,
+  alternatives, or brandings). Unarchiving does **not** unarchive those bundles.
+- Archived products are excluded from all flow queries (product options,
+  BOM/branding validation, sale price inquiry, pre-invoice creation).
 
 Response `200`:
 
@@ -294,23 +317,47 @@ Response `200`:
 { "data": { "id": 1, "is_archived": true } }
 ```
 
+### 5.1 Bundle usage (archive confirmation modal)
+
+`GET /admin/products/{product}/bundle-usage`
+
+Returns the bundles that use the product (root or any variation) so the
+frontend can show the confirmation modal before archiving:
+
+```json
+{
+  "data": [
+    { "id": 1, "name": "مهنا", "roles": ["main", "branding"] }
+  ]
+}
+```
+
+- `roles`: `main`, `alternative`, `branding`.
+- Empty array when the product is not used in any bundle.
+
 ## 6. Delete a product
 
 `DELETE /admin/products/{product}`
 
-Success: `204 No Content`.
-
-Blocked `409` when the root still has variations:
+- Soft delete only; hard delete is never allowed (even for super-admin).
+- Operates on the **root product** only; calling it on a variation returns
+  `422` `variation_operation_not_allowed`.
+- Soft-deletes the root product **and all its variations**.
+- Blocked `409` when the product is used in a bundle:
 
 ```json
 {
   "error": {
-    "code": "product_has_variations",
-    "message": "Delete the variations first.",
-    "details": { "remaining_children": 1 }
+    "code": "product_in_bundles",
+    "message": "Product is used in bundles.",
+    "details": {
+      "bundles": [{ "id": 1, "name": "مهنا", "roles": ["main"] }]
+    }
   }
 }
 ```
+
+Success: `204 No Content`.
 
 ## Name handling (write vs read)
 
@@ -333,6 +380,7 @@ Schema::create('products', function (Blueprint $table) {
     $table->string('name');
     $table->string('slug')->unique();
     $table->string('sku')->nullable()->unique();
+    $table->string('product_sepidar_code')->nullable()->unique();
     $table->text('short_description')->nullable();
     $table->longText('long_description')->nullable();
     $table->decimal('weight', 12, 4)->nullable();
@@ -341,7 +389,6 @@ Schema::create('products', function (Blueprint $table) {
     $table->decimal('height', 12, 4)->nullable();
     $table->foreignId('parent_id')->nullable()->constrained('products')->nullOnDelete();
     $table->foreignId('color_id')->nullable()->constrained('colors')->nullOnDelete();
-    $table->boolean('is_active')->default(true);
     $table->boolean('is_archived')->default(false);
     $table->boolean('is_brandable')->default(false);
     $table->jsonb('metadata')->nullable();
@@ -362,7 +409,7 @@ Schema::create('products', function (Blueprint $table) {
     $table->timestamps();
     $table->softDeletes();
 
-    $table->index(['is_active', 'is_archived']);
+    $table->index('is_archived');
 });
 ```
 
@@ -419,3 +466,27 @@ Fixed:
 3. Variations inherit category, brand, UoM, descriptions, dimensions, material, size, storage, expiration, serial, `is_brandable`, and product files. A variation only owns `name`, `color_id`, `is_active`, and `sku`.
 4. Product files are root-level and inherited by variations.
 5. The 10-product seed matrix above is the canonical seed set.
+6. `is_active` is removed from products and variations. Only `is_archived` and
+   soft delete remain.
+7. Archive/unarchive/delete operate on the root product; variations follow the
+   parent. Calling them on a variation returns `422`
+   `variation_operation_not_allowed`.
+8. Archiving a product archives every bundle that uses it; unarchiving does not
+   unarchive those bundles. `GET /admin/products/{product}/bundle-usage` feeds
+   the confirmation modal.
+9. Soft delete cascades to variations. Deleting a product used in a bundle is
+   blocked with `409 product_in_bundles`. Hard delete is never allowed.
+10. Archived products are excluded from all flow queries (product options,
+    BOM/branding validation, sale price inquiry, pre-invoice creation).
+11. `product_sepidar_code` is a nullable unique product field.
+12. `product_type_label` for `general` is `غیرچاپی` (not `عمومی`); `printed` is `چاپی`.
+13. The product resource exposes the inquiry sale price (`sale_price` rial,
+    `sale_price_dollar`, `has_sale_price`) so the listing shows the real sale
+    price instead of `lowest_valid_price`.
+14. The product listing supports filters on `id`, `product_type`, `brand_id`,
+    `category_id`, `has_sale_price`, `sale_price_min`, `sale_price_max`, and a
+    broad `search` across id, name, sku, slug, sepidar code, type (value + label),
+    brand, category, and sale price.
+15. `expiration_date` is required when `has_expiration = true` and cleared when
+    `has_expiration = false`. The seeder sets `has_expiration`/`expiration_date`
+    for the paper/cardboard products.

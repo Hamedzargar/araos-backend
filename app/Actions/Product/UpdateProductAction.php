@@ -25,6 +25,10 @@ class UpdateProductAction
                 $data['slug'] = Slug::unique($data['slug'] ?: Str::slug($data['name'] ?? $product->name), 'products', 'slug', $product->id);
             }
 
+            if (array_key_exists('has_expiration', $data) && ! $data['has_expiration']) {
+                $data['expiration_date'] = null;
+            }
+
             $parentId = $data['parent_id'] ?? $product->parent_id;
 
             if ($parentId !== null) {
@@ -83,7 +87,6 @@ class UpdateProductAction
             $attributes = [
                 'name' => $variation['name'],
                 'color_id' => $variation['color_id'] ?? null,
-                'is_active' => $variation['is_active'] ?? true,
             ];
 
             if ($id) {

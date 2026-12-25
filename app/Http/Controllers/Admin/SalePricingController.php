@@ -30,6 +30,7 @@ class SalePricingController extends Controller
     public function products(Request $request): AnonymousResourceCollection
     {
         $inquiries = Inquiry::query()
+            ->whereHas('product', fn ($p) => $p->where('is_archived', false))
             ->with([
                 'product.parent',
                 'product.category',

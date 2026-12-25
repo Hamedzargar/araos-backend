@@ -9,6 +9,8 @@ use App\Actions\Production\ResplitOrderProductionAction;
 use App\Enums\DelayCause;
 use App\Enums\ScrapLocation;
 use App\Enums\SupplyOrderWarehouseStatus;
+use App\Models\Admin;
+use App\Models\Invoice;
 use App\Models\InvoiceItemComponent;
 use App\Models\OperationDecision;
 use App\Models\Product;
@@ -44,6 +46,7 @@ class CreateOperationDecisionAction
             $slot = isset($data['production_slot_id'])
                 ? ProductionSlot::query()->findOrFail($data['production_slot_id'])
                 : null;
+            $previousDeliveryDate = $this->invoiceFor($source)?->delayed_delivery_date?->toDateString();
 
             $this->assertSourceIsDelayed($source);
 
@@ -106,6 +109,23 @@ class CreateOperationDecisionAction
 
                 if ($result['supply_order'] !== null) {
                     $delayedSupplyOrders->push($result['supply_order']);
+                }
+
+                $delayedDeliveryDate = $slot !== null
+                    ? (new DelayedDeliveryDateCalculator)->calculate(
+                        $this->product($source),
+                        $supplierId,
+                        $slot,
+                        $delayedQuantity,
+                    )
+                    : null;
+
+                if ($delayedDeliveryDate !== null) {
+                    $source->update(['expected_date' => $delayedDeliveryDate->toDateString()]);
+
+                    if ($result['supply_order'] !== null) {
+                        $result['supply_order']->update(['expected_date' => $delayedDeliveryDate->toDateString()]);
+                    }
                 }
 
                 if ($supplyDecision === 'new') {
@@ -207,7 +227,21 @@ class CreateOperationDecisionAction
             $invoice = $decision->invoice;
 
             if ($invoice) {
-                (new SyncInvoiceDelayAction)->execute($invoice);
+                $invoice = (new SyncInvoiceDelayAction)->execute($invoice);
+                $newDeliveryDate = $invoice->delayed_delivery_date?->toDateString();
+
+                if ($newDeliveryDate !== null && $newDeliveryDate !== $previousDeliveryDate) {
+                    $notifyOrder = $delayedSupplyOrders->first()
+                        ?? ($source instanceof SupplyOrder ? $source : null);
+
+                    if ($notifyOrder instanceof SupplyOrder) {
+                        (new NotifySupplyOrderDeliveryDateChangedAction)->execute(
+                            $notifyOrder,
+                            $newDeliveryDate,
+                            $adminId !== null ? Admin::query()->find($adminId) : null,
+                        );
+                    }
+                }
             }
 
             return $decision->fresh([
@@ -624,5 +658,12 @@ class CreateOperationDecisionAction
         }
 
         return $source->invoiceItem?->invoice_id;
+    }
+
+    protected function invoiceFor(SupplyOrder|ProductionBatch $source): ?Invoice
+    {
+        $invoiceId = $this->invoiceId($source);
+
+        return $invoiceId !== null ? Invoice::query()->find($invoiceId) : null;
     }
 }

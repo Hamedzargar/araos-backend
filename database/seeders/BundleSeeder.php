@@ -68,6 +68,7 @@ class BundleSeeder extends Seeder
             $bundle = (new CreateBundleAction)->execute([
                 'name' => $definition['name'],
                 'slug' => $definition['slug'],
+                'bundle_sepidar_code' => 'BND-'.str_pad((string) ($index + 1), 4, '0', STR_PAD_LEFT),
                 'bundle_type' => $definition['bundle_type'],
                 'short_description' => $definition['short_description'],
                 'long_description' => $definition['long_description'],
@@ -75,7 +76,6 @@ class BundleSeeder extends Seeder
                 'sale_description' => $definition['sale_description'],
                 'brief_description' => $definition['brief_description'],
                 'moq' => $definition['moq'],
-                'is_active' => true,
                 'is_archived' => false,
                 'minimum_order_quantity' => $definition['minimum_order_quantity'],
                 'unit_packing_time_min' => 30,

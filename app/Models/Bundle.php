@@ -20,6 +20,7 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 #[Fillable([
     'name',
     'slug',
+    'bundle_sepidar_code',
     'short_description',
     'long_description',
     'bundle_type',
@@ -27,7 +28,6 @@ use Spatie\MediaLibrary\InteractsWithMedia;
     'sale_description',
     'brief_description',
     'moq',
-    'is_active',
     'is_archived',
     'is_sellable',
     'minimum_order_quantity',
@@ -50,10 +50,17 @@ class Bundle extends Model implements HasMedia
 {
     use HasAuditLog, HasFactory, InteractsWithMedia, SoftDeletes;
 
+    /**
+     * Bundles are never hard-deleted, even by a super-admin.
+     */
+    public function forceDelete()
+    {
+        throw new \RuntimeException('Bundles cannot be permanently deleted.');
+    }
+
     protected $casts = [
         'bundle_type' => BundleType::class,
         'moq' => 'array',
-        'is_active' => 'boolean',
         'is_archived' => 'boolean',
         'is_sellable' => 'boolean',
         'minimum_order_quantity' => 'integer',
@@ -123,7 +130,7 @@ class Bundle extends Model implements HasMedia
 
     public function scopeActive($query)
     {
-        return $query->where('is_active', true)->where('is_archived', false)->where('is_sellable', true);
+        return $query->where('is_archived', false)->where('is_sellable', true);
     }
 
     public function scopeSellable($query)
@@ -197,12 +204,34 @@ class Bundle extends Model implements HasMedia
      */
     public function leadTime(): ?int
     {
+        return $this->chosenLeadTimes()['normal'];
+    }
+
+    /**
+     * Lead times of the chosen (primary) suppliers across the default BOM lines:
+     * the max normal and max vip days (the bottleneck).
+     *
+     * @return array{normal: int|null, vip: int|null}
+     */
+    public function chosenLeadTimes(): array
+    {
         $lines = (new BundleSelectionResolver)->lines($this);
 
-        $leadTimes = collect($lines)
-            ->map(fn (array $line) => $line['product']->chosenLeadTime())
-            ->filter(fn ($leadTime) => $leadTime !== null);
+        $normal = null;
+        $vip = null;
 
-        return $leadTimes->isEmpty() ? null : (int) $leadTimes->max();
+        foreach ($lines as $line) {
+            $leadTimes = $line['product']->chosenLeadTimes();
+
+            if ($leadTimes['normal'] !== null) {
+                $normal = $normal === null ? (int) $leadTimes['normal'] : max($normal, (int) $leadTimes['normal']);
+            }
+
+            if ($leadTimes['vip'] !== null) {
+                $vip = $vip === null ? (int) $leadTimes['vip'] : max($vip, (int) $leadTimes['vip']);
+            }
+        }
+
+        return ['normal' => $normal, 'vip' => $vip];
     }
 }

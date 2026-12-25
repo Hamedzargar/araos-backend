@@ -6,6 +6,7 @@ use App\Models\Admin;
 use App\Models\Color;
 use App\Models\Product;
 use App\Models\UnitOfMeasure;
+use App\Support\JalaliDate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
@@ -97,7 +98,7 @@ class ProductSlugTest extends TestCase
             'slug' => 'reusable',
             'product_type' => 'general',
             'featured_media_id' => $this->mediaId,
-            'variations' => [['name' => 'Default', 'color_id' => Color::first()->id, 'is_active' => true]],
+            'variations' => [['name' => 'Default', 'color_id' => Color::first()->id]],
         ])->assertCreated()->assertJsonPath('data.slug', 'reusable');
     }
 
@@ -111,7 +112,7 @@ class ProductSlugTest extends TestCase
             'name' => 'Shared Name',
             'product_type' => 'general',
             'featured_media_id' => $this->mediaId,
-            'variations' => [['name' => 'Default', 'color_id' => Color::first()->id, 'is_active' => true]],
+            'variations' => [['name' => 'Default', 'color_id' => Color::first()->id]],
         ])->assertCreated()->assertJsonPath('data.slug', 'shared-name-2');
     }
 
@@ -127,7 +128,7 @@ class ProductSlugTest extends TestCase
 
         $this->getJson("/admin/products/{$product->id}")
             ->assertOk()
-            ->assertJsonPath('data.created_at', \App\Support\JalaliDate::toJalaliDateTime($product->created_at))
-            ->assertJsonPath('data.updated_at', \App\Support\JalaliDate::toJalaliDateTime($product->updated_at));
+            ->assertJsonPath('data.created_at', JalaliDate::toJalaliDateTime($product->created_at))
+            ->assertJsonPath('data.updated_at', JalaliDate::toJalaliDateTime($product->updated_at));
     }
 }

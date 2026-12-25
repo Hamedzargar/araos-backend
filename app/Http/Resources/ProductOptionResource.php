@@ -24,7 +24,6 @@ class ProductOptionResource extends JsonResource
             'variation_name' => $variationName,
             'sku' => $this->sku,
             'product_type' => $this->product_type?->value,
-            'is_active' => $this->is_active,
             'is_brandable' => $this->resolveIsBrandable(),
             'can_be_branded' => $this->resolveIsBrandable(),
             'has_files' => $this->hasFiles(),

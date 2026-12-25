@@ -17,6 +17,7 @@ class CreateBundleAction
     protected const BUNDLE_COLUMNS = [
         'name',
         'slug',
+        'bundle_sepidar_code',
         'short_description',
         'long_description',
         'bundle_type',
@@ -24,7 +25,6 @@ class CreateBundleAction
         'sale_description',
         'brief_description',
         'moq',
-        'is_active',
         'is_archived',
         'minimum_order_quantity',
         'unit_packing_time_min',
@@ -41,7 +41,6 @@ class CreateBundleAction
     {
         return DB::transaction(function () use ($data) {
             $data['slug'] = Slug::unique($data['slug'] ?? null ?: Str::slug($data['name']), 'bundles');
-            $data['is_active'] = $data['is_active'] ?? true;
             $data['is_archived'] = $data['is_archived'] ?? false;
             $data['minimum_order_quantity'] = $data['minimum_order_quantity'] ?? 1;
             $data['bundle_type'] = $data['bundle_type'] ?? 'odm';

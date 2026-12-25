@@ -20,6 +20,7 @@ class UpdateBundleRequest extends FormRequest
         return [
             'name' => ['sometimes', 'string', 'max:255'],
             'slug' => ['sometimes', 'nullable', 'string', 'max:255', Rule::unique('bundles', 'slug')->ignore($this->route('bundle'))],
+            'bundle_sepidar_code' => ['nullable', 'string', 'max:255', Rule::unique('bundles', 'bundle_sepidar_code')->ignore($this->route('bundle'))],
             'bundle_type' => ['sometimes', Rule::in(['odm', 'oem'])],
             'short_description' => ['nullable', 'string'],
             'long_description' => ['nullable', 'string'],
@@ -30,8 +31,6 @@ class UpdateBundleRequest extends FormRequest
             'moq.level_one' => ['nullable', 'integer', 'min:0'],
             'moq.level_two' => ['nullable', 'integer', 'min:0'],
             'moq.level_three' => ['nullable', 'integer', 'min:0'],
-            'is_active' => ['nullable', 'boolean'],
-            'is_archived' => ['nullable', 'boolean'],
             'minimum_order_quantity' => ['nullable', 'integer', 'min:1'],
             'unit_packing_time_min' => ['nullable', 'integer', 'min:0'],
             'bundle_category_id' => ['nullable', 'integer', 'exists:bundle_categories,id'],

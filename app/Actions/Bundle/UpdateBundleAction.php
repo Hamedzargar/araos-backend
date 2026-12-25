@@ -19,6 +19,7 @@ class UpdateBundleAction
     protected const BUNDLE_COLUMNS = [
         'name',
         'slug',
+        'bundle_sepidar_code',
         'short_description',
         'long_description',
         'bundle_type',
@@ -26,8 +27,6 @@ class UpdateBundleAction
         'sale_description',
         'brief_description',
         'moq',
-        'is_active',
-        'is_archived',
         'minimum_order_quantity',
         'unit_packing_time_min',
         'price',

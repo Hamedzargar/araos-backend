@@ -18,6 +18,7 @@ class CreateProductAction
         'product_type',
         'name',
         'slug',
+        'product_sepidar_code',
         'short_description',
         'long_description',
         'weight',
@@ -26,7 +27,6 @@ class CreateProductAction
         'height',
         'parent_id',
         'color_id',
-        'is_active',
         'is_archived',
         'is_brandable',
         'metadata',
@@ -67,7 +67,6 @@ class CreateProductAction
                     'parent_id' => $product->getKey(),
                     'product_type' => $product->product_type?->value,
                     'is_brandable' => $product->is_brandable,
-                    'is_active' => $variation['is_active'] ?? true,
                 ]);
             }
 
@@ -103,9 +102,12 @@ class CreateProductAction
             : ($data['unit_of_measure_id'] ?? UnitOfMeasure::COUNT_ID);
 
         $data['slug'] = Slug::unique($data['slug'] ?? null ?: Str::slug($data['name']), 'products');
-        $data['is_active'] = $data['is_active'] ?? true;
         $data['is_archived'] = $data['is_archived'] ?? false;
         $data['is_brandable'] = $data['is_brandable'] ?? false;
+
+        if (empty($data['has_expiration'])) {
+            $data['expiration_date'] = null;
+        }
 
         // If product_type not provided but parent_id is, derive from parent
         if (empty($data['product_type']) && $parent && $parent->product_type) {

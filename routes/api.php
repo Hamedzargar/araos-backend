@@ -336,6 +336,10 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:products.manage|products.manage.own');
         Route::post('{product}/archive', [ProductController::class, 'archive'])
             ->middleware('dept.permission:products.manage|products.manage.own');
+        Route::post('{product}/unarchive', [ProductController::class, 'unarchive'])
+            ->middleware('dept.permission:products.manage|products.manage.own');
+        Route::get('{product}/bundle-usage', [ProductController::class, 'bundleUsage'])
+            ->middleware('dept.permission:products.manage|products.manage.own');
         Route::post('{product}/supplier-inquiry-preference', [ProductController::class, 'updateSupplierInquiryPreference'])
             ->middleware('dept.permission:supply.manager|supply.printed-manager');
     });
@@ -353,6 +357,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::delete('{bundle}', [BundleController::class, 'destroy'])
             ->middleware('dept.permission:bundles.manage|bundles.manage.own');
         Route::post('{bundle}/archive', [BundleController::class, 'archive'])
+            ->middleware('dept.permission:bundles.manage|bundles.manage.own');
+        Route::post('{bundle}/unarchive', [BundleController::class, 'unarchive'])
             ->middleware('dept.permission:bundles.manage|bundles.manage.own');
 
     });

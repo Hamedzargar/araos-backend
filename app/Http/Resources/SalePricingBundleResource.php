@@ -19,7 +19,6 @@ class SalePricingBundleResource extends JsonResource
             'slug' => $this->slug,
             'bundle_type' => $this->bundle_type?->value,
             'bundle_type_label' => $this->bundle_type?->label(),
-            'is_active' => $this->is_active,
             'is_archived' => $this->is_archived,
             'is_sellable' => $this->is_sellable,
             'featured_image' => $this->getFirstMediaUrl('featured_image') ?: null,

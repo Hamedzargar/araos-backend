@@ -81,3 +81,17 @@ negotiator (`expert_id`) when a new meeting is created with a negotiator
 - `action_url`: `/sales-meetings`
 - `severity`: `info`
 - `context`: `{ meeting_id, lead_id, route, date, time, expert_id, actor_id }`
+
+## Supply order delivery date changed
+
+`App\Notifications\SupplyOrderDeliveryDateChangedNotification` is sent to the
+order's negotiator (the invoice lead's admin, falling back to the invoice
+creator) and every active super-negotiator (`sales.leads.super-negotiator`)
+when an operation decision changes the order's delivery date (flow 26 §2).
+
+- `title`: `تغییر تاریخ تحویل سفارش`
+- `body`: `تاریخ تحویل سفارش {pre_invoice_code} به {date} تغییر یافت.`
+  (`سفارش #{id}` when the order has no invoice code).
+- `action_url`: `/supply-orders/{supply_order_id}`
+- `severity`: `warning`
+- `context`: `{ supply_order_id, invoice_id, new_delivery_date, actor_id }`

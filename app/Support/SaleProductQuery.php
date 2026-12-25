@@ -12,23 +12,24 @@ class SaleProductQuery
     {
         return Product::query()
             ->whereNotNull('parent_id')
+            ->where('is_archived', false)
             ->with(['color', 'unitOfMeasure', 'brand']);
     }
 
     public function displayPriceSql(): string
     {
-        return "COALESCE(
+        return 'COALESCE(
             (SELECT ps.last_quoted_price FROM product_supplier ps WHERE ps.product_id = products.id AND ps.is_primary = true LIMIT 1),
             (SELECT MIN(piq.price) FROM price_inquiry_quotes piq
                 JOIN price_inquiry_requests pir ON pir.id = piq.price_inquiry_request_id
                 WHERE pir.product_id = products.id AND piq.price IS NOT NULL
                   AND pir.id = (SELECT MAX(id) FROM price_inquiry_requests WHERE product_id = products.id))
-        )";
+        )';
     }
 
     public function displayPriceExpiredSql(): string
     {
-        return "CASE
+        return 'CASE
             WHEN (SELECT ps.last_quoted_price FROM product_supplier ps WHERE ps.product_id = products.id AND ps.is_primary = true LIMIT 1) IS NOT NULL
             THEN COALESCE(
                 (SELECT sq.price_ttl FROM supplier_quotes sq
@@ -43,7 +44,7 @@ class SaleProductQuery
                     ORDER BY pir.id DESC LIMIT 1) < NOW(),
                 false
             )
-        END";
+        END';
     }
 
     /**

@@ -52,7 +52,7 @@ Query:
 | `search` | string | Matches bundle name. |
 | `bundle_category_id` | int | Filter by bundle category. |
 | `in_stock_only` | bool | `1` returns sellable bundles. |
-| `archived` | bool | `1` returns archived bundles. |
+| `archived` | bool | `1` returns archived bundles; default returns non-archived. |
 | `page` | int | Page number. |
 | `per_page` | int | Page size, default `15`, max `100`. |
 
@@ -65,11 +65,15 @@ Response `200`:
       "id": 1,
       "name": "مهنا",
       "slug": "mohana",
+      "bundle_sepidar_code": "BND-0001",
       "bundle_type": "odm",
       "bundle_type_label": "ODM",
-      "is_active": true,
       "is_archived": false,
       "is_sellable": true,
+      "price": 120000,
+      "bundle_price": 194400,
+      "lead_time_normal": 8,
+      "lead_time_vip": 2,
       "minimum_order_quantity": 100,
       "moq": { "level_one": 100, "level_two": 200, "level_three": 300 },
       "bundle_category": { "id": 1, "name": "پکیج‌های هدیه", "slug": "gift-packages" },
@@ -99,6 +103,7 @@ Response `200`:
     "id": 1,
     "name": "مهنا",
     "slug": "mohana",
+    "bundle_sepidar_code": "BND-0001",
     "bundle_type": "odm",
     "short_description": "پکیج هدیه مهنا",
     "long_description": "پکیج هدیه مهنا با اقلام منتخب",
@@ -108,7 +113,6 @@ Response `200`:
     "moq": { "level_one": 100, "level_two": 200, "level_three": 300 },
     "minimum_order_quantity": 100,
     "unit_packing_time_min": 30,
-    "is_active": true,
     "is_archived": false,
     "is_sellable": true,
     "bundle_category": { "id": 1, "name": "پکیج‌های هدیه", "slug": "gift-packages" },
@@ -186,6 +190,8 @@ Response `200`:
     "bundle_price": 194400,
     "bundle_price_dollar": 0.7,
     "profit_margin": 33.33,
+    "lead_time_normal": 8,
+    "lead_time_vip": 2,
     "need_sale_review": false,
     "price_computed_at": "1405/08/17 12:30"
   }
@@ -265,6 +271,7 @@ Payload:
 {
   "name": "مهنا",
   "slug": "mohana",
+  "bundle_sepidar_code": "BND-0001",
   "bundle_type": "odm",
   "short_description": "پکیج هدیه مهنا",
   "long_description": "پکیج هدیه مهنا با اقلام منتخب",
@@ -317,6 +324,7 @@ Validation:
 | Field | Rules |
 |---|---|
 | `name` | required, string, max 255 |
+| `bundle_sepidar_code` | nullable, string, max 255, unique |
 | `bundle_type` | required, `odm` or `oem` |
 | `bundle_category_id` | required, exists `bundle_categories.id` |
 | `moq.level_one/two/three` | nullable, integer, min 0 |
@@ -354,15 +362,15 @@ Response `200`:
 { "data": { "id": 1, "name": "مهنا", "slug": "mohana" } }
 ```
 
-## 6. Archive a bundle
+## 6. Archive / unarchive a bundle
 
 `POST /admin/bundles/{bundle}/archive`
 
-Payload:
+`POST /admin/bundles/{bundle}/unarchive`
 
-```json
-{ "archive": true }
-```
+No body. Archive sets `is_archived = true`; unarchive sets `is_archived = false`.
+Archived bundles are excluded from all flow queries (bundle listing default,
+operation bundles, sale pricing, sale price inquiry, pre-invoice creation).
 
 Response `200`:
 
@@ -374,19 +382,10 @@ Response `200`:
 
 `DELETE /admin/bundles/{bundle}`
 
+Soft delete only; hard delete is never allowed (even for super-admin). Also
+disables inquiries for products no longer used by another bundle.
+
 Success: `204 No Content`.
-
-Blocked `409` when the bundle is used in an invoice:
-
-```json
-{
-  "error": {
-    "code": "bundle_in_use",
-    "message": "Bundle is used in an invoice.",
-    "details": { "invoices": 2 }
-  }
-}
-```
 
 ## 8. Tags and badges
 
@@ -516,3 +515,17 @@ Fixed:
 5. Media: featured + brief, no gallery.
 6. `assemble_time` / `extra_fees` stay in the operation flow.
 7. UoM merged to a single `unit_of_measure_id`.
+8. `is_active` is removed from bundles. Only `is_archived` and soft delete
+   remain; `is_sellable` stays derived.
+9. Archive/unarchive use separate endpoints (`/archive`, `/unarchive`) under
+   `bundles.manage` / `bundles.manage.own`. `is_archived` is not accepted on
+   create/update.
+10. Archived bundles are excluded from all flow queries; the admin listing
+    defaults to non-archived and supports `archived=1`.
+11. Hard delete is never allowed.
+12. `bundle_sepidar_code` is a nullable unique bundle field.
+13. The bundle listing exposes `bundle_sepidar_code`, `lead_time_normal` and
+    `lead_time_vip` (max chosen-supplier normal/vip days across the default BOM
+    lines; render as `normal(vip)`, e.g. `8(2)`). `price` is the calculated
+    supply cost (rial) and `bundle_price` is the calculated final price (rial).
+14. The listing has no `status` field; the status column is removed from the UI.

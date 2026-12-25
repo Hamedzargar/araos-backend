@@ -6,10 +6,9 @@ use App\Models\Bundle;
 
 class ArchiveBundleAction
 {
-    public function execute(Bundle $bundle, bool $archive): Bundle
+    public function execute(Bundle $bundle, bool $archive = true): Bundle
     {
         $bundle->update([
-            'is_active' => ! $archive,
             'is_archived' => $archive,
         ]);
 

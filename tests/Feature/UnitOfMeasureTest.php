@@ -62,7 +62,6 @@ class UnitOfMeasureTest extends TestCase
             'unit_of_measure_id' => $kg->id,
             'variations' => [[
                 'name' => 'Variation',
-                'is_active' => true,
             ]],
         ]);
 

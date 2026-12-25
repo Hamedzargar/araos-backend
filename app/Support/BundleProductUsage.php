@@ -95,6 +95,23 @@ class BundleProductUsage
     }
 
     /**
+     * Distinct bundle ids that use any of the given products.
+     *
+     * @param  array<int, int>  $productIds
+     * @return array<int, int>
+     */
+    public function bundleIdsUsingProducts(array $productIds): array
+    {
+        $ids = [];
+
+        foreach ($productIds as $productId) {
+            $ids = array_merge($ids, $this->bundleIdsUsingProduct((int) $productId));
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
      * Is the product referenced by any bundle other than $exceptBundleId?
      * Considers BOM (any depth), alternatives and brandings.
      */

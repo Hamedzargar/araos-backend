@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Casts\JalaliDate;
 use App\Casts\JalaliDateTime;
 use App\Enums\ProductType;
+use App\Support\ExchangeRate;
 use App\Traits\HasAuditLog;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -26,6 +28,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'name',
     'slug',
     'sku',
+    'product_sepidar_code',
     'short_description',
     'long_description',
     'weight',
@@ -34,7 +37,6 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'height',
     'parent_id',
     'color_id',
-    'is_active',
     'is_archived',
     'is_brandable',
     'metadata',
@@ -58,6 +60,14 @@ class Product extends Model implements HasMedia
 {
     use HasAuditLog, HasFactory, InteractsWithMedia, SoftDeletes;
 
+    /**
+     * Products are never hard-deleted, even by a super-admin.
+     */
+    public function forceDelete()
+    {
+        throw new \RuntimeException('Products cannot be permanently deleted.');
+    }
+
     protected $casts = [
         'product_type' => ProductType::class,
         'weight' => 'decimal:4',
@@ -67,7 +77,6 @@ class Product extends Model implements HasMedia
         'box_length' => 'decimal:4',
         'box_width' => 'decimal:4',
         'box_height' => 'decimal:4',
-        'is_active' => 'boolean',
         'is_archived' => 'boolean',
         'is_brandable' => 'boolean',
         'has_fixed_size' => 'boolean',
@@ -75,7 +84,7 @@ class Product extends Model implements HasMedia
         'needs_serial' => 'boolean',
         'metadata' => 'array',
         'last_price_updated_at' => JalaliDateTime::class,
-        'expiration_date' => JalaliDateTime::class,
+        'expiration_date' => JalaliDate::class,
     ];
 
     // ------------------------------------------------------------------
@@ -560,6 +569,31 @@ class Product extends Model implements HasMedia
     }
 
     /**
+     * Sale price (rial) set by the sale team on the product's latest inquiry.
+     * Falls back to converting the dollar price when only that is stored.
+     */
+    public function salePriceRial(): ?float
+    {
+        $inquiry = $this->latestInquiry;
+
+        if ($inquiry?->sale_price_rial !== null) {
+            return (float) $inquiry->sale_price_rial;
+        }
+
+        $dollar = $this->salePriceDollar();
+
+        return $dollar !== null ? ExchangeRate::dollarToRialValue($dollar) : null;
+    }
+
+    public function hasSalePrice(): bool
+    {
+        $inquiry = $this->latestInquiry;
+
+        return $inquiry !== null
+            && ($inquiry->sale_price_rial !== null || $inquiry->sale_price_dollar !== null);
+    }
+
+    /**
      * The most recent inquiry for this variation (sale pricing lives here).
      */
     public function latestInquiry(): HasOne
@@ -626,23 +660,34 @@ class Product extends Model implements HasMedia
      */
     public function chosenLeadTime(): ?int
     {
-        $primary = $this->primarySupplier()->first();
+        return $this->chosenLeadTimes()['normal'];
+    }
 
-        if ($primary && $primary->pivot->inquiries_enabled) {
-            $quote = $this->latestQuotes()->firstWhere('supplier_id', $primary->getKey());
+    /**
+     * Lead times (normal / vip days) of the chosen (primary) supplier.
+     *
+     * @return array{normal: int|null, vip: int|null}
+     */
+    public function chosenLeadTimes(): array
+    {
+        $primary = $this->relationLoaded('suppliers')
+            ? $this->suppliers->firstWhere('pivot.is_primary', true)
+            : $this->primarySupplier()->first();
 
-            if ($quote) {
-                $leadTime = $quote->leadTimes
-                    ->filter(fn (SupplierQuoteLeadTime $leadTime) => $leadTime->normal_days !== null)
-                    ->min(fn (SupplierQuoteLeadTime $leadTime) => (int) $leadTime->normal_days);
-
-                if ($leadTime !== null) {
-                    return (int) $leadTime;
-                }
-            }
+        if (! $primary || ! $primary->pivot->inquiries_enabled) {
+            return ['normal' => null, 'vip' => null];
         }
 
-        return null;
+        $quote = $this->latestQuotes()->firstWhere('supplier_id', $primary->getKey());
+
+        if (! $quote) {
+            return ['normal' => null, 'vip' => null];
+        }
+
+        return [
+            'normal' => $quote->leadTimes->whereNotNull('normal_days')->min('normal_days'),
+            'vip' => $quote->leadTimes->whereNotNull('vip_days')->min('vip_days'),
+        ];
     }
 
     /**
@@ -701,7 +746,7 @@ class Product extends Model implements HasMedia
 
     public function scopeActive($query)
     {
-        return $query->where('is_active', true)->where('is_archived', false);
+        return $query->where('is_archived', false);
     }
 
     public function scopeRoot($query)

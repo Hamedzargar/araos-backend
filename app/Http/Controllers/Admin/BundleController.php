@@ -46,7 +46,7 @@ class BundleController extends Controller
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
             ->when($request->filled('bundle_category_id'), fn ($q) => $q->where('bundle_category_id', $request->bundle_category_id))
             ->when($request->boolean('in_stock_only'), fn ($q) => $q->where('is_sellable', true))
-            ->when($request->filled('archived'), fn ($q) => $q->where('is_archived', $request->boolean('archived')))
+            ->when($request->boolean('archived'), fn ($q) => $q->where('is_archived', true), fn ($q) => $q->where('is_archived', false))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
@@ -61,6 +61,7 @@ class BundleController extends Controller
     {
         $options = Product::query()
             ->whereNotNull('parent_id')
+            ->where('is_archived', false)
             ->with(['parent', 'parent.unitOfMeasure', 'color', 'unitOfMeasure', 'productFileMedia'])
             ->when($request->filled('search'), fn ($q) => $q->where(function ($q) use ($request) {
                 $q->where('name', 'like', "%{$request->search}%")
@@ -68,7 +69,6 @@ class BundleController extends Controller
                     ->orWhereHas('parent', fn ($p) => $p->where('name', 'like', "%{$request->search}%"));
             }))
             ->when($request->filled('parent_id'), fn ($q) => $q->where('parent_id', $request->parent_id))
-            ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
             ->when($request->filled('is_brandable'), fn ($q) => $request->boolean('is_brandable')
                 ? $q->brandable()
                 : $q->where('is_brandable', false)
@@ -149,13 +149,20 @@ class BundleController extends Controller
         return response()->json(null, 204);
     }
 
-    public function archive(Bundle $bundle, Request $request): JsonResponse
+    public function archive(Bundle $bundle): JsonResponse
     {
         $this->authorize('archive', $bundle);
 
-        $archive = $request->boolean('archive', true);
+        $bundle = (new ArchiveBundleAction)->execute($bundle, true);
 
-        $bundle = (new ArchiveBundleAction)->execute($bundle, $archive);
+        return ApiResponse::success(new BundleResource($bundle));
+    }
+
+    public function unarchive(Bundle $bundle): JsonResponse
+    {
+        $this->authorize('archive', $bundle);
+
+        $bundle = (new ArchiveBundleAction)->execute($bundle, false);
 
         return ApiResponse::success(new BundleResource($bundle));
     }

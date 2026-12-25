@@ -11,10 +11,13 @@ class BundleResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $leadTimes = $this->chosenLeadTimes();
+
         return [
             'id' => $this->id,
             'name' => $this->name,
             'slug' => $this->slug,
+            'bundle_sepidar_code' => $this->bundle_sepidar_code,
             'bundle_type' => $this->bundle_type?->value,
             'bundle_type_label' => $this->bundle_type?->label(),
             'short_description' => $this->short_description,
@@ -23,7 +26,6 @@ class BundleResource extends JsonResource
             'sale_description' => $this->sale_description,
             'brief_description' => $this->brief_description,
             'moq' => $this->moq,
-            'is_active' => $this->is_active,
             'is_archived' => $this->is_archived,
             'is_sellable' => $this->is_sellable,
             'minimum_order_quantity' => $this->minimum_order_quantity,
@@ -37,6 +39,8 @@ class BundleResource extends JsonResource
             'bundle_price' => $this->bundle_price,
             'bundle_price_dollar' => $this->bundle_price_dollar !== null ? (float) $this->bundle_price_dollar : null,
             'profit_margin' => $this->profit_margin !== null ? (float) $this->profit_margin : null,
+            'lead_time_normal' => $leadTimes['normal'],
+            'lead_time_vip' => $leadTimes['vip'],
             'products_count' => $this->productsCount(),
             'need_sale_review' => $this->needsSaleReview(),
             'price_computed_at' => JalaliDate::toJalaliDateTime($this->price_computed_at),

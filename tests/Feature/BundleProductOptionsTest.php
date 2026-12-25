@@ -37,7 +37,6 @@ class BundleProductOptionsTest extends TestCase
             'slug' => $slug,
             'product_type' => 'general',
             'parent_id' => $parentId,
-            'is_active' => true,
         ]);
     }
 

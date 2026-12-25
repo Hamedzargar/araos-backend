@@ -13,12 +13,15 @@ use App\Http\Requests\Product\UpdateProductRequest;
 use App\Http\Requests\Product\UpdateSupplierInquiryPreferenceRequest;
 use App\Http\Resources\ProductResource;
 use App\Http\Resources\SystematicSupplierResource;
+use App\Models\Bundle;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Support\ApiResponse;
+use App\Support\BundleProductUsage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 
 class ProductController extends Controller
 {
@@ -29,16 +32,26 @@ class ProductController extends Controller
         $includeVariations = $request->boolean('include_variations') || $request->filled('parent_id');
 
         $products = $this->scopeFor(Product::query(), Product::class)
-            ->with(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers'])
+            ->with(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers', 'latestInquiry'])
             ->when($includeVariations, fn ($q) => $q->with('variations.color'))
             ->withCount(['variations' => fn ($q) => $q->whereNull('deleted_at')])
-            ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
-                ->where('name', 'like', "%{$request->search}%")
-                ->orWhere('sku', 'like', "%{$request->search}%")
-                ->orWhere('slug', 'like', "%{$request->search}%")))
+            ->when($request->filled('id'), fn ($q) => $q->where('id', $request->integer('id')))
+            ->when($request->filled('product_sepidar_code'), fn ($q) => $q->where('product_sepidar_code', 'like', "%{$request->product_sepidar_code}%"))
+            ->when($request->filled('search'), fn ($q) => $this->applySearch($q, trim((string) $request->search)))
             ->when($request->filled('product_type'), fn ($q) => $q->where('product_type', $request->product_type))
             ->when($request->filled('category_id'), fn ($q) => $q->where('category_id', $request->category_id))
             ->when($request->filled('brand_id'), fn ($q) => $q->where('brand_id', $request->brand_id))
+            ->when($request->filled('has_sale_price'), function ($q) use ($request) {
+                $hasSalePrice = fn ($i) => $i->where(fn ($x) => $x
+                    ->whereNotNull('sale_price_rial')
+                    ->orWhereNotNull('sale_price_dollar'));
+
+                $request->boolean('has_sale_price')
+                    ? $q->whereHas('latestInquiry', $hasSalePrice)
+                    : $q->whereDoesntHave('latestInquiry', $hasSalePrice);
+            })
+            ->when($request->filled('sale_price_min'), fn ($q) => $q->whereHas('latestInquiry', fn ($i) => $i->where('sale_price_rial', '>=', (float) $request->sale_price_min)))
+            ->when($request->filled('sale_price_max'), fn ($q) => $q->whereHas('latestInquiry', fn ($i) => $i->where('sale_price_rial', '<=', (float) $request->sale_price_max)))
             ->when($request->filled('parent_id'), fn ($q) => $q->where('parent_id', $request->parent_id))
             ->when(! $includeVariations, fn ($q) => $q->whereNull('parent_id'))
             ->when($request->boolean('archived'), fn ($q) => $q->where('is_archived', true), fn ($q) => $q->where('is_archived', false))
@@ -48,11 +61,40 @@ class ProductController extends Controller
         return ProductResource::collection($products);
     }
 
+    /**
+     * Broad search across every listing column: id, name, sku, slug, sepidar
+     * code, type (value + label), brand, category, and sale price.
+     */
+    protected function applySearch($query, string $search)
+    {
+        $like = "%{$search}%";
+
+        return $query->where(function ($q) use ($search, $like) {
+            $q->where('name', 'like', $like)
+                ->orWhere('sku', 'like', $like)
+                ->orWhere('slug', 'like', $like)
+                ->orWhere('product_sepidar_code', 'like', $like)
+                ->orWhere('product_type', 'like', $like)
+                ->orWhereRaw('CAST(products.id AS TEXT) LIKE ?', [$like])
+                ->orWhereHas('brand', fn ($b) => $b->where('name', 'like', $like))
+                ->orWhereHas('category', fn ($c) => $c->where('name', 'like', $like))
+                ->orWhereHas('latestInquiry', fn ($i) => $i
+                    ->whereRaw('CAST(sale_price_rial AS TEXT) LIKE ?', [$like])
+                    ->orWhereRaw('CAST(sale_price_dollar AS TEXT) LIKE ?', [$like]));
+
+            if (str_contains($search, 'غیرچاپی')) {
+                $q->orWhere('product_type', 'general');
+            } elseif (str_contains($search, 'چاپی')) {
+                $q->orWhere('product_type', 'printed');
+            }
+        });
+    }
+
     public function show(Product $product): ProductResource
     {
         $this->authorize('view', $product);
 
-        $product->load(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers', 'variations.color']);
+        $product->load(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers', 'latestInquiry', 'variations.color']);
         $product->loadCount(['variations' => fn ($q) => $q->whereNull('deleted_at')]);
 
         return new ProductResource($product);
@@ -96,20 +138,30 @@ class ProductController extends Controller
     {
         $this->authorize('delete', $product);
 
-        if ($product->parent_id === null && $product->children()->exists()) {
-            $remainingChildren = $product->children()->whereNull('deleted_at')->count();
-
-            if ($remainingChildren > 0) {
-                return ApiResponse::error(
-                    'product_has_variations',
-                    'Delete the variations first.',
-                    ['remaining_children' => $remainingChildren],
-                    409,
-                );
-            }
+        if ($product->parent_id !== null) {
+            return ApiResponse::error(
+                'variation_operation_not_allowed',
+                'Operations on variations are done through the parent product.',
+                [],
+                422,
+            );
         }
 
-        $product->delete();
+        $bundles = $this->bundlesUsingProduct($product);
+
+        if ($bundles !== []) {
+            return ApiResponse::error(
+                'product_in_bundles',
+                'Product is used in bundles.',
+                ['bundles' => $bundles],
+                409,
+            );
+        }
+
+        DB::transaction(function () use ($product) {
+            Product::where('parent_id', $product->getKey())->get()->each->delete();
+            $product->delete();
+        });
 
         return response()->json(null, 204);
     }
@@ -118,9 +170,80 @@ class ProductController extends Controller
     {
         $this->authorize('archive', $product);
 
-        $product = (new ArchiveProductAction)->execute($product);
+        if ($product->parent_id !== null) {
+            return ApiResponse::error(
+                'variation_operation_not_allowed',
+                'Operations on variations are done through the parent product.',
+                [],
+                422,
+            );
+        }
+
+        $product = (new ArchiveProductAction)->execute($product, true);
 
         return ApiResponse::success(new ProductResource($product));
+    }
+
+    public function unarchive(Product $product): JsonResponse
+    {
+        $this->authorize('archive', $product);
+
+        if ($product->parent_id !== null) {
+            return ApiResponse::error(
+                'variation_operation_not_allowed',
+                'Operations on variations are done through the parent product.',
+                [],
+                422,
+            );
+        }
+
+        $product = (new ArchiveProductAction)->execute($product, false);
+
+        return ApiResponse::success(new ProductResource($product));
+    }
+
+    /**
+     * Bundles that use the product (root or any variation) with the roles.
+     */
+    public function bundleUsage(Product $product): JsonResponse
+    {
+        $this->authorize('archive', $product);
+
+        return ApiResponse::success($this->bundlesUsingProduct($product));
+    }
+
+    /**
+     * @return array<int, array{id: int, name: string, roles: array<int, string>}>
+     */
+    protected function bundlesUsingProduct(Product $product): array
+    {
+        $productIds = collect([$product->getKey()])
+            ->merge(Product::where('parent_id', $product->getKey())->pluck('id'))
+            ->all();
+
+        $usage = new BundleProductUsage;
+        $roles = [];
+
+        foreach ($productIds as $productId) {
+            foreach ($usage->usagesForProduct((int) $productId) as $row) {
+                $roles[$row['bundle_id']][] = $row['role'];
+            }
+        }
+
+        if ($roles === []) {
+            return [];
+        }
+
+        return Bundle::whereIn('id', array_keys($roles))
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Bundle $bundle) => [
+                'id' => $bundle->getKey(),
+                'name' => $bundle->name,
+                'roles' => array_values(array_unique($roles[$bundle->getKey()] ?? [])),
+            ])
+            ->values()
+            ->all();
     }
 
     public function updateSupplierInquiryPreference(UpdateSupplierInquiryPreferenceRequest $request, Product $product): JsonResponse

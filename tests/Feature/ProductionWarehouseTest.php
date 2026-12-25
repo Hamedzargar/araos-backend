@@ -44,6 +44,7 @@ use App\Models\SupplyOrderRequest;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
+use App\Notifications\SupplyOrderDeliveryDateChangedNotification;
 use App\Support\JalaliDate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -2620,6 +2621,80 @@ class ProductionWarehouseTest extends TestCase
         $delayed = $invoice->productionBatches()->where('is_delayed', true)->firstOrFail();
         $this->assertSame(5, (int) $delayed->quantity);
         $this->assertSame($originalSecondSlot->id, (int) $delayed->production_slot_id);
+    }
+
+    public function test_operation_decision_updates_order_delivery_date_and_notifies_negotiator_and_super_negotiator(): void
+    {
+        $actor = $this->makeAdmin();
+        $this->actingAs($actor, 'admin-api');
+
+        $negotiator = $this->makeDesignAdmin(['sales.leads.negotiate']);
+        $superNegotiator = $this->makeDesignAdmin(['sales.leads.super-negotiator']);
+
+        Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $product = $this->makeVariation('DateChange', 1.0);
+        $bundle = (new CreateBundleAction)->execute([
+            'name' => 'Date Change Bundle',
+            'bundle_type' => 'odm',
+            'minimum_order_quantity' => 1,
+            'bom' => [
+                ['product_id' => $product->id, 'quantity' => 1],
+            ],
+        ]);
+        $bundle->update(['assemble_time' => 16]);
+        $this->makeProductionSlots(days: 15, headcount: 1);
+
+        $invoice = $this->makeInvoice($bundle, 25);
+        $invoice->lead->update(['admin_id' => $negotiator->id]);
+        (new ScheduleProductionAction)->execute($invoice);
+
+        $invoice->load('items.components.supplyOrder');
+        $component = $invoice->items->first()->components->first();
+        $order = $component->supplyOrder;
+
+        SupplierQuote::where('product_id', $component->product_id)
+            ->where('supplier_id', $order->supplier_id)
+            ->update(['price_ttl' => now()->addDays(30)]);
+
+        $shiftDate = now()->addDays(8)->toDateString();
+        $slot = ProductionSlot::whereDate('date', $shiftDate)->where('shift', 1)->firstOrFail();
+
+        $this->completeBuying($order);
+        $this->postJson("/admin/supply-orders/{$order->id}/delivery-date", [
+            'promised_delivery_date' => JalaliDate::toJalaliDate(now()),
+            'deliverer_name' => '???',
+        ])->assertOk();
+        $this->postJson("/admin/supply-orders/{$order->id}/warehouse-approve", [
+            'status' => 'accepted_with_issues',
+            'delivered_quantity' => 20,
+            'accepted_quantity' => 20,
+        ])->assertOk();
+
+        $this->postJson("/admin/supply-orders/{$order->id}/operation-decision", [
+            'supply_decision' => 'same',
+            'production_slot_id' => $slot->id,
+        ])->assertOk();
+
+        $complementary = SupplyOrder::query()
+            ->where('parent_supply_order_id', $order->id)
+            ->firstOrFail();
+
+        // max(supply lead time = today + 5, shift date = today + 8) + buffer 1.
+        $expectedDeliveryDate = now()->addDays(9)->toDateString();
+
+        $this->assertSame($expectedDeliveryDate, $complementary->expected_date?->toDateString());
+        $this->assertSame($expectedDeliveryDate, $order->fresh()->expected_date?->toDateString());
+
+        $this->assertDatabaseHas('notifications', [
+            'notifiable_id' => $negotiator->id,
+            'notifiable_type' => Admin::class,
+            'type' => SupplyOrderDeliveryDateChangedNotification::class,
+        ]);
+        $this->assertDatabaseHas('notifications', [
+            'notifiable_id' => $superNegotiator->id,
+            'notifiable_type' => Admin::class,
+            'type' => SupplyOrderDeliveryDateChangedNotification::class,
+        ]);
     }
 
     public function test_operation_decision_auto_splits_across_shifts_when_one_shift_cannot_fit(): void

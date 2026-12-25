@@ -242,6 +242,12 @@ class CreatePreInvoiceAction
                 ]);
             }
 
+            if ($bundle->is_archived) {
+                throw ValidationException::withMessages([
+                    'items' => "محصول «{$bundle->name}» بایگانی شده است.",
+                ]);
+            }
+
             $resolver = BundleSelectionResolver::fromArray($row['selections'] ?? []);
             $timing = DeliveryTiming::from($row['delivery_timing']);
             $quantity = (float) $row['quantity'];

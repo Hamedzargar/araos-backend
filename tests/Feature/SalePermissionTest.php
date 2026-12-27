@@ -229,10 +229,10 @@ class SalePermissionTest extends TestCase
         $negotiatorB = $this->makeAdmin('negotiator-b@example.com', ['sales.leads.negotiate']);
         $superNegotiator = $this->makeAdmin('super-negotiator@example.com', ['sales.leads.super-negotiator']);
 
-        $leadA = $this->makeLead('funnel_3_1');
-        $leadB = $this->makeLead('funnel_3_1');
-        $leadC = $this->makeLead('funnel_3_1');
-        $secondLead = $this->makeLead('funnel_3_1', ['is_second_lead' => true]);
+        $leadA = $this->makeLead('funnel_3');
+        $leadB = $this->makeLead('funnel_3');
+        $leadC = $this->makeLead('funnel_3');
+        $secondLead = $this->makeLead('funnel_3', ['is_second_lead' => true]);
 
         $meetingA = $this->makeMeeting($leadA, $negotiatorA->id);
         $meetingB = $this->makeMeeting($leadB, $negotiatorB->id);
@@ -329,7 +329,7 @@ class SalePermissionTest extends TestCase
         $superNegotiator = $this->makeAdmin('super-leads@example.com', ['sales.leads.super-negotiator']);
 
         $funnel22 = $this->makeLead('funnel_2_2');
-        $funnel31 = $this->makeLead('funnel_3_1');
+        $funnel31 = $this->makeLead('funnel_3');
         $funnel4 = $this->makeLead('funnel_4');
         $cold = $this->makeLead('cold_pool');
         $lead = $this->makeLead('lead');
@@ -361,7 +361,7 @@ class SalePermissionTest extends TestCase
         $negotiator = $this->makeAdmin('negotiator-lead-assign@example.com', ['sales.leads.negotiate']);
         $other = $this->makeAdmin('other-lead-assign@example.com', ['sales.leads.negotiate']);
 
-        $lead = $this->makeLead('funnel_3_1', ['admin_id' => $other->id]);
+        $lead = $this->makeLead('funnel_3', ['admin_id' => $other->id]);
         $meeting = $this->makeMeeting($lead, $other->id);
 
         $this->actingAs($superNegotiator, 'admin-api');

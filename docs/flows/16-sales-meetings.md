@@ -11,8 +11,8 @@
 
 `SalesMeetingStatus` is now `scheduled` → `completed` (+ `customer_no_show`,
 `expert_no_show`, `cancelled`). `pending_decision` and `pre_invoice` are removed.
-The lead code is generated at `funnel_3_2 → funnel_4` (not by the meeting).
-The meeting is created at the marketing handoff (`funnel_2_2 → funnel_3_1`).
+The lead code is generated at `funnel_3 → funnel_4` (not by the meeting).
+The meeting is created at the marketing handoff (`funnel_2_2 → funnel_3`).
 
 - At the handoff (`POST /admin/leads/{lead}/advance`) the active prospector
   assignment is released (`released_reason = 'handoff'`) and `lead.admin_id` is
@@ -38,7 +38,7 @@ A sales meeting represents the interaction between a delivered lead and a sales 
 
 - Statuses: `scheduled → completed` (+ `customer_no_show`, `expert_no_show`,
   `cancelled`).
-- A meeting is created at the marketing handoff (`funnel_2_2 → funnel_3_1`) with
+- A meeting is created at the marketing handoff (`funnel_2_2 → funnel_3`) with
   `expert_id = null`; `POST /admin/sales/request` sets `expert_id`.
 - `AdvanceSalesMeetingStatusAction` moves the meeting one step forward.
 - Reaching `funnel_4` (3-2→4) marks any `scheduled` meeting `completed`
@@ -77,9 +77,12 @@ A sales meeting represents the interaction between a delivered lead and a sales 
 
 `GET /admin/sales-meetings`
 
-Query: `status`, `stage`, `search`, `page`, `per_page`.
+Query: `status`, `stage`, `expired`, `search`, `page`, `per_page`.
 
 - `stage` filters meetings by the lead's funnel stage (`leads.stage`).
+- `expired=1` returns meetings whose lead is in `cold_pool` with an assignment
+  released by `sla`. When `status=completed` (and not `expired`), expired
+  meetings are excluded from the completed list.
 
 Response `200`:
 
@@ -94,7 +97,7 @@ Response `200`:
         "full_name": "علی رضایی",
         "organization_name": "شرکت نمونه",
         "lead_code": "12345",
-        "stage": "funnel_3_1",
+        "stage": "funnel_3",
         "stage_label": "قیف ۳-۱"
       },
       "expert": { "id": 2, "full_name": "کارشناس فروش" },
@@ -113,7 +116,7 @@ Response `200`:
           "title": null,
           "body": "یادداشت جلسه",
           "side": "sale",
-          "stage": "funnel_3_1",
+          "stage": "funnel_3",
           "lead_id": 1,
           "lead_code": "12345",
           "author": "کارشناس فروش",
@@ -147,8 +150,8 @@ Response `200`:
   `GET /admin/leads/{lead}`). `GET /admin/leads/{lead}` does not embed
   `sales_meetings[].notes`.
 - `completion_percent` is **synced with the lead's stage completion** (the same
-  value as `LeadResource.completion_percent`): `funnel_3_1` = 45,
-  `funnel_3_2` = 55, `funnel_4` = 75, `funnel_5` = 90, `invoiced` = 100. It
+  value as `LeadResource.completion_percent`): `funnel_3` = 50,
+  `funnel_4` = 75, `funnel_5` = 90, `invoiced` = 100. It
   reaches 100% only when the pre-invoice is converted to an invoice (`invoiced`).
 
 ## 2. Stats
@@ -165,10 +168,27 @@ Scoped to the acting admin's own meetings (same scope as `GET /admin/sales-meeti
     "completed": 3,
     "customer_no_show": 1,
     "expert_no_show": 0,
-    "cancelled": 0
+    "cancelled": 0,
+    "expired": 1
   }
 }
 ```
+
+- `expired` counts meetings whose lead is in `cold_pool` with an `sla`-released
+  assignment; `completed` excludes them.
+
+## 2.1 Attend (حضور یافت)
+
+`POST /admin/sales-meetings/{salesMeeting}/attend`
+
+- Permission: `sales.leads.negotiate` or `sales.leads.super-negotiator`; the
+  acting admin must be the meeting's `expert_id`.
+- Marks a `scheduled` meeting as `completed` (same as advancing the status).
+- Starts the Funnel 3 SLA timer: if the lead's active assignment has no
+  `deadline`, sets `assigned_at = now()`, `deadline = now() + crm_sla_stages.funnel_3.deadline_hours`,
+  `sla_minutes`.
+- `SalesMeetingResource.lead` exposes `sla_deadline`, `sla_released_reason`,
+  `sla_minutes`.
 
 ## 3. My meetings
 

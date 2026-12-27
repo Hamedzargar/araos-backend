@@ -166,7 +166,7 @@ Behavior:
   returns both.
 - Supernegotiator has built-in `marketing.leads.view` (derived in effective
   permissions, not seeded) with read-only lead listing access to sale stages
-  (`funnel_3_1` or later) only. It can change the negotiator on sale-stage leads
+  (`funnel_3` or later) only. It can change the negotiator on sale-stage leads
   via `PUT /admin/leads/{lead}/assignee`.
 
 ### Supply role additions

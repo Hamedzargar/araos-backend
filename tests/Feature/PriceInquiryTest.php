@@ -121,7 +121,7 @@ class PriceInquiryTest extends TestCase
         return Lead::create([
             'customer_id' => $customer->id,
             'customer_user_id' => $customerUser->id,
-            'stage' => 'funnel_3_1',
+            'stage' => 'funnel_3',
             'lead_code' => '12345',
         ]);
     }

@@ -151,8 +151,8 @@ class DomainAccessTest extends TestCase
         $other = $this->makeAdmin('negotiator-other@example.com', ['sales.leads.negotiate']);
         $superNegotiator = $this->makeAdmin('super-negotiator-domain@example.com', ['sales.leads.super-negotiator']);
 
-        $ownLead = $this->makeLead('funnel_3_1', ['admin_id' => $negotiator->id]);
-        $otherLead = $this->makeLead('funnel_3_1', ['admin_id' => $other->id]);
+        $ownLead = $this->makeLead('funnel_3', ['admin_id' => $negotiator->id]);
+        $otherLead = $this->makeLead('funnel_3', ['admin_id' => $other->id]);
 
         $this->actingAs($negotiator, 'admin-api');
         $this->getJson("/admin/leads/{$ownLead->id}")->assertOk();

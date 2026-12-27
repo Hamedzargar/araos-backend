@@ -58,7 +58,7 @@ class SalesFlowTest extends TestCase
 
         $lead = $this->createLead();
         $lead->update([
-            'stage' => 'funnel_3_1',
+            'stage' => 'funnel_3',
             'pool' => 'first_pool',
             'connection_type' => 'showroom',
             'admin_id' => $admin->id,
@@ -73,10 +73,10 @@ class SalesFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.scheduled', 1);
 
-        // funnel_3_1 -> funnel_3_2; the meeting is completed.
+        // funnel_3 -> funnel_4; the meeting is completed.
         $this->postJson("/admin/sales/leads/{$lead->id}/finalize")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_3_2');
+            ->assertJsonPath('data.stage', 'funnel_4');
 
         $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'completed']);
 
@@ -117,7 +117,7 @@ class SalesFlowTest extends TestCase
 
         $lead = $this->createLead();
         $lead->assignments()->whereNull('released_at')->update(['released_at' => now(), 'released_reason' => 'test']);
-        $lead->update(['stage' => 'funnel_3_1', 'admin_id' => null]);
+        $lead->update(['stage' => 'funnel_3', 'admin_id' => null]);
 
         $meeting = SalesMeeting::create([
             'lead_id' => $lead->id,
@@ -129,7 +129,7 @@ class SalesFlowTest extends TestCase
         $this->postJson('/admin/sales/request')
             ->assertOk()
             ->assertJsonPath('data.id', $lead->id)
-            ->assertJsonPath('data.stage', 'funnel_3_1')
+            ->assertJsonPath('data.stage', 'funnel_3')
             ->assertJsonPath('data.admin_id', $admin->id);
 
         $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'expert_id' => $admin->id]);
@@ -148,7 +148,7 @@ class SalesFlowTest extends TestCase
 
         $lead = $this->createLead();
         $lead->update([
-            'stage' => 'funnel_3_2',
+            'stage' => 'funnel_3',
             'pool' => 'first_pool',
             'connection_type' => 'fast_track',
             'admin_id' => $admin->id,
@@ -192,7 +192,7 @@ class SalesFlowTest extends TestCase
 
         $lead = $this->createLead();
         $lead->update([
-            'stage' => 'funnel_3_1',
+            'stage' => 'funnel_3',
             'connection_type' => 'showroom',
             'admin_id' => null,
         ]);
@@ -212,7 +212,7 @@ class SalesFlowTest extends TestCase
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $lead = $this->createLead();
-        $lead->update(['stage' => 'funnel_3_1', 'connection_type' => 'showroom']);
+        $lead->update(['stage' => 'funnel_3', 'connection_type' => 'showroom']);
 
         SalesMeeting::create([
             'lead_id' => $lead->id,
@@ -238,7 +238,7 @@ class SalesFlowTest extends TestCase
 
         $lead = $this->createLead();
         $lead->update([
-            'stage' => 'funnel_3_1',
+            'stage' => 'funnel_3',
             'connection_type' => 'customer_site',
             'customer_site_address' => 'تهران، خیابان ولیعصر',
         ]);
@@ -263,7 +263,7 @@ class SalesFlowTest extends TestCase
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $lead = $this->createLead();
-        $lead->update(['stage' => 'funnel_3_1', 'connection_type' => 'fast_track']);
+        $lead->update(['stage' => 'funnel_3', 'connection_type' => 'fast_track']);
 
         SalesMeeting::create([
             'lead_id' => $lead->id,
@@ -282,7 +282,7 @@ class SalesFlowTest extends TestCase
         $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
 
         $lead = $this->createLead();
-        $lead->update(['stage' => 'funnel_3_1', 'connection_type' => 'showroom']);
+        $lead->update(['stage' => 'funnel_3', 'connection_type' => 'showroom']);
 
         $preview = $this->getJson('/admin/sales/request/brief')->assertOk()->json('data');
 

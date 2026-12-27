@@ -46,10 +46,10 @@ class CrmSettingsTest extends TestCase
             'warning_percent' => 75,
         ]);
 
-        $this->getJson('/admin/crm/settings/sla-stages')
-            ->assertOk()
-            ->assertJsonPath('data.0.key', 'funnel_1')
-            ->assertJsonPath('data.0.deadline_hours', 24);
+        $response = $this->getJson('/admin/crm/settings/sla-stages')->assertOk();
+        $row = collect($response->json('data'))->firstWhere('key', 'funnel_1');
+        $this->assertNotNull($row);
+        $this->assertSame(24, $row['deadline_hours']);
 
         $this->putJson("/admin/crm/settings/sla-stages/{$stage->id}", ['deadline_hours' => 48])
             ->assertOk()

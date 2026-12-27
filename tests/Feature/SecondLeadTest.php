@@ -290,9 +290,9 @@ class SecondLeadTest extends TestCase
         $currentContact = $this->makeContact($current);
         $otherContact = $this->makeContact($other);
 
-        $currentLead1 = $this->makeLead($current, $currentContact, 'funnel_3_1');
+        $currentLead1 = $this->makeLead($current, $currentContact, 'funnel_3');
         $currentLead2 = $this->makeLead($current, $currentContact, 'funnel_2_1');
-        $otherLead1 = $this->makeLead($other, $otherContact, 'funnel_3_1');
+        $otherLead1 = $this->makeLead($other, $otherContact, 'funnel_3');
 
         $this->assignProspector($currentLead1, $prospector, 'handoff');
         $this->assignProspector($currentLead2, $prospector);
@@ -355,7 +355,7 @@ class SecondLeadTest extends TestCase
             'customer_site_suggested_time' => '11:00',
         ])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_3_1')
+            ->assertJsonPath('data.stage', 'funnel_3')
             ->assertJsonPath('data.admin_id', $negotiator->id);
 
         $meeting = $lead->salesMeetings()->firstOrFail();

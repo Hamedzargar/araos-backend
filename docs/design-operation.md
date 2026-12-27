@@ -179,7 +179,8 @@ Paginated `data[]` + `meta` (with `metrics`). Each row is **light**:
 }
 ```
 
-- `product_name` = bundle name; `product_type` = bundle_type (`odm`/`oem`).
+- `product_name` = bundle name; `product_type` = bundle_type (`odm`/`oem`);
+  `bundle_id` = the bundle id (for the «جزییات بیشتر» modal).
 - `progress` is **action-based** and includes the final brief as one item:
   - `total` = every component row + `1` (the final brief).
   - `remaining` = component rows where design still has to act
@@ -192,6 +193,10 @@ Paginated `data[]` + `meta` (with `metrics`). Each row is **light**:
   - `approved === total` (i.e. `remaining === 0`) means **all done**; otherwise the
     row needs action. Derive the list status from this, not from `action`.
 - `action` is derived from `status`: `pending` → `review` (بررسی), `in_progress` → `details` (جزییات), `completed` → `view` (مشاهده).
+- Project status sync: a project becomes `in_progress` when any item has
+  `approved_at`, `notes`, or `supplier_design_approved = true`, or the final
+  brief has `notes` or `approved_at`; otherwise `pending`. It becomes
+  `completed` when all items and the final brief are approved.
 - Query: `status`, `search` (bundle name), `per_page`, `page`.
 
 ### Detail (`GET /admin/design-projects/{project}`)

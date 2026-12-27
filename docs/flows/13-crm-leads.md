@@ -13,12 +13,12 @@
 > `docs/plans/marketing-funnel-redesign.md`.
 
 ### Stages
-`lead` → `funnel_1_1` → `funnel_2_1` → `funnel_2_2` → `funnel_3_1` →
-`funnel_3_2` → `funnel_4` → `funnel_5` → `invoiced` (+ `cold_pool`,
+`lead` → `funnel_1_1` → `funnel_2_1` → `funnel_2_2` → `funnel_3` →
+`funnel_4` → `funnel_5` → `invoiced` (+ `cold_pool`,
 `death_pool`, `cancelled`).
 
 Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
-`funnel_3_1`, `funnel_3_2`, `funnel_4`, `funnel_5`, `invoiced` = Sale.
+`funnel_3`, `funnel_4`, `funnel_5`, `invoiced` = Sale.
 
 ### Actions
 - `POST /admin/leads/{lead}/advance` — advance one funnel step (data completion).
@@ -35,14 +35,14 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   `sales.leads.super-negotiator` is the supernegotiator permission.
 - Supernegotiator has built-in `marketing.leads.view` (derived in effective
   permissions, not seeded) with read-only lead listing access to sale stages
-  (`funnel_3_1` or later) only.
+  (`funnel_3` or later) only.
 - One active admin per `(customer, organization_unit)`; reservation window
   `config('crm.lead_unit_reservation_days')` (default 7) from last release.
 - `POST /admin/leads/request` (prospector/evaluate) / `POST /admin/sales/request`
   (negotiator) claim an unassigned lead.
-- **Handoff (2-2 → 3-1):** the active prospector assignment is released with
+- **Handoff (2-2 → 3):** the active prospector assignment is released with
   `released_reason = 'handoff'` and `admin_id` is cleared, so the lead becomes
-  claimable by a negotiator. See **Funnel 2-2 → 3-1** below.
+  claimable by a negotiator. See **Funnel 2-2 → 3** below.
 - History: `GET /admin/customers/{customer}/assignments?role=&organization_unit=&released_reason=`.
 
 ### Lead creation, cartable & assignment permissions
@@ -237,16 +237,25 @@ Removed: `is_outbound`, `interaction_status`, `lead_goal`, `occasion`,
 `pre_invoice_code` → `lead_code`.
 
 ### Funnel 3-1 — product/goods completion
-- `GET /admin/leads/{lead}/items?type=` — tabbed listing + `summary`.
+- `GET /admin/leads/{lead}/items?type=` — tabbed listing + `summary`
+  (adds `priced` = items with status `priced`).
 - `GET /admin/leads/{lead}/items/{item}` — single row (bundle components).
 - `POST /admin/leads/{lead}/items` — add a draft row
-  (`type`: `product`|`bundle`|`custom_product`|`blueroom`).
-- `PUT/DELETE /admin/leads/{lead}/items/{item}`.
+  (`type`: `product`|`bundle`|`custom_product`|`blueroom`). Bundles accept
+  `selections.alternatives[]` (`bundle_bom_item_id`, `product_id`) to apply
+  chosen alternatives to the exploded components.
+- `PUT/DELETE /admin/leads/{lead}/items/{item}` — only while the item is
+  `draft`; otherwise `422 item_locked`.
 - `POST /admin/leads/{lead}/items/proceed` — batch-create price inquiries +
   data entry requests. An inquiry is created when a part has no valid supply
   price **or** its quantity exceeds the chosen supplier's max cap — see
   [`25-price-inquiries.md`](25-price-inquiries.md) §Proceed rules.
-- `POST /admin/leads/{lead}/items/{item}/sync-price-inquiries` — retry.
+- `POST /admin/leads/{lead}/items/{item}/sync-price-inquiries` — retry. Sets
+  the item to `pending_price` when an inquiry was created, else `priced`;
+  `custom_product` creates a data-entry request and sets `awaiting_data_entry`.
+- `LeadItemResource` adds `approved_unit_price`, `approved_total_price`,
+  `approved_price_expires_at` (Jalali date) for `priced` items (bundle = sum of
+  component prices; expiry = latest component expiry).
 - `GET /admin/sales/bundles` — bundle select.
 - `GET /admin/sales/price-inquiries?lead_id=&lead_item_id=&product_id=&status=` — results.
 - Data entry: `GET /admin/data-entry-requests`, `POST .../{id}/assign`,
@@ -256,11 +265,11 @@ Removed: `is_outbound`, `interaction_status`, `lead_goal`, `occasion`,
 - `GET/POST/PUT/DELETE /admin/lead-categories` (`marketing.settings.view` /
   `marketing.settings.manage`).
 
-### 3-1 not interested (informational)
+### Funnel 3 not interested (informational)
 
 When no items are added, the sales person can record a «customer not interested»
 reason. This is **information only** — it does not reject the lead or change the
-stage; the lead advances to `funnel_3_2` normally.
+stage; the lead advances to `funnel_4` normally.
 
 Reason list: `GET /admin/lead-rejection-reasons?context=lead_not_interested`
 → `{ id, title }[]` (active reasons). The seeded reasons are **product-related**:
@@ -268,7 +277,7 @@ Reason list: `GET /admin/lead-rejection-reasons?context=lead_not_interested`
 «محصولات مورد نیاز موجود نیست», «محصولات با نیاز مشتری مطابقت ندارد»,
 «حداقل سفارش محصولات بالاست», «زمان تحویل محصولات مناسب نیست».
 
-Save on the 3-1→3-2 advance:
+Save on the Funnel 3 → 4 advance:
 
 `POST /admin/leads/{lead}/advance`
 
@@ -277,7 +286,9 @@ Save on the 3-1→3-2 advance:
   "not_interested_reason_id": 12,
   "not_interested_notes": "تماس گرفته شد، علاقه‌ای نداشت",
   "information_discrepancy": true,
-  "information_discrepancy_notes": "اطلاعات محصولات با سفارش مطابقت ندارد."
+  "information_discrepancy_notes": "اطلاعات محصولات با سفارش مطابقت ندارد.",
+  "purchase_volume": 100,
+  "total_budget": 5000000
 }
 ```
 
@@ -287,13 +298,34 @@ Save on the 3-1→3-2 advance:
 - `information_discrepancy` — optional boolean (default `false`). When `true`,
   `information_discrepancy_notes` is **required** (string, max 2000). When
   `false`, the notes are cleared to `null`.
+- `purchase_volume` / `total_budget` — required on the Funnel 3 → 4 advance.
 - Stored on `leads.not_interested_reason_id` / `leads.not_interested_notes` and
   `leads.information_discrepancy` / `leads.information_discrepancy_notes`.
-- The lead still moves to `funnel_3_2`; no rejection/cold-pool stage is set and
+- The lead still moves to `funnel_4`; no rejection/cold-pool stage is set and
   the discrepancy does **not** block the advance.
 - `LeadResource` returns `not_interested_reason { id, title } | null`,
   `not_interested_notes`, `information_discrepancy` (bool) and
   `information_discrepancy_notes` (string|null).
+
+### Information gate (Funnel 3)
+
+`POST /admin/leads/{lead}/information-gate`
+
+Saves the one-time «آیا اطلاعات درست است؟» gate without changing the stage:
+
+```json
+{
+  "information_discrepancy": true,
+  "information_discrepancy_notes": "اطلاعات محصولات با سفارش مطابقت ندارد."
+}
+```
+
+- Only allowed when `stage = funnel_3`; otherwise `422 invalid_stage`.
+- Sets `information_discrepancy`, `information_discrepancy_notes` (cleared when
+  `false`) and `information_gate_completed_at = now()` (only the first time).
+- `LeadResource` exposes `information_gate_completed` (bool).
+- Leaving Funnel 3 (`funnel_3 → funnel_4`) also marks the gate completed if it
+  was not saved.
 
 ### Request bodies (v2)
 
@@ -447,7 +479,7 @@ Rules:
   `address_detail`; plus `phone_extension` / `phones.{index}.extension` when an
   extension is sent with a non-`fixed` type.
 
-### Funnel 2-2 → 3-1 (marketing handoff)
+### Funnel 2-2 → 3 (marketing handoff)
 
 Endpoint: `POST /admin/leads/{lead}/advance`.
 
@@ -458,7 +490,7 @@ Side effects (all in the same transaction):
 
 - The active marketing assignment (`lead_assignments`, role `prospector`) is
   released: `released_at = now()`, `released_reason = 'handoff'`.
-- `leads.admin_id = null`; the lead stays in `funnel_3_1` and is **claimable**.
+- `leads.admin_id = null`; the lead stays in `funnel_3` and is **claimable**.
 - `leads.final_info_submitted_at = now()`.
 - A `sales_meetings` row is created (`route = connection_type`, `date`, `time`,
   `status = scheduled`, `expert_id = null`). See
@@ -474,7 +506,7 @@ marketing cartable and appears in the sales queue.
 ### Sales claim (negotiator)
 
 `POST /admin/sales/request` claims a random unassigned lead in a sale stage
-(`funnel_3_1` … `invoiced`) with `admin_id = null`:
+(`funnel_3` … `invoiced`) with `admin_id = null`:
 
 - creates a `lead_assignments` row with role `negotiator` and sets
   `leads.admin_id` to the claiming admin;
@@ -665,6 +697,16 @@ A lead is a potential sale. It is linked to a **customer** and a **contact perso
 - Showroom delivery requires a `showroom_slot_id`.
 - Finalize requires `total_budget`, `purchase_volume`, and at least one requested bundle.
 - SLA deadlines come from `crm_sla_stages` and are recalculated on every stage change.
+- `lead` stage keeps its SLA (from `crm_sla_stages.lead`); `funnel_3` has no
+  deadline until the negotiator marks the meeting attended (`POST
+  /admin/sales-meetings/{meeting}/attend`), then the timer starts from
+  `crm_sla_stages.funnel_3`. `funnel_5`, `invoiced`, `cold_pool`, `death_pool`,
+  `cancelled` have no SLA.
+- `LeadResource` exposes `sla_deadline` (ISO), `sla_released_reason`,
+  `sla_minutes`; `LeadAssignmentResource` exposes `deadline` (ISO),
+  `deadline_jalali`, `sla_minutes`.
+- Super-admin must be the lead's assignee to manage/complete lead data (it can
+  take/assign itself first).
 
 ## 1. Create a lead
 
@@ -954,7 +996,7 @@ Side effects:
         "body": "...",
         "title": null,
         "side": "sale",
-        "stage": "funnel_3_1",
+        "stage": "funnel_3",
         "lead_id": 12,
         "lead_code": "12345",
         "author": { "id": 5, "full_name": "..." },

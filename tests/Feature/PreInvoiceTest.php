@@ -1500,7 +1500,7 @@ class PreInvoiceTest extends TestCase
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         [$bundle] = $this->makeBundle();
-        $this->makeLead('99999', 'funnel_3_1');
+        $this->makeLead('99999', 'funnel_3');
 
         $this->postJson('/admin/pre-invoices', $this->payload($bundle, [], ['pre_invoice_code' => '99999']))
             ->assertStatus(422);

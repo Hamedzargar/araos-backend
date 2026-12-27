@@ -291,10 +291,36 @@ Item statuses: `pending`, `issued`, `supply_pending`.
 
 ## 5. Batch list & detail
 
-`GET /admin/production-batches?status&source&production_slot_id&production_line&invoice_item_id&sort&per_page`
+`GET /admin/production-batches?status&warehouse_receipt_ready&source&production_slot_id&production_line&invoice_item_id&sort&per_page`
 
 - `sort` — `newest` (default) | `oldest`.
 - `per_page` — default 15.
+- `warehouse_receipt_ready` — `1` only batches whose items are fully covered by
+  stock (reserved remaining + issued), `0` only batches not yet covered.
+
+`GET /admin/production-batches/stats`
+
+Permission: `production.batches.view` or `production.batches.manage`.
+
+```json
+{
+  "data": {
+    "waiting_for_warehouse_receipt": 3,
+    "waiting_for_production_line": 2,
+    "waiting_for_start": 1,
+    "started": 4,
+    "completed": 5,
+    "cancelled": 0,
+    "total": 15,
+    "waiting_for_stock": 2,
+    "warehouse_ready": 1
+  }
+}
+```
+
+- Every `ProductionBatchStatus` value is present (0 when none) plus `total`.
+- `waiting_for_stock` / `warehouse_ready` split the
+  `waiting_for_warehouse_receipt` batches by stock coverage.
 
 `GET /admin/production-batches/{batch}` returns the batch with `slot`, `items`,
 `units`, `scraps`, `brief`, `customer`, `qc`, and stop/delivery fields.
@@ -308,9 +334,11 @@ Key batch fields:
 - `source` (`auto` | `manual`), `is_extra`, `is_delayed`.
 - `status`, `production_line`.
 - `warehouse_receipt_ready` — `true` when every batch item is fully covered by
-  stock reserved for the invoice (the same check `approve-items` enforces).
-- `items[]` — product, `required_quantity`, `reserved_quantity`,
-  `shortage_quantity`, `is_ready`, `issued_quantity`, per-product quantity.
+  stock reserved for the invoice plus `issued_quantity` (the same check
+  `approve-items` enforces).
+- `items[]` — product (incl. `featured_image`), `required_quantity`,
+  `reserved_quantity`, `shortage_quantity`, `is_ready`, `issued_quantity`,
+  per-product quantity.
 - `units[]` — barcode, status, assembled/QC timestamps and actors.
 - `qc` — `target`, `scanned`, `remaining`, `progress_percent`, `is_complete`.
 - `delivery_status` (`pending` | `delivered`), `needs_reschedule`.

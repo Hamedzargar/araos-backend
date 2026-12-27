@@ -64,6 +64,13 @@ Returns the bundle cards for the 3-1 «افزودن کالا/محصول» picker
       "is_sellable": true,
       "minimum_order_quantity": 100,
       "moq": { "level_one": 100, "level_two": 200, "level_three": 300 },
+      "price": 194400,
+      "sale_description": "پکیج هدیه مهنا",
+      "short_description": "پکیج هدیه مهنا",
+      "site_description": "پکیج هدیه مهنا",
+      "bundle_category": { "id": 1, "name": "پکیج‌های هدیه" },
+      "tags": [{ "id": 1, "name": "پرفروش" }],
+      "badges": [{ "id": 1, "name": "پرفروش", "color": "#FF7A00" }],
       "featured_image": "https://.../featured.jpg",
       "featured_image_id": 91
     }
@@ -74,6 +81,10 @@ Returns the bundle cards for the 3-1 «افزودن کالا/محصول» picker
 
 - `featured_image` is the bundle's featured media URL (`""` when none).
 - `minimum_order_quantity` / `moq` drive the picker's quantity hint.
+- `price` = `bundle_price ?? price`; `bundle_category`, `tags`, `badges`,
+  `sale_description`, `short_description`, `site_description` feed the product
+  picker card.
+- Supports `page` for infinite-scroll loading.
 
 ## Purpose
 

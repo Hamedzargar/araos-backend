@@ -25,6 +25,10 @@ class LeadAssignmentResource extends JsonResource
             'assigned_at' => JalaliDate::toJalaliDateTime($this->assigned_at),
             'released_at' => JalaliDate::toJalaliDateTime($this->released_at),
             'released_reason' => $this->released_reason,
+            // sady: مهلت SLA برای شمارش معکوس در فرانت‌اند
+            'deadline' => $this->deadline?->toIso8601String(),
+            'deadline_jalali' => JalaliDate::toJalaliDateTime($this->deadline),
+            'sla_minutes' => $this->sla_minutes,
         ];
     }
 }

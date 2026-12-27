@@ -8,8 +8,7 @@ enum LeadStage: string
     case Funnel11 = 'funnel_1_1';
     case Funnel21 = 'funnel_2_1';
     case Funnel22 = 'funnel_2_2';
-    case Funnel31 = 'funnel_3_1';
-    case Funnel32 = 'funnel_3_2';
+    case Funnel3 = 'funnel_3';
     case Funnel4 = 'funnel_4';
     case Funnel5 = 'funnel_5';
     case Invoiced = 'invoiced';
@@ -24,8 +23,7 @@ enum LeadStage: string
             self::Funnel11 => 'قیف ۱-۱',
             self::Funnel21 => 'قیف ۲-۱',
             self::Funnel22 => 'قیف ۲-۲',
-            self::Funnel31 => 'قیف ۳-۱',
-            self::Funnel32 => 'قیف ۳-۲',
+            self::Funnel3 => 'قیف ۳',
             self::Funnel4 => 'قیف ۴',
             self::Funnel5 => 'قیف ۵',
             self::Invoiced => 'فاکتور شده',
@@ -45,8 +43,7 @@ enum LeadStage: string
             self::Funnel11 => 10,
             self::Funnel21 => 20,
             self::Funnel22 => 30,
-            self::Funnel31 => 45,
-            self::Funnel32 => 55,
+            self::Funnel3 => 50,
             self::Funnel4 => 75,
             self::Funnel5 => 90,
             self::Invoiced => 100,
@@ -63,9 +60,8 @@ enum LeadStage: string
             self::Lead => self::Funnel11,
             self::Funnel11 => self::Funnel21,
             self::Funnel21 => self::Funnel22,
-            self::Funnel22 => self::Funnel31,
-            self::Funnel31 => self::Funnel32,
-            self::Funnel32 => self::Funnel4,
+            self::Funnel22 => self::Funnel3,
+            self::Funnel3 => self::Funnel4,
             self::Funnel4 => self::Funnel5,
             self::Funnel5 => self::Invoiced,
             self::Invoiced, self::ColdPool, self::DeathPool, self::Cancelled => null,
@@ -95,8 +91,7 @@ enum LeadStage: string
     public static function saleStages(): array
     {
         return [
-            self::Funnel31->value,
-            self::Funnel32->value,
+            self::Funnel3->value,
             self::Funnel4->value,
             self::Funnel5->value,
             self::Invoiced->value,
@@ -115,8 +110,7 @@ enum LeadStage: string
             self::Funnel11->value,
             self::Funnel21->value,
             self::Funnel22->value,
-            self::Funnel31->value,
-            self::Funnel32->value,
+            self::Funnel3->value,
             self::Funnel4->value,
             self::Funnel5->value,
         ];

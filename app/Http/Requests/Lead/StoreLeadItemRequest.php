@@ -21,6 +21,11 @@ class StoreLeadItemRequest extends FormRequest
             'custom_name' => ['required_if:type,custom_product', 'nullable', 'string', 'max:255'],
             'custom_photo_media_id' => ['nullable', 'integer', 'exists:media,id'],
             'quantity' => ['nullable', 'numeric', 'min:1'],
+            // sady: انتخاب کالای جایگزین برای اجزای محصول (فقط در ساخت آیتم لید)
+            'selections' => ['nullable', 'array'],
+            'selections.alternatives' => ['nullable', 'array'],
+            'selections.alternatives.*.bundle_bom_item_id' => ['required', 'integer', 'exists:bundle_bom_items,id'],
+            'selections.alternatives.*.product_id' => ['required', 'integer', 'exists:products,id'],
         ];
     }
 }

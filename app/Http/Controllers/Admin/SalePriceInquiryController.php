@@ -66,7 +66,9 @@ class SalePriceInquiryController extends Controller
 
     public function bundles(Request $request): JsonResponse
     {
+        // sady: لود اطلاعات کارت فروشگاه (دسته، توضیح، تگ/نشان، قیمت) برای مودال انتخاب محصول
         $bundles = Bundle::query()
+            ->with(['bundleCategory', 'tags', 'badges'])
             ->where('is_archived', false)
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', "%{$request->search}%"))
             ->orderBy('name')
@@ -81,6 +83,23 @@ class SalePriceInquiryController extends Controller
                 'is_sellable' => $bundle->is_sellable,
                 'minimum_order_quantity' => $bundle->minimum_order_quantity,
                 'moq' => $bundle->moq,
+                'price' => $bundle->bundle_price ?? $bundle->price,
+                'sale_description' => $bundle->sale_description,
+                'short_description' => $bundle->short_description,
+                'site_description' => $bundle->site_description,
+                'bundle_category' => $bundle->bundleCategory ? [
+                    'id' => $bundle->bundleCategory->id,
+                    'name' => $bundle->bundleCategory->name,
+                ] : null,
+                'tags' => $bundle->tags->map(fn ($tag) => [
+                    'id' => $tag->id,
+                    'name' => $tag->name,
+                ])->values()->all(),
+                'badges' => $bundle->badges->map(fn ($badge) => [
+                    'id' => $badge->id,
+                    'name' => $badge->name,
+                    'color' => $badge->color,
+                ])->values()->all(),
                 'featured_image' => $bundle->getFirstMediaUrl('featured_image'),
                 'featured_image_id' => $bundle->getFirstMedia('featured_image')?->getKey(),
             ])->all(),

@@ -25,6 +25,12 @@ class SalesMeetingResource extends JsonResource
                 'stage' => $this->lead->stage?->value,
                 'stage_label' => $this->lead->stage?->label(),
                 'is_second_lead' => (bool) $this->lead->is_second_lead,
+                // sady: مهلت SLA تخصیص فعال/آخرین تخصیص؛ در Funnel 3 تا «حضور یافت» deadline null است
+                'sla_deadline' => ($assignment = $this->lead->relationLoaded('assignments')
+                    ? ($this->lead->assignments->firstWhere('released_at', null) ?? $this->lead->assignments->first())
+                    : null)?->deadline?->toIso8601String(),
+                'sla_released_reason' => $assignment?->released_reason,
+                'sla_minutes' => $assignment?->sla_minutes,
             ] : null),
             'expert' => $this->whenLoaded('expert', fn () => $this->expert ? [
                 'id' => $this->expert->id,

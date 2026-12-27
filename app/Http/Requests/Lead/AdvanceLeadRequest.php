@@ -26,8 +26,7 @@ class AdvanceLeadRequest extends FormRequest
         $stage = $lead instanceof Lead ? $lead->stage : null;
         $isFunnel11 = $stage === LeadStage::Funnel11;
         $isFunnel21 = $stage === LeadStage::Funnel21;
-        $isFunnel31 = $stage === LeadStage::Funnel31;
-        $isFunnel32 = $stage === LeadStage::Funnel32;
+        $isFunnel3 = $stage === LeadStage::Funnel3;
         $customerLocked = $lead instanceof Lead && $lead->customer_locked;
         $contactUserId = $lead instanceof Lead ? $lead->customerUser?->user_id : null;
 
@@ -64,7 +63,7 @@ class AdvanceLeadRequest extends FormRequest
             'request_category_id' => ['nullable', 'integer', 'exists:lead_categories,id'],
             'request_title' => [Rule::requiredIf($isFunnel21), 'nullable', 'string'],
 
-            // 2-2 -> 3-1
+            // 2-2 -> Funnel 3
             'connection_type' => ['nullable', new ValidLeadOption('connection_type')],
             'other_values' => ['nullable', 'array', new ValidOtherValues],
             'customer_site_suggested_date' => ['nullable', new JalaliDate],
@@ -72,7 +71,7 @@ class AdvanceLeadRequest extends FormRequest
             'customer_site_address' => ['nullable', 'string'],
             'showroom_slot_id' => ['nullable', 'integer', 'exists:showroom_slots,id'],
 
-            // 3-1 -> 3-2
+            // Funnel 3 (gate + items)
             'not_interested_reason_id' => [
                 'nullable', 'integer',
                 Rule::exists('rejection_reasons', 'id')->where('context', 'lead_not_interested'),
@@ -81,12 +80,12 @@ class AdvanceLeadRequest extends FormRequest
             'information_discrepancy' => ['nullable', 'boolean'],
             'information_discrepancy_notes' => [
                 'nullable', 'string', 'max:2000',
-                Rule::requiredIf(fn () => $isFunnel31 && $this->boolean('information_discrepancy')),
+                Rule::requiredIf(fn () => $isFunnel3 && $this->boolean('information_discrepancy')),
             ],
 
-            // 3-2 -> 4
-            'purchase_volume' => [Rule::requiredIf($isFunnel32), 'nullable', 'numeric', 'min:0'],
-            'total_budget' => [Rule::requiredIf($isFunnel32), 'nullable', 'numeric', 'min:0'],
+            // Funnel 3 -> Funnel 4 (صدور کد لید)
+            'purchase_volume' => [Rule::requiredIf($isFunnel3), 'nullable', 'numeric', 'min:0'],
+            'total_budget' => [Rule::requiredIf($isFunnel3), 'nullable', 'numeric', 'min:0'],
         ] + $this->contactPhoneRules();
     }
 }

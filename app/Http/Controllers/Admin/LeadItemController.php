@@ -30,6 +30,8 @@ class LeadItemController extends Controller
             'bundles' => $lead->items()->where('type', 'bundle')->count(),
             'custom_products' => $lead->items()->where('type', 'custom_product')->count(),
             'pending_price' => $lead->items()->where('status', 'pending_price')->count(),
+            // sady: تعداد آیتم‌های دارای قیمت تاییدشده
+            'priced' => $lead->items()->where('status', 'priced')->count(),
             'awaiting_data_entry' => $lead->items()->where('status', 'awaiting_data_entry')->count(),
         ];
 
@@ -59,6 +61,11 @@ class LeadItemController extends Controller
     {
         abort_unless((int) $item->lead_id === (int) $lead->id, 404);
 
+        // sady: آیتم استعلام‌شده قفل است و قابل تغییر نیست
+        if ($item->status !== 'draft') {
+            return ApiResponse::error('item_locked', 'این آیتم استعلام شده و قابل تغییر نیست.', [], 422);
+        }
+
         $item->update($request->validated());
 
         return ApiResponse::success([
@@ -69,6 +76,11 @@ class LeadItemController extends Controller
     public function destroy(Lead $lead, LeadItem $item): JsonResponse
     {
         abort_unless((int) $item->lead_id === (int) $lead->id, 404);
+
+        // sady: آیتم استعلام‌شده قفل است و قابل حذف نیست
+        if ($item->status !== 'draft') {
+            return ApiResponse::error('item_locked', 'این آیتم استعلام شده و قابل حذف نیست.', [], 422);
+        }
 
         $item->delete();
 

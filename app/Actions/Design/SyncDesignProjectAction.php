@@ -27,9 +27,12 @@ class SyncDesignProjectAction
                 'approved_at' => $project->approved_at ?? now(),
             ]);
         } else {
+            // sady: تایید تامین‌کننده و تایید بریف هم به معنی شروع کار هستند
             $hasWork = $project->items()->whereNotNull('approved_at')->exists()
                 || $project->items()->whereNotNull('notes')->exists()
-                || $project->finalBrief()->whereNotNull('notes')->exists();
+                || $project->items()->where('supplier_design_approved', true)->exists()
+                || $project->finalBrief()->whereNotNull('notes')->exists()
+                || $project->finalBrief()->whereNotNull('approved_at')->exists();
 
             $project->update([
                 'status' => $hasWork ? DesignProjectStatus::InProgress->value : DesignProjectStatus::Pending->value,

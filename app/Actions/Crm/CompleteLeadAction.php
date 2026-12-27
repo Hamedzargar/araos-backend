@@ -34,20 +34,24 @@ class CompleteLeadAction
                 ?? $lead->connection_type
                 ?? 'customer_site';
 
+            // sady: کارشناس فروش واحد سازمانی (در صورت وجود) برای لید و جلسه ثبت شود
+            $binding = $lead->unitNegotiator();
+
             $attributes = Arr::only($data, self::COLUMNS);
             $attributes['connection_type'] = $type;
-            $attributes['stage'] = LeadStage::Funnel31->value;
+            $attributes['stage'] = LeadStage::Funnel3->value;
             $attributes['entered_stage_at'] = now();
             $attributes['final_info_submitted_at'] = now();
-            $attributes['admin_id'] = null;
+            $attributes['admin_id'] = $binding?->admin_id;
 
             if ($type !== 'showroom') {
                 $attributes['showroom_slot_id'] = null;
             }
 
-            $lead->update($attributes);
-
+            // sady: ابتدا تخصیص بازاریابی آزاد و سپس لید با کارشناس فروش به‌روزرسانی می‌شود
             (new ResolveLeadAssignmentAction)->release($lead, 'handoff');
+
+            $lead->update($attributes);
 
             $this->syncShowroom($lead, $type, $data);
 

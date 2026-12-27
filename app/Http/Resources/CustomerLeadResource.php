@@ -28,7 +28,7 @@ class CustomerLeadResource extends JsonResource
     {
         return match ($this->stage?->value) {
             'lead', 'funnel_1_1', 'funnel_2_1', 'funnel_2_2' => 'slate',
-            'funnel_3_1', 'funnel_3_2' => 'blue',
+            'funnel_3' => 'blue',
             'funnel_4', 'funnel_5' => 'amber',
             'invoiced' => 'green',
             'cold_pool', 'death_pool', 'cancelled' => 'red',

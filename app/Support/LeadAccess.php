@@ -75,6 +75,25 @@ class LeadAccess
         return self::hasPermission($admin, self::PROSPECTOR_MANAGER);
     }
 
+    // sady: بازگرداندن لید به استخر برای کارشناس مارکتینگ (فقط prospector) مجاز نیست
+    public static function canReturnLeadToPool(Admin $admin, Lead $lead): bool
+    {
+        if (self::isSuperAdmin($admin)) {
+            return self::canManageLead($admin, $lead);
+        }
+
+        $isOnlyProspector = self::isProspector($admin)
+            && ! self::hasPermission($admin, self::MANAGE)
+            && ! self::isProspectorHead($admin)
+            && ! self::isProspectorManager($admin);
+
+        if ($isOnlyProspector) {
+            return false;
+        }
+
+        return self::canManageLead($admin, $lead);
+    }
+
     public static function isMarketingStage(Lead $lead): bool
     {
         return in_array($lead->stage?->value, LeadStage::marketingStages(), true);
@@ -145,8 +164,9 @@ class LeadAccess
 
     public static function canManageLead(Admin $admin, Lead $lead): bool
     {
+        // sady: سوپرادمین به همه لیدها دسترسی مدیریتی دارد
         if (self::isSuperAdmin($admin)) {
-            return $lead->admin_id === $admin->id || self::isPoolStage($lead);
+            return true;
         }
 
         if (self::hasPermission($admin, self::MANAGE)) {

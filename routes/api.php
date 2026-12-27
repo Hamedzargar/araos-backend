@@ -609,6 +609,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:marketing.leads.manage|marketing.leads.prospector|marketing.leads.prospector-head|marketing.leads.prospector-manager');
         Route::put('{lead}', [LeadController::class, 'update']);
         Route::post('{lead}/advance', [LeadController::class, 'advance']);
+        Route::post('{lead}/information-gate', [LeadController::class, 'saveInformationGate']);
         Route::post('{lead}/take', [LeadController::class, 'take'])
             ->middleware('dept.permission:marketing.leads.prospector-head');
         Route::put('{lead}/assignee', [LeadController::class, 'assign'])
@@ -1028,6 +1029,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::prefix('production-batches')->group(function () {
         Route::get('/', [ProductionBatchController::class, 'index'])
             ->middleware('dept.permission:production.batches.view|production.batches.manage');
+        // sady: آمار وضعیت‌ها برای کارت‌های صفحه (قبل از {productionBatch})
+        Route::get('stats', [ProductionBatchController::class, 'stats'])
+            ->middleware('dept.permission:production.batches.view|production.batches.manage');
         Route::get('{productionBatch}', [ProductionBatchController::class, 'show'])
             ->middleware('dept.permission:production.batches.view|production.batches.manage');
         Route::get('{productionBatch}/barcodes', [ProductionBatchController::class, 'barcodes'])
@@ -1102,6 +1106,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:sales.leads.super-negotiator');
         Route::put('{salesMeeting}/assignee', [SalesMeetingController::class, 'assign'])
             ->middleware('dept.permission:sales.leads.super-negotiator');
+        // sady: ثبت حضور یافت و فعال‌سازی تایمر SLA
+        Route::post('{salesMeeting}/attend', [SalesMeetingController::class, 'attend'])
+            ->middleware('dept.permission:sales.leads.negotiate|sales.leads.super-negotiator');
         Route::post('{salesMeeting}/no-show', [SalesMeetingController::class, 'noShow'])
             ->middleware('dept.permission:sales.leads.negotiate|sales.leads.super-negotiator');
     });

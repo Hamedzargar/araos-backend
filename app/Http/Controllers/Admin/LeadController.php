@@ -27,6 +27,7 @@ use App\Http\Requests\Lead\AssignLeadRequest;
 use App\Http\Requests\Lead\CompleteLeadRequest;
 use App\Http\Requests\Lead\RejectLeadRequest;
 use App\Http\Requests\Lead\ReviveLeadRequest;
+use App\Http\Requests\Lead\SaveInformationGateRequest;
 use App\Http\Requests\Lead\ScheduleLeadRequest;
 use App\Http\Requests\Lead\StoreLeadNoteRequest;
 use App\Http\Requests\Lead\StoreLeadRequest;
@@ -74,7 +75,8 @@ class LeadController extends Controller
         $adminFilter = $request->filled('admin_id') ? $request->integer('admin_id') : null;
 
         $query = Lead::query()
-            ->with(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle'])
+            // sady: تخصیص‌ها برای نمایش مهلت SLA در کارتابل‌ها
+            ->with(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle', 'assignments' => fn ($q) => $q->orderByDesc('id')])
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->whereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"))
                 ->orWhereHas('customerUser.user', fn ($u) => $u
@@ -114,6 +116,7 @@ class LeadController extends Controller
         $lead->load([
             'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle', 'notes.author',
             'salesMeetings.expert', 'showroomSlot', 'customerSiteAddress',
+            'assignments' => fn ($q) => $q->orderByDesc('id'),
         ]);
 
         return ApiResponse::success(new LeadResource($lead));
@@ -142,6 +145,30 @@ class LeadController extends Controller
         $lead = (new AdvanceLeadFunnelAction)->execute($lead, $request->validated());
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+    }
+
+    /**
+     * sady: ذخیره یک‌باره گیت «آیا اطلاعات درست است؟» در Funnel 3 بدون تغییر مرحله.
+     */
+    public function saveInformationGate(SaveInformationGateRequest $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
+        if ($lead->stage !== LeadStage::Funnel3) {
+            return ApiResponse::error('invalid_stage', 'گیت اطلاعات فقط در Funnel 3 قابل ثبت است.', [], 422);
+        }
+
+        if ($lead->information_gate_completed_at === null) {
+            $data = $request->validated();
+            $discrepancy = (bool) ($data['information_discrepancy'] ?? false);
+            $lead->update([
+                'information_discrepancy' => $discrepancy,
+                'information_discrepancy_notes' => $discrepancy ? ($data['information_discrepancy_notes'] ?? null) : null,
+                'information_gate_completed_at' => now(),
+            ]);
+        }
+
+        return ApiResponse::success(new LeadResource($lead->fresh()->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
     public function take(Request $request, Lead $lead): JsonResponse
@@ -242,8 +269,7 @@ class LeadController extends Controller
             $stats['negotiation'] = Lead::whereIn('stage', [
                 LeadStage::Funnel21->value,
                 LeadStage::Funnel22->value,
-                LeadStage::Funnel31->value,
-                LeadStage::Funnel32->value,
+                LeadStage::Funnel3->value,
             ])->count();
         }
 
@@ -351,7 +377,8 @@ class LeadController extends Controller
      */
     public function returnToPool(Lead $lead): JsonResponse
     {
-        abort_unless(LeadAccess::canManageLead(auth('admin-api')->user(), $lead), 403);
+        // sady: کارشناس مارکتینگ اجازه بازگرداندن لید به استخر را ندارد
+        abort_unless(LeadAccess::canReturnLeadToPool(auth('admin-api')->user(), $lead), 403);
 
         $lead = (new ReturnLeadToPoolAction)->execute($lead);
 

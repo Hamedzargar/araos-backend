@@ -27,9 +27,11 @@ class CreateLeadItemAction
             ]);
 
             if ($type === 'bundle' && $item->bundle_id) {
+                // sady: اعمال کالای جایگزین انتخاب‌شده در اجزای محصول
+                $resolver = BundleSelectionResolver::fromArray($data['selections'] ?? []);
                 $explosion = (new BundleMaterialExplosion)->explode(
                     $item->bundle,
-                    new BundleSelectionResolver,
+                    $resolver,
                     (int) $item->quantity,
                 );
 

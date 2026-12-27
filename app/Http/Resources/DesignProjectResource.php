@@ -22,6 +22,8 @@ class DesignProjectResource extends JsonResource
             'status' => $this->status?->value,
             'status_label' => $this->status?->label(),
             'product_name' => $this->invoiceItem?->bundle?->name,
+            // sady: شناسه محصول برای واکشی جزییات کامل در مودال «جزییات بیشتر»
+            'bundle_id' => $this->invoiceItem?->bundle_id,
             'product_type' => $this->invoiceItem?->bundle?->bundle_type?->value,
             'description' => $this->invoiceItem?->bundle?->sale_description ?? $this->invoiceItem?->bundle?->short_description,
             'image' => $this->invoiceItem?->bundle?->getFirstMediaUrl('featured_image') ?: null,

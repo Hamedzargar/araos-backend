@@ -13,6 +13,12 @@ class LeadResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        // sady: آخرین تخصیص فعال یا آخرین تخصیص برای نمایش مهلت SLA
+        $slaAssignment = $this->relationLoaded('assignments')
+            ? ($this->assignments->firstWhere('released_at', null) ?? $this->assignments->first())
+            : null;
+        // sady: در Funnel 3 تایمر فقط بعد از «حضور یافت» (وقتی deadline ست شده) نمایش داده می‌شود
+
         return [
             'id' => $this->id,
             'full_name' => $this->contactName(),
@@ -53,6 +59,10 @@ class LeadResource extends JsonResource
             'can_manage' => $this->canManage($request),
             'stage' => $this->stage?->value,
             'stage_label' => $this->stage?->label(),
+            // sady: مهلت SLA و دلیل آزادسازی آخرین تخصیص
+            'sla_deadline' => $slaAssignment?->deadline?->toIso8601String(),
+            'sla_released_reason' => $slaAssignment?->released_reason,
+            'sla_minutes' => $slaAssignment?->sla_minutes,
             'pool' => $this->pool?->value,
             'pool_label' => $this->pool?->label(),
             'score' => $this->score,
@@ -104,6 +114,8 @@ class LeadResource extends JsonResource
             'not_interested_notes' => $this->not_interested_notes,
             'information_discrepancy' => (bool) $this->information_discrepancy,
             'information_discrepancy_notes' => $this->information_discrepancy_notes,
+            // sady: گیت اولیه Funnel 3 فقط یک بار نمایش داده می‌شود
+            'information_gate_completed' => $this->information_gate_completed_at !== null,
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
@@ -144,7 +156,7 @@ class LeadResource extends JsonResource
     {
         $key = match ($this->stage?->value) {
             'lead' => 'evaluate',
-            'funnel_1_1', 'funnel_2_1', 'funnel_2_2', 'funnel_3_1', 'funnel_3_2' => 'complete_data',
+            'funnel_1_1', 'funnel_2_1', 'funnel_2_2', 'funnel_3' => 'complete_data',
             'funnel_4' => $this->shopDataComplete() ? 'copy_lead_code' : 'complete_shop_data',
             'funnel_5' => 'create_pre_invoice',
             default => 'view',

@@ -6,6 +6,7 @@ use App\Actions\Sales\NotifySalesMeetingCreatedAction;
 use App\Enums\LeadStage;
 use App\Enums\SalesMeetingStatus;
 use App\Models\City;
+use App\Models\CrmSlaStage;
 use App\Models\Customer;
 use App\Models\Lead;
 use App\Models\SalesMeeting;
@@ -32,10 +33,14 @@ class AdvanceLeadFunnelAction
             }
 
             $attributes = $this->applyData($from, $data);
+            // sady: با خروج از Funnel 3 (صدور کد لید) گیت اطلاعات هم تکمیل‌شده ثبت می‌شود
+            if ($from === LeadStage::Funnel3 && $lead->information_gate_completed_at === null) {
+                $attributes['information_gate_completed_at'] = now();
+            }
             $attributes['stage'] = $to->value;
             $attributes['entered_stage_at'] = now();
 
-            if ($from === LeadStage::Funnel22 && $to === LeadStage::Funnel31) {
+            if ($from === LeadStage::Funnel22 && $to === LeadStage::Funnel3) {
                 (new ResolveLeadAssignmentAction)->release($lead, 'handoff');
                 $attributes['admin_id'] = null;
                 $attributes['final_info_submitted_at'] = now();
@@ -43,15 +48,42 @@ class AdvanceLeadFunnelAction
                 $this->assignUnitNegotiator($lead, $attributes);
             }
 
-            if ($from === LeadStage::Funnel32 && $to === LeadStage::Funnel4) {
+            if ($from === LeadStage::Funnel3 && $to === LeadStage::Funnel4) {
                 (new GenerateLeadCodeAction)->execute($lead);
                 $this->completeScheduledMeetings($lead);
             }
 
             $lead->update($attributes);
 
+            // sady: با ورود به قیف جدید، مهلت SLA تخصیص فعال از تنظیمات همان قیف ریست می‌شود
+            $this->resetActiveAssignmentSla($lead, $to);
+
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });
+    }
+
+    /**
+     * sady: ریست assigned_at/deadline/sla_minutes تخصیص فعال بر اساس مرحله جدید.
+     */
+    protected function resetActiveAssignmentSla(Lead $lead, LeadStage $to): void
+    {
+        $assignment = $lead->assignments()
+            ->whereNull('released_at')
+            ->latest('id')
+            ->first();
+
+        if (! $assignment) {
+            return;
+        }
+
+        $hours = CrmSlaStage::hoursFor($to->value);
+
+        $assignment->update([
+            'stage' => $to->value,
+            'assigned_at' => now(),
+            'deadline' => $hours !== null ? now()->addHours($hours) : null,
+            'sla_minutes' => $hours !== null ? $hours * 60 : null,
+        ]);
     }
 
     /**
@@ -170,11 +202,12 @@ class AdvanceLeadFunnelAction
                 'connection_type', 'customer_site_suggested_date',
                 'customer_site_suggested_time', 'customer_site_address', 'showroom_slot_id',
             ],
-            LeadStage::Funnel31 => [
+            // sady: Funnel 3 واحد شامل گیت اطلاعات، اقلام/استعلام و اطلاعات خرید
+            LeadStage::Funnel3 => [
                 'not_interested_reason_id', 'not_interested_notes',
                 'information_discrepancy', 'information_discrepancy_notes',
+                'purchase_volume', 'total_budget',
             ],
-            LeadStage::Funnel32 => ['purchase_volume', 'total_budget'],
             default => [],
         };
 
@@ -184,7 +217,7 @@ class AdvanceLeadFunnelAction
             $attributes['other_values'] = $data['other_values'];
         }
 
-        if ($from === LeadStage::Funnel31 && array_key_exists('information_discrepancy', $attributes)) {
+        if ($from === LeadStage::Funnel3 && array_key_exists('information_discrepancy', $attributes)) {
             if (! filter_var($attributes['information_discrepancy'], FILTER_VALIDATE_BOOLEAN)) {
                 $attributes['information_discrepancy_notes'] = null;
             }

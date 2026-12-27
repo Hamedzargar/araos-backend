@@ -2,7 +2,9 @@
 
 namespace App\Actions\Crm;
 
+use App\Enums\LeadStage;
 use App\Models\Admin;
+use App\Models\CrmSlaStage;
 use App\Models\Lead;
 use App\Models\LeadAssignment;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +29,12 @@ class ResolveLeadAssignmentAction
                 ]);
             }
 
-            $hours = (int) config("crm.sla.{$role}_hours", 24);
+            // sady: مهلت SLA از تنظیمات همان مرحله خوانده می‌شود؛ مراحل بدون SLA deadline ندارند
+            $stageKey = $stage ?? $lead->stage?->value;
+            // sady: در Funnel 3 تا زدن «حضور یافت» تایمر شروع نمی‌شود
+            $hours = $stageKey === LeadStage::Funnel3->value
+                ? null
+                : CrmSlaStage::hoursFor($stageKey);
 
             $assignment = LeadAssignment::create([
                 'lead_id' => $lead->id,
@@ -36,10 +43,10 @@ class ResolveLeadAssignmentAction
                 'organization_unit' => $unit,
                 'admin_id' => $admin->id,
                 'role' => $role,
-                'stage' => $stage ?? $lead->stage?->value,
+                'stage' => $stageKey,
                 'assigned_at' => now(),
-                'deadline' => now()->addHours($hours),
-                'sla_minutes' => $hours * 60,
+                'deadline' => $hours !== null ? now()->addHours($hours) : null,
+                'sla_minutes' => $hours !== null ? $hours * 60 : null,
             ]);
 
             $lead->update(['admin_id' => $admin->id]);

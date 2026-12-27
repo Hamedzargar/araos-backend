@@ -94,7 +94,9 @@ class ProductionBatchResource extends JsonResource
             'production_line_label' => $this->production_line?->label(),
             'items' => $this->whenLoaded('items', fn () => $this->items->map(function ($item) {
                 $required = (int) $item->required_quantity;
-                $reserved = $this->reservedQuantityFor((int) $item->product_id);
+                // sady: مقدار پوشش‌داده‌شده = رزرو باقی‌مانده + مقدار صدورشده/تحویل‌شده به بچ
+                $reserved = $this->reservedQuantityFor((int) $item->product_id)
+                    + (int) $item->issued_quantity;
 
                 return [
                     'id' => $item->id,
@@ -103,6 +105,8 @@ class ProductionBatchResource extends JsonResource
                         'id' => $item->product->id,
                         'name' => $item->product->displayName(),
                         'sku' => $item->product->sku,
+                        // sady: عکس محصول برای نمایش در جزییات بچ
+                        'featured_image' => $item->product->resolvedFeaturedImageUrl(),
                         'unit_of_measure' => $item->product->unitOfMeasure ? [
                             'id' => $item->product->unitOfMeasure->id,
                             'name' => $item->product->unitOfMeasure->name,
@@ -158,7 +162,8 @@ class ProductionBatchResource extends JsonResource
     protected function warehouseReceiptReady(): bool
     {
         return $this->items->every(
-            fn ($item) => $this->reservedQuantityFor((int) $item->product_id) >= (int) $item->required_quantity
+            fn ($item) => ($this->reservedQuantityFor((int) $item->product_id) + (int) $item->issued_quantity)
+                >= (int) $item->required_quantity
         );
     }
 

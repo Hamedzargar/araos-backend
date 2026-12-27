@@ -11,6 +11,11 @@ class CrmSlaStageSeeder extends Seeder
     public function run(): void
     {
         foreach (LeadStage::cases() as $stage) {
+            // sady: مراحل بدون چرخه زمانی/SLA seed نمی‌شوند
+            if (in_array($stage->value, CrmSlaStage::EXCLUDED_KEYS, true)) {
+                continue;
+            }
+
             CrmSlaStage::firstOrCreate(
                 ['key' => $stage->value],
                 [

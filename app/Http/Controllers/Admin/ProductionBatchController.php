@@ -11,6 +11,7 @@ use App\Actions\Production\SendProductionBatchToDeliveryAction;
 use App\Actions\Production\StartProductionBatchAction;
 use App\Enums\ProductionBatchSource;
 use App\Enums\ProductionBatchStatus;
+use App\Enums\StockReservationStatus;
 use App\Enums\ProductionUnitStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Production\ApproveProductionBatchItemsRequest;
@@ -52,6 +53,11 @@ class ProductionBatchController extends Controller
                 'invoiceItem.components.supplyOrder.latestDelay',
             ])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
+            // sady: فیلتر بر اساس آماده بودن موجودی انبار برای اقلام بچ
+            ->when($request->filled('warehouse_receipt_ready'), fn ($q) => $q->whereIn(
+                'id',
+                $this->batchIdsByReceiptReady($request->boolean('warehouse_receipt_ready'))
+            ))
             ->when($request->filled('source'), fn ($q) => $q->where('source', $request->input('source')))
             ->when($request->filled('production_slot_id'), fn ($q) => $q->where('production_slot_id', $request->integer('production_slot_id')))
             ->when($request->filled('production_line'), fn ($q) => $q->where('production_line', $request->integer('production_line')))
@@ -60,6 +66,81 @@ class ProductionBatchController extends Controller
             ->paginate($request->integer('per_page', 15));
 
         return ProductionBatchResource::collection($batches);
+    }
+
+    /**
+     * sady: شناسه بچ‌هایی که همه اقلامشان با موجودی رزرو پوشش داده شده (یا نشده).
+     *
+     * @return array<int, int>
+     */
+    protected function batchIdsByReceiptReady(bool $ready): array
+    {
+        $ids = [];
+
+        ProductionBatch::query()
+            ->with(['items', 'invoiceItem.invoice.stockReservations'])
+            ->get()
+            ->each(function (ProductionBatch $batch) use (&$ids, $ready) {
+                $invoice = $batch->invoiceItem?->invoice;
+
+                $isReady = $batch->items->every(function ($item) use ($invoice) {
+                    if (! $invoice) {
+                        return false;
+                    }
+
+                    $reserved = (int) $invoice->stockReservations
+                        ->where('product_id', $item->product_id)
+                        ->where('status', StockReservationStatus::Reserved)
+                        ->sum(fn ($reservation) => $reservation->remaining());
+
+                    // sady: مقدار صدورشده به بچ هم جزو پوشش در نظر گرفته می‌شود
+                    return ($reserved + (int) $item->issued_quantity) >= (int) $item->required_quantity;
+                });
+
+                if ($isReady === $ready) {
+                    $ids[] = (int) $batch->id;
+                }
+            });
+
+        return $ids;
+    }
+
+    /**
+     * sady: آمار وضعیت‌ها برای کارت‌های صفحه لیست تحویل اقلام BOM.
+     */
+    public function stats(): JsonResponse
+    {
+        $byStatus = ProductionBatch::query()
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $data = [];
+        foreach (ProductionBatchStatus::cases() as $status) {
+            $data[$status->value] = (int) ($byStatus[$status->value] ?? 0);
+        }
+        $data['total'] = ProductionBatch::query()->count();
+
+        // sady: تفکیک «در انتظار موجودی انبار» و «آماده تایید اقلام» از waiting_for_warehouse_receipt
+        $waitingIds = ProductionBatch::query()
+            ->where('status', ProductionBatchStatus::WaitingForWarehouseReceipt->value)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $readySet = array_flip($this->batchIdsByReceiptReady(true));
+        $waitingForStock = 0;
+        $warehouseReady = 0;
+        foreach ($waitingIds as $id) {
+            if (isset($readySet[$id])) {
+                $warehouseReady++;
+            } else {
+                $waitingForStock++;
+            }
+        }
+        $data['waiting_for_stock'] = $waitingForStock;
+        $data['warehouse_ready'] = $warehouseReady;
+
+        return ApiResponse::success($data);
     }
 
     public function show(ProductionBatch $productionBatch): JsonResponse

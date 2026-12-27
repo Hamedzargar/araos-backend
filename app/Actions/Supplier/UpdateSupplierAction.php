@@ -3,7 +3,10 @@
 namespace App\Actions\Supplier;
 
 use App\Enums\SupplierStatus;
+use App\Models\Admin;
 use App\Models\Supplier;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplierProfileCompleteness;
 use Illuminate\Support\Facades\DB;
 
@@ -50,7 +53,19 @@ class UpdateSupplierAction
             $data['rejection_reason_title'] = null;
             $data['rejection_notes'] = null;
 
+            $oldAssignedAdminId = $supplier->assigned_admin_id;
+
             $supplier->update($data);
+
+            if ($supplier->assigned_admin_id && $supplier->assigned_admin_id !== $oldAssignedAdminId) {
+                $actor = Notifier::actor();
+
+                Notifier::toAdmin(
+                    Admin::find($supplier->assigned_admin_id),
+                    NotificationCatalog::supplierAssigned($supplier, $actor),
+                    $actor,
+                );
+            }
 
             if ($workAreaIds !== null) {
                 $this->syncWorkAreas($supplier, $workAreaIds);

@@ -9,6 +9,8 @@ use App\Http\Resources\WarehouseStockResource;
 use App\Models\StockMovement;
 use App\Models\WarehouseStock;
 use App\Support\ApiResponse;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -53,6 +55,18 @@ class WarehouseStockController extends Controller
             'notes' => $data['notes'] ?? null,
             'created_by' => auth('admin-api')->id(),
         ]);
+
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'warehouses.manage',
+                'warehouses.manage.own',
+                'warehouses.stock.adjust',
+            ),
+            NotificationCatalog::stockAdjusted($stock->fresh(['warehouse', 'product']), (int) $data['quantity'], $actor),
+            $actor,
+        );
 
         return ApiResponse::success([
             'stock' => new WarehouseStockResource($stock->fresh(['warehouse', 'product.parent'])),

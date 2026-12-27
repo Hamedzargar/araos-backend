@@ -5,7 +5,10 @@ namespace App\Actions\Supply;
 use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderRequestStatus;
 use App\Enums\SupplyOrderStatus;
+use App\Models\Admin;
 use App\Models\SupplyOrder;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplyOrderSystemAmount;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -70,6 +73,8 @@ class SetSupplyOrderFinanceRequirementAction
                 (new MarkSupplyOrderFinanceApprovedAction)->execute($order, $adminId);
                 (new CompleteSupplyOrderBuyingAction)->execute($order);
 
+                $this->notifyFinanceRequirement($order, false, $adminId);
+
                 return $order->fresh(['latestRequest']);
             }
 
@@ -90,7 +95,25 @@ class SetSupplyOrderFinanceRequirementAction
                 'finance_status' => SupplyOrderFinanceStatus::PendingPaymentRequest->value,
             ]);
 
+            $this->notifyFinanceRequirement($order, true, $adminId);
+
             return $order->fresh();
         });
+    }
+
+    private function notifyFinanceRequirement(SupplyOrder $order, bool $requiresFinanceApproval, ?int $adminId): void
+    {
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'finance.supply-order-payment-requests.manage',
+                'finance.supply-order-payment-requests.view',
+                'supply.manager',
+                'supply.printed-manager',
+            ),
+            NotificationCatalog::supplyOrderFinanceRequirementSet($order, $requiresFinanceApproval, $actor),
+            $actor,
+        );
     }
 }

@@ -5,8 +5,11 @@ namespace App\Actions\Coupon;
 use App\Enums\CouponBudgetStatus;
 use App\Enums\CouponSeason;
 use App\Enums\CouponStatus;
+use App\Models\Admin;
 use App\Models\Coupon;
 use App\Models\CouponBudget;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -32,13 +35,23 @@ class CreateCouponAction
                 ]);
             }
 
-            return Coupon::create([
+            $coupon = Coupon::create([
                 'code' => $this->generateCode(),
                 'amount' => $amount,
                 'status' => CouponStatus::Unused->value,
                 'coupon_budget_id' => $budget->id,
                 'created_by' => $adminId,
             ]);
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('sales.coupons.manage', 'sales.coupons.view'),
+                NotificationCatalog::couponChanged($coupon, 'created', $actor),
+                $actor,
+            );
+
+            return $coupon;
         });
     }
 

@@ -43,6 +43,8 @@ use App\Models\SalesMeeting;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
 use App\Support\LeadAccess;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -148,14 +150,23 @@ class LeadController extends Controller
     {
         abort_unless(LeadAccess::canTake($request->user(), $lead), 403);
 
+        $previousAdmin = $lead->admin;
+        $actor = $request->user();
+
         (new ResolveLeadAssignmentAction)->reassign(
             $lead,
-            $request->user(),
+            $actor,
             'prospector',
             $lead->stage?->value,
         );
 
         $lead->refresh();
+
+        Notifier::toAdmin(
+            $previousAdmin,
+            NotificationCatalog::leadTakenByHead($lead, $actor),
+            $actor,
+        );
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
@@ -165,6 +176,8 @@ class LeadController extends Controller
         abort_unless(LeadAccess::canAssign($request->user(), $lead), 403);
 
         $target = Admin::findOrFail($request->validated()['assigned_admin_id']);
+        $previousAdmin = $lead->admin;
+        $actor = $request->user();
 
         if (in_array($lead->stage?->value, LeadStage::saleStages(), true)) {
             (new AssignLeadNegotiatorAction)->execute($lead, $target, auth('admin-api')->id());
@@ -178,6 +191,18 @@ class LeadController extends Controller
         }
 
         $lead->refresh();
+
+        Notifier::toAdmin(
+            $target,
+            NotificationCatalog::leadAssigned($lead, $target, $actor),
+            $actor,
+        );
+
+        Notifier::toAdmin(
+            $previousAdmin,
+            NotificationCatalog::leadReassigned($lead, $target, $previousAdmin, $actor),
+            $actor,
+        );
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }

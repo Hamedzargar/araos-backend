@@ -4,8 +4,11 @@ namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
+use App\Models\Admin;
 use App\Models\SupplyOrderPaymentOrder;
 use App\Models\SupplyOrderRequest;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplyOrderPaymentOrderGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -37,7 +40,7 @@ class CreateSupplyOrderPaymentOrdersAction
         // The sum of active payment orders may never exceed the request cap.
         SupplyOrderPaymentOrderGuard::assert($request, $orders);
 
-        return DB::transaction(function () use ($request, $orders, $adminId, $mismatchType) {
+        return DB::transaction(function () use ($request, $orders, $adminId, $mismatchType, $order) {
             // The mismatch type is request-scoped: store it once, on the first
             // payment-order creation.
             if ($request->mismatch_type === null && $mismatchType !== null) {
@@ -73,6 +76,27 @@ class CreateSupplyOrderPaymentOrdersAction
             (new MarkSupplyOrderFinanceApprovedAction)->execute($request->supplyOrder, $adminId);
 
             $request->supplyOrder->syncFinalSettlementStage();
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $recipients = Notifier::withPermission(
+                'supply.officer',
+                'supply.printed-officer',
+                'supply.manager',
+                'supply.printed-manager',
+                'finance.supply-order-payment-orders.manage',
+            );
+
+            if ($order->supplier?->assigned_admin_id) {
+                $recipients->push(Admin::find($order->supplier->assigned_admin_id));
+            }
+
+            foreach ($created as $paymentOrder) {
+                Notifier::toAdmins(
+                    $recipients,
+                    NotificationCatalog::supplyOrderPaymentOrderCreated($order, $paymentOrder, $actor),
+                    $actor,
+                );
+            }
 
             return $created;
         });

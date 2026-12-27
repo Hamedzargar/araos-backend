@@ -4,12 +4,23 @@ namespace Tests\Feature;
 
 use App\Models\Admin;
 use App\Notifications\UserLoggedInNotification;
+use App\Notifications\UserLoginFailedNotification;
+use App\Support\NotificationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class NotificationTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $settings = app(NotificationSettings::class);
+        $settings->update('user_logged_in', true);
+        $settings->update('user_login_failed', true);
+    }
 
     protected function makeAdmin(string $email = 'admin@example.com'): Admin
     {
@@ -133,5 +144,20 @@ class NotificationTest extends TestCase
             '/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/',
             $response->json('data.0.created_at'),
         );
+    }
+
+    public function test_login_notifications_link_to_notifications_listing(): void
+    {
+        $admin = $this->makeAdmin();
+
+        $admin->notify(new UserLoggedInNotification($admin));
+        $admin->notify(new UserLoginFailedNotification($admin));
+
+        $this->actingAs($admin, 'admin-api');
+
+        $response = $this->getJson('/admin/notifications')->assertOk();
+
+        $this->assertSame('/notifications', $response->json('data.0.data.action_url'));
+        $this->assertSame('/notifications', $response->json('data.1.data.action_url'));
     }
 }

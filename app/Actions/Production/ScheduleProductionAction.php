@@ -9,6 +9,7 @@ use App\Enums\ProductionSlotStatus;
 use App\Enums\ProductionUnitStatus;
 use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStatus;
+use App\Models\Admin;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\InvoiceItemComponent;
@@ -20,6 +21,8 @@ use App\Models\SupplyOrder;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Support\LeadTimeCalculator;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplierCapacityChecker;
 use App\Support\SupplierCapacityLedger;
 use Illuminate\Support\Collection;
@@ -47,6 +50,25 @@ class ScheduleProductionAction
                 $this->scheduleItem($item, $main, $createdBy);
             }
         });
+
+        $actor = $createdBy ? Admin::find($createdBy) : Notifier::actor();
+        $batchCount = ProductionBatch::query()
+            ->whereHas('invoiceItem', fn ($query) => $query->where('invoice_id', $invoice->id))
+            ->count();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('production.operations.manage', 'production.batches.manage'),
+            NotificationCatalog::productionScheduled($invoice, $batchCount, $actor),
+            $actor,
+        );
+
+        foreach (StockReservation::query()->where('invoice_id', $invoice->id)->get() as $reservation) {
+            Notifier::toAdmins(
+                Notifier::withPermission('warehouses.manage', 'warehouses.manage.own', 'warehouses.view'),
+                NotificationCatalog::stockReservationChanged($reservation, 'created', $actor),
+                $actor,
+            );
+        }
     }
 
     protected function scheduleItem(InvoiceItem $item, ?Warehouse $main, ?int $createdBy): void

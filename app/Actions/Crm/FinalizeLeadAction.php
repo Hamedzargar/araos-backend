@@ -2,9 +2,10 @@
 
 namespace App\Actions\Crm;
 
-use App\Enums\LeadStage;
 use App\Enums\SalesMeetingStatus;
 use App\Models\Lead;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -20,7 +21,17 @@ class FinalizeLeadAction
         return DB::transaction(function () use ($lead) {
             $this->advanceMeeting($lead);
 
-            return (new AdvanceLeadFunnelAction)->execute($lead->fresh());
+            $result = (new AdvanceLeadFunnelAction)->execute($lead->fresh());
+
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('sales.leads.super-negotiator'),
+                NotificationCatalog::leadFinalized($result, $actor),
+                $actor,
+            );
+
+            return $result;
         });
     }
 

@@ -5,6 +5,8 @@ namespace App\Actions\Supply;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Models\SupplyOrder;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 /**
  * The supplier accepts a supply order (completes the required data). The order
@@ -23,6 +25,14 @@ class AcceptSupplyOrderAction
                 'status' => SupplyOrderStageStatus::InProgress->value,
                 'started_at' => now(),
             ]);
+
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('supply.officer', 'supply.printed-officer', 'supply.manager', 'supply.printed-manager'),
+            NotificationCatalog::supplyOrderAccepted($order, $actor),
+            $actor,
+        );
 
         return $order->fresh();
     }

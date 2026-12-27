@@ -4,6 +4,8 @@ namespace App\Actions\Inquiry;
 
 use App\Enums\InquiryStatus;
 use App\Models\Inquiry;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class FinalizeInquiryPricingAction
@@ -32,6 +34,14 @@ class FinalizeInquiryPricingAction
             );
 
             $sync->execute($product);
+
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('supply.manager', 'supply.printed-manager', 'products.manage'),
+                NotificationCatalog::inquiryPricingFinalized($inquiry, $actor),
+                $actor,
+            );
 
             return $inquiry->fresh()->load('product.suppliers.assignedAdmin');
         });

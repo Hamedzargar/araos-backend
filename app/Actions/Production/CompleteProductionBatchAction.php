@@ -4,7 +4,10 @@ namespace App\Actions\Production;
 
 use App\Actions\PreInvoice\SyncInvoiceDelayAction;
 use App\Enums\ProductionBatchStatus;
+use App\Models\Admin;
 use App\Models\ProductionBatch;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 class CompleteProductionBatchAction
@@ -57,6 +60,18 @@ class CompleteProductionBatchAction
         if ($invoice = $batch->invoiceItem?->invoice) {
             (new SyncInvoiceDelayAction)->execute($invoice);
         }
+
+        $actor = $actorId ? Admin::find($actorId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'production.operations.manage',
+                'production.batches.manage',
+                'production.deliveries.view',
+            ),
+            NotificationCatalog::productionBatchCompleted($batch, $actor),
+            $actor,
+        );
 
         return $batch->fresh();
     }

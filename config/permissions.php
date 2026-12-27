@@ -242,6 +242,13 @@ $catalog = [
             'audit-logs.view' => 'مشاهده لاگ‌ها',
         ],
     ],
+    'notifications' => [
+        'label' => 'اعلان‌ها',
+        'permissions' => [
+            'notifications.view' => 'مشاهده تنظیمات اعلان‌ها',
+            'notifications.manage' => 'مدیریت تنظیمات اعلان‌ها',
+        ],
+    ],
 ];
 
 // Add the "own records" variant only for modules whose records have created_by.

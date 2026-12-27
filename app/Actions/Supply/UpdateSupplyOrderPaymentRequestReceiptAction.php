@@ -4,6 +4,8 @@ namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderRequestStatus;
 use App\Models\SupplyOrderRequest;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplierBankSnapshot;
 use App\Support\SupplyOrderAmountGuard;
 use Illuminate\Validation\ValidationException;
@@ -41,6 +43,22 @@ class UpdateSupplyOrderPaymentRequestReceiptAction
             'bank_snapshot' => $bankSnapshot,
             'status' => SupplyOrderRequestStatus::Pending->value,
         ]);
+
+        $actor = Notifier::actor();
+        $order = $request->supplyOrder;
+
+        if ($order) {
+            Notifier::toAdmins(
+                Notifier::withPermission(
+                    'finance.supply-order-payment-requests.manage',
+                    'finance.supply-order-payment-requests.view',
+                    'supply.manager',
+                    'supply.printed-manager',
+                ),
+                NotificationCatalog::supplyOrderPaymentRequestReceiptUploaded($order, $request, $actor),
+                $actor,
+            );
+        }
 
         return $request->fresh(['invoiceMedia']);
     }

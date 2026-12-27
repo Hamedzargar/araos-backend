@@ -37,6 +37,10 @@ uses the settings without changing call sites.
 | `marketing` | بازاریابی | dropdown scoring/other flags (`dropdowns`), lead level thresholds (`lead_levels`) |
 | `bank_accounts` | حساب‌های بانکی شرکت | company bank accounts list |
 
+Notification delivery settings (per-type on/off and audience) are **not** an
+app-settings group; they live under `/admin/notification-settings`
+(`notifications.view` / `notifications.manage`). See `docs/notifications.md`.
+
 ## 1. List groups
 
 `GET /admin/settings`

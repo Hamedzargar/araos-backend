@@ -8,6 +8,8 @@ use App\Models\PriceInquiryQuote;
 use App\Models\PriceInquiryRequest;
 use App\Models\ProductPriceHistory;
 use App\Models\Supplier;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -36,7 +38,7 @@ class SavePriceInquiryQuoteAction
             ]);
         }
 
-        return DB::transaction(function () use ($request, $supplier, $data, $adminId) {
+        return DB::transaction(function () use ($request, $supplier, $data, $adminId, $product) {
             $quote = $request->quotes()->updateOrCreate(
                 ['supplier_id' => $supplier->id],
                 [
@@ -59,6 +61,28 @@ class SavePriceInquiryQuoteAction
 
             if ($request->status === PriceInquiryStatus::Pending) {
                 $request->update(['status' => PriceInquiryStatus::Quoted->value]);
+            }
+
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('products.manage', 'sale-pricing.manage'),
+                NotificationCatalog::productPriceChanged($product, (float) $data['price'], $actor),
+                $actor,
+            );
+
+            Notifier::toAdmins(
+                Notifier::withPermission('sales.price-inquiries.manage', 'sales.price-inquiries.view'),
+                NotificationCatalog::priceInquiryQuoteSaved($request, $supplier, $actor),
+                $actor,
+            );
+
+            if ($request->requester) {
+                Notifier::toAdmin(
+                    $request->requester,
+                    NotificationCatalog::priceInquiryAnswered($request, $actor),
+                    $actor,
+                );
             }
 
             return $quote->fresh(['supplier.assignedAdmin']);

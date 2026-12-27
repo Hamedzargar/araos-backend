@@ -5,8 +5,11 @@ namespace App\Actions\Supply;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
+use App\Models\Admin;
 use App\Models\SupplyOrder;
 use App\Support\JalaliDate;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -60,6 +63,14 @@ class SetSupplyOrderPromisedDeliveryDateAction
                 'status' => SupplyOrderStageStatus::InProgress->value,
                 'started_at' => now(),
             ]);
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('warehouses.manage', 'warehouses.manage.own', 'warehouses.view'),
+            NotificationCatalog::incomingSupplyOrderAwaitingApproval($order, $actor),
+            $actor,
+        );
 
         return $order->fresh();
     }

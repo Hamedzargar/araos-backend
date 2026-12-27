@@ -4,6 +4,8 @@ namespace App\Actions\Credit;
 
 use App\Enums\CreditStatus;
 use App\Models\Credit;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 class UploadCreditDocumentAction
@@ -24,6 +26,14 @@ class UploadCreditDocumentAction
             'document_uploaded_at' => $credit->document_uploaded_at ?? now(),
             'status' => CreditStatus::SignedDocumentUploaded->value,
         ]);
+
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('finance.credits.manage', 'finance.credits.view'),
+            NotificationCatalog::creditDocumentUploaded($credit, $actor),
+            $actor,
+        );
 
         return $credit->fresh(['invoice.customer', 'signedMedia']);
     }

@@ -5,6 +5,8 @@ namespace App\Actions\Inquiry;
 use App\Enums\InquiryStatus;
 use App\Models\Inquiry;
 use App\Models\Product;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class GenerateBundleInquiryAction
@@ -38,12 +40,22 @@ class GenerateBundleInquiryAction
                 }
             }
 
-            return Inquiry::create([
+            $inquiry = Inquiry::create([
                 'product_id' => $product->getKey(),
                 'request_code' => Inquiry::generateRequestCode(),
                 'status' => InquiryStatus::SupplierAssignment->value,
                 'created_by' => auth('admin-api')->id(),
             ]);
+
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('supply.manager', 'supply.printed-manager', 'supply.officer', 'supply.printed-officer'),
+                NotificationCatalog::inquiryCreated($inquiry, $actor),
+                $actor,
+            );
+
+            return $inquiry;
         });
     }
 }

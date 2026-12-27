@@ -8,7 +8,11 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentRole;
 use App\Enums\PaymentSource;
 use App\Enums\PaymentStatus;
+use App\Models\Admin;
 use App\Models\Invoice;
+use App\Models\InvoicePayment;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -57,7 +61,7 @@ class AddInvoicePaymentAction
                 $createdBy,
             );
 
-            (new RecordInvoicePaymentAction)->execute(
+            $payment = (new RecordInvoicePaymentAction)->execute(
                 $invoice,
                 $role,
                 $method,
@@ -68,11 +72,30 @@ class AddInvoicePaymentAction
                 now(),
             );
 
+            $this->notifyPaymentAdded($invoice, $payment, $createdBy);
+
             return $invoice->fresh(['payments']);
         }
 
-        (new RecordInvoicePaymentAction)->execute($invoice, $role, $method, $amount, $data, $createdBy);
+        $payment = (new RecordInvoicePaymentAction)->execute($invoice, $role, $method, $amount, $data, $createdBy);
+
+        $this->notifyPaymentAdded($invoice, $payment, $createdBy);
 
         return $invoice->fresh(['payments']);
+    }
+
+    private function notifyPaymentAdded(Invoice $invoice, InvoicePayment $payment, ?int $createdBy): void
+    {
+        $actor = $createdBy ? Admin::find($createdBy) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'finance.pre-invoices.manage',
+                'finance.pre-invoices.view',
+                'finance.payments.manage',
+            ),
+            NotificationCatalog::paymentAdded($invoice, $payment, $actor),
+            $actor,
+        );
     }
 }

@@ -4,6 +4,8 @@ namespace App\Actions\Crm;
 
 use App\Enums\SalesMeetingStatus;
 use App\Models\SalesMeeting;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class AdvanceSalesMeetingStatusAction
@@ -22,6 +24,15 @@ class AdvanceSalesMeetingStatusAction
 
         return DB::transaction(function () use ($meeting, $next) {
             $meeting->update(['status' => $next->value]);
+
+            $actor = Notifier::actor();
+            $recipients = collect([$meeting->expert, $meeting->lead?->admin]);
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::salesMeetingStatusChanged($meeting, $next->label(), $actor),
+                $actor,
+            );
 
             return $meeting->fresh();
         });

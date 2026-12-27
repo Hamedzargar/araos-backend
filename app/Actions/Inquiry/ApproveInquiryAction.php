@@ -4,10 +4,14 @@ namespace App\Actions\Inquiry;
 
 use App\Actions\Bundle\RecalculateBundlePriceAction;
 use App\Enums\InquiryStatus;
+use App\Models\Admin;
 use App\Models\Bundle;
 use App\Models\Inquiry;
+use App\Models\Supplier;
 use App\Models\SupplierQuote;
 use App\Support\BundleProductUsage;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class ApproveInquiryAction
@@ -74,6 +78,20 @@ class ApproveInquiryAction
                     (new RecalculateBundlePriceAction)->execute($bundle);
                 }
             }
+
+            $actor = Notifier::actor();
+            $supplier = Supplier::find($supplierId);
+            $recipients = Notifier::withPermission('supply.manager', 'supply.printed-manager', 'products.manage');
+
+            if ($supplier?->assigned_admin_id) {
+                $recipients->push(Admin::find($supplier->assigned_admin_id));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::inquiryApproved($inquiry, $supplier, $actor),
+                $actor,
+            );
 
             return $inquiry->fresh()->load('product.suppliers.assignedAdmin');
         });

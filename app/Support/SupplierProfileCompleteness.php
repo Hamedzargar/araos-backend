@@ -46,9 +46,20 @@ class SupplierProfileCompleteness
     public function sync(Supplier $supplier): bool
     {
         $complete = $this->isComplete($supplier);
+        $wasComplete = (bool) $supplier->is_profile_completed;
 
-        if ((bool) $supplier->is_profile_completed !== $complete) {
+        if ($wasComplete !== $complete) {
             $supplier->update(['is_profile_completed' => $complete]);
+        }
+
+        if (! $wasComplete && $complete) {
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('supply.manager', 'supply.printed-manager'),
+                NotificationCatalog::supplierProfileCompleted($supplier, $actor),
+                $actor,
+            );
         }
 
         return $complete;

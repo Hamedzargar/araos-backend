@@ -3,6 +3,8 @@
 namespace App\Actions\Crm;
 
 use App\Models\Customer;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
@@ -34,6 +36,7 @@ class SaveCustomerAction
     {
         return DB::transaction(function () use ($data, $customer) {
             $attributes = Arr::only($data, self::CUSTOMER_COLUMNS);
+            $action = $customer ? 'updated' : 'created';
 
             if ($customer) {
                 $customer->update($attributes);
@@ -48,6 +51,14 @@ class SaveCustomerAction
             if (array_key_exists('relations', $data)) {
                 $this->syncRelations($customer, $data['relations'] ?? []);
             }
+
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('crm.customers.manage', 'crm.leads.manage'),
+                NotificationCatalog::customerChanged($customer, $action, $actor),
+                $actor,
+            );
 
             return $customer->load(['addresses.state', 'addresses.city', 'customerUsers.user']);
         });

@@ -27,6 +27,7 @@ use App\Models\Customer;
 use App\Models\Department;
 use App\Models\DesignProject;
 use App\Models\Inquiry;
+use App\Models\NotificationSetting;
 use App\Models\Product;
 use App\Models\RejectionReason;
 use App\Models\Supplier;
@@ -152,6 +153,7 @@ class AppServiceProvider extends ServiceProvider
         SupplierWorkArea::observe(AuditObserver::class);
         SupplierDocument::observe(AuditObserver::class);
         AppSetting::observe(AuditObserver::class);
+        NotificationSetting::observe(AuditObserver::class);
         RejectionReason::observe(AuditObserver::class);
     }
 }

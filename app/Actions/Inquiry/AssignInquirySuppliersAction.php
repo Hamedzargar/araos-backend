@@ -5,10 +5,13 @@ namespace App\Actions\Inquiry;
 use App\Enums\InquiryActivityType;
 use App\Enums\InquiryStatus;
 use App\Enums\SupplierStatus;
+use App\Models\Admin;
 use App\Models\Inquiry;
 use App\Models\InquiryActivity;
 use App\Models\Supplier;
 use App\Models\SupplierQuote;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class AssignInquirySuppliersAction
@@ -69,6 +72,26 @@ class AssignInquirySuppliersAction
                         'metadata' => ['supplier_name' => $addedSuppliers[$supplierId] ?? null],
                     ]);
                 }
+
+                $actor = Notifier::actor();
+                $recipients = Notifier::withPermission(
+                    'supply.officer',
+                    'supply.printed-officer',
+                    'supply.manager',
+                    'supply.printed-manager',
+                );
+
+                foreach (Supplier::whereIn('id', $toAdd)->get() as $supplier) {
+                    if ($supplier->assigned_admin_id) {
+                        $recipients->push(Admin::find($supplier->assigned_admin_id));
+                    }
+                }
+
+                Notifier::toAdmins(
+                    $recipients,
+                    NotificationCatalog::inquirySuppliersAssigned($inquiry, $toAdd, $actor),
+                    $actor,
+                );
             }
 
             // Only losing the chosen supplier invalidates the approval.

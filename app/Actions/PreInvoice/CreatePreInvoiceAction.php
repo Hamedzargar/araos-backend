@@ -12,6 +12,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentRole;
 use App\Enums\PaymentSource;
 use App\Enums\PaymentStatus;
+use App\Models\Admin;
 use App\Models\Bundle;
 use App\Models\BundleBranding;
 use App\Models\Invoice;
@@ -20,6 +21,8 @@ use App\Models\Product;
 use App\Support\BundleSelectionResolver;
 use App\Support\JalaliDate;
 use App\Support\LeadTimeCalculator;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\PreInvoicePricingCalculator;
 use App\Support\PreInvoiceTotalsCalculator;
 use App\Support\SaleMethods;
@@ -140,6 +143,19 @@ class CreatePreInvoiceAction
                 'stage' => LeadStage::Funnel5->value,
                 'entered_stage_at' => now(),
             ]);
+
+            $actor = $createdBy ? Admin::find($createdBy) : Notifier::actor();
+            $recipients = Notifier::withPermission('sales.pre-invoices.manage', 'sales.pre-invoices.view');
+
+            if ($invoice->created_by) {
+                $recipients->push(Admin::find($invoice->created_by));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::preInvoiceCreated($invoice, $actor),
+                $actor,
+            );
 
             return $invoice->load([
                 'lead', 'customer', 'customerUser.user', 'deliveryAddress',

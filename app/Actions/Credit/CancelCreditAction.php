@@ -3,7 +3,10 @@
 namespace App\Actions\Credit;
 
 use App\Enums\CreditStatus;
+use App\Models\Admin;
 use App\Models\Credit;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 class CancelCreditAction
@@ -24,6 +27,14 @@ class CancelCreditAction
             'status' => CreditStatus::Cancelled->value,
             'cancelled_at' => now(),
         ]);
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('finance.credits.manage', 'sales.credits.manage'),
+            NotificationCatalog::creditCancelled($credit, $actor),
+            $actor,
+        );
 
         return $credit->fresh(['invoice.customer']);
     }

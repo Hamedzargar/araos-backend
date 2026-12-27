@@ -5,11 +5,14 @@ namespace App\Actions\PreInvoice;
 use App\Enums\DelayCause;
 use App\Enums\ProductionBatchStatus;
 use App\Enums\SupplyOrderStatus;
+use App\Models\Admin;
 use App\Models\Invoice;
 use App\Models\OperationDecision;
 use App\Models\ProductionBatch;
 use App\Models\SupplyOrder;
 use App\Support\DelayedDeliveryDateCalculator;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -24,6 +27,7 @@ class SyncInvoiceDelayAction
     public function execute(Invoice $invoice): Invoice
     {
         $invoice->loadMissing(['supplyOrders', 'productionBatches']);
+        $wasDelayed = (bool) $invoice->is_delayed;
 
         $openSupply = $invoice->supplyOrders
             ->where('is_delayed', true)
@@ -39,6 +43,21 @@ class SyncInvoiceDelayAction
                 'delayed_delivery_date' => null,
                 'delay_cause' => null,
             ]);
+
+            if ($wasDelayed) {
+                $actor = Notifier::actor();
+                $recipients = Notifier::withPermission('sales.leads.super-negotiator');
+
+                if ($invoice->created_by) {
+                    $recipients->push(Admin::find($invoice->created_by));
+                }
+
+                Notifier::toAdmins(
+                    $recipients,
+                    NotificationCatalog::delayCleared($invoice, $actor),
+                    $actor,
+                );
+            }
 
             return $invoice->fresh();
         }

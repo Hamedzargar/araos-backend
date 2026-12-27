@@ -30,6 +30,8 @@ use App\Models\ProductionSlot;
 use App\Models\ProductionUnit;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\ProductionBarcodePdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -117,6 +119,14 @@ class ProductionBatchController extends Controller
             'status' => ProductionBatchStatus::WaitingForStart->value,
         ]);
 
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('production.operations.manage', 'production.batches.manage'),
+            NotificationCatalog::productionBatchLineAssigned($productionBatch, (string) $request->validated()['production_line'], $actor),
+            $actor,
+        );
+
         return ApiResponse::success(['batch' => new ProductionBatchResource($productionBatch)]);
     }
 
@@ -148,7 +158,7 @@ class ProductionBatchController extends Controller
         $assembleTime = (int) $productionBatch->invoiceItem->bundle->assemble_time;
         $remainder = $productionBatch->quantity - $done;
 
-        DB::transaction(function () use ($productionBatch, $done, $remainder, $assembleTime, $data) {
+        $newBatchId = DB::transaction(function () use ($productionBatch, $done, $remainder, $assembleTime, $data) {
             $releasedCapacity = $remainder * $assembleTime;
             $productionBatch->slot()->decrement('consumed_capacity', $releasedCapacity);
 
@@ -160,7 +170,7 @@ class ProductionBatchController extends Controller
             ]);
 
             if ($remainder <= 0) {
-                return;
+                return null;
             }
 
             $slot = isset($data['production_slot_id'])
@@ -192,7 +202,19 @@ class ProductionBatchController extends Controller
             }
 
             $slot->increment('consumed_capacity', $remainder * $assembleTime);
+
+            return $newBatch->id;
         });
+
+        if ($newBatchId !== null) {
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('production.operations.manage', 'production.batches.manage'),
+                NotificationCatalog::productionBatchSplit($productionBatch, [$newBatchId], $actor),
+                $actor,
+            );
+        }
 
         $this->syncInvoiceStage($productionBatch->fresh('invoiceItem'));
 
@@ -288,6 +310,16 @@ class ProductionBatchController extends Controller
             'qc_passed_at' => $qcPassedAt,
             'qc_passed_by' => $qcPassedBy,
         ]);
+
+        if ($status === ProductionUnitStatus::Scrap) {
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('production.operations.manage', 'production.batches.manage'),
+                NotificationCatalog::productionQcFailed($productionUnit, $actor),
+                $actor,
+            );
+        }
 
         $this->syncInvoiceStage($productionUnit->batch->load('invoiceItem'));
 

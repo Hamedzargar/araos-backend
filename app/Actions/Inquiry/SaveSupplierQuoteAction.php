@@ -16,6 +16,8 @@ use App\Models\SupplierQuote;
 use App\Models\SupplierQuoteHistory;
 use App\Support\BundleProductUsage;
 use App\Support\ExchangeRate;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class SaveSupplierQuoteAction
@@ -139,6 +141,14 @@ class SaveSupplierQuoteAction
                 (new SyncInquiryStatusAction)->execute($product, $regress);
             }
 
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('supply.manager', 'supply.printed-manager', 'products.manage'),
+                NotificationCatalog::supplierQuoteSaved($inquiry, $supplier, $actor),
+                $actor,
+            );
+
             // Only a change to the chosen supplier's price/lead time needs sale review.
             if ($chosenChanged) {
                 $inquiry->update(['need_sale_review' => true]);
@@ -217,5 +227,13 @@ class SaveSupplierQuoteAction
                 (new RecalculateBundlePriceAction)->execute($bundle);
             }
         }
+
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('products.manage', 'sale-pricing.manage'),
+            NotificationCatalog::productPriceChanged($product, $offeredPrice, $actor),
+            $actor,
+        );
     }
 }

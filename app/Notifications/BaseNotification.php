@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationSettings;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
 
@@ -16,13 +17,21 @@ use Illuminate\Notifications\Notification;
  *   "severity": "info|warning|critical",
  *   "context": { ... }
  * }
+ *
+ * Delivery is gated by the per-type notification settings (enabled + roles).
  */
 abstract class BaseNotification extends Notification
 {
     use Queueable;
 
+    public const NOTIFICATIONS_URL = '/notifications';
+
     public function via($notifiable): array
     {
+        if (! app(NotificationSettings::class)->allowsClass(static::class, $notifiable)) {
+            return [];
+        }
+
         return ['database'];
     }
 }

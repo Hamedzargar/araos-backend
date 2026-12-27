@@ -5,8 +5,11 @@ namespace App\Actions\Production;
 use App\Enums\ProductionBatchSource;
 use App\Enums\ProductionBatchStatus;
 use App\Enums\ProductionUnitStatus;
+use App\Models\Admin;
 use App\Models\ProductionBatch;
 use App\Models\ProductionSlot;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -24,7 +27,7 @@ class SplitDelayedBatchAction
         ?int $adminId = null,
         bool $checkCapacity = true,
     ): ProductionBatch {
-        return DB::transaction(function () use ($batch, $delayedUnits, $slot, $checkCapacity) {
+        return DB::transaction(function () use ($batch, $delayedUnits, $slot, $checkCapacity, $adminId) {
             $batch->loadMissing('items', 'invoiceItem.bundle');
 
             $originalQuantity = (int) $batch->quantity;
@@ -57,6 +60,14 @@ class SplitDelayedBatchAction
                 'status' => ProductionBatchStatus::WaitingForWarehouseReceipt->value,
                 'production_line' => $batch->production_line?->value,
             ]);
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('production.operations.manage', 'production.batches.manage'),
+                NotificationCatalog::productionBatchDelayed($newBatch, $actor),
+                $actor,
+            );
 
             // The delayed batch consumes capacity on its new slot; the original
             // batch releases the same amount on its own slot. Keeping the slot's

@@ -5,6 +5,8 @@ namespace App\Actions\Crm;
 use App\Enums\LeadPool;
 use App\Enums\LeadStage;
 use App\Models\Lead;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class ReviveLeadAction
@@ -13,6 +15,7 @@ class ReviveLeadAction
     {
         return DB::transaction(function () use ($lead, $contactResult, $notes) {
             $stage = $lead->stage?->value;
+            $previousAdmin = $lead->admin;
 
             (new ResolveLeadAssignmentAction)->release($lead, 'manual');
 
@@ -34,6 +37,19 @@ class ReviveLeadAction
                     'noted_by' => auth('admin-api')->id(),
                 ]);
             }
+
+            $actor = Notifier::actor();
+            $recipients = Notifier::withPermission('marketing.leads.pools.manage');
+
+            if ($previousAdmin) {
+                $recipients->push($previousAdmin);
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::leadRevived($lead, $actor),
+                $actor,
+            );
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });

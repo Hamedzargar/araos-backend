@@ -4,7 +4,10 @@ namespace App\Actions\Finance;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Models\Admin;
 use App\Models\InvoicePayment;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 class ExtendInvoicePaymentDueDateAction
@@ -24,6 +27,14 @@ class ExtendInvoicePaymentDueDateAction
         }
 
         $payment->update(['due_date' => $dueDate]);
+
+        $actor = Notifier::actor();
+
+        Notifier::toAdmin(
+            $payment->invoice?->created_by ? Admin::find($payment->invoice->created_by) : null,
+            NotificationCatalog::paymentDueDateExtended($payment, $dueDate, $actor),
+            $actor,
+        );
 
         return $payment->fresh(['invoice.customer', 'invoice.items', 'invoice.payments', 'credit']);
     }

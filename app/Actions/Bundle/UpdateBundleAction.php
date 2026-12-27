@@ -7,6 +7,8 @@ use App\Actions\Inquiry\GenerateBundleInquiriesAction;
 use App\Actions\Media\SyncBundleMediaAction;
 use App\Models\Bundle;
 use App\Support\BundleProductUsage;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\Slug;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -87,6 +89,13 @@ class UpdateBundleAction
                     $bundle->getKey()
                 );
             }
+
+            $actor = Notifier::actor();
+            Notifier::toAdmins(
+                Notifier::activeAdmins(),
+                NotificationCatalog::bundleChanged($bundle, 'updated', $actor),
+                $actor,
+            );
 
             return $bundle->load(['bundleCategory', 'tags', 'badges', 'bomItems', 'brandings']);
         });

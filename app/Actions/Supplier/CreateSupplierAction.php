@@ -56,9 +56,10 @@ class CreateSupplierAction
 
             if ($supplier->assigned_admin_id) {
                 $assignedAdmin = Admin::find($supplier->assigned_admin_id);
+                $actor = auth('admin-api')->user();
 
-                if ($assignedAdmin) {
-                    $assignedAdmin->notify(new SupplierCreatedNotification($supplier, auth('admin-api')->user()));
+                if ($assignedAdmin && (! $actor || $assignedAdmin->id !== $actor->id)) {
+                    $assignedAdmin->notify(new SupplierCreatedNotification($supplier, $actor));
                 }
             }
 

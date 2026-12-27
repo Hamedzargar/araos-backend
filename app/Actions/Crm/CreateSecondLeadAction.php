@@ -3,8 +3,12 @@
 namespace App\Actions\Crm;
 
 use App\Enums\LeadStage;
+use App\Models\Admin;
 use App\Models\Customer;
+use App\Models\CustomerUnitNegotiator;
 use App\Models\Lead;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class CreateSecondLeadAction
@@ -46,7 +50,7 @@ class CreateSecondLeadAction
 
             (new SyncContactPhonesAction)->execute($relation, $data);
 
-            return Lead::create([
+            $lead = Lead::create([
                 'customer_id' => $customer->id,
                 'customer_user_id' => $relation->id,
                 'input_source_id' => $data['input_source_id'] ?? null,
@@ -63,6 +67,25 @@ class CreateSecondLeadAction
                 'customer_locked' => true,
                 'created_by' => $adminId,
             ]);
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $recipients = Notifier::withPermission('crm.leads.manage', 'crm.customers.manage');
+            $negotiator = CustomerUnitNegotiator::query()
+                ->where('customer_id', $customer->id)
+                ->where('organization_unit', $unit)
+                ->first();
+
+            if ($negotiator?->admin_id) {
+                $recipients->push(Admin::find($negotiator->admin_id));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::secondLeadCreated($lead, $actor),
+                $actor,
+            );
+
+            return $lead;
         });
     }
 }

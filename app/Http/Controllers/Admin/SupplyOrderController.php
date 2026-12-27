@@ -49,12 +49,15 @@ use App\Http\Resources\SupplyOrderRequestResource;
 use App\Http\Resources\SupplyOrderResource;
 use App\Models\Admin;
 use App\Models\InvoiceItemComponent;
+use App\Models\RejectionReason;
 use App\Models\Supplier;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderPaymentOrder;
 use App\Models\SupplyOrderRequest;
 use App\Models\Warehouse;
 use App\Support\ApiResponse;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplyAccess;
 use App\Support\SupplyOrderWorkflow;
 use App\Support\WarehouseAccess;
@@ -299,6 +302,14 @@ class SupplyOrderController extends Controller
             'completed_at' => $status === SupplyOrderStageStatus::Done ? ($row->completed_at ?? now()) : null,
             'rejected_at' => $status === SupplyOrderStageStatus::Rejected ? ($row->rejected_at ?? now()) : null,
         ]);
+
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('supply.officer', 'supply.printed-officer', 'supply.manager', 'supply.printed-manager'),
+            NotificationCatalog::supplyOrderStageChanged($supplyOrder, $key->value, $actor),
+            $actor,
+        );
 
         return $this->respond($supplyOrder);
     }
@@ -640,6 +651,24 @@ class SupplyOrderController extends Controller
             'supplier_approved_at' => $approved ? now() : null,
             'supplier_rejected_at' => $approved ? null : now(),
         ]);
+
+        $actor = Notifier::actor();
+        $reasonTitle = $approved
+            ? null
+            : RejectionReason::find($data['rejection_reason_id'] ?? null)?->title;
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'supply.officer',
+                'supply.printed-officer',
+                'supply.manager',
+                'supply.printed-manager',
+                'design-projects.manage',
+                'design-projects.manage.own',
+            ),
+            NotificationCatalog::supplyOrderDesignReviewed($supplyOrder, $approved, $reasonTitle, $actor),
+            $actor,
+        );
 
         return $this->respond($supplyOrder);
     }

@@ -4,8 +4,11 @@ namespace App\Actions\SupplierAccounting;
 
 use App\Enums\SupplierCreditStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
+use App\Models\Admin;
 use App\Models\SupplierCredit;
 use App\Models\SupplyOrder;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -66,15 +69,34 @@ class CreateSupplierCreditAction
                 return null;
             }
 
-            return SupplierCredit::create([
+            $credit = SupplierCredit::create([
                 'supplier_id' => $order->supplier_id,
                 'source_supply_order_id' => $order->id,
                 'amount' => $amount,
                 'remaining_amount' => $amount,
                 'status' => SupplierCreditStatus::Open->value,
-                'notes' => "اعتبار از لغو سفارش تامین #{$order->id}",
+                'notes' => "?????? ?? ??? ????? ????? #{$order->id}",
                 'created_by' => $adminId,
             ]);
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $recipients = Notifier::withPermission(
+                'finance.supply-order-payment-orders.manage',
+                'supply.manager',
+                'supply.printed-manager',
+            );
+
+            if ($order->supplier?->assigned_admin_id) {
+                $recipients->push(Admin::find($order->supplier->assigned_admin_id));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::supplierCreditCreated($credit, $actor),
+                $actor,
+            );
+
+            return $credit;
         });
     }
 }

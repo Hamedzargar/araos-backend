@@ -9,9 +9,12 @@ use App\Enums\ProductionScrapRequestStatus;
 use App\Enums\ProductionScrapType;
 use App\Enums\ProductionUnitStatus;
 use App\Enums\ScrapLocation;
+use App\Models\Admin;
 use App\Models\ProductionBatch;
 use App\Models\ProductionScrapRequest;
 use App\Models\Warehouse;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -126,6 +129,20 @@ class ReportProductionScrapsAction
                     $batch->invoiceItem?->invoice_id,
                 );
             }
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $totalQuantity = collect($normalized)->sum('quantity');
+
+            Notifier::toAdmins(
+                Notifier::withPermission(
+                    'production.operations.manage',
+                    'production.batches.manage',
+                    'warehouses.manage',
+                    'warehouses.manage.own',
+                ),
+                NotificationCatalog::productionScrapReported($batch, $scrapRequest, (int) $totalQuantity, $actor),
+                $actor,
+            );
 
             return [
                 'request' => $scrapRequest->fresh(['scraps.product', 'replacementBatch']),

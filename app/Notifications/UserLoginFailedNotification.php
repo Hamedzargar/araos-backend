@@ -10,15 +10,14 @@ class UserLoginFailedNotification extends BaseNotification
     public function __construct(
         public readonly ?Model $account,
         public readonly array $metadata = [],
-    ) {
-    }
+    ) {}
 
     public function toDatabase(Model|AnonymousNotifiable $notifiable): array
     {
         return [
             'title' => 'تلاش ناموفق برای ورود',
             'body' => 'تلاش ناموفقی برای ورود به حساب شما انجام شد.',
-            'action_url' => '/account/login-history',
+            'action_url' => self::NOTIFICATIONS_URL,
             'severity' => 'warning',
             'context' => [
                 'account_id' => $this->account?->getKey(),

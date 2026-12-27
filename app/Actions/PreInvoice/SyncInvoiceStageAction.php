@@ -4,9 +4,12 @@ namespace App\Actions\PreInvoice;
 
 use App\Enums\InvoiceStatus;
 use App\Enums\ProductionBatchStatus;
+use App\Models\Admin;
 use App\Models\Invoice;
 use App\Models\ProductionBatch;
 use App\Support\DelayedOrderGate;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 /**
  * Recomputes an invoice's operations stage from the underlying state and
@@ -40,6 +43,23 @@ class SyncInvoiceStageAction
             && $this->allBatchesCompleted($invoice)
             && ! (new DelayedOrderGate)->hasOpenDelays($invoice)) {
             $invoice = (new TransitionInvoiceStatusAction)->execute($invoice, InvoiceStatus::ReadyForDelivery);
+
+            $actor = Notifier::actor();
+            $recipients = Notifier::withPermission(
+                'production.deliveries.view',
+                'production.deliveries.manage',
+                'sales.leads.super-negotiator',
+            );
+
+            if ($invoice->created_by) {
+                $recipients->push(Admin::find($invoice->created_by));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::orderReadyForDelivery($invoice, $actor),
+                $actor,
+            );
         }
 
         return $invoice;

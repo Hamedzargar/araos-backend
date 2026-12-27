@@ -5,6 +5,8 @@ namespace App\Actions\Crm;
 use App\Enums\ShowroomSlotStatus;
 use App\Models\Lead;
 use App\Models\ShowroomSlot;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 class ReserveShowroomSlotAction
@@ -30,6 +32,22 @@ class ReserveShowroomSlotAction
         if ($slot->status === ShowroomSlotStatus::Available) {
             $slot->update(['status' => ShowroomSlotStatus::Reserved->value]);
         }
+
+        $actor = Notifier::actor();
+        $recipients = Notifier::withPermission(
+            'marketing.showroom-slots.manage',
+            'marketing.showroom.manage',
+        );
+
+        if ($lead->admin) {
+            $recipients->push($lead->admin);
+        }
+
+        Notifier::toAdmins(
+            $recipients,
+            NotificationCatalog::showroomSlotChanged($lead, 'reserved', $actor),
+            $actor,
+        );
 
         return $slot->fresh();
     }

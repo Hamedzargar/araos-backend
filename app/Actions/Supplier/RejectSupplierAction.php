@@ -3,8 +3,11 @@
 namespace App\Actions\Supplier;
 
 use App\Enums\SupplierStatus;
+use App\Models\Admin;
 use App\Models\RejectionReason;
 use App\Models\Supplier;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -28,6 +31,23 @@ class RejectSupplierAction
                 'rejection_reason_title' => $reason->title,
                 'rejection_notes' => $notes,
             ]);
+
+            $actor = Notifier::actor();
+            $recipients = collect();
+
+            if ($supplier->assigned_admin_id) {
+                $recipients->push(Admin::find($supplier->assigned_admin_id));
+            }
+
+            if ($supplier->created_by) {
+                $recipients->push(Admin::find($supplier->created_by));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::supplierRejected($supplier, $reason->title, $actor),
+                $actor,
+            );
 
             return $supplier->load([
                 'workAreas',

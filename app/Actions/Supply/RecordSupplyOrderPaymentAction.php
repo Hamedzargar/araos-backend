@@ -2,8 +2,11 @@
 
 namespace App\Actions\Supply;
 
+use App\Models\Admin;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderPayment;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 /**
  * Finance records a payment to the supplier. The amount is decided by finance
@@ -16,7 +19,7 @@ class RecordSupplyOrderPaymentAction
      */
     public function execute(SupplyOrder $order, array $data, ?int $adminId = null): SupplyOrderPayment
     {
-        return $order->payments()->create([
+        $payment = $order->payments()->create([
             'amount' => $data['amount'],
             'method' => $data['method'] ?? null,
             'paid_at' => $data['paid_at'] ?? now(),
@@ -25,5 +28,21 @@ class RecordSupplyOrderPaymentAction
             'notes' => $data['notes'] ?? null,
             'created_by' => $adminId,
         ]);
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'supply.officer',
+                'supply.printed-officer',
+                'supply.manager',
+                'supply.printed-manager',
+                'finance.supply-order-payment-orders.manage',
+            ),
+            NotificationCatalog::supplyOrderPaymentRecorded($order, $payment, $actor),
+            $actor,
+        );
+
+        return $payment;
     }
 }

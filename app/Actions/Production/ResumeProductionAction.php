@@ -5,9 +5,13 @@ namespace App\Actions\Production;
 use App\Enums\ProductionBatchStatus;
 use App\Enums\ProductionSlotStatus;
 use App\Enums\ProductionStopStatus;
+use App\Models\Admin;
 use App\Models\ProductionBatch;
 use App\Models\ProductionSlot;
 use App\Models\ProductionStop;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
+use App\Support\ProductionManagerNotifier;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -58,6 +62,14 @@ class ResumeProductionAction
                 'resumed_by' => $actorId,
             ]);
         });
+
+        $actor = $actorId ? Admin::find($actorId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            ProductionManagerNotifier::recipients($actorId, $stop->referred_to),
+            NotificationCatalog::productionResumed($stop, $actor),
+            $actor,
+        );
 
         return $stop->fresh(['reason', 'stopper', 'resumer', 'referredTo', 'batches']);
     }

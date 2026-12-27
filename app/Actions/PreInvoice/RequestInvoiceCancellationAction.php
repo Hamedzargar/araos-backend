@@ -4,9 +4,12 @@ namespace App\Actions\PreInvoice;
 
 use App\Enums\InvoiceCancellationRequestStatus;
 use App\Enums\InvoiceStatus;
+use App\Models\Admin;
 use App\Models\Invoice;
 use App\Models\InvoiceCancellationRequest;
 use App\Models\RejectionReason;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -55,12 +58,25 @@ class RequestInvoiceCancellationAction
 
         $reason = RejectionReason::find($rejectionReasonId);
 
-        return $invoice->cancellationRequests()->create([
+        $request = $invoice->cancellationRequests()->create([
             'status' => InvoiceCancellationRequestStatus::Pending->value,
             'rejection_reason_id' => $rejectionReasonId,
             'rejection_reason_title' => $reason?->title,
             'rejection_notes' => $notes,
             'requested_by' => $adminId,
         ]);
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'finance.cancellation-requests.manage',
+                'finance.cancellation-requests.view',
+            ),
+            NotificationCatalog::cancellationRequested($request, $actor),
+            $actor,
+        );
+
+        return $request;
     }
 }

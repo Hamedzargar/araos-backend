@@ -12,6 +12,8 @@ use App\Enums\PaymentSource;
 use App\Enums\PaymentStatus;
 use App\Models\Coupon;
 use App\Models\Invoice;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -56,6 +58,14 @@ class UseCouponAction
             );
 
             (new ConvertPreInvoiceIfEligibleAction)->execute($invoice->fresh(), auth('admin-api')->id());
+
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('sales.coupons.manage', 'sales.coupons.view'),
+                NotificationCatalog::couponUsed($coupon, $actor),
+                $actor,
+            );
 
             return $coupon->fresh(['budget', 'invoice', 'customer']);
         });

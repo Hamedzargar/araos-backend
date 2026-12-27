@@ -2,8 +2,11 @@
 
 namespace App\Actions\Supply;
 
+use App\Models\Admin;
 use App\Models\RejectionReason;
 use App\Models\SupplyOrder;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 /**
  * Records a delay: the supplier announces a new supply date. Stores both the
@@ -37,6 +40,28 @@ class DelaySupplyOrderAction
                 'is_overdue' => false,
             ]);
         }
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+        $order->loadMissing('invoice.lead.admin', 'invoice.creator', 'supplier');
+        $recipients = Notifier::withPermission(
+            'supply.officer',
+            'supply.printed-officer',
+            'supply.manager',
+            'supply.printed-manager',
+            'operation-decisions.manage',
+        );
+
+        $negotiator = $order->invoice?->lead?->admin ?? $order->invoice?->creator;
+
+        if ($negotiator) {
+            $recipients->push($negotiator);
+        }
+
+        Notifier::toAdmins(
+            $recipients,
+            NotificationCatalog::supplyOrderDelayed($order, $reason?->title, $actor),
+            $actor,
+        );
 
         return $order->fresh();
     }

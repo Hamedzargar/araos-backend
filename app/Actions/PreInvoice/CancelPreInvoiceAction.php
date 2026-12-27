@@ -9,9 +9,12 @@ use App\Enums\DesignProjectStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadStage;
 use App\Enums\PaymentStatus;
+use App\Models\Admin;
 use App\Models\DesignProject;
 use App\Models\Invoice;
 use App\Models\RejectionReason;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -98,8 +101,20 @@ class CancelPreInvoiceAction
                     $invoice->customer_id,
                     $refund,
                     $invoice,
-                    "بازگشت وجه پیش‌فاکتور {$invoice->pre_invoice_code}",
+                    "?????? ??? ?????????? {$invoice->pre_invoice_code}",
                     $adminId,
+                );
+
+                $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+                Notifier::toAdmins(
+                    Notifier::withPermission(
+                        'finance.pre-invoices.manage',
+                        'finance.payments.manage',
+                        'sales.pre-invoices.manage',
+                    ),
+                    NotificationCatalog::walletRefunded($invoice, $refund, $actor),
+                    $actor,
                 );
             }
 

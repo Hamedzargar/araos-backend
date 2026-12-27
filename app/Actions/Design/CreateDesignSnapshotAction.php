@@ -2,12 +2,14 @@
 
 namespace App\Actions\Design;
 
-use App\Enums\DesignControlStatus;
+use App\Models\Admin;
 use App\Models\DesignFinalBrief;
 use App\Models\DesignSnapshot;
 use App\Models\InvoiceItem;
 use App\Models\InvoiceItemComponent;
 use App\Models\SupplyOrder;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 /**
  * Freezes the design parts (mandatory / custom design / branding / brief) of an
@@ -65,6 +67,22 @@ class CreateDesignSnapshotAction
         SupplyOrder::query()
             ->whereIn('invoice_item_component_id', $item->components->pluck('id'))
             ->update(['design_snapshot_id' => $snapshot->id]);
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'design-projects.view',
+                'design-projects.manage',
+                'design-projects.manage.own',
+                'supply.officer',
+                'supply.printed-officer',
+                'supply.manager',
+                'supply.printed-manager',
+            ),
+            NotificationCatalog::designSnapshotCreated($snapshot, $actor),
+            $actor,
+        );
 
         return $snapshot->fresh('parts');
     }

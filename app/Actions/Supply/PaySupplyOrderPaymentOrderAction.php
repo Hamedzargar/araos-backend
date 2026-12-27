@@ -3,7 +3,10 @@
 namespace App\Actions\Supply;
 
 use App\Enums\SupplyOrderPaymentOrderStatus;
+use App\Models\Admin;
 use App\Models\SupplyOrderPaymentOrder;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 class PaySupplyOrderPaymentOrderAction
@@ -28,6 +31,25 @@ class PaySupplyOrderPaymentOrderAction
         ]);
 
         $order->supplyOrder->syncFinalSettlementStage();
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+        $recipients = Notifier::withPermission(
+            'supply.officer',
+            'supply.printed-officer',
+            'supply.manager',
+            'supply.printed-manager',
+            'finance.supply-order-payment-orders.manage',
+        );
+
+        if ($order->supplyOrder?->supplier?->assigned_admin_id) {
+            $recipients->push(Admin::find($order->supplyOrder->supplier->assigned_admin_id));
+        }
+
+        Notifier::toAdmins(
+            $recipients,
+            NotificationCatalog::supplyOrderPaymentOrderPaid($order->supplyOrder, $order, $actor),
+            $actor,
+        );
 
         return $order->fresh(['supplyOrder', 'request']);
     }

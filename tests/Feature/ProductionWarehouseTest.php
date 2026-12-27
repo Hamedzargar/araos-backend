@@ -46,6 +46,7 @@ use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Notifications\SupplyOrderDeliveryDateChangedNotification;
 use App\Support\JalaliDate;
+use App\Support\NotificationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
@@ -2631,6 +2632,8 @@ class ProductionWarehouseTest extends TestCase
 
     public function test_operation_decision_updates_order_delivery_date_and_notifies_negotiator_and_super_negotiator(): void
     {
+        app(NotificationSettings::class)->update('supply_order_delivery_date_changed', true);
+
         $actor = $this->makeAdmin();
         $this->actingAs($actor, 'admin-api');
 

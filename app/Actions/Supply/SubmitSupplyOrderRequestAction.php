@@ -6,6 +6,8 @@ use App\Enums\SupplyOrderRequestStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderRequest;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplierBankSnapshot;
 use Illuminate\Validation\ValidationException;
 
@@ -32,7 +34,7 @@ class SubmitSupplyOrderRequestAction
             ]);
         }
 
-        return $order->requests()->create([
+        $request = $order->requests()->create([
             'invoice_media_id' => $data['invoice_media_id'] ?? null,
             'document_amount' => $data['document_amount'] ?? null,
             'requested_amount' => $data['requested_amount'] ?? null,
@@ -40,5 +42,20 @@ class SubmitSupplyOrderRequestAction
             'notes' => $data['notes'] ?? null,
             'status' => SupplyOrderRequestStatus::Pending->value,
         ]);
+
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'finance.supply-order-payment-requests.manage',
+                'finance.supply-order-payment-requests.view',
+                'supply.manager',
+                'supply.printed-manager',
+            ),
+            NotificationCatalog::supplyOrderPaymentRequestCreated($order, $request, $actor),
+            $actor,
+        );
+
+        return $request;
     }
 }

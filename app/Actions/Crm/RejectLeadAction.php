@@ -5,6 +5,8 @@ namespace App\Actions\Crm;
 use App\Enums\LeadStage;
 use App\Models\Lead;
 use App\Models\RejectionReason;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class RejectLeadAction
@@ -13,6 +15,7 @@ class RejectLeadAction
     {
         return DB::transaction(function () use ($lead, $rejectionReasonId, $notes) {
             $reason = RejectionReason::find($rejectionReasonId);
+            $previousAdmin = $lead->admin;
 
             (new ResolveLeadAssignmentAction)->release($lead, 'manual');
 
@@ -23,6 +26,14 @@ class RejectLeadAction
                 'rejection_notes' => $notes,
                 'entered_stage_at' => now(),
             ]);
+
+            $actor = Notifier::actor();
+
+            Notifier::toAdmin(
+                $previousAdmin,
+                NotificationCatalog::leadRejected($lead, $reason?->title, $actor),
+                $actor,
+            );
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });

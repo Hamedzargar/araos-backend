@@ -5,6 +5,9 @@ namespace App\Actions\Crm;
 use App\Enums\LeadStage;
 use App\Models\Admin;
 use App\Models\Lead;
+use App\Models\LeadAssignment;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -63,6 +66,23 @@ class RequestSalesLeadAction
             }
 
             $lead->salesMeetings()->update(['expert_id' => $admin->id]);
+
+            $recipients = Notifier::withPermission('sales.leads.super-negotiator');
+            $prospector = LeadAssignment::query()
+                ->where('lead_id', $lead->id)
+                ->where('role', 'prospector')
+                ->latest('id')
+                ->first()?->admin;
+
+            if ($prospector) {
+                $recipients->push($prospector);
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::leadClaimedByNegotiator($lead, $admin, $admin),
+                $admin,
+            );
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });

@@ -14,6 +14,7 @@ use App\Models\Lead;
 use App\Models\LeadAssignment;
 use App\Models\SalesMeeting;
 use App\Models\User;
+use App\Support\NotificationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
@@ -202,6 +203,8 @@ class SecondLeadTest extends TestCase
 
     public function test_second_lead_evaluation_binds_negotiator_and_starts_at_funnel_2_1(): void
     {
+        app(NotificationSettings::class)->update('lead_evaluated', true);
+
         $crm = $this->makeAdmin('crm@example.com', ['crm.leads.manage', 'marketing.leads.prospector']);
         $prospector = $this->makeAdmin('prospector@example.com', ['marketing.leads.prospector']);
         $negotiator = $this->makeAdmin('negotiator@example.com', ['sales.leads.negotiate']);

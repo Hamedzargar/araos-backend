@@ -3,7 +3,10 @@
 namespace App\Actions\Production;
 
 use App\Enums\ProductionBatchStatus;
+use App\Models\Admin;
 use App\Models\ProductionBatch;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 class SendProductionBatchToDeliveryAction
@@ -24,6 +27,18 @@ class SendProductionBatchToDeliveryAction
             'delivered_to_delivery_at' => now(),
             'delivered_to_delivery_by' => $actorId,
         ]);
+
+        $actor = $actorId ? Admin::find($actorId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'production.deliveries.view',
+                'production.deliveries.manage',
+                'production.operations.manage',
+            ),
+            NotificationCatalog::productionBatchSentToDelivery($batch, $actor),
+            $actor,
+        );
 
         return $batch->fresh();
     }

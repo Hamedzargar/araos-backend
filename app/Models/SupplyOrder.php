@@ -11,6 +11,8 @@ use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
 use App\Enums\SupplyOrderWarehouseStatus;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplyOrderSystemAmount;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -226,6 +228,25 @@ class SupplyOrder extends Model
                 'status' => SupplyOrderStageStatus::Done->value,
                 'completed_at' => now(),
             ]);
+
+        $actor = Notifier::actor();
+        $recipients = Notifier::withPermission(
+            'supply.officer',
+            'supply.printed-officer',
+            'supply.manager',
+            'supply.printed-manager',
+            'finance.supply-order-payment-orders.manage',
+        );
+
+        if ($this->supplier?->assigned_admin_id) {
+            $recipients->push(Admin::find($this->supplier->assigned_admin_id));
+        }
+
+        Notifier::toAdmins(
+            $recipients,
+            NotificationCatalog::supplyOrderFinalSettlementCompleted($this, $actor),
+            $actor,
+        );
     }
 
     /**

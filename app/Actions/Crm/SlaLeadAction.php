@@ -3,7 +3,10 @@
 namespace App\Actions\Crm;
 
 use App\Enums\LeadStage;
+use App\Models\Admin;
 use App\Models\LeadAssignment;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 class SlaLeadAction
 {
@@ -39,6 +42,20 @@ class SlaLeadAction
                     'entered_stage_at' => $now,
                 ]);
             }
+
+            $recipients = Notifier::withPermission(
+                'marketing.leads.prospector-head',
+                'marketing.leads.prospector-manager',
+            );
+
+            if ($assignment->admin_id) {
+                $recipients->push(Admin::find($assignment->admin_id));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::leadSlaBreached($lead, $assignment),
+            );
 
             (new RecalculateLeadAction)->execute($lead->fresh());
             $count++;

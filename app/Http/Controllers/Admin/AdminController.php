@@ -8,10 +8,13 @@ use App\Http\Requests\Admin\StoreAdminRequest;
 use App\Http\Requests\Admin\UpdateAdminRequest;
 use App\Http\Resources\AdminResource;
 use App\Models\Admin;
+use App\Models\Department;
 use App\Support\ApiResponse;
 use App\Support\AuditContext;
 use App\Support\DesignAccess;
 use App\Support\LeadAccess;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SaleAccess;
 use App\Support\SupplyAccess;
 use Illuminate\Database\Eloquent\Builder;
@@ -161,6 +164,14 @@ class AdminController extends Controller
         $admin->syncRoles($roles);
         $admin->departments()->sync($departments);
 
+        $actor = auth('admin-api')->user();
+
+        Notifier::toAdmin($admin, NotificationCatalog::adminCreated($admin), $actor);
+
+        foreach (Department::query()->whereIn('id', $departments)->get() as $department) {
+            Notifier::toAdmin($admin, NotificationCatalog::departmentAssigned($admin, $department), $actor);
+        }
+
         $this->dispatchRoleAssigned($admin, $roles);
 
         return response()->json([
@@ -190,15 +201,41 @@ class AdminController extends Controller
         $departments = $data['departments'] ?? null;
         unset($data['roles'], $data['departments'], $data['status']);
 
+        $actor = auth('admin-api')->user();
+        $wasActive = (bool) $admin->is_active;
+        $oldRoles = $admin->globalRoles()->pluck('name')->all();
+        $oldDepartmentIds = $admin->departments()->pluck('departments.id')->all();
+        $passwordChanged = isset($data['password']);
+
         $admin->update($data);
+
+        if ($passwordChanged) {
+            Notifier::toAdmin($admin, NotificationCatalog::passwordChanged($admin), $actor);
+        }
+
+        if ($wasActive && ! $admin->is_active) {
+            Notifier::toAdmin($admin, NotificationCatalog::accountDeactivated($admin), $actor);
+        }
 
         if ($roles !== null) {
             $admin->syncRoles($roles);
             $this->dispatchRoleAssigned($admin, $roles);
+
+            foreach (array_diff($oldRoles, $roles) as $removedRole) {
+                Notifier::toAdmin($admin, NotificationCatalog::roleRemoved($admin, $removedRole), $actor);
+            }
         }
 
         if ($departments !== null) {
             $admin->departments()->sync($departments);
+
+            foreach (array_diff($departments, $oldDepartmentIds) as $departmentId) {
+                $department = Department::find($departmentId);
+
+                if ($department) {
+                    Notifier::toAdmin($admin, NotificationCatalog::departmentAssigned($admin, $department), $actor);
+                }
+            }
         }
 
         return response()->json([
@@ -229,6 +266,10 @@ class AdminController extends Controller
         }
 
         $admin->update(['is_active' => ! $admin->is_active]);
+
+        if (! $admin->is_active) {
+            Notifier::toAdmin($admin, NotificationCatalog::accountDeactivated($admin), auth('admin-api')->user());
+        }
 
         return response()->json([
             'message' => $admin->is_active ? 'مدیر فعال شد.' : 'مدیر غیرفعال شد.',

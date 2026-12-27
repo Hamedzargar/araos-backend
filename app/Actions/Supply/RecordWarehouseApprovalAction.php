@@ -13,12 +13,15 @@ use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderWarehouseStatus;
 use App\Enums\WarehouseStockMovementType;
+use App\Models\Admin;
 use App\Models\RejectionReason;
 use App\Models\Scrap;
 use App\Models\StockMovement;
 use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Models\WarehouseStock;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -214,6 +217,31 @@ class RecordWarehouseApprovalAction
 
             $order->syncInvoiceUploadStage();
             $order->syncFinalSettlementStage();
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $statusValue = $status->value;
+
+            $order->loadMissing('invoice.lead.admin', 'invoice.creator');
+            $salesRecipients = collect([$order->invoice?->lead?->admin ?? $order->invoice?->creator])
+                ->merge(Notifier::withPermission('sales.leads.super-negotiator'));
+
+            Notifier::toAdmins(
+                $salesRecipients,
+                NotificationCatalog::supplyOrderWarehouseApproved($order, $statusValue, $actor),
+                $actor,
+            );
+
+            Notifier::toAdmins(
+                Notifier::withPermission(
+                    'supply.officer',
+                    'supply.printed-officer',
+                    'supply.manager',
+                    'supply.printed-manager',
+                    'operation-decisions.manage',
+                ),
+                NotificationCatalog::warehouseApprovalRecorded($order, $statusValue, $actor),
+                $actor,
+            );
 
             if ($status === SupplyOrderWarehouseStatus::Rejected && $order->invoice_id !== null) {
                 (new SyncInvoiceDelayAction)->execute($order->invoice);

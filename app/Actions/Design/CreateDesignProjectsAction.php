@@ -6,6 +6,8 @@ use App\Enums\DesignControlStatus;
 use App\Models\Bundle;
 use App\Models\DesignProject;
 use App\Models\Invoice;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 /**
  * Creates one design project per invoice item. The project's component rows are
@@ -23,6 +25,20 @@ class CreateDesignProjectsAction
 
         foreach ($invoice->items as $item) {
             $project = DesignProject::firstOrCreate(['invoice_item_id' => $item->id]);
+
+            if ($project->wasRecentlyCreated) {
+                $actor = Notifier::actor();
+
+                Notifier::toAdmins(
+                    Notifier::withPermission(
+                        'design-projects.view',
+                        'design-projects.manage',
+                        'design-projects.manage.own',
+                    ),
+                    NotificationCatalog::designProjectCreated($project, $actor),
+                    $actor,
+                );
+            }
 
             $brief = $project->finalBrief()->firstOrCreate([]);
 

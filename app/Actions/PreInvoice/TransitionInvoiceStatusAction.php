@@ -6,7 +6,10 @@ use App\Actions\Design\CreateDesignProjectsAction;
 use App\Actions\Production\ScheduleProductionAction;
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadStage;
+use App\Models\Admin;
 use App\Models\Invoice;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -41,6 +44,35 @@ class TransitionInvoiceStatusAction
 
             if ($target === InvoiceStatus::Cancelled) {
                 (new ReleaseInvoiceCapacityAction)->execute($invoice);
+            }
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $recipients = Notifier::withPermission(
+                'sales.pre-invoices.manage',
+                'sales.pre-invoices.view',
+                'finance.pre-invoices.manage',
+            );
+
+            if ($invoice->created_by) {
+                $recipients->push(Admin::find($invoice->created_by));
+            }
+
+            if ($target === InvoiceStatus::FinanceApproved) {
+                Notifier::toAdmins($recipients, NotificationCatalog::invoiceFinanceApproved($invoice, $actor), $actor);
+                Notifier::toAdmins($recipients, NotificationCatalog::preInvoiceConverted($invoice, $actor), $actor);
+            } elseif (in_array($target, [
+                InvoiceStatus::Supply,
+                InvoiceStatus::Production,
+                InvoiceStatus::ReadyForDelivery,
+                InvoiceStatus::Completed,
+            ], true)) {
+                Notifier::toAdmins(
+                    $recipients,
+                    NotificationCatalog::invoiceStatusChanged($invoice, $target->label(), $actor),
+                    $actor,
+                );
+            } elseif ($target === InvoiceStatus::Cancelled) {
+                Notifier::toAdmins($recipients, NotificationCatalog::invoiceCancelled($invoice, $actor), $actor);
             }
 
             return $invoice->fresh();

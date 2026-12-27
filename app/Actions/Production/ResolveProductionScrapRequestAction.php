@@ -8,12 +8,15 @@ use App\Enums\ProductionScrapRequestStatus;
 use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderWarehouseStatus;
 use App\Enums\WarehouseStockMovementType;
+use App\Models\Admin;
 use App\Models\ProductionScrapRequest;
 use App\Models\Scrap;
 use App\Models\StockMovement;
 use App\Models\StockReservation;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -166,6 +169,16 @@ class ResolveProductionScrapRequestAction
             } else {
                 $request->update(['status' => ProductionScrapRequestStatus::AwaitingSupply->value]);
             }
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $recipients = collect([$request->requester])
+                ->merge(Notifier::withPermission('production.operations.manage', 'production.batches.manage'));
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::productionScrapResolved($request, $actor),
+                $actor,
+            );
 
             return $request->fresh(['scraps.product', 'scraps.supplyOrder', 'batch', 'replacementBatch']);
         });

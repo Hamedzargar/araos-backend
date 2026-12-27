@@ -4,8 +4,11 @@ namespace App\Actions\Supply;
 
 use App\Enums\SupplierCreditStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
+use App\Models\Admin;
 use App\Models\SupplierCredit;
 use App\Models\SupplyOrder;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 /**
  * Adjusts the finance side of a delayed supply order when the missing part is
@@ -100,14 +103,26 @@ class AdjustDelayedSupplyOrderFinanceAction
             return;
         }
 
-        SupplierCredit::create([
+        $credit = SupplierCredit::create([
             'supplier_id' => $parent->supplier_id,
             'source_supply_order_id' => $parent->id,
             'amount' => $overpaid,
             'remaining_amount' => $overpaid,
             'status' => SupplierCreditStatus::Open->value,
-            'notes' => "اعتبار بابت کسری سفارش تامین #{$parent->id}",
+            'notes' => "?????? ???? ???? ????? ????? #{$parent->id}",
             'created_by' => $adminId,
         ]);
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'finance.supply-order-payment-orders.manage',
+                'supply.manager',
+                'supply.printed-manager',
+            ),
+            NotificationCatalog::overpaymentShortfallCredit($credit, $parent, $actor),
+            $actor,
+        );
     }
 }

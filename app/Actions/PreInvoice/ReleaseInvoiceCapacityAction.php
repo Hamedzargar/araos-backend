@@ -12,6 +12,8 @@ use App\Models\ProductionBatch;
 use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Models\WarehouseStock;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplyOrderWorkflow;
 use Illuminate\Support\Facades\DB;
 
@@ -56,6 +58,18 @@ class ReleaseInvoiceCapacityAction
                 }
 
                 $reservation->update(['status' => StockReservationStatus::Released->value]);
+
+                $actor = Notifier::actor();
+
+                Notifier::toAdmins(
+                    Notifier::withPermission(
+                        'warehouses.manage',
+                        'warehouses.manage.own',
+                        'warehouses.view',
+                    ),
+                    NotificationCatalog::stockReservationChanged($reservation, 'released', $actor),
+                    $actor,
+                );
             }
 
             $orders = SupplyOrder::query()

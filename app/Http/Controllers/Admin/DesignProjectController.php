@@ -12,9 +12,12 @@ use App\Http\Requests\Design\UpdateDesignFinalBriefRequest;
 use App\Http\Requests\Design\UpdateDesignItemRequest;
 use App\Http\Resources\DesignProjectListResource;
 use App\Http\Resources\DesignProjectResource;
+use App\Models\Admin;
 use App\Models\DesignProject;
 use App\Models\InvoiceItemComponent;
 use App\Support\ApiResponse;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -125,6 +128,10 @@ class DesignProjectController extends Controller
         (new SyncDesignProjectAction)->execute($project);
         (new CreateDesignSnapshotAction)->execute($project->invoiceItem, auth('admin-api')->id());
 
+        if ($approved) {
+            $this->notifyDesignReviewed($project, true);
+        }
+
         return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
     }
 
@@ -153,6 +160,8 @@ class DesignProjectController extends Controller
         (new SyncDesignProjectAction)->execute($project);
         (new CreateDesignSnapshotAction)->execute($project->invoiceItem, auth('admin-api')->id());
 
+        $this->notifyDesignReviewed($project, true);
+
         return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
     }
 
@@ -174,6 +183,10 @@ class DesignProjectController extends Controller
 
         (new SyncDesignProjectAction)->execute($project);
         (new CreateDesignSnapshotAction)->execute($project->invoiceItem, auth('admin-api')->id());
+
+        if ($data['approved'] ?? false) {
+            $this->notifyDesignReviewed($project, true);
+        }
 
         return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
     }
@@ -203,7 +216,10 @@ class DesignProjectController extends Controller
         abort_unless($item->invoice_item_id === $project->invoice_item_id, 404);
         $this->authorize('assign', [$project, $item]);
 
-        $item->update(['assigned_admin_id' => $request->validated()['assigned_admin_id'] ?? null]);
+        $assignedAdminId = $request->validated()['assigned_admin_id'] ?? null;
+        $item->update(['assigned_admin_id' => $assignedAdminId]);
+
+        $this->notifyDesignAssigned($project, $assignedAdminId);
 
         return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
     }
@@ -213,9 +229,48 @@ class DesignProjectController extends Controller
         $brief = $project->finalBrief()->firstOrCreate([]);
         $this->authorize('assign', [$project, $brief]);
 
-        $brief->update(['assigned_admin_id' => $request->validated()['assigned_admin_id'] ?? null]);
+        $assignedAdminId = $request->validated()['assigned_admin_id'] ?? null;
+        $brief->update(['assigned_admin_id' => $assignedAdminId]);
+
+        $this->notifyDesignAssigned($project, $assignedAdminId);
 
         return ApiResponse::success(['project' => new DesignProjectResource($this->loadProject($project))]);
+    }
+
+    private function notifyDesignReviewed(DesignProject $project, bool $approved, ?string $reason = null): void
+    {
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'design-projects.view',
+                'design-projects.manage',
+                'design-projects.manage.own',
+            ),
+            NotificationCatalog::designReviewed($project, $approved, $reason, $actor),
+            $actor,
+        );
+    }
+
+    private function notifyDesignAssigned(DesignProject $project, ?int $assignedAdminId): void
+    {
+        if ($assignedAdminId === null) {
+            return;
+        }
+
+        $assignee = Admin::find($assignedAdminId);
+
+        if ($assignee === null) {
+            return;
+        }
+
+        $actor = Notifier::actor();
+
+        Notifier::toAdmin(
+            $assignee,
+            NotificationCatalog::designProjectAssigned($project, $assignee, $actor),
+            $actor,
+        );
     }
 
     public function file(DesignProject $project, Media $media): Response

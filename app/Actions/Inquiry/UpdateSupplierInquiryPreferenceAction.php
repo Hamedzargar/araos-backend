@@ -54,7 +54,13 @@ class UpdateSupplierInquiryPreferenceAction
                 ? new SupplierOptInNotification($product, $supplier)
                 : new SupplierOptOutNotification($product, $supplier);
 
-            Admin::role('super-admin')->get()->each->notify($notification);
+            $actor = auth('admin-api')->user();
+
+            Admin::query()
+                ->where('is_active', true)
+                ->get()
+                ->reject(fn (Admin $admin) => $actor !== null && $admin->id === $actor->id)
+                ->each->notify($notification);
         });
     }
 }

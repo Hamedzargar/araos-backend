@@ -9,6 +9,8 @@ use App\Models\City;
 use App\Models\Customer;
 use App\Models\Lead;
 use App\Models\SalesMeeting;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class AdvanceLeadFunnelAction
@@ -49,6 +51,31 @@ class AdvanceLeadFunnelAction
             }
 
             $lead->update($attributes);
+
+            $actor = Notifier::actor();
+            $isHandoff = $from === LeadStage::Funnel22 && $to === LeadStage::Funnel31;
+
+            if ($isHandoff) {
+                Notifier::toAdmins(
+                    Notifier::withPermission('sales.leads.super-negotiator'),
+                    NotificationCatalog::leadHandedOffToSales($lead, $actor),
+                    $actor,
+                );
+            } else {
+                $recipients = $lead->admin ? collect([$lead->admin]) : collect();
+
+                if ($to !== null && in_array($to->value, LeadStage::saleStages(), true)) {
+                    $recipients = $recipients->merge(
+                        Notifier::withPermission('sales.leads.super-negotiator')
+                    );
+                }
+
+                Notifier::toAdmins(
+                    $recipients,
+                    NotificationCatalog::leadStageAdvanced($lead, $to?->label() ?? $to?->value ?? '', $actor),
+                    $actor,
+                );
+            }
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });

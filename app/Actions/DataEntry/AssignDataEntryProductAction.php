@@ -3,7 +3,10 @@
 namespace App\Actions\DataEntry;
 
 use App\Actions\PriceInquiry\CreatePriceInquiryForProductAction;
+use App\Models\Admin;
 use App\Models\DataEntryRequest;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class AssignDataEntryProductAction
@@ -30,6 +33,25 @@ class AssignDataEntryProductAction
 
                 $item->update(['status' => $inquiry ? 'awaiting_supply_price' : 'priced']);
             }
+
+            $actor = Admin::find($adminId);
+            $recipients = Notifier::withPermission('data-entry-requests.manage');
+
+            if ($request->creator) {
+                $recipients->push($request->creator);
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::dataEntryRequestAssigned($request, $actor),
+                $actor,
+            );
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::dataEntryRequestFinished($request, 'done', $actor),
+                $actor,
+            );
 
             return $request->fresh(['product', 'leadItem']);
         });

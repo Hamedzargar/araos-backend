@@ -5,6 +5,8 @@ namespace App\Actions\Inquiry;
 use App\Enums\InquiryStatus;
 use App\Models\Inquiry;
 use App\Models\Product;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class SyncInquiryStatusAction
@@ -70,6 +72,16 @@ class SyncInquiryStatusAction
         }
 
         $inquiry->update(['status' => $derived->value]);
+
+        if ($derived === InquiryStatus::Review) {
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('supply.manager', 'supply.printed-manager', 'products.manage'),
+                NotificationCatalog::inquiryMovedToReview($inquiry, $actor),
+                $actor,
+            );
+        }
     }
 
     /**

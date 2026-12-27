@@ -7,6 +7,8 @@ use App\Http\Requests\Settings\UpdateAppSettingRequest;
 use App\Http\Requests\Settings\UpdateAppSettingsRequest;
 use App\Support\ApiResponse;
 use App\Support\AppSettings;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Http\JsonResponse;
 
 class AppSettingController extends Controller
@@ -39,6 +41,8 @@ class AppSettingController extends Controller
 
         app(AppSettings::class)->setMany($group, $request->validated()['settings'] ?? []);
 
+        $this->notifySettingsChanged($group);
+
         return ApiResponse::success($this->groupPayload($group));
     }
 
@@ -52,6 +56,8 @@ class AppSettingController extends Controller
 
         $settings = app(AppSettings::class);
         $settings->set("{$group}.{$key}", $request->validated()['value']);
+
+        $this->notifySettingsChanged($group);
 
         return ApiResponse::success([
             'key' => $key,
@@ -70,7 +76,24 @@ class AppSettingController extends Controller
 
         app(AppSettings::class)->reset($group);
 
+        $actor = Notifier::actor();
+        Notifier::toAdmins(
+            Notifier::withPermission('settings.manage'),
+            NotificationCatalog::settingsReset($group, $actor),
+            $actor,
+        );
+
         return ApiResponse::success($this->groupPayload($group));
+    }
+
+    private function notifySettingsChanged(string $group): void
+    {
+        $actor = Notifier::actor();
+        Notifier::toAdmins(
+            Notifier::withPermission('settings.manage'),
+            NotificationCatalog::settingsChanged($group, $actor),
+            $actor,
+        );
     }
 
     /**

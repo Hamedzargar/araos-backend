@@ -6,9 +6,12 @@ use App\Actions\PreInvoice\SyncInvoiceStageAction;
 use App\Actions\PreInvoice\TransitionInvoiceStatusAction;
 use App\Enums\InvoiceStatus;
 use App\Enums\ProductionBatchStatus;
+use App\Models\Admin;
 use App\Models\CustomerDelivery;
 use App\Models\Invoice;
 use App\Support\DelayedOrderGate;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -86,6 +89,24 @@ class DeliverOrderToCustomerAction
             ]);
 
             (new TransitionInvoiceStatusAction)->execute($invoice, InvoiceStatus::Completed, $adminId);
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $recipients = Notifier::withPermission(
+                'production.deliveries.manage',
+                'production.deliveries.view',
+                'sales.leads.super-negotiator',
+                'finance.pre-invoices.manage',
+            );
+
+            if ($invoice->created_by) {
+                $recipients->push(Admin::find($invoice->created_by));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::orderDelivered($invoice, $delivery, $actor),
+                $actor,
+            );
 
             return $delivery->fresh(['invoice.customer', 'creator']);
         });

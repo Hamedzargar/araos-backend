@@ -8,6 +8,8 @@ use App\Models\Bundle;
 use App\Models\Inquiry;
 use App\Models\RejectionReason;
 use App\Support\BundleProductUsage;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
 class RejectAllInquiryAction
@@ -57,6 +59,14 @@ class RejectAllInquiryAction
                 'rejection_reason_title' => $reasonTitle,
                 'rejection_notes' => $rejectionNotes,
             ]);
+
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('supply.manager', 'supply.printed-manager', 'products.manage'),
+                NotificationCatalog::inquiryRejected($inquiry, $reasonTitle, $actor),
+                $actor,
+            );
 
             return $inquiry->fresh()->load('product.suppliers.assignedAdmin');
         });

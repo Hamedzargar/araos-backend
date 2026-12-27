@@ -18,6 +18,8 @@ use App\Models\ProductionBatch;
 use App\Models\ProductionSlot;
 use App\Models\SupplyOrder;
 use App\Support\DelayedDeliveryDateCalculator;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\OrderProductionAllocation;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -222,6 +224,30 @@ class CreateOperationDecisionAction
 
             if ($delayedBatch !== null) {
                 $delayedBatch->update(['is_delayed' => true]);
+            }
+
+            $actor = $adminId !== null ? Admin::query()->find($adminId) : Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission(
+                    'operation-decisions.manage',
+                    'operation-decisions.view',
+                    'supply.manager',
+                    'supply.printed-manager',
+                    'production.operations.manage',
+                    'production.batches.manage',
+                    'sales.leads.super-negotiator',
+                ),
+                NotificationCatalog::operationDecisionRecorded($decision, $actor),
+                $actor,
+            );
+
+            if ($delayedBatch !== null) {
+                Notifier::toAdmins(
+                    Notifier::withPermission('production.operations.manage', 'production.batches.manage'),
+                    NotificationCatalog::productionBatchDelayed($delayedBatch, $actor),
+                    $actor,
+                );
             }
 
             $invoice = $decision->invoice;

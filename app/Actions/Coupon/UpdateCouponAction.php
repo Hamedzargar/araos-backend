@@ -4,6 +4,8 @@ namespace App\Actions\Coupon;
 
 use App\Enums\CouponStatus;
 use App\Models\Coupon;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -31,6 +33,14 @@ class UpdateCouponAction
             $coupon->update([
                 'amount' => $amount,
             ]);
+
+            $actor = Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission('sales.coupons.manage', 'sales.coupons.view'),
+                NotificationCatalog::couponChanged($coupon, 'updated', $actor),
+                $actor,
+            );
 
             return $coupon->fresh(['budget', 'invoice', 'customer']);
         });

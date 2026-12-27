@@ -7,9 +7,12 @@ use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
 use App\Enums\SupplyOrderStatus;
+use App\Models\Admin;
 use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Models\WarehouseStock;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplierCapacityLedger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -90,6 +93,25 @@ class CancelSupplyOrderAction
                 ])
                 ->where('status', '!=', SupplyOrderStageStatus::Done->value)
                 ->update(['status' => SupplyOrderStageStatus::Rejected->value, 'rejected_at' => now()]);
+
+            $actor = Notifier::actor();
+            $recipients = Notifier::withPermission(
+                'supply.officer',
+                'supply.printed-officer',
+                'supply.manager',
+                'supply.printed-manager',
+                'finance.supply-order-payment-orders.manage',
+            );
+
+            if ($order->supplier?->assigned_admin_id) {
+                $recipients->push(Admin::find($order->supplier->assigned_admin_id));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::supplyOrderCancelled($order, $actor),
+                $actor,
+            );
 
             return $order->fresh();
         });

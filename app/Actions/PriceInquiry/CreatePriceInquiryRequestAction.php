@@ -3,8 +3,11 @@
 namespace App\Actions\PriceInquiry;
 
 use App\Enums\PriceInquiryStatus;
+use App\Models\Admin;
 use App\Models\PriceInquiryRequest;
 use App\Models\Product;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 class CreatePriceInquiryRequestAction
@@ -40,7 +43,7 @@ class CreatePriceInquiryRequestAction
             ]);
         }
 
-        return PriceInquiryRequest::create([
+        $request = PriceInquiryRequest::create([
             'product_id' => $product->id,
             'requested_by' => $adminId,
             'quantity' => (int) $data['quantity'],
@@ -48,6 +51,23 @@ class CreatePriceInquiryRequestAction
             'status' => PriceInquiryStatus::Pending->value,
             'expires_at' => now()->addHours(24),
         ]);
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'supply.officer',
+                'supply.printed-officer',
+                'supply.manager',
+                'supply.printed-manager',
+                'price-inquiries.manage',
+                'sales.price-inquiries.manage',
+            ),
+            NotificationCatalog::priceInquiryCreated($request, $actor),
+            $actor,
+        );
+
+        return $request;
     }
 
     protected function hasValidSystematicPrice(Product $product): bool

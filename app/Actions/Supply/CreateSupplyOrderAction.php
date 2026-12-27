@@ -5,11 +5,14 @@ namespace App\Actions\Supply;
 use App\Enums\DeliveryTiming;
 use App\Enums\StockReservationStatus;
 use App\Enums\SupplyOrderStatus;
+use App\Models\Admin;
 use App\Models\InvoiceItemComponent;
 use App\Models\Product;
 use App\Models\StockReservation;
 use App\Models\SupplyOrder;
 use App\Support\LeadTimeCalculator;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplierCapacityLedger;
 use Illuminate\Support\Facades\DB;
 
@@ -61,6 +64,24 @@ class CreateSupplyOrderAction
             }
 
             (new SupplierCapacityLedger)->hold($productId, $supplierId, $quantity);
+
+            $actor = $createdBy ? Admin::find($createdBy) : Notifier::actor();
+            $recipients = Notifier::withPermission(
+                'supply.officer',
+                'supply.printed-officer',
+                'supply.manager',
+                'supply.printed-manager',
+            );
+
+            if ($order->supplier?->assigned_admin_id) {
+                $recipients->push(Admin::find($order->supplier->assigned_admin_id));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::supplyOrderCreated($order, $actor),
+                $actor,
+            );
 
             return $order;
         });

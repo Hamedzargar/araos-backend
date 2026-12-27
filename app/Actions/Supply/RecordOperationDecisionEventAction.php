@@ -6,6 +6,8 @@ use App\Enums\DelayCause;
 use App\Models\OperationDecision;
 use App\Models\ProductionBatch;
 use App\Models\SupplyOrder;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 /**
  * Creates (or refreshes) the pending operation decision for a control event.
@@ -33,17 +35,27 @@ class RecordOperationDecisionEventAction
                 'delayed_quantity' => $delayedQuantity,
             ]);
 
-            return $pending->fresh();
+            $decision = $pending->fresh();
+        } else {
+            $decision = OperationDecision::create([
+                'invoice_id' => $invoiceId ?? $this->invoiceId($source),
+                'source_type' => $source::class,
+                'source_id' => $source->getKey(),
+                'delay_cause' => $cause->value,
+                'delayed_quantity' => $delayedQuantity,
+                'supply_decision' => 'none',
+            ]);
         }
 
-        return OperationDecision::create([
-            'invoice_id' => $invoiceId ?? $this->invoiceId($source),
-            'source_type' => $source::class,
-            'source_id' => $source->getKey(),
-            'delay_cause' => $cause->value,
-            'delayed_quantity' => $delayedQuantity,
-            'supply_decision' => 'none',
-        ]);
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('operation-decisions.manage', 'operation-decisions.view'),
+            NotificationCatalog::operationDecisionPending($decision, $actor),
+            $actor,
+        );
+
+        return $decision;
     }
 
     protected function invoiceId(SupplyOrder|ProductionBatch $source): ?int

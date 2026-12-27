@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Supplier\ImportSuppliersRequest;
 use App\Models\Supplier;
 use App\Support\ApiResponse;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Http\JsonResponse;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -42,6 +44,19 @@ class SupplierImportController extends Controller
         $this->authorize('create', Supplier::class);
 
         $summary = (new ImportSuppliersAction)->execute($request->file('file')->getRealPath());
+
+        $actor = Notifier::actor();
+        $recipients = Notifier::withPermission('supply.manager', 'supply.printed-manager');
+
+        if ($actor) {
+            $recipients->push($actor);
+        }
+
+        Notifier::toAdmins(
+            $recipients,
+            NotificationCatalog::supplierImportFinished($summary, $actor),
+            $actor,
+        );
 
         return ApiResponse::success($summary);
     }

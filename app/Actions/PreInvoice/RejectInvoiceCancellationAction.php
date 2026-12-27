@@ -3,8 +3,11 @@
 namespace App\Actions\PreInvoice;
 
 use App\Enums\InvoiceCancellationRequestStatus;
+use App\Models\Admin;
 use App\Models\InvoiceCancellationRequest;
 use App\Models\RejectionReason;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -35,6 +38,14 @@ class RejectInvoiceCancellationAction
             'decided_by' => $adminId,
             'decided_at' => now(),
         ]);
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmin(
+            $request->requester,
+            NotificationCatalog::cancellationRejected($request, $reason?->title, $actor),
+            $actor,
+        );
 
         return $request->fresh(['invoice', 'requester', 'decider']);
     }

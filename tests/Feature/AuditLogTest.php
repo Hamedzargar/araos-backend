@@ -6,6 +6,7 @@ use App\Events\RoleAssigned;
 use App\Models\Admin;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Support\NotificationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -83,6 +84,8 @@ class AuditLogTest extends TestCase
 
     public function test_actor_not_notified_about_own_action(): void
     {
+        app(NotificationSettings::class)->update('role_assigned', true);
+
         $actor = $this->makeAdmin('actor@example.com');
         $target = $this->makeAdmin('target@example.com');
 

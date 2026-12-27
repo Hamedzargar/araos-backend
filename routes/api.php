@@ -46,6 +46,7 @@ use App\Http\Controllers\Admin\LeadRejectionReasonController;
 use App\Http\Controllers\Admin\MediaController;
 use App\Http\Controllers\Admin\ModuleController;
 use App\Http\Controllers\Admin\NotificationController;
+use App\Http\Controllers\Admin\NotificationSettingController;
 use App\Http\Controllers\Admin\OperationBundleController;
 use App\Http\Controllers\Admin\OperationDecisionController;
 use App\Http\Controllers\Admin\OrderQualificationController;
@@ -488,6 +489,14 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::post('{notification}/seen', [NotificationController::class, 'markSeen']);
         Route::post('{notification}/read', [NotificationController::class, 'markRead']);
         Route::delete('{notification}', [NotificationController::class, 'destroy']);
+    });
+
+    // Notification settings - per-type on/off and audience (roles or all users)
+    Route::prefix('notification-settings')->group(function () {
+        Route::get('/', [NotificationSettingController::class, 'index'])
+            ->middleware('dept.permission:notifications.view');
+        Route::put('{key}', [NotificationSettingController::class, 'update'])
+            ->middleware('dept.permission:notifications.manage');
     });
 
     // =====================================================================

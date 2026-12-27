@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Models\Product;
+use App\Models\Supplier;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -21,10 +23,36 @@ class SupplierCapacityLedger
             return;
         }
 
+        $pivot = DB::table('product_supplier')
+            ->where('product_id', $productId)
+            ->where('supplier_id', $supplierId)
+            ->first();
+
         DB::table('product_supplier')
             ->where('product_id', $productId)
             ->where('supplier_id', $supplierId)
             ->increment('used_capacity', $quantity);
+
+        if ($pivot === null || $pivot->max_capacity === null) {
+            return;
+        }
+
+        $before = (int) $pivot->used_capacity;
+        $after = $before + $quantity;
+
+        if ($before < (int) $pivot->max_capacity && $after >= (int) $pivot->max_capacity) {
+            $supplier = Supplier::find($supplierId);
+
+            if ($supplier) {
+                $actor = Notifier::actor();
+
+                Notifier::toAdmins(
+                    Notifier::withPermission('supply.manager', 'supply.printed-manager'),
+                    NotificationCatalog::supplierCapacityReached($supplier, Product::find($productId), $actor),
+                    $actor,
+                );
+            }
+        }
     }
 
     public function release(int $productId, ?int $supplierId, int $quantity): void

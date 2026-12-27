@@ -5,6 +5,8 @@ namespace App\Listeners;
 use App\Events\ProductUpdated;
 use App\Models\Admin;
 use App\Notifications\ProductUpdatedNotification;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 /**
  * Notifies active admins when a product is updated.
@@ -22,6 +24,19 @@ class ProductUpdatedNotifyListener extends NotifyListener
             }
 
             $admin->notify(new ProductUpdatedNotification($event->subject, $event->actor));
+        }
+
+        $wasArchived = (bool) ($event->before['is_archived'] ?? false);
+        $isArchived = (bool) ($event->after['is_archived'] ?? $event->subject->is_archived);
+
+        if (! $wasArchived && $isArchived) {
+            $actor = $event->actor instanceof Admin ? $event->actor : null;
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::productArchived($event->subject, $actor),
+                $actor,
+            );
         }
     }
 }

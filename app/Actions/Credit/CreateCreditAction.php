@@ -4,8 +4,11 @@ namespace App\Actions\Credit;
 
 use App\Enums\CreditStatus;
 use App\Enums\InvoiceStatus;
+use App\Models\Admin;
 use App\Models\Credit;
 use App\Models\Invoice;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 class CreateCreditAction
@@ -38,7 +41,7 @@ class CreateCreditAction
             ]);
         }
 
-        return Credit::create([
+        $credit = Credit::create([
             'invoice_id' => $invoice->id,
             'requested_amount' => $data['requested_amount'],
             'due_date' => $data['due_date'],
@@ -46,5 +49,19 @@ class CreateCreditAction
             'status' => CreditStatus::Requested->value,
             'requested_by' => $adminId,
         ]);
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'finance.credits.manage',
+                'finance.credits.view',
+                'sales.credits.manage',
+            ),
+            NotificationCatalog::creditRequested($credit, $actor),
+            $actor,
+        );
+
+        return $credit;
     }
 }

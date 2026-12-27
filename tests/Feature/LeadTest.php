@@ -15,6 +15,7 @@ use App\Models\SalesMeeting;
 use App\Models\ShowroomSlot;
 use App\Models\State;
 use App\Models\User;
+use App\Support\NotificationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
@@ -149,6 +150,8 @@ class LeadTest extends TestCase
 
     public function test_qualification_approve_records_evaluation_and_notifies_prospector(): void
     {
+        app(NotificationSettings::class)->update('lead_evaluated', true);
+
         $this->actingAs($this->makeAdmin(), 'admin-api');
         $lead = $this->createLead();
         $prospector = $this->makeProspector();
@@ -173,6 +176,8 @@ class LeadTest extends TestCase
 
     public function test_qualification_reject_records_evaluation_and_notifies_prospector(): void
     {
+        app(NotificationSettings::class)->update('lead_evaluated', true);
+
         $this->actingAs($this->makeAdmin(), 'admin-api');
         $lead = $this->createLead();
         $reason = $this->makeReason();
@@ -205,6 +210,8 @@ class LeadTest extends TestCase
 
     public function test_qualification_does_not_notify_prospector_who_is_the_evaluator(): void
     {
+        app(NotificationSettings::class)->update('lead_evaluated', true);
+
         $prospector = $this->makeProspector();
         Permission::firstOrCreate(['name' => 'marketing.input-requests.manage', 'guard_name' => 'admin-api']);
         $prospector->givePermissionTo('marketing.input-requests.manage');

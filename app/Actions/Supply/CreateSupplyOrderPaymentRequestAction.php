@@ -5,8 +5,11 @@ namespace App\Actions\Supply;
 use App\Enums\SupplyOrderFinanceStatus;
 use App\Enums\SupplyOrderRequestStatus;
 use App\Enums\SupplyOrderStatus;
+use App\Models\Admin;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderRequest;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplierBankSnapshot;
 use App\Support\SupplyOrderAmountGuard;
 use App\Support\SupplyOrderSystemAmount;
@@ -71,6 +74,19 @@ class CreateSupplyOrderPaymentRequestAction
         ]);
 
         $order->update(['finance_status' => SupplyOrderFinanceStatus::PendingFinance->value]);
+
+        $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission(
+                'finance.supply-order-payment-requests.manage',
+                'finance.supply-order-payment-requests.view',
+                'supply.manager',
+                'supply.printed-manager',
+            ),
+            NotificationCatalog::supplyOrderPaymentRequestCreated($order, $request, $actor),
+            $actor,
+        );
 
         return $request;
     }

@@ -4,8 +4,11 @@ namespace App\Actions\Finance;
 
 use App\Actions\PreInvoice\ConvertPreInvoiceIfEligibleAction;
 use App\Enums\PaymentStatus;
+use App\Models\Admin;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -25,6 +28,19 @@ class ApproveInvoicePaymentAction
                 'status' => PaymentStatus::Paid->value,
                 'paid_at' => now(),
             ]);
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $recipients = Notifier::withPermission('sales.pre-invoices.manage', 'sales.pre-invoices.view');
+
+            if ($invoice->created_by) {
+                $recipients->push(Admin::find($invoice->created_by));
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::paymentApproved($payment, $actor),
+                $actor,
+            );
 
             $invoice = $invoice->fresh(['payments']);
 

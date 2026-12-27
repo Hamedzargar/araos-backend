@@ -4,7 +4,10 @@ namespace App\Actions\Credit;
 
 use App\Enums\CreditStatus;
 use App\Enums\InvoiceStatus;
+use App\Models\Admin;
 use App\Models\Credit;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -41,6 +44,19 @@ class ApproveCreditAction
             $credit->update([
                 'credit_code' => $this->generateCreditCode(),
             ]);
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $recipients = Notifier::withPermission('sales.credits.manage', 'sales.credits.view');
+
+            if ($credit->requester) {
+                $recipients->push($credit->requester);
+            }
+
+            Notifier::toAdmins(
+                $recipients,
+                NotificationCatalog::creditApproved($credit, $actor),
+                $actor,
+            );
 
             return $credit->fresh(['invoice.customer', 'signedMedia', 'approver', 'rejectionReason']);
         });

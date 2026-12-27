@@ -22,6 +22,8 @@ use App\Models\BundleBomItem;
 use App\Models\Inquiry;
 use App\Models\Supplier;
 use App\Support\ApiResponse;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplyAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -101,6 +103,14 @@ class InquiryController extends Controller
         $this->authorize('cancel', $inquiry);
 
         $inquiry->update(['status' => InquiryStatus::Cancelled->value]);
+
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('supply.manager', 'supply.printed-manager'),
+            NotificationCatalog::inquiryCancelled($inquiry, $actor),
+            $actor,
+        );
 
         return ApiResponse::success(new InquiryResource($inquiry->fresh()->load('lastActivity')));
     }

@@ -5,9 +5,12 @@ namespace App\Actions\SupplierAccounting;
 use App\Enums\SupplierCreditStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
+use App\Models\Admin;
 use App\Models\SupplierCredit;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderPaymentOrder;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SupplyOrderPaymentOrderGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -80,6 +83,18 @@ class ApplySupplierCreditAction
             }
 
             $order->syncFinalSettlementStage();
+
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+
+            Notifier::toAdmins(
+                Notifier::withPermission(
+                    'finance.supply-order-payment-orders.manage',
+                    'supply.manager',
+                    'supply.printed-manager',
+                ),
+                NotificationCatalog::supplierCreditApplied($credit, $actor),
+                $actor,
+            );
 
             return $paymentOrder->fresh(['supplyOrder', 'request', 'supplierCredit']);
         });

@@ -6,6 +6,8 @@ use App\Enums\LeadStage;
 use App\Models\Customer;
 use App\Models\Lead;
 use App\Support\LeadAccess;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
@@ -62,6 +64,32 @@ class SaveLeadAction
             }
 
             $this->storeNote($lead, $data);
+
+            if ($isNew) {
+                $actor = auth('admin-api')->user();
+                $lead->refresh();
+
+                $recipients = Notifier::withPermission(
+                    'marketing.leads.prospector-head',
+                    'marketing.leads.prospector-manager',
+                );
+
+                if ($lead->admin) {
+                    $recipients->push($lead->admin);
+                }
+
+                Notifier::toAdmins(
+                    $recipients,
+                    NotificationCatalog::leadCreated($lead, $actor),
+                    $actor,
+                );
+
+                Notifier::toAdmins(
+                    Notifier::withPermission('marketing.input-requests.manage'),
+                    NotificationCatalog::leadAwaitingEvaluation($lead, $actor),
+                    $actor,
+                );
+            }
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });

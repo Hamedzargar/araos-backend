@@ -44,6 +44,11 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
   `settings.view`, `settings.manage`, `audit-logs.view`.
   `settings.view` / `settings.manage` gate `/admin/settings` (see
   `docs/flows/29-app-settings.md`).
+- The `notifications` module covers notification settings:
+  `notifications.view` / `notifications.manage` gate
+  `/admin/notification-settings` (see `docs/notifications.md`). The admin's own
+  notification list (`/admin/notifications`) stays open to any authenticated
+  admin.
 - The `sales` module includes the shop: `sales.shop.view`, `sales.shop.manage`.
 - Audit logs are protected by `audit-logs.view` (super-admin bypasses).
 
@@ -376,6 +381,15 @@ of existing role permissions.
   is no `media.upload` permission anymore.
 - `media.delete` — delete media (`DELETE /admin/media/{media}`). Granted to
   super-admin by default.
+
+### Notification permissions
+
+- `notifications.view` — list notification types and their delivery settings
+  (`GET /admin/notification-settings`).
+- `notifications.manage` — update a notification type's `enabled` flag and
+  `roles` audience (`PUT /admin/notification-settings/{key}`).
+- `notifications.manage` does not imply `notifications.view`; grant both for
+  read + write.
 
 Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 `id`, `name`, `label`.

@@ -4,6 +4,8 @@ namespace App\Actions\Credit;
 
 use App\Enums\CreditStatus;
 use App\Models\Credit;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use Illuminate\Validation\ValidationException;
 
 class ConfirmCreditCustomerAction
@@ -25,6 +27,14 @@ class ConfirmCreditCustomerAction
             'customer_confirmed_at' => $credit->customer_confirmed_at ?? now(),
             'status' => CreditStatus::CustomerConfirmed->value,
         ]);
+
+        $actor = Notifier::actor();
+
+        Notifier::toAdmins(
+            Notifier::withPermission('finance.credits.manage', 'sales.credits.manage'),
+            NotificationCatalog::creditCustomerConfirmed($credit, $actor),
+            $actor,
+        );
 
         return $credit->fresh(['invoice.customer', 'signedMedia']);
     }

@@ -2,32 +2,29 @@
 
 namespace App\Notifications;
 
+use App\Models\Admin;
 use App\Models\Product;
 use App\Models\Supplier;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Notification;
+use Illuminate\Notifications\AnonymousNotifiable;
 
-class SupplierOptOutNotification extends Notification
+class SupplierOptOutNotification extends BaseNotification
 {
-    use Queueable;
-
     public function __construct(
         public Product $product,
         public Supplier $supplier,
     ) {}
 
-    public function via(object $notifiable): array
-    {
-        return ['database'];
-    }
-
-    public function toArray(object $notifiable): array
+    public function toDatabase(Admin|AnonymousNotifiable $notifiable): array
     {
         return [
             'title' => 'غیرفعال‌شدن قیمت‌گذاری خرید تأمین‌کننده',
-            'message' => "قیمت‌گذاری خرید خودکار برای «{$this->product->name}» توسط تأمین‌کننده غیرفعال شد.",
-            'product_id' => $this->product->getKey(),
-            'supplier_id' => $this->supplier->getKey(),
+            'body' => "قیمت‌گذاری خرید خودکار برای «{$this->product->name}» توسط تأمین‌کننده غیرفعال شد.",
+            'action_url' => "/products/{$this->product->getKey()}",
+            'severity' => 'warning',
+            'context' => [
+                'product_id' => $this->product->getKey(),
+                'supplier_id' => $this->supplier->getKey(),
+            ],
         ];
     }
 }

@@ -36,7 +36,7 @@ class AdvanceLeadRequest extends FormRequest
         return [
             // 1-1 -> 2-1: contact / customer / address
             'phone' => [
-                $required, 'string', 'max:30',
+                $required, 'string', 'regex:/^(09\d{9}|0\d{9,10})$/',
                 Rule::unique('users', 'phone_number')->ignore($contactUserId),
             ],
             'organizational_position' => [$required, new ValidLeadOption('organizational_position')],
@@ -55,7 +55,7 @@ class AdvanceLeadRequest extends FormRequest
             'city_id' => [$customerRequired, 'integer', 'exists:cities,id'],
             'address_detail' => [$customerRequired, 'string'],
             'address_name' => ['nullable', 'string', 'max:255'],
-            'postal_code' => ['nullable', 'string', 'max:20'],
+            'postal_code' => ['nullable', 'string', 'regex:/^\d{10}$/'],
 
             // 2-1 -> 2-2
             'order_size' => [Rule::requiredIf($isFunnel21), 'nullable', new ValidLeadOption('order_size')],

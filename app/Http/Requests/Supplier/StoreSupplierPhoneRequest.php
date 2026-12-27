@@ -16,8 +16,8 @@ class StoreSupplierPhoneRequest extends FormRequest
     {
         return [
             'type' => ['required', Rule::in(['phone', 'fixed'])],
-            'number' => ['required', 'string', 'max:50'],
-            'extension' => ['nullable', 'string', 'max:20'],
+            'number' => ['required', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
+            'extension' => ['nullable', 'string', 'regex:/^\d{1,5}$/'],
             'label' => ['nullable', 'string', 'max:100'],
             'is_default' => ['nullable', 'boolean'],
         ];

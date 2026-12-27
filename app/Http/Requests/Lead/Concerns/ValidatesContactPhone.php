@@ -20,7 +20,7 @@ trait ValidatesContactPhone
         return [
             'phone_type' => ['nullable', Rule::in(['phone', 'fixed'])],
             'phone_extension' => [
-                'nullable', 'string', 'max:20',
+                'nullable', 'string', 'regex:/^\d{1,5}$/',
                 function (string $attribute, mixed $value, Closure $fail): void {
                     if ($value === null || $value === '') {
                         return;
@@ -33,9 +33,9 @@ trait ValidatesContactPhone
             ],
             'phones' => ['nullable', 'array'],
             'phones.*.type' => ['required', Rule::in(['phone', 'fixed'])],
-            'phones.*.number' => ['required', 'string', 'max:30'],
+            'phones.*.number' => ['required', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
             'phones.*.extension' => [
-                'nullable', 'string', 'max:20',
+                'nullable', 'string', 'regex:/^\d{1,5}$/',
                 function (string $attribute, mixed $value, Closure $fail): void {
                     if ($value === null || $value === '') {
                         return;

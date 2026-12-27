@@ -16,9 +16,9 @@ class StoreSupplierBankAccountRequest extends FormRequest
         return [
             'bank_name' => ['required', 'string', 'max:255'],
             'account_holder' => ['required', 'string', 'max:255'],
-            'account_number' => ['required', 'string', 'max:255'],
-            'card_number' => ['required', 'string', 'max:255'],
-            'sheba_number' => ['required', 'string', 'max:255'],
+            'account_number' => ['required', 'string', 'regex:/^\d{1,16}$/'],
+            'card_number' => ['required', 'string', 'regex:/^\d{16}$/'],
+            'sheba_number' => ['required', 'string', 'regex:/^IR\d{24}$/'],
             'is_default' => ['nullable', 'boolean'],
         ];
     }

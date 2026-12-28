@@ -38,7 +38,7 @@ class OrderQualificationController extends Controller
         $lead = Lead::findOrFail($invoice->lead_id);
         $lead->load([
             'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones',
-            'notInterestedReason', 'items.bundle', 'salesMeetings.expert',
+            'notInterestedReason', 'items.bundle', 'invoice', 'salesMeetings.expert',
             'showroomSlot', 'customerSiteAddress',
             'assignments' => fn ($q) => $q->with('admin')->orderByDesc('id'),
         ]);

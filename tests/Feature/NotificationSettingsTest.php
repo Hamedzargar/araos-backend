@@ -83,8 +83,8 @@ class NotificationSettingsTest extends TestCase
         $this->assertContains('supplier_opt_in', $keys);
 
         $leadEvaluated = collect($response->json('data.notifications'))->firstWhere('key', 'lead_evaluated');
-        $this->assertFalse($leadEvaluated['enabled']);
-        $this->assertFalse($leadEvaluated['default_enabled']);
+        $this->assertTrue($leadEvaluated['enabled']);
+        $this->assertTrue($leadEvaluated['default_enabled']);
     }
 
     public function test_index_requires_notifications_view_permission(): void

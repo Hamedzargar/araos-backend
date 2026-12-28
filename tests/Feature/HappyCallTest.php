@@ -9,7 +9,6 @@ use App\Models\CrmQualificationQuestion;
 use App\Models\Customer;
 use App\Models\CustomerDelivery;
 use App\Models\CustomerUnitCrmSpecialist;
-use App\Models\HappyCall;
 use App\Models\Invoice;
 use App\Models\Lead;
 use App\Models\User;

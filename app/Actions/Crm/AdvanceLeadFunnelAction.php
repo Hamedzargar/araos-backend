@@ -6,6 +6,7 @@ use App\Actions\Sales\NotifySalesMeetingCreatedAction;
 use App\Enums\LeadLevel;
 use App\Enums\LeadStage;
 use App\Enums\SalesMeetingStatus;
+use App\Models\Admin;
 use App\Models\City;
 use App\Models\CrmSlaStage;
 use App\Models\Customer;
@@ -183,11 +184,14 @@ class AdvanceLeadFunnelAction
                 ]);
             }
 
-            // sady: صدور کد فقط وقتی فیلدهای خرید ارسال شده باشند (نه صرفاً ثبت عدم علاقه)
+            // sady: صدور کد فقط وقتی فیلدهای خرید ارسال شده باشند یا از قبل ثبت شده باشند (finalize)
             $hasPurchaseFields = array_key_exists('purchase_volume', $data)
                 || array_key_exists('total_budget', $data);
 
-            if (! $lead->lead_code && $hasPurchaseFields) {
+            $hasStoredPurchaseInfo = $lead->purchase_volume !== null
+                && $lead->total_budget !== null;
+
+            if (! $lead->lead_code && ($hasPurchaseFields || $hasStoredPurchaseInfo)) {
                 $lead = (new GenerateLeadCodeAction)->execute($lead);
                 $this->completeScheduledMeetings($lead);
             }
@@ -400,7 +404,7 @@ class AdvanceLeadFunnelAction
      *
      * @param  array<string, mixed>  $attributes
      */
-    protected function assignUnitNegotiator(Lead $lead, array &$attributes): ?\App\Models\Admin
+    protected function assignUnitNegotiator(Lead $lead, array &$attributes): ?Admin
     {
         $binding = $lead->unitNegotiator();
 

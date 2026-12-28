@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Crm\ReviewLeadDiscrepancyAction;
 use App\Actions\Crm\UpdateLeadDiscrepancyCustomerAction;
-use App\Enums\LeadStage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lead\ReviewLeadDiscrepancyRequest;
 use App\Http\Requests\Lead\UpdateLeadDiscrepancyCustomerRequest;
@@ -68,7 +67,7 @@ class LeadDiscrepancyController extends Controller
     {
         return [
             'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones',
-            'notInterestedReason', 'items.bundle', 'notes.author', 'salesMeetings.expert',
+            'notInterestedReason', 'items.bundle', 'invoice', 'notes.author', 'salesMeetings.expert',
             'showroomSlot', 'customerSiteAddress',
             'assignments' => fn ($q) => $q->orderByDesc('id'),
         ];

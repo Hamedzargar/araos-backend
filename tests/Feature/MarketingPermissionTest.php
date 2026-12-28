@@ -412,5 +412,4 @@ class MarketingPermissionTest extends TestCase
         $this->assertFalse($ids->contains($manager->id));
         $this->assertFalse($ids->contains($inactive->id));
     }
-
 }

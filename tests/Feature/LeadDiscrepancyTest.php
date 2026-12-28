@@ -23,6 +23,9 @@ class LeadDiscrepancyTest extends TestCase
     {
         $role = Role::firstOrCreate(['name' => 'marketing-team-lead', 'guard_name' => 'admin-api']);
 
+        Permission::firstOrCreate(['name' => 'marketing.leads.manage', 'guard_name' => 'admin-api']);
+        $role->givePermissionTo('marketing.leads.manage');
+
         $admin = Admin::create([
             'first_name' => 'Team',
             'last_name' => 'Lead',

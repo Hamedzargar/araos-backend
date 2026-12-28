@@ -73,8 +73,10 @@ The assigned specialist opens the order qualification page
 sets `qualification_completed_at` / `qualification_average`, moves the order
 from the pending to the completed evaluation card/list, and satisfies the
 delivered+evaluated condition for CRM lead referral. Until a specialist is
-assigned, the order is not listed in the evaluation section and the
-qualification endpoints return `422`.
+assigned, the order is not listed in the evaluation section: delivery staff and
+super-admin receive `422` from the qualification endpoints, while any other user
+(including a CRM specialist who is not assigned to the invoice) is rejected
+with `403` by `HappyCallAccess` before the assignment check runs.
 
 ## Picker
 

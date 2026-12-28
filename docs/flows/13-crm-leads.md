@@ -1114,17 +1114,26 @@ Optional body:
 
 `POST /admin/sales/leads/{lead}/finalize`
 
-Alternative (lead detail): `POST /admin/leads/{lead}/invoice` — moves the lead to `pre_invoice` and generates the pre-invoice code.
-
 Guards:
 - lead must be in a sale stage
 - `total_budget` + `purchase_volume` set
 - at least one requested bundle
 
 Side effects:
-- advances the sales meeting one step
-- advances the lead one step
-- `sale_assigned` → `pre_invoice` (generates the pre-invoice code)
+- saves the Funnel 3 data (the request has no payload): if the lead already has
+  `total_budget` + `purchase_volume`, the pre-invoice code (`lead_code`) is
+  issued when missing
+- a `scheduled` sales meeting is completed (`completion_percent = 100`) and the
+  showroom slot is booked (the same completion that runs when the code is issued
+  from a Funnel 3 save)
+- the lead stays in `funnel_3` (the pre-invoice code is issued while the lead
+  remains here and editable; the stage moves to `funnel_4` only when the
+  pre-invoice is created via `POST /admin/pre-invoices`)
+- notifies `sales.leads.super-negotiator` (`lead_finalized`)
+
+Alternative (lead detail): `POST /admin/leads/{lead}/invoice` - moves the lead to
+`funnel_4` (the «پیش‌فاکتور» stage) and notifies super-negotiators
+(`lead_invoiced`); `lead_code` is not changed (it is issued in Funnel 3).
 
 ## 11. Reject / revive / return to pool
 

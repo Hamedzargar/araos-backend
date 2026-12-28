@@ -74,7 +74,7 @@ class InputRequestController extends Controller
     {
         abort_unless($lead->stage === LeadStage::Lead, 404);
 
-        $lead->load(['customer', 'customerUser.user', 'customerUser.phones', 'inputSource', 'admin', 'notes.author']);
+        $lead->load(['customer', 'customerUser.user', 'customerUser.phones', 'inputSource', 'admin', 'invoice', 'notes.author']);
 
         return ApiResponse::success(array_merge(
             (new BuildLeadEvaluationAction)->execute($lead),
@@ -129,7 +129,7 @@ class InputRequestController extends Controller
             ]),
         };
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones'])));
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'invoice'])));
     }
 
     /**

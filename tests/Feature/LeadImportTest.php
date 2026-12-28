@@ -3,11 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Admin;
-use App\Models\Customer;
-use App\Models\CustomerUnitNegotiator;
 use App\Models\InputSource;
 use App\Models\Lead;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use PhpOffice\PhpSpreadsheet\IOFactory;

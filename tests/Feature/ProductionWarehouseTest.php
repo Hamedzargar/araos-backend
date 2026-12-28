@@ -26,6 +26,7 @@ use App\Models\Customer;
 use App\Models\CustomerUser;
 use App\Models\DesignProject;
 use App\Models\DesignSnapshot;
+use App\Models\HappyCall;
 use App\Models\Inquiry;
 use App\Models\Invoice;
 use App\Models\InvoiceItemComponent;
@@ -72,6 +73,24 @@ class ProductionWarehouseTest extends TestCase
         $admin->assignRole($role);
 
         return $admin;
+    }
+
+    protected function assignHappyCallSpecialist(Invoice $invoice): Admin
+    {
+        $role = Role::firstOrCreate(['name' => 'crm-specialist', 'guard_name' => 'admin-api']);
+
+        $specialist = Admin::create([
+            'first_name' => 'CRM',
+            'last_name' => 'Specialist',
+            'email' => 'crm'.Str::random(6).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $specialist->assignRole($role);
+
+        HappyCall::where('invoice_id', $invoice->id)
+            ->update(['crm_specialist_id' => $specialist->id, 'assigned_at' => now()]);
+
+        return $specialist;
     }
 
     protected function makeDesignAdmin(array $permissions): Admin
@@ -3991,6 +4010,7 @@ class ProductionWarehouseTest extends TestCase
         (new ScheduleProductionAction)->execute($invoice);
         $this->completeBatch(ProductionBatch::firstOrFail());
         $this->postJson("/admin/deliveries/{$invoice->id}", ['receiver_name' => 'علی'])->assertOk();
+        $this->assignHappyCallSpecialist($invoice);
 
         $this->postJson("/admin/deliveries/{$invoice->id}/qualification", [
             'answers' => [
@@ -4027,6 +4047,7 @@ class ProductionWarehouseTest extends TestCase
         (new ScheduleProductionAction)->execute($invoice);
         $this->completeBatch(ProductionBatch::firstOrFail());
         $this->postJson("/admin/deliveries/{$invoice->id}", ['receiver_name' => 'علی'])->assertOk();
+        $this->assignHappyCallSpecialist($invoice);
 
         $this->postJson("/admin/deliveries/{$invoice->id}/qualification", [
             'answers' => [
@@ -4062,6 +4083,7 @@ class ProductionWarehouseTest extends TestCase
         (new ScheduleProductionAction)->execute($invoice);
         $this->completeBatch(ProductionBatch::firstOrFail());
         $this->postJson("/admin/deliveries/{$invoice->id}", ['receiver_name' => 'علی'])->assertOk();
+        $this->assignHappyCallSpecialist($invoice);
 
         $this->postJson("/admin/deliveries/{$invoice->id}/qualification", [
             'answers' => [
@@ -4089,6 +4111,7 @@ class ProductionWarehouseTest extends TestCase
         (new ScheduleProductionAction)->execute($newInvoice);
         $this->completeBatch(ProductionBatch::orderByDesc('id')->firstOrFail());
         $this->postJson("/admin/deliveries/{$newInvoice->id}", ['receiver_name' => 'رضا'])->assertOk();
+        $this->assignHappyCallSpecialist($newInvoice);
 
         $this->getJson("/admin/deliveries/{$newInvoice->id}/qualification")
             ->assertOk()

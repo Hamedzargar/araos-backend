@@ -7,6 +7,7 @@ use App\Models\Lead;
 use App\Rules\JalaliDate;
 use App\Rules\ValidLeadOption;
 use App\Rules\ValidOtherValues;
+use App\Support\IranianFormats;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -33,7 +34,7 @@ class UpdateLeadDiscrepancyCustomerRequest extends FormRequest
 
             // Contact (Funnel 1-1)
             'full_name' => ['required', 'string', 'max:255'],
-            'phone' => ['required', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
+            'phone' => ['required', 'string', 'regex:'.IranianFormats::PHONE],
             'organizational_position' => ['required', new ValidLeadOption('organizational_position')],
             'contact_email' => [
                 'nullable', 'email', 'max:255',
@@ -54,14 +55,14 @@ class UpdateLeadDiscrepancyCustomerRequest extends FormRequest
             'city_id' => ['required', 'integer', 'exists:cities,id'],
             'address_detail' => ['required', 'string'],
             'address_name' => ['nullable', 'string', 'max:255'],
-            'postal_code' => ['nullable', 'string', 'regex:/^\d{10}$/'],
+            'postal_code' => ['nullable', 'string', 'regex:'.IranianFormats::POSTAL_CODE],
 
             // Lead creation info
             'input_source_id' => ['nullable', 'integer', 'exists:input_sources,id'],
             'lead_type' => ['nullable', new ValidLeadOption('lead_type')],
             'interaction_type' => ['nullable', new ValidLeadOption('interaction_type')],
             'referrer_name' => ['nullable', 'string', 'max:255'],
-            'referrer_phone' => ['nullable', 'string', 'regex:/^09\d{9}$/'],
+            'referrer_phone' => ['nullable', 'string', 'regex:'.IranianFormats::MOBILE],
             'other_channel_name' => ['nullable', 'string', 'max:255'],
 
             // Funnel 2-1

@@ -27,7 +27,7 @@ class CrmLeadCartableController extends Controller
         $query = $this->baseQuery($user)
             ->with([
                 'customer', 'customerUser.user', 'inputSource', 'items.bundle',
-                'crmSpecialist', 'admin', 'assignments' => fn ($q) => $q->orderByDesc('id'),
+                'crmSpecialist', 'admin', 'invoice', 'assignments' => fn ($q) => $q->orderByDesc('id'),
             ])
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->whereHas('customer', fn ($c) => $c

@@ -87,7 +87,7 @@ class CustomerLeadController extends Controller
         );
 
         return ApiResponse::success(
-            new LeadResource($lead->load(['customer', 'customerUser.user', 'inputSource'])),
+            new LeadResource($lead->load(['customer', 'customerUser.user', 'inputSource', 'invoice'])),
             [],
             201,
         );

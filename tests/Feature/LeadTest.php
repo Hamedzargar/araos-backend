@@ -1075,9 +1075,8 @@ class LeadTest extends TestCase
         ]);
         $target->givePermissionTo($permission);
 
-        CrmSlaStage::create([
+        CrmSlaStage::updateOrCreate(['key' => 'funnel_3'], [
             'name' => 'قیف ۳',
-            'key' => 'funnel_3',
             'deadline_hours' => 24,
             'warning_percent' => 75,
         ]);
@@ -1128,9 +1127,8 @@ class LeadTest extends TestCase
         ]);
         $target->givePermissionTo($permission);
 
-        CrmSlaStage::create([
+        CrmSlaStage::updateOrCreate(['key' => 'funnel_3'], [
             'name' => 'قیف ۳',
-            'key' => 'funnel_3',
             'deadline_hours' => 24,
             'warning_percent' => 75,
         ]);
@@ -1641,9 +1639,8 @@ class LeadTest extends TestCase
         ]);
         $negotiator->givePermissionTo($permission);
 
-        CrmSlaStage::create([
+        CrmSlaStage::updateOrCreate(['key' => 'funnel_3'], [
             'name' => 'قیف ۳',
-            'key' => 'funnel_3',
             'deadline_hours' => 24,
             'warning_percent' => 75,
         ]);
@@ -1665,9 +1662,8 @@ class LeadTest extends TestCase
     {
         $this->actingAs($this->makeAdmin('actor@example.com'), 'admin-api');
 
-        CrmSlaStage::create([
+        CrmSlaStage::updateOrCreate(['key' => 'funnel_3'], [
             'name' => 'قیف ۳',
-            'key' => 'funnel_3',
             'deadline_hours' => 24,
             'warning_percent' => 75,
         ]);
@@ -1708,9 +1704,8 @@ class LeadTest extends TestCase
         ]);
         $target->givePermissionTo($permission);
 
-        CrmSlaStage::create([
+        CrmSlaStage::updateOrCreate(['key' => 'funnel_3'], [
             'name' => 'قیف ۳',
-            'key' => 'funnel_3',
             'deadline_hours' => 24,
             'warning_percent' => 75,
         ]);

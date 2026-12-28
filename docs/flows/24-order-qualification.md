@@ -155,7 +155,7 @@ Deleting a question sets the answer's `crm_qualification_question_id` to `null`
 | 401 | Missing/invalid admin token |
 | 403 | Missing permission or not the assigned CRM specialist |
 | 404 | Invoice not found |
-| 422 | Order not delivered, no active questions, invalid score, missing answer text |
+| 422 | Order not delivered, no assigned CRM specialist, no active questions, invalid score, missing answer text |
 
 ## Connection to CRM referral (evaluation state 4)
 

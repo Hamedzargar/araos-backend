@@ -48,6 +48,7 @@ use App\Support\JalaliDate;
 use App\Support\LeadAccess;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
+use App\Support\SaleAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -407,8 +408,8 @@ class LeadController extends Controller
 
         abort_unless(
             $lead->admin_id === $user->id
-                || \App\Support\SaleAccess::isSuperNegotiator($user)
-                || \App\Support\SaleAccess::isSuperAdmin($user),
+                || SaleAccess::isSuperNegotiator($user)
+                || SaleAccess::isSuperAdmin($user),
             403,
         );
 

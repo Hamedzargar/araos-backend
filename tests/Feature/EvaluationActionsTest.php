@@ -16,6 +16,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class EvaluationActionsTest extends TestCase
@@ -32,12 +33,12 @@ class EvaluationActionsTest extends TestCase
         ]);
 
         if ($superAdmin) {
-            $role = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'super-admin', 'guard_name' => 'admin-api']);
+            $role = Role::firstOrCreate(['name' => 'super-admin', 'guard_name' => 'admin-api']);
             $admin->assignRole($role);
         }
 
         if ($roleName !== null) {
-            $role = \Spatie\Permission\Models\Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'admin-api']);
+            $role = Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'admin-api']);
             $admin->assignRole($role);
         }
 
@@ -60,7 +61,7 @@ class EvaluationActionsTest extends TestCase
     protected function makeTeamLead(string $email = 'team-lead@example.com'): Admin
     {
         $admin = $this->makeAdmin($email, []);
-        $role = \Spatie\Permission\Models\Role::firstOrCreate([
+        $role = Role::firstOrCreate([
             'name' => 'marketing-team-lead',
             'guard_name' => 'admin-api',
         ]);

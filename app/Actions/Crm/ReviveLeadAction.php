@@ -8,13 +8,14 @@ use App\Models\Lead;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ReviveLeadAction
 {
     public function execute(Lead $lead, ?string $contactResult, ?int $newSla, ?string $notes): Lead
     {
         if ($lead->death_pool_permanent) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
+            throw ValidationException::withMessages([
                 'lead' => 'این لید به دلیل تأیید مغایرت در استخر مرگ قفل شده و قابل بازگشت نیست.',
             ]);
         }

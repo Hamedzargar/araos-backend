@@ -7,6 +7,7 @@ use App\Enums\LeadPool;
 use App\Enums\LeadStage;
 use App\Models\Lead;
 use Illuminate\Database\Seeder;
+use Illuminate\Validation\ValidationException;
 
 class LeadEvaluationSeeder extends Seeder
 {
@@ -25,7 +26,7 @@ class LeadEvaluationSeeder extends Seeder
             $action = new QualifyLeadAction;
             try {
                 $action->approveToSpecialist($lead, $pool);
-            } catch (\Illuminate\Validation\ValidationException) {
+            } catch (ValidationException) {
                 $action->sendToRandomPool($lead, $pool);
             }
         }

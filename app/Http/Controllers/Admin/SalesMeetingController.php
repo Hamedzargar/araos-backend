@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Crm\AdvanceSalesMeetingStatusAction;
+use App\Actions\Crm\ResolveLeadAssignmentAction;
 use App\Actions\Sales\AssignSalesMeetingAction;
 use App\Actions\Sales\ReopenLeadAfterMeetingNoShowAction;
 use App\Enums\LeadStage;
@@ -189,7 +190,7 @@ class SalesMeetingController extends Controller
                 $negotiator = $salesMeeting->expert ?? $lead->admin;
 
                 if ($negotiator) {
-                    $assignment = (new \App\Actions\Crm\ResolveLeadAssignmentAction)->assign(
+                    $assignment = (new ResolveLeadAssignmentAction)->assign(
                         $lead,
                         $negotiator,
                         'negotiator',

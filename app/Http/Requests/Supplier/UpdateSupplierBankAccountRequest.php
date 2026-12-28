@@ -16,9 +16,9 @@ class UpdateSupplierBankAccountRequest extends FormRequest
         return [
             'bank_name' => ['sometimes', 'string', 'max:255'],
             'account_holder' => ['sometimes', 'string', 'max:255'],
-            'account_number' => ['sometimes', 'string', 'max:255'],
-            'card_number' => ['sometimes', 'string', 'max:255'],
-            'sheba_number' => ['sometimes', 'string', 'max:255'],
+            'account_number' => ['sometimes', 'string', 'regex:/^\d{1,16}$/'],
+            'card_number' => ['sometimes', 'string', 'regex:/^\d{16}$/'],
+            'sheba_number' => ['sometimes', 'string', 'regex:/^IR\d{24}$/'],
             'is_default' => ['nullable', 'boolean'],
         ];
     }

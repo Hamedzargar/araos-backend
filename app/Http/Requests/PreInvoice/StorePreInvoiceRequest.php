@@ -34,15 +34,15 @@ class StorePreInvoiceRequest extends FormRequest
                 Rule::requiredIf(fn () => blank($customer?->legal_name)),
             ],
             'national_id' => [
-                'nullable', 'string', 'max:255',
+                'nullable', 'string', 'regex:/^\d{11}$/',
                 Rule::requiredIf(fn () => blank($customer?->national_id)),
             ],
             'economic_code' => [
-                'nullable', 'string', 'max:255',
+                'nullable', 'string', 'regex:/^\d{1,14}$/',
                 Rule::requiredIf(fn () => blank($customer?->economic_code)),
             ],
             'postal_code' => [
-                'nullable', 'string', 'max:20',
+                'nullable', 'string', 'regex:/^\d{10}$/',
                 Rule::requiredIf(fn () => blank($defaultAddress?->postal_code)),
             ],
 

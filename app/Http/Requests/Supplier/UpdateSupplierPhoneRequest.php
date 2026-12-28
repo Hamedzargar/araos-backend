@@ -16,8 +16,8 @@ class UpdateSupplierPhoneRequest extends FormRequest
     {
         return [
             'type' => ['sometimes', Rule::in(['phone', 'fixed'])],
-            'number' => ['sometimes', 'string', 'max:50'],
-            'extension' => ['nullable', 'string', 'max:20'],
+            'number' => ['sometimes', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
+            'extension' => ['nullable', 'string', 'regex:/^\d{1,5}$/'],
             'label' => ['nullable', 'string', 'max:100'],
             'is_default' => ['nullable', 'boolean'],
         ];

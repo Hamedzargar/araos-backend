@@ -20,7 +20,7 @@ class UpdateAdminRequest extends FormRequest
             'first_name' => ['sometimes', 'string', 'max:255'],
             'last_name' => ['sometimes', 'string', 'max:255'],
             'email' => ['sometimes', 'string', 'email', 'max:255', Rule::unique('admins', 'email')->ignore($adminId)],
-            'phone' => ['nullable', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
             'status' => ['sometimes', 'string', Rule::in(['active', 'suspended'])],
             'is_active' => ['sometimes', 'boolean'],

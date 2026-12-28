@@ -21,13 +21,13 @@ class StoreCustomerLeadRequest extends FormRequest
         return [
             'organizational_unit' => ['required', new ValidLeadOption('organizational_unit')],
             'full_name' => ['required', 'string', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:30'],
+            'phone' => ['nullable', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
             'lead_type' => ['required', new ValidLeadOption('lead_type')],
             'interaction_type' => ['required', new ValidLeadOption('interaction_type')],
             'input_source_id' => ['required', 'integer', 'exists:input_sources,id'],
             'request_title' => ['nullable', 'string'],
             'referrer_name' => ['nullable', 'string', 'max:255'],
-            'referrer_phone' => ['nullable', 'string', 'max:30'],
+            'referrer_phone' => ['nullable', 'string', 'regex:/^09\d{9}$/'],
             'other_channel_name' => ['nullable', 'string', 'max:255'],
             'other_values' => ['nullable', 'array', new ValidOtherValues],
         ] + $this->contactPhoneRules();

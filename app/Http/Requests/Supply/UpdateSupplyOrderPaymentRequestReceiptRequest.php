@@ -23,9 +23,9 @@ class UpdateSupplyOrderPaymentRequestReceiptRequest extends FormRequest
             'supplier_bank_account_id' => ['nullable', 'integer', 'exists:supplier_bank_accounts,id'],
             'bank_name' => ['nullable', 'string', 'max:255'],
             'bank_account_holder' => ['nullable', 'string', 'max:255'],
-            'bank_account_number' => ['nullable', 'string', 'max:255'],
-            'bank_card_number' => ['nullable', 'string', 'max:255'],
-            'bank_sheba_number' => ['nullable', 'string', 'max:255'],
+            'bank_account_number' => ['nullable', 'string', 'regex:/^\d{1,16}$/'],
+            'bank_card_number' => ['nullable', 'string', 'regex:/^\d{16}$/'],
+            'bank_sheba_number' => ['nullable', 'string', 'regex:/^IR\d{24}$/'],
         ];
     }
 

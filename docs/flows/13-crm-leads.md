@@ -312,7 +312,11 @@ Save / issue code in Funnel 3 (`POST /admin/leads/{lead}/advance`):
 - `information_discrepancy` — optional boolean (default `false`). When `true`,
   `information_discrepancy_notes` is **required** (string, max 2000). When
   `false`, the notes are cleared to `null`.
-- `purchase_volume` / `total_budget` — required on Funnel 3 saves.
+- `purchase_volume` / `total_budget` - required on Funnel 3 saves.
+- There is no separate issue-code endpoint: sending `purchase_volume` /
+  `total_budget` on this endpoint generates the unique 5-digit `lead_code` when
+  the lead has none (`GenerateLeadCodeAction`), and the lead stays in
+  `funnel_3`.
 - Stored on `leads.not_interested_reason_id` / `leads.not_interested_notes` and
   `leads.information_discrepancy` / `leads.information_discrepancy_notes`.
 - The lead stays in `funnel_3` and gets its `lead_code` (if not already set); no rejection/cold-pool stage is set and the discrepancy does **not** block the save.
@@ -517,9 +521,11 @@ See `docs/validation-formats.md` for the full format table.
 - 3-1→3-2: `not_interested_reason_id`, `not_interested_notes`,
   `information_discrepancy`, `information_discrepancy_notes` (informational;
   product/goods completion is via `/items`).
-- 3-2→4: `purchase_volume` (**required**, numeric, ≥ 0), `total_budget`
-  (**required**, numeric, ≥ 0) — missing keys return `422` (generates
-  `lead_code`; marks any `scheduled` sales meeting `completed` — see
+- Funnel 3 save (code issue): `purchase_volume` (**required**, numeric, ≥ 0),
+  `total_budget` (**required**, numeric, ≥ 0) - missing keys return `422`
+  unless a `not_interested_reason_id` is sent. Sending them generates
+  `lead_code` when missing (the lead stays in `funnel_3`) and marks any
+  `scheduled` sales meeting `completed` (see
   [`16-sales-meetings.md`](16-sales-meetings.md)).
 
 ### Funnel 1-1 → 2-1 (data completion)
@@ -1120,9 +1126,10 @@ Guards:
 - at least one requested bundle
 
 Side effects:
-- saves the Funnel 3 data (the request has no payload): if the lead already has
+- runs the Funnel 3 save with no payload: because the guard already requires
   `total_budget` + `purchase_volume`, the pre-invoice code (`lead_code`) is
-  issued when missing
+  issued when missing (the canonical client path remains
+  `POST /admin/leads/{lead}/advance` with `purchase_volume` + `total_budget`)
 - a `scheduled` sales meeting is completed (`completion_percent = 100`) and the
   showroom slot is booked (the same completion that runs when the code is issued
   from a Funnel 3 save)

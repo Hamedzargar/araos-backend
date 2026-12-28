@@ -11,7 +11,7 @@
 
 `SalesMeetingStatus` is now `scheduled` → `completed` (+ `customer_no_show`,
 `expert_no_show`, `cancelled`). `pending_decision` and `pre_invoice` are removed.
-The lead code is generated at `funnel_3 → funnel_4` (not by the meeting).
+The pre-invoice code is generated in `funnel_3` (the lead stays in `funnel_3`; not by the meeting).
 The meeting is created at the marketing handoff (`funnel_2_2 → funnel_3`).
 
 - At the handoff (`POST /admin/leads/{lead}/advance`) the active prospector
@@ -26,9 +26,7 @@ The meeting is created at the marketing handoff (`funnel_2_2 → funnel_3`).
   meeting expert / lead assignee (`expert_id = admin` / `lead.admin_id = admin`),
   including super-admin. Super-admin must take/assign the meeting first.
 - `GET /admin/sales-meetings/my` is always person-specific (own meetings only).
-- When the lead advances to `funnel_4` (3-2→4), any `scheduled` meeting is marked
-  `completed` (`completion_percent = 100`) and the showroom slot is booked, so
-  the card is no longer actionable.
+- When the pre-invoice code is issued in `funnel_3`, any `scheduled` meeting is marked `completed` (`completion_percent = 100`) and the showroom slot is booked, so the card is no longer actionable.
 
 ## Purpose
 
@@ -41,9 +39,18 @@ A sales meeting represents the interaction between a delivered lead and a sales 
 - A meeting is created at the marketing handoff (`funnel_2_2 → funnel_3`) with
   `expert_id = null`; `POST /admin/sales/request` sets `expert_id`.
 - `AdvanceSalesMeetingStatusAction` moves the meeting one step forward.
-- Reaching `funnel_4` (3-2→4) marks any `scheduled` meeting `completed`
-  (`completion_percent = 100`) and books the showroom slot.
+- Issuing the pre-invoice code in `funnel_3` marks any `scheduled` meeting `completed` (`completion_percent = 100`) and books the showroom slot.
+- **Unresolved discrepancy lock:** when the lead has `has_unresolved_discrepancy`
+  (see flow 13), `take`, `assignee`, `attend` and `no-show` return
+  `422 lead_discrepancy_unresolved`; the sales cartable shows the yellow
+  «بررسی» button instead of the meeting actions. `SalesMeetingResource.lead`
+  exposes `information_discrepancy`, `information_discrepancy_status` and
+  `has_unresolved_discrepancy`.
 - No-show endpoints mark the meeting as `customer_no_show` or `expert_no_show`.
+  No-show meetings are excluded from sales lists (`/sales-meetings`,
+  `/sales-meetings/my`) and sales stats, and cannot be acted on (`attend`,
+  `no-show`, `take`, `assign` return `403`); they remain in the database, lead
+  assignment history and lead notes.
 - A no-show reopens the lead: the active negotiator assignment is released
   (`released_reason = 'no_show'`), the latest prospector assignment is
   reactivated, the lead moves back to `funnel_2_2`, and the prospector is
@@ -61,14 +68,13 @@ A sales meeting represents the interaction between a delivered lead and a sales 
 - Supernegotiator can take meetings:
   - `POST /admin/sales-meetings/{salesMeeting}/take` - sets `expert_id` to the
     acting supernegotiator.
-  - Rejected (`403`) for second-lead meetings (`lead.is_second_lead = true`).
 - Changing the negotiator is done inside the lead
   (`PUT /admin/leads/{lead}/assignee`), not from the cartable.
   `PUT /admin/sales-meetings/{salesMeeting}/assignee` is not available to
   supernegotiators (`403`); super-admins keep access.
-- `SalesMeetingResource` returns `can_take`, `can_assign`, `can_manage`, and
-  `lead.is_second_lead` so the frontend can hide the buttons on second leads.
-  `can_assign` is `false` for supernegotiators.
+- `SalesMeetingResource` returns `can_take`, `can_assign`, and `can_manage`
+  so the frontend can hide unavailable buttons. `can_assign` is `false` for
+  supernegotiators.
 - Negotiator pickers list both `sales.leads.negotiate` and
   `sales.leads.super-negotiator`; `GET /admin/admins?negotiator_permission=negotiator`
   returns both.
@@ -80,9 +86,19 @@ A sales meeting represents the interaction between a delivered lead and a sales 
 Query: `status`, `stage`, `expired`, `search`, `page`, `per_page`.
 
 - `stage` filters meetings by the lead's funnel stage (`leads.stage`).
-- `expired=1` returns meetings whose lead is in `cold_pool` with an assignment
-  released by `sla`. When `status=completed` (and not `expired`), expired
-  meetings are excluded from the completed list.
+- Meetings whose lead is in `cold_pool` or `death_pool` are excluded from the
+  sales lists (`/sales-meetings`, `/sales-meetings/my`) and sales stats.
+- `expired=1` returns meetings whose lead has `sla_expired_at` (new sales SLA
+  expiry, lead still in its sale stage). When `status=completed` (and not
+  `expired`), expired meetings are excluded from the completed list.
+- Expired and cancelled leads show «کولد» beside «منقضی شد»/«لغو شده» in the
+  sales cartable and lead detail; the card button «لغو و ارسال به استخر سرد» is
+  shown only for those two states, while the sales lead detail page always has
+  it at the bottom. The modal uses a reason select (`context=lead`) + notes and
+  records the text in the lead notes timeline.
+- Meetings with status `customer_no_show` or `expert_no_show` are always
+  excluded from sales lists and stats (including when filtering by those
+  statuses).
 
 Response `200`:
 
@@ -130,7 +146,7 @@ Response `200`:
 ```
 
 - Each row's `lead` block includes `stage` / `stage_label`. Use it to gate the
-  card actions: once the lead is `funnel_4` or later, hide «عدم ملاقات / حضور یافت»
+  card actions: once the meeting is completed/no-show or the lead is past `funnel_3`, hide «عدم ملاقات / حضور یافت»
   and show only «جزئیات».
 - `schedule_label` is a display fallback for the date/time:
   - `فست‌ترک` when `route = fast_track` (no schedule);
@@ -140,19 +156,27 @@ Response `200`:
   «در انتظار انجام» (not «زمان‌بندی شده»); a completed fast-track meeting shows
   «انجام شده».
 - `lead.id` is the lead row id (`leads.id`, شناسه لید); `lead.lead_code` is the
-  lead's pre-invoice code (`leads.lead_code`, کد لید).
+  lead's pre-invoice code (`leads.lead_code`, کد پیش‌فاکتور).
 - `notes[]` is the meeting's shared notes: `side` (`sale` / `marketing` / `crm`),
   `stage` (`lead_create` / `evaluation` / funnel stage, `null` for CRM),
   `lead_id` (the lead row id, شناسه لید), and `lead_code` (the pre-invoice code,
-  کد لید) for display.
+  کد پیش‌فاکتور) for display.
 - For a combined lead + all-meetings timeline (excluding `side = "crm"`), use
   `GET /admin/leads/{lead}/notes-feed` (flow 13 §12; same permission as
   `GET /admin/leads/{lead}`). `GET /admin/leads/{lead}` does not embed
   `sales_meetings[].notes`.
+- SLA timers: `funnel_3` starts on attend; for `fast_track` meetings (no
+  attend step) it starts as soon as the lead is assigned to/received by the
+  sales negotiator; entering `funnel_4` resets a separate Funnel 4 timer;
+  entering `funnel_5` clears the timer (no expiry).
+- Taking or reassigning a meeting (`take` / `assignee`) reassigns its lead too:
+  the previous assignment is released with `reassigned`, a new assignment
+  starts the current stage SLA from now (`funnel_3` only if attendance was
+  already recorded; `funnel_4` gets 24h), and `leads.sla_expired_at` is cleared.
 - `completion_percent` is **synced with the lead's stage completion** (the same
   value as `LeadResource.completion_percent`): `funnel_3` = 50,
-  `funnel_4` = 75, `funnel_5` = 90, `invoiced` = 100. It
-  reaches 100% only when the pre-invoice is converted to an invoice (`invoiced`).
+  `funnel_4` (پیش‌فاکتور) = 75, `funnel_5` (پیش‌فاکتور رسمی) = 90,
+  `invoiced` (فاکتور رسمی) = 100.
 
 ## 2. Stats
 
@@ -176,6 +200,10 @@ Scoped to the acting admin's own meetings (same scope as `GET /admin/sales-meeti
 
 - `expired` counts meetings whose lead is in `cold_pool` with an `sla`-released
   assignment; `completed` excludes them.
+- Fast-track meetings (`route = fast_track`) have no waiting-for-meeting step:
+  even when stored as `scheduled`, they are excluded from the `scheduled`
+  stats count and from `?status=scheduled` results; they still count in
+  `total` and `funnel_3` and show the «تکمیل اطلاعات» action directly.
 
 ## 2.1 Attend (حضور یافت)
 
@@ -213,7 +241,6 @@ supernegotiators get `403` (change the negotiator via
 - Target must be active and have `sales.leads.negotiate` or
   `sales.leads.super-negotiator`; otherwise `422` on `assigned_admin_id`.
 - Reassigns the meeting `expert_id` and the lead's active negotiator assignment.
-- Second-lead meetings return `403` for both actions.
 
 ## 4. No-show
 
@@ -225,18 +252,20 @@ meetings only.
 ```json
 {
   "who": "customer",
-  "reason": "پاسخ نداد",
-  "notes": "دو بار تماس گرفته شد"
+  "reason": "پاسخ نداد؛ دو بار تماس گرفته شد"
 }
 ```
 
 - `who`: `customer` | `expert` (optional, defaults to `customer`).
-- `reason` / `notes`: optional.
+- `reason`: optional free-text reason/description (single field).
 - Response: `204 No Content`.
 
 Side effects:
 - Meeting status → `customer_no_show` or `expert_no_show`; `no_show_reason`
-  saved.
+  saved (text column).
+- A lead note is created with the status label and the written `reason`
+  (`side = sale`, `stage` = the lead stage before reopening), so it appears in
+  the lead notes timeline.
 - Active assignments released with `released_reason = 'no_show'`; the latest
   prospector assignment (`lead_assignments` role `prospector`, by id desc) is
   reassigned and `leads.admin_id` is set to that prospector.
@@ -245,7 +274,9 @@ Side effects:
   `customer_site_address` are cleared. The showroom slot is released back to
   `available` when it was `reserved`.
 - The prospector is notified (`LeadReopenedNotification`).
-- The old meeting keeps its no-show status. The prospector re-submits the
+- The old meeting keeps its no-show status but is removed from sales lists,
+  stats and action endpoints; sales loses access to it and to the lead. The
+  prospector re-submits the
   handoff (`POST /admin/leads/{lead}/advance` with `connection_type` =
   `showroom` / `customer_site` / `fast_track`) to create a new meeting. If a
   unit negotiator binding exists, the new meeting is assigned to that negotiator
@@ -254,7 +285,7 @@ Side effects:
 ## Seed data
 
 `LeadDeliverySeeder` creates one meeting per delivered lead (6 meetings in the demo seed).
-`LeadFinalizeSeeder` advances the demo leads to `funnel_4` (generating `lead_code`)
+`LeadFinalizeSeeder` generates `lead_code` for the demo leads while keeping them in `funnel_3`
 and marks their meetings `completed` (`completion_percent = 100`). The
 `fast_track` meeting has no `date`/`time` and returns `schedule_label = فست‌ترک`.
 

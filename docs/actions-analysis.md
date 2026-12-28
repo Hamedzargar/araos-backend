@@ -45,19 +45,22 @@
 |---|---|---|
 | `AdvanceLeadFunnelAction` | پیشبرد لید به مرحله بعدی قیف و اجرای اثرات جانبی انتقال. | `marketing.leads.manage` |
 | `AssignLeadNegotiatorAction` | تغییر مذاکره‌کننده لید در مرحله فروش و همگام‌سازی اتصال واحد و جلسات. | `sales.leads.super-negotiator` |
-| `BuildLeadEvaluationAction` | ساخت خلاصه ارزیابی لید شامل مشتری مشابه و وضعیت واحدها. | `marketing.leads.view` |
-| `BuildSecondLeadBriefAction` | ساخت خلاصه پرواسپکتورها و مذاکره‌کنندگان برای لید دوم. | `crm.leads.view` |
+| `BuildLeadEvaluationAction` | ساخت خلاصه ارزیابی لید شامل مشتری مشابه، وضعیت واحدها، نگوشیتور، تیم لیدها و شرایط ارجاع CRM. | `marketing.input-requests.view` |
 | `CompleteLeadAction` | تکمیل اطلاعات لید و تحویل آن به فروش. | `marketing.leads.manage` |
-| `CreateLeadAction` | ایجاد لید بازاریابی؛ در صورت وجود مذاکره‌کننده واحد، لید دوم ساخته می‌شود. | `marketing.leads.manage` |
-| `CreateSecondLeadAction` | ایجاد لید دوم برای مشتری و واحد سازمانی موجود و ارسال به ارزیابی CRM. | `crm.customers.manage` |
-| `EvaluateSecondLeadAction` | ارزیابی لید دوم و انتخاب پرواسپکتور و مذاکره‌کننده. | `crm.leads.manage` |
+| `CreateLeadAction` | ایجاد لید بازاریابی و ورود آن به صف واحد ارزیابی. | `marketing.leads.manage` |
+| `CreateCustomerLeadAction` | ایجاد لید برای مشتری موجود و واحد سازمانی دارای نگوشیتور و ورود به صف ارزیابی. | `crm.customers.manage` |
 | `FinalizeLeadAction` | نهایی‌سازی فروش و پیشبرد لید یک مرحله در قیف. | `sales.leads.negotiate` / `sales.leads.super-negotiator` |
 | `ImportLeadsAction` | ورود گروهی لیدها از فایل اکسل با کنترل تکراری‌ها. | `marketing.leads.manage` |
 | `InvoiceLeadAction` | انتقال لید به مرحله پیش‌فاکتور. | `marketing.leads.manage` |
-| `QualifyLeadAction` | تایید یا رد لید در مرحله ارزیابی و انتقال به استخر مربوطه. | `marketing.input-requests.manage` |
+| `QualifyLeadAction` | پنج حالت ارزیابی: تایید به کارشناس، ارسال به تیم لید، استخر رندم، ارجاع به کارتابل CRM و رد به استخر سرد/مرگ؛ ذخیرهٔ نگوشیتور. | `marketing.input-requests.manage` |
+| `CheckCrmReferralEligibilityAction` | بررسی شرط ارجاع به CRM (خرید تحویل‌شده و ارزیابی‌شده در همان واحد + کارشناس CRM متصل). | `marketing.input-requests.manage` |
+| `ResolveLeadMarketingSpecialistAction` | تشخیص کارشناس مارکتینگ متصل به لید از تخصیص فعال. | `marketing.input-requests.view` |
+| `ResolveCustomerUnitCrmSpecialistAction` | ثبت/به‌روزرسانی اتصال کارشناس CRM به مشتری + واحد سازمانی. | `crm.customers.manage` |
+| `EnsureHappyCallAction` | ایجاد رکورد هپی‌کال هنگام تحویل سفارش و مسیریابی به کارشناس CRM یا لیست مدیر. | سیستمی (تحویل سفارش) |
+| `RecordHappyCallAssignmentAction` | ثبت یادداشت و نوتیفیکیشن تخصیص/عدم تخصیص هپی‌کال. | سیستمی |
 | `RejectLeadAction` | رد لید و انتقال آن به استخر سرد با ثبت دلیل. | `marketing.leads.manage` |
 | `RejectSalesLeadAction` | رد لید توسط فروش و ارسال به استخر سرد. | `sales.leads.negotiate` / `sales.leads.super-negotiator` |
-| `RequestLeadAction` | برداشتن یک لید بازاریابی بدون مسئول توسط پرواسپکتور. | `marketing.leads.manage` |
+| `RequestLeadAction` | برداشت تصادفی لید از استخر بدون کارشناس (`funnel_1_1` با `admin_id = null`). | `marketing.leads.manage` / `marketing.leads.prospector` |
 | `RequestSalesLeadAction` | برداشتن یک لید فروش بدون مسئول توسط مذاکره‌کننده. | `sales.leads.negotiate` / `sales.leads.super-negotiator` |
 | `ReturnLeadToPoolAction` | بازگرداندن لید به استخر اولیه و آزادسازی تخصیص. | `marketing.leads.manage` |
 | `ReviveLeadAction` | احیای لید و بازگرداندن آن به مرحله اول قیف با ثبت یادداشت. | `marketing.leads.manage` |

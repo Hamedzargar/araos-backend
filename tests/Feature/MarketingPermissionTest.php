@@ -413,49 +413,4 @@ class MarketingPermissionTest extends TestCase
         $this->assertFalse($ids->contains($inactive->id));
     }
 
-    public function test_second_lead_brief_lists_prospectors_and_heads_not_manager(): void
-    {
-        $actor = $this->makeAdmin('crm-brief@example.com', ['crm.leads.view']);
-        $prospector = $this->makeAdmin('crm-prospector@example.com', ['marketing.leads.prospector']);
-        $head = $this->makeAdmin('crm-head@example.com', ['marketing.leads.prospector-head']);
-        $manager = $this->makeAdmin('crm-manager@example.com', ['marketing.leads.prospector-manager']);
-        $this->makeAdmin('crm-negotiator@example.com', ['sales.leads.negotiate']);
-        $lead = $this->makeLead('lead', null, [
-            'is_second_lead' => true,
-            'customer_locked' => true,
-        ]);
-
-        $this->actingAs($actor, 'admin-api');
-
-        $ids = collect(
-            $this->getJson("/admin/crm/second-leads/{$lead->id}/brief")
-                ->assertOk()
-                ->json('data.brief.prospectors')
-        )->pluck('id');
-
-        $this->assertCount(2, $ids);
-        $this->assertTrue($ids->contains($prospector->id));
-        $this->assertTrue($ids->contains($head->id));
-        $this->assertFalse($ids->contains($manager->id));
-    }
-
-    public function test_second_lead_evaluation_rejects_manager_as_prospector(): void
-    {
-        $crm = $this->makeAdmin('crm-eval@example.com', ['crm.leads.manage']);
-        $manager = $this->makeAdmin('eval-manager@example.com', ['marketing.leads.prospector-manager']);
-        $negotiator = $this->makeAdmin('eval-negotiator@example.com', ['sales.leads.negotiate']);
-        $lead = $this->makeLead('lead', null, [
-            'is_second_lead' => true,
-            'customer_locked' => true,
-        ]);
-
-        $this->actingAs($crm, 'admin-api');
-
-        $this->postJson("/admin/crm/second-leads/{$lead->id}/evaluate", [
-            'prospector_id' => $manager->id,
-            'negotiator_id' => $negotiator->id,
-        ])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors('prospector_id');
-    }
 }

@@ -35,11 +35,8 @@ class TransitionInvoiceStatusAction
                 (new ScheduleProductionAction)->execute($invoice, $adminId);
                 (new CreateDesignProjectsAction)->execute($invoice);
 
-                // The lead's pre-invoice became a confirmed order.
-                $invoice->lead?->update([
-                    'stage' => LeadStage::Invoiced->value,
-                    'entered_stage_at' => now(),
-                ]);
+                // sady: رفتار مالی در ۷۰٪ دست‌نخورده است؛ مرحلهٔ لید بر اساس درصد پرداخت همگام می‌شود
+                (new SyncLeadStageWithPaymentAction)->execute($invoice->fresh());
             }
 
             if ($target === InvoiceStatus::Cancelled) {

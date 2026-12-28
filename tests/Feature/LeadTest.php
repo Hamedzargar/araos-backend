@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Actions\Crm\ResolveLeadAssignmentAction;
 use App\Actions\Crm\SlaLeadAction;
+use App\Enums\LeadLevel;
 use App\Models\Admin;
 use App\Models\Bundle;
 use App\Models\City;
@@ -131,7 +132,10 @@ class LeadTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.id', $lead->id);
 
-        $this->postJson("/admin/input-requests/{$lead->id}/approve", ['pool' => 'second_pool'])
+        $this->postJson("/admin/input-requests/{$lead->id}/approve", [
+            'action' => 'random_pool',
+            'pool' => 'second_pool',
+        ])
             ->assertOk()
             ->assertJsonPath('data.stage', 'funnel_1_1')
             ->assertJsonPath('data.pool', 'second_pool');
@@ -159,7 +163,10 @@ class LeadTest extends TestCase
         $prospector = $this->makeProspector();
         $this->assignProspector($lead, $prospector);
 
-        $this->postJson("/admin/input-requests/{$lead->id}/approve", ['pool' => 'second_pool'])
+        $this->postJson("/admin/input-requests/{$lead->id}/approve", [
+            'action' => 'assign_specialist',
+            'pool' => 'second_pool',
+        ])
             ->assertOk();
 
         $note = $lead->notes()->firstOrFail();
@@ -220,7 +227,10 @@ class LeadTest extends TestCase
         $this->actingAs($prospector, 'admin-api');
         $lead = $this->createLead();
 
-        $this->postJson("/admin/input-requests/{$lead->id}/approve", ['pool' => 'second_pool'])
+        $this->postJson("/admin/input-requests/{$lead->id}/approve", [
+            'action' => 'assign_specialist',
+            'pool' => 'second_pool',
+        ])
             ->assertOk();
 
         $this->assertSame(0, $prospector->notifications()->count());
@@ -321,7 +331,7 @@ class LeadTest extends TestCase
 
         $this->postJson("/admin/leads/{$lead->id}/invoice")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_5');
+            ->assertJsonPath('data.stage', 'funnel_4');
 
         $reason = $this->makeReason();
         $rejectable = $this->makeLead('funnel_1_1');
@@ -566,12 +576,49 @@ class LeadTest extends TestCase
 
         $this->postJson("/admin/leads/{$lead->id}/advance", [
             'order_size' => 'large',
+            'purchase_intent' => 'approved_budget_defined_time',
             'request_title' => 'کمپین تبلیغاتی',
         ])
             ->assertOk()
             ->assertJsonPath('data.stage', 'funnel_2_2');
 
         $this->assertDatabaseHas('leads', ['id' => $lead->id, 'order_size' => 'large']);
+    }
+
+    public function test_funnel_2_1_stone_lead_stays_and_saves_data_until_level_improves(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_2_1');
+
+        $lead->customer->update(['industry' => 'it_tech']); // 6 × 2 = 12
+        $lead->customerUser->update(['organizational_position' => 'consultant']); // 7 × 2 = 14
+        // base: 12 + marketing unit 10 + 14 = 36; small 9 + no_budget 2 = 47 (Stone)
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'order_size' => 'small',
+            'purchase_intent' => 'no_budget_curiosity',
+            'request_title' => 'خرید کوچک',
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['level']);
+
+        $lead->refresh();
+        $this->assertSame('funnel_2_1', $lead->stage?->value);
+        $this->assertSame('small', $lead->order_size);
+        $this->assertSame('no_budget_curiosity', $lead->purchase_intent);
+        $this->assertSame(47, $lead->score);
+        $this->assertSame(LeadLevel::Stone, $lead->level());
+
+        // با تغییر انتخاب‌ها به سطح غیر Stone، ادامه به ۲-۲ مجاز است
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'order_size' => 'large',
+            'purchase_intent' => 'approved_budget_defined_time',
+            'request_title' => 'خرید بزرگ',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_2_2')
+            ->assertJsonPath('data.score', 86)
+            ->assertJsonPath('data.level', 'golden');
     }
 
     public function test_lead_rejection_reasons_support_not_interested_context(): void
@@ -605,14 +652,14 @@ class LeadTest extends TestCase
             'total_budget' => 5000000,
         ])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_4')
+            ->assertJsonPath('data.stage', 'funnel_3')
             ->assertJsonPath('data.not_interested_reason.id', $reason->id)
             ->assertJsonPath('data.not_interested_reason_title', 'مشتری علاقه‌ای ندارد')
             ->assertJsonPath('data.not_interested_notes', 'تماس گرفته شد');
 
         $this->assertDatabaseHas('leads', [
             'id' => $lead->id,
-            'stage' => 'funnel_4',
+            'stage' => 'funnel_3',
             'not_interested_reason_id' => $reason->id,
             'not_interested_reason_title' => 'مشتری علاقه‌ای ندارد',
             'not_interested_notes' => 'تماس گرفته شد',
@@ -631,13 +678,13 @@ class LeadTest extends TestCase
             'total_budget' => 5000000,
         ])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_4')
+            ->assertJsonPath('data.stage', 'funnel_3')
             ->assertJsonPath('data.information_discrepancy', true)
             ->assertJsonPath('data.information_discrepancy_notes', 'اطلاعات محصولات با سفارش مطابقت ندارد.');
 
         $this->assertDatabaseHas('leads', [
             'id' => $lead->id,
-            'stage' => 'funnel_4',
+            'stage' => 'funnel_3',
             'information_discrepancy' => true,
             'information_discrepancy_notes' => 'اطلاعات محصولات با سفارش مطابقت ندارد.',
         ]);
@@ -669,7 +716,7 @@ class LeadTest extends TestCase
             'total_budget' => 5000000,
         ])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_4')
+            ->assertJsonPath('data.stage', 'funnel_3')
             ->assertJsonPath('data.information_discrepancy', false)
             ->assertJsonPath('data.information_discrepancy_notes', null);
 
@@ -710,7 +757,7 @@ class LeadTest extends TestCase
             'total_budget' => 5000000,
         ])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_4');
+            ->assertJsonPath('data.stage', 'funnel_3');
     }
 
     public function test_funnel_3_advance_requires_purchase_volume_and_total_budget(): void
@@ -723,7 +770,7 @@ class LeadTest extends TestCase
             ->assertJsonValidationErrors(['purchase_volume', 'total_budget']);
     }
 
-    public function test_advancing_to_funnel_4_completes_the_scheduled_meeting(): void
+    public function test_issuing_code_in_funnel_3_completes_the_scheduled_meeting(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
         $lead = $this->makeLead('funnel_3');
@@ -739,7 +786,9 @@ class LeadTest extends TestCase
             'total_budget' => 5000000,
         ])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_4');
+            ->assertJsonPath('data.stage', 'funnel_3');
+
+        $this->assertNotNull($lead->fresh()->lead_code);
 
         $this->assertDatabaseHas('sales_meetings', [
             'id' => $meeting->id,
@@ -749,8 +798,8 @@ class LeadTest extends TestCase
 
         $this->getJson('/admin/sales-meetings')
             ->assertOk()
-            ->assertJsonPath('data.0.lead.stage', 'funnel_4')
-            ->assertJsonPath('data.0.lead.stage_label', 'قیف ۴');
+            ->assertJsonPath('data.0.lead.stage', 'funnel_3')
+            ->assertJsonPath('data.0.lead.stage_label', 'قیف ۳');
     }
 
     public function test_sales_meeting_schedule_label(): void
@@ -872,6 +921,317 @@ class LeadTest extends TestCase
 
         $this->assertNotNull($assignment->deadline);
         $this->assertSame(24 * 60, $assignment->sla_minutes);
+    }
+
+    public function test_reassigning_marketing_owner_resets_sla_and_clears_expired(): void
+    {
+        $this->actingAs($this->makeAdmin('actor@example.com'), 'admin-api');
+
+        $permission = Permission::firstOrCreate(['name' => 'marketing.leads.prospector', 'guard_name' => 'admin-api']);
+        $current = Admin::create([
+            'first_name' => 'Current',
+            'last_name' => 'Prospector',
+            'email' => 'current-prospector@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $current->givePermissionTo($permission);
+
+        $target = Admin::create([
+            'first_name' => 'Target',
+            'last_name' => 'Prospector',
+            'email' => 'target-prospector@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $target->givePermissionTo($permission);
+
+        CrmSlaStage::create([
+            'name' => 'قیف ۱-۱',
+            'key' => 'funnel_1_1',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $lead = $this->makeLead('funnel_1_1', [
+            'admin_id' => $current->id,
+            'sla_expired_at' => now(),
+        ]);
+
+        $oldAssignment = LeadAssignment::create([
+            'lead_id' => $lead->id,
+            'customer_id' => $lead->customer_id,
+            'customer_user_id' => $lead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $current->id,
+            'role' => 'prospector',
+            'stage' => 'funnel_1_1',
+            'assigned_at' => now()->subDay(),
+            'deadline' => now()->subHour(),
+            'sla_minutes' => 24 * 60,
+        ]);
+
+        $this->putJson("/admin/leads/{$lead->id}/assignee", [
+            'assigned_admin_id' => $target->id,
+        ])->assertOk()->assertJsonPath('data.admin_id', $target->id);
+
+        $this->assertSame('reassigned', $oldAssignment->fresh()->released_reason);
+        $this->assertNotNull($oldAssignment->fresh()->released_at);
+
+        $newAssignment = LeadAssignment::where('lead_id', $lead->id)->whereNull('released_at')->firstOrFail();
+        $this->assertSame($target->id, $newAssignment->admin_id);
+        $this->assertSame('prospector', $newAssignment->role);
+        $this->assertSame(24 * 60, $newAssignment->sla_minutes);
+        $this->assertTrue($newAssignment->deadline->greaterThan(now()->addHours(23)));
+        $this->assertNull($lead->fresh()->sla_expired_at);
+
+        $this->getJson("/admin/leads/{$lead->id}")
+            ->assertOk()
+            ->assertJsonPath('data.sla_expired', false)
+            ->assertJsonPath('data.sla_minutes', 24 * 60);
+    }
+
+    public function test_reassigning_sales_owner_in_funnel_4_resets_sla_and_clears_expired(): void
+    {
+        $this->actingAs($this->makeAdmin('actor@example.com'), 'admin-api');
+
+        $permission = Permission::firstOrCreate(['name' => 'sales.leads.negotiate', 'guard_name' => 'admin-api']);
+        $current = Admin::create([
+            'first_name' => 'Current',
+            'last_name' => 'Negotiator',
+            'email' => 'current-negotiator@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $current->givePermissionTo($permission);
+
+        $target = Admin::create([
+            'first_name' => 'Target',
+            'last_name' => 'Negotiator',
+            'email' => 'target-negotiator@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $target->givePermissionTo($permission);
+
+        CrmSlaStage::create([
+            'name' => 'پیش‌فاکتور',
+            'key' => 'funnel_4',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $lead = $this->makeLead('funnel_4', [
+            'admin_id' => $current->id,
+            'sla_expired_at' => now(),
+        ]);
+
+        $oldAssignment = LeadAssignment::create([
+            'lead_id' => $lead->id,
+            'customer_id' => $lead->customer_id,
+            'customer_user_id' => $lead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $current->id,
+            'role' => 'negotiator',
+            'stage' => 'funnel_4',
+            'assigned_at' => now()->subDay(),
+            'deadline' => now()->subHour(),
+            'sla_minutes' => 24 * 60,
+        ]);
+
+        $this->putJson("/admin/leads/{$lead->id}/assignee", [
+            'assigned_admin_id' => $target->id,
+        ])->assertOk()->assertJsonPath('data.admin_id', $target->id);
+
+        $this->assertSame('reassigned', $oldAssignment->fresh()->released_reason);
+
+        $newAssignment = LeadAssignment::where('lead_id', $lead->id)->whereNull('released_at')->firstOrFail();
+        $this->assertSame($target->id, $newAssignment->admin_id);
+        $this->assertSame('negotiator', $newAssignment->role);
+        $this->assertSame(24 * 60, $newAssignment->sla_minutes);
+        $this->assertTrue($newAssignment->deadline->greaterThan(now()->addHours(23)));
+        $this->assertNull($lead->fresh()->sla_expired_at);
+
+        $this->getJson("/admin/leads/{$lead->id}")
+            ->assertOk()
+            ->assertJsonPath('data.sla_expired', false)
+            ->assertJsonPath('data.sla_minutes', 24 * 60);
+    }
+
+    public function test_reassigning_sales_owner_in_funnel_3_keeps_timer_off_before_attendance(): void
+    {
+        $this->actingAs($this->makeAdmin('actor@example.com'), 'admin-api');
+
+        $permission = Permission::firstOrCreate(['name' => 'sales.leads.negotiate', 'guard_name' => 'admin-api']);
+        $current = Admin::create([
+            'first_name' => 'Current',
+            'last_name' => 'Negotiator',
+            'email' => 'current-f3@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $current->givePermissionTo($permission);
+
+        $target = Admin::create([
+            'first_name' => 'Target',
+            'last_name' => 'Negotiator',
+            'email' => 'target-f3@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $target->givePermissionTo($permission);
+
+        CrmSlaStage::create([
+            'name' => 'قیف ۳',
+            'key' => 'funnel_3',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $lead = $this->makeLead('funnel_3', ['admin_id' => $current->id]);
+
+        LeadAssignment::create([
+            'lead_id' => $lead->id,
+            'customer_id' => $lead->customer_id,
+            'customer_user_id' => $lead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $current->id,
+            'role' => 'negotiator',
+            'stage' => 'funnel_3',
+            'assigned_at' => now()->subHour(),
+            'deadline' => null,
+            'sla_minutes' => null,
+        ]);
+
+        $this->putJson("/admin/leads/{$lead->id}/assignee", [
+            'assigned_admin_id' => $target->id,
+        ])->assertOk();
+
+        $newAssignment = LeadAssignment::where('lead_id', $lead->id)->whereNull('released_at')->firstOrFail();
+        $this->assertSame($target->id, $newAssignment->admin_id);
+        $this->assertNull($newAssignment->deadline);
+        $this->assertNull($newAssignment->sla_minutes);
+    }
+
+    public function test_reassigning_sales_owner_in_funnel_3_restarts_timer_after_attendance(): void
+    {
+        $this->actingAs($this->makeAdmin('actor@example.com'), 'admin-api');
+
+        $permission = Permission::firstOrCreate(['name' => 'sales.leads.negotiate', 'guard_name' => 'admin-api']);
+        $current = Admin::create([
+            'first_name' => 'Current',
+            'last_name' => 'Negotiator',
+            'email' => 'current-f3-attended@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $current->givePermissionTo($permission);
+
+        $target = Admin::create([
+            'first_name' => 'Target',
+            'last_name' => 'Negotiator',
+            'email' => 'target-f3-attended@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $target->givePermissionTo($permission);
+
+        CrmSlaStage::create([
+            'name' => 'قیف ۳',
+            'key' => 'funnel_3',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $lead = $this->makeLead('funnel_3', ['admin_id' => $current->id]);
+
+        SalesMeeting::create([
+            'lead_id' => $lead->id,
+            'expert_id' => $current->id,
+            'route' => 'fast_track',
+            'status' => 'completed',
+            'completion_percent' => 100,
+        ]);
+
+        LeadAssignment::create([
+            'lead_id' => $lead->id,
+            'customer_id' => $lead->customer_id,
+            'customer_user_id' => $lead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $current->id,
+            'role' => 'negotiator',
+            'stage' => 'funnel_3',
+            'assigned_at' => now()->subHours(2),
+            'deadline' => now()->addHours(2),
+            'sla_minutes' => 24 * 60,
+        ]);
+
+        $this->putJson("/admin/leads/{$lead->id}/assignee", [
+            'assigned_admin_id' => $target->id,
+        ])->assertOk();
+
+        $newAssignment = LeadAssignment::where('lead_id', $lead->id)->whereNull('released_at')->firstOrFail();
+        $this->assertSame($target->id, $newAssignment->admin_id);
+        $this->assertSame(24 * 60, $newAssignment->sla_minutes);
+        $this->assertTrue($newAssignment->deadline->greaterThan(now()->addHours(23)));
+    }
+
+    public function test_reassigning_sales_meeting_updates_lead_owner_and_resets_sla(): void
+    {
+        $this->actingAs($this->makeAdmin('actor@example.com'), 'admin-api');
+
+        $permission = Permission::firstOrCreate(['name' => 'sales.leads.negotiate', 'guard_name' => 'admin-api']);
+        $current = Admin::create([
+            'first_name' => 'Current',
+            'last_name' => 'Negotiator',
+            'email' => 'meeting-current@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $current->givePermissionTo($permission);
+
+        $target = Admin::create([
+            'first_name' => 'Target',
+            'last_name' => 'Negotiator',
+            'email' => 'meeting-target@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $target->givePermissionTo($permission);
+
+        CrmSlaStage::create([
+            'name' => 'پیش‌فاکتور',
+            'key' => 'funnel_4',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $lead = $this->makeLead('funnel_4', [
+            'admin_id' => $current->id,
+            'sla_expired_at' => now(),
+        ]);
+
+        LeadAssignment::create([
+            'lead_id' => $lead->id,
+            'customer_id' => $lead->customer_id,
+            'customer_user_id' => $lead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $current->id,
+            'role' => 'negotiator',
+            'stage' => 'funnel_4',
+            'assigned_at' => now()->subDay(),
+            'deadline' => now()->subHour(),
+            'sla_minutes' => 24 * 60,
+        ]);
+
+        $meeting = SalesMeeting::create([
+            'lead_id' => $lead->id,
+            'expert_id' => $current->id,
+            'route' => 'fast_track',
+            'status' => 'scheduled',
+        ]);
+
+        $this->putJson("/admin/sales-meetings/{$meeting->id}/assignee", [
+            'assigned_admin_id' => $target->id,
+        ])->assertOk();
+
+        $this->assertSame($target->id, $meeting->fresh()->expert_id);
+        $this->assertSame($target->id, $lead->fresh()->admin_id);
+        $this->assertNull($lead->fresh()->sla_expired_at);
+
+        $newAssignment = LeadAssignment::where('lead_id', $lead->id)->whereNull('released_at')->firstOrFail();
+        $this->assertSame(24 * 60, $newAssignment->sla_minutes);
+        $this->assertTrue($newAssignment->deadline->greaterThan(now()->addHours(23)));
     }
 
     public function test_stats_notes_and_rejection_reasons(): void
@@ -1246,5 +1606,171 @@ class LeadTest extends TestCase
             'stage' => 'cold_pool',
             'rejection_reason_id' => $reason->id,
         ]);
+    }
+
+    public function test_sales_reject_is_blocked_in_pre_invoice_stages(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $reason = $this->makeReason();
+
+        foreach (['funnel_4', 'funnel_5', 'invoiced'] as $stage) {
+            $lead = $this->makeLead($stage);
+
+            $this->postJson("/admin/sales/leads/{$lead->id}/reject", [
+                'rejection_reason_id' => $reason->id,
+                'rejection_notes' => 'تست لغو در پیش‌فاکتور',
+            ])->assertStatus(422)->assertJsonValidationErrors('lead');
+
+            $this->assertDatabaseHas('leads', [
+                'id' => $lead->id,
+                'stage' => $stage,
+            ]);
+        }
+    }
+
+    public function test_assigning_fast_track_lead_in_funnel_3_starts_sla_timer(): void
+    {
+        $this->actingAs($this->makeAdmin('actor@example.com'), 'admin-api');
+
+        $permission = Permission::firstOrCreate(['name' => 'sales.leads.negotiate', 'guard_name' => 'admin-api']);
+        $negotiator = Admin::create([
+            'first_name' => 'Fast',
+            'last_name' => 'Negotiator',
+            'email' => 'fast-negotiator@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $negotiator->givePermissionTo($permission);
+
+        CrmSlaStage::create([
+            'name' => 'قیف ۳',
+            'key' => 'funnel_3',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $lead = $this->makeLead('funnel_3', [
+            'admin_id' => null,
+            'connection_type' => 'fast_track',
+        ]);
+
+        (new ResolveLeadAssignmentAction)->assign($lead, $negotiator, 'negotiator', 'funnel_3');
+
+        $assignment = LeadAssignment::where('lead_id', $lead->id)->whereNull('released_at')->firstOrFail();
+        $this->assertSame(24 * 60, $assignment->sla_minutes);
+        $this->assertNotNull($assignment->deadline);
+        $this->assertTrue($assignment->deadline->greaterThan(now()->addHours(23)));
+    }
+
+    public function test_sales_request_for_fast_track_lead_starts_sla_timer(): void
+    {
+        $this->actingAs($this->makeAdmin('actor@example.com'), 'admin-api');
+
+        CrmSlaStage::create([
+            'name' => 'قیف ۳',
+            'key' => 'funnel_3',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $lead = $this->makeLead('funnel_3', [
+            'admin_id' => null,
+            'connection_type' => 'fast_track',
+        ]);
+
+        $this->postJson('/admin/sales/request', ['lead_id' => $lead->id])
+            ->assertOk()
+            ->assertJsonPath('data.id', $lead->id);
+
+        $assignment = LeadAssignment::where('lead_id', $lead->id)->whereNull('released_at')->firstOrFail();
+        $this->assertSame(24 * 60, $assignment->sla_minutes);
+        $this->assertNotNull($assignment->deadline);
+        $this->assertTrue($assignment->deadline->greaterThan(now()->addHours(23)));
+    }
+
+    public function test_reassigning_fast_track_lead_in_funnel_3_restarts_sla_timer(): void
+    {
+        $this->actingAs($this->makeAdmin('actor@example.com'), 'admin-api');
+
+        $permission = Permission::firstOrCreate(['name' => 'sales.leads.negotiate', 'guard_name' => 'admin-api']);
+        $current = Admin::create([
+            'first_name' => 'Current',
+            'last_name' => 'Fast',
+            'email' => 'fast-current@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $current->givePermissionTo($permission);
+
+        $target = Admin::create([
+            'first_name' => 'Target',
+            'last_name' => 'Fast',
+            'email' => 'fast-target@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $target->givePermissionTo($permission);
+
+        CrmSlaStage::create([
+            'name' => 'قیف ۳',
+            'key' => 'funnel_3',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $lead = $this->makeLead('funnel_3', [
+            'admin_id' => $current->id,
+            'connection_type' => 'fast_track',
+        ]);
+
+        LeadAssignment::create([
+            'lead_id' => $lead->id,
+            'customer_id' => $lead->customer_id,
+            'customer_user_id' => $lead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $current->id,
+            'role' => 'negotiator',
+            'stage' => 'funnel_3',
+            'assigned_at' => now()->subHours(2),
+            'deadline' => null,
+            'sla_minutes' => null,
+        ]);
+
+        $this->putJson("/admin/leads/{$lead->id}/assignee", [
+            'assigned_admin_id' => $target->id,
+        ])->assertOk();
+
+        $newAssignment = LeadAssignment::where('lead_id', $lead->id)->whereNull('released_at')->firstOrFail();
+        $this->assertSame($target->id, $newAssignment->admin_id);
+        $this->assertSame(24 * 60, $newAssignment->sla_minutes);
+        $this->assertNotNull($newAssignment->deadline);
+        $this->assertTrue($newAssignment->deadline->greaterThan(now()->addHours(23)));
+    }
+
+    public function test_lead_resource_exposes_completed_meeting_flag(): void
+    {
+        $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3', ['admin_id' => $admin->id]);
+
+        $this->getJson("/admin/leads/{$lead->id}")
+            ->assertOk()
+            ->assertJsonPath('data.has_completed_meeting', false);
+
+        $meeting = SalesMeeting::create([
+            'lead_id' => $lead->id,
+            'expert_id' => $admin->id,
+            'route' => 'fast_track',
+            'status' => 'scheduled',
+        ]);
+
+        $this->getJson("/admin/leads/{$lead->id}")
+            ->assertOk()
+            ->assertJsonPath('data.has_completed_meeting', false);
+
+        $meeting->update([
+            'status' => 'completed',
+            'completion_percent' => 100,
+        ]);
+
+        $this->getJson("/admin/leads/{$lead->id}")
+            ->assertOk()
+            ->assertJsonPath('data.has_completed_meeting', true);
     }
 }

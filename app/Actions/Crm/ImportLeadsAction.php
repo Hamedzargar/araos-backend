@@ -15,9 +15,9 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 /**
  * Bulk-import marketing leads from an .xlsx sheet.
  *
- * Leads follow the normal add-lead path (including second-lead detection), so
- * they are **not** bypassing evaluation. Duplicates are skipped and rows are
- * processed independently, so a bad row never aborts the rest of the file.
+ * Leads follow the normal add-lead path and enter the unified evaluation
+ * queue. Duplicates are skipped and rows are processed independently, so a bad
+ * row never aborts the rest of the file.
  */
 class ImportLeadsAction
 {
@@ -174,7 +174,6 @@ class ImportLeadsAction
             'status' => 'created',
             'lead_id' => $lead->id,
             'trade_name' => $payload['trade_name'],
-            'is_second_lead' => (bool) $lead->is_second_lead,
         ];
     }
 

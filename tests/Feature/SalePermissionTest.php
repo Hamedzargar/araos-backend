@@ -232,12 +232,10 @@ class SalePermissionTest extends TestCase
         $leadA = $this->makeLead('funnel_3');
         $leadB = $this->makeLead('funnel_3');
         $leadC = $this->makeLead('funnel_3');
-        $secondLead = $this->makeLead('funnel_3', ['is_second_lead' => true]);
 
         $meetingA = $this->makeMeeting($leadA, $negotiatorA->id);
         $meetingB = $this->makeMeeting($leadB, $negotiatorB->id);
         $meetingC = $this->makeMeeting($leadC);
-        $meetingSecond = $this->makeMeeting($secondLead, $negotiatorB->id);
 
         $this->actingAs($negotiatorA, 'admin-api');
 
@@ -260,13 +258,12 @@ class SalePermissionTest extends TestCase
         $this->getJson('/admin/sales-meetings/my')->assertOk()->assertJsonCount(0, 'data');
 
         $response = $this->getJson('/admin/sales-meetings')->assertOk();
-        $response->assertJsonCount(4, 'data');
+        $response->assertJsonCount(2, 'data');
         $rows = collect($response->json('data'))->keyBy('id');
+        $this->assertArrayNotHasKey($meetingA->id, $rows->all());
         $this->assertTrue($rows[$meetingB->id]['can_take']);
         $this->assertFalse($rows[$meetingB->id]['can_assign']);
         $this->assertFalse($rows[$meetingB->id]['can_manage']);
-        $this->assertFalse($rows[$meetingSecond->id]['can_take']);
-        $this->assertFalse($rows[$meetingSecond->id]['can_assign']);
         $this->assertTrue($rows[$meetingC->id]['can_take']);
         $this->assertFalse($rows[$meetingC->id]['can_assign']);
 
@@ -277,51 +274,19 @@ class SalePermissionTest extends TestCase
             ->assertForbidden();
         $this->postJson("/admin/sales-meetings/{$meetingB->id}/no-show", ['who' => 'customer'])->assertNoContent();
         $this->postJson("/admin/sales-meetings/{$meetingA->id}/no-show", ['who' => 'customer'])->assertForbidden();
-        $this->postJson("/admin/sales-meetings/{$meetingSecond->id}/take")->assertForbidden();
-        $this->putJson("/admin/sales-meetings/{$meetingSecond->id}/assignee", ['assigned_admin_id' => $negotiatorA->id])->assertForbidden();
 
         $response = $this->getJson('/admin/sales-meetings/my')->assertOk();
-        $response->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $meetingB->id);
-        $row = collect($response->json('data'))->firstWhere('id', $meetingB->id);
-        $this->assertFalse($row['can_take']);
-        $this->assertFalse($row['can_assign']);
-        $this->assertTrue($row['can_manage']);
+        $response->assertJsonCount(0, 'data');
+
+        $this->postJson("/admin/sales-meetings/{$meetingB->id}/take")->assertForbidden();
+        $this->postJson("/admin/sales-meetings/{$meetingB->id}/attend")->assertForbidden();
+        $this->postJson("/admin/sales-meetings/{$meetingB->id}/no-show", ['who' => 'customer'])->assertForbidden();
 
         $actor = $this->makeAdmin('picker@example.com', ['admins.view']);
         $this->actingAs($actor, 'admin-api');
         $ids = collect($this->getJson('/admin/admins?negotiator_permission=negotiator&per_page=100')->assertOk()->json('data'))->pluck('id');
         $this->assertTrue($ids->contains($negotiatorA->id));
         $this->assertTrue($ids->contains($superNegotiator->id));
-    }
-
-    public function test_second_lead_brief_and_evaluation_list_both_negotiator_types(): void
-    {
-        $crm = $this->makeAdmin('crm-negotiators@example.com', ['crm.leads.view', 'crm.leads.manage']);
-        $prospector = $this->makeAdmin('crm-prospector@example.com', ['marketing.leads.prospector']);
-        $negotiator = $this->makeAdmin('crm-negotiator@example.com', ['sales.leads.negotiate']);
-        $superNegotiator = $this->makeAdmin('crm-super-negotiator@example.com', ['sales.leads.super-negotiator']);
-        $lead = $this->makeLead('lead', [
-            'is_second_lead' => true,
-            'customer_locked' => true,
-        ]);
-
-        $this->actingAs($crm, 'admin-api');
-
-        $ids = collect(
-            $this->getJson("/admin/crm/second-leads/{$lead->id}/brief")
-                ->assertOk()
-                ->json('data.brief.negotiators')
-        )->pluck('id');
-
-        $this->assertTrue($ids->contains($negotiator->id));
-        $this->assertTrue($ids->contains($superNegotiator->id));
-
-        $this->postJson("/admin/crm/second-leads/{$lead->id}/evaluate", [
-            'prospector_id' => $prospector->id,
-            'negotiator_id' => $superNegotiator->id,
-        ])
-            ->assertOk()
-            ->assertJsonPath('data.admin_id', $prospector->id);
     }
 
     public function test_supernegotiator_readonly_lead_listing_and_cold_leads(): void

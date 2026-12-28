@@ -83,7 +83,7 @@ class CancelPreInvoiceAction
             // the lead cancelled.
             if ($wasPreInvoice) {
                 $invoice->lead?->update([
-                    'stage' => LeadStage::Funnel4->value,
+                    'stage' => LeadStage::Funnel3->value,
                     'entered_stage_at' => now(),
                     'pre_invoice_created_at' => null,
                 ]);

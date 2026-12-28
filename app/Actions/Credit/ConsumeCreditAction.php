@@ -4,6 +4,7 @@ namespace App\Actions\Credit;
 
 use App\Actions\PreInvoice\ConvertPreInvoiceIfEligibleAction;
 use App\Actions\PreInvoice\RecordInvoicePaymentAction;
+use App\Actions\PreInvoice\SyncLeadStageWithPaymentAction;
 use App\Enums\CreditStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentRole;
@@ -59,6 +60,7 @@ class ConsumeCreditAction
             ]);
 
             (new ConvertPreInvoiceIfEligibleAction)->execute($credit->invoice->fresh(), $adminId);
+            (new SyncLeadStageWithPaymentAction)->execute($credit->invoice->fresh());
 
             $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
 

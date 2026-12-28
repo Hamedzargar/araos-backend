@@ -2,6 +2,7 @@
 
 namespace App\Actions\Finance;
 
+use App\Actions\PreInvoice\SyncLeadStageWithPaymentAction;
 use App\Enums\CreditStatus;
 use App\Enums\PaymentSource;
 use App\Enums\PaymentStatus;
@@ -51,6 +52,12 @@ class PayInvoicePaymentAction
                     'status' => CreditStatus::Paid->value,
                     'paid_at' => now(),
                 ]);
+        }
+
+        $payment = $payment->fresh();
+
+        if ($payment->invoice) {
+            (new SyncLeadStageWithPaymentAction)->execute($payment->invoice);
         }
 
         return $payment->fresh(['invoice.customer', 'credit']);

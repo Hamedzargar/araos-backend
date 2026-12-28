@@ -45,6 +45,7 @@ Canonical, frontend-readable flow documentation for the AraOS API.
 | 29 | App settings | `settings.app-settings` | canonical |
 | 30 | Lead options | `marketing.lead-options` | canonical |
 | 31 | Rejection reasons | `settings.rejection-reasons` | canonical |
+| 32 | Happy calls | `crm.happy-calls` | canonical |
 
 ## Conventions
 

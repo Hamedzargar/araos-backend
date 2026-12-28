@@ -11,6 +11,7 @@ use App\Models\Admin;
 use App\Models\Department;
 use App\Support\ApiResponse;
 use App\Support\AuditContext;
+use App\Support\CrmAccess;
 use App\Support\DesignAccess;
 use App\Support\LeadAccess;
 use App\Support\NotificationCatalog;
@@ -33,6 +34,8 @@ class AdminController extends Controller
             'design_permission' => ['nullable', Rule::in(['manage', 'manage_own'])],
             'lead_permission' => ['nullable', Rule::in(['prospector'])],
             'negotiator_permission' => ['nullable', Rule::in(['negotiator'])],
+            'crm_permission' => ['nullable', Rule::in(['specialist'])],
+            'crm_role' => ['nullable', Rule::in(['specialist'])],
         ]);
 
         $actor = $request->user();
@@ -59,6 +62,14 @@ class AdminController extends Controller
             $query = SaleAccess::scopeAssignableNegotiators($query);
         }
 
+        if ($request->filled('crm_permission')) {
+            $query = CrmAccess::scopeAssignableCrmSpecialists($query);
+        }
+
+        if ($request->filled('crm_role')) {
+            $query = CrmAccess::scopeCrmSpecialists($query);
+        }
+
         $admins = $query->orderByDesc('id')->paginate($request->integer('per_page', 15));
 
         return AdminResource::collection($admins);
@@ -74,6 +85,8 @@ class AdminController extends Controller
             'design_permission' => ['nullable', Rule::in(['manage', 'manage_own'])],
             'lead_permission' => ['nullable', Rule::in(['prospector'])],
             'negotiator_permission' => ['nullable', Rule::in(['negotiator'])],
+            'crm_permission' => ['nullable', Rule::in(['specialist'])],
+            'crm_role' => ['nullable', Rule::in(['specialist'])],
         ]);
 
         $query = Admin::query()->where('is_active', true);
@@ -92,6 +105,14 @@ class AdminController extends Controller
 
         if ($request->filled('negotiator_permission')) {
             $query = SaleAccess::scopeAssignableNegotiators($query);
+        }
+
+        if ($request->filled('crm_permission')) {
+            $query = CrmAccess::scopeAssignableCrmSpecialists($query);
+        }
+
+        if ($request->filled('crm_role')) {
+            $query = CrmAccess::scopeCrmSpecialists($query);
         }
 
         $admins = $query->orderByDesc('id')->paginate($request->integer('per_page', 15));

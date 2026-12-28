@@ -21,7 +21,13 @@ class LeadEvaluationSeeder extends Seeder
         $pools = LeadPool::cases();
 
         foreach ($leads as $index => $lead) {
-            (new QualifyLeadAction)->approve($lead, $pools[$index % count($pools)]);
+            $pool = $pools[$index % count($pools)];
+            $action = new QualifyLeadAction;
+            try {
+                $action->approveToSpecialist($lead, $pool);
+            } catch (\Illuminate\Validation\ValidationException) {
+                $action->sendToRandomPool($lead, $pool);
+            }
         }
     }
 }

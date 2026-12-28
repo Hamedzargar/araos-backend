@@ -3,6 +3,7 @@
 namespace App\Actions\Finance;
 
 use App\Actions\PreInvoice\ConvertPreInvoiceIfEligibleAction;
+use App\Actions\PreInvoice\SyncLeadStageWithPaymentAction;
 use App\Enums\PaymentStatus;
 use App\Models\Admin;
 use App\Models\Invoice;
@@ -47,6 +48,8 @@ class ApproveInvoicePaymentAction
             (new ConvertPreInvoiceIfEligibleAction)->execute($invoice, $adminId);
 
             $invoice = $invoice->fresh();
+
+            (new SyncLeadStageWithPaymentAction)->execute($invoice);
 
             return $invoice;
         });

@@ -21,6 +21,7 @@ class RejectLeadRequest extends FormRequest
                 Rule::exists('rejection_reasons', 'id')->whereNull('deleted_at'),
             ],
             'rejection_notes' => ['nullable', 'string'],
+            'destination' => ['nullable', Rule::in(['cold_pool', 'death_pool'])],
         ];
     }
 }

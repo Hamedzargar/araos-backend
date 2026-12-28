@@ -25,7 +25,7 @@ class InvoicePdf
         $html = view('pre-invoice.invoice', ['invoice' => $invoice])->render();
 
         $mpdf = new Mpdf(PdfFonts::mpdfConfig());
-        $mpdf->SetTitle(($invoice->status?->isInvoice() ? 'فاکتور فروش' : 'پیش فاکتور').' - '.$invoice->pre_invoice_code);
+        $mpdf->SetTitle(($invoice->status?->isInvoice() ? 'فاکتور فروش' : 'پیش فاکتور').' - کد سفارش '.$invoice->id);
         $mpdf->autoScriptToLang = true;
         $mpdf->autoLangToFont = false;
         $mpdf->WriteHTML($html);

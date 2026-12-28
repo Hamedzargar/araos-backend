@@ -563,17 +563,27 @@ class FinancePreInvoiceTest extends TestCase
             ->assertJsonPath('data.customer.orders.0.debt_amount', 600);
     }
 
-    public function test_cancellation_is_blocked_after_production_starts(): void
+    public function test_cancellation_allowed_in_production_and_blocked_from_ready_for_delivery(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
-        $invoice = $this->makeInvoice('production');
         $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
 
-        $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+        // Production: cancellation is allowed (finance-approved request).
+        $production = $this->makeInvoice('production');
+        $this->postJson("/admin/pre-invoices/{$production->id}/cancel", [
             'rejection_reason_id' => $reason->id,
-        ])->assertStatus(422)
-            ->assertJsonValidationErrors('invoice');
+        ])->assertOk()
+            ->assertJsonPath('data.cancellation_request.status', 'pending');
+
+        // Ready for delivery and beyond: cancellation is disabled.
+        foreach (['ready_for_delivery', 'completed'] as $status) {
+            $invoice = $this->makeInvoice($status);
+            $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+                'rejection_reason_id' => $reason->id,
+            ])->assertStatus(422)
+                ->assertJsonValidationErrors('invoice');
+        }
     }
 
     public function test_cancellation_is_blocked_when_a_payment_needs_decision(): void

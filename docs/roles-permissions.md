@@ -93,6 +93,14 @@ Behavior:
 - Cartable (`GET /admin/leads/my`): always person-specific — every admin
   (prospector, head, manager, super-admin) sees only leads assigned to self.
   Use `GET /admin/leads` for the full listing.
+- Marketing specialist listing (`GET /admin/leads`, `/dashboard/marketing/leads`):
+  a prospector sees every lead whose latest `lead_assignments` row with role
+  `prospector` belongs to them, across all stages (including sale stages,
+  `invoiced`, pools and `cancelled`). The lead disappears from their list and
+  detail access (`403`) as soon as a `customer_unit_crm_specialists` binding
+  exists for the lead's customer + organizational unit. Sale-stage and pool
+  leads are read-only (`can_manage = false`). `GET /admin/leads/stats` uses the
+  same scope.
 - `POST /admin/leads/{lead}/take` — `marketing.leads.prospector-head`.
 - `PUT /admin/leads/{lead}/assignee` — `marketing.leads.prospector-head` or
   `marketing.leads.prospector-manager` for marketing-stage leads (target must be
@@ -101,8 +109,7 @@ Behavior:
   for sale-stage leads (target must be an active negotiator with
   `sales.leads.negotiate` or `sales.leads.super-negotiator`).
 - Picker: `GET /admin/admins?lead_permission=prospector` lists active
-  prospectors and prospector heads; excludes managers. The CRM second-lead brief
-  uses the same list.
+  prospectors and prospector heads; excludes managers.
 
 ### Sales permissions
 
@@ -156,8 +163,8 @@ Behavior:
   meetings (it can take/assign itself first). In inquiry stage 2, super-admin
   can submit/finalize pricing only when the supplier has no assigned specialist
   (or is assigned to super-admin).
-- `POST /admin/sales-meetings/{meeting}/take` is a supernegotiator action
-  (hidden/rejected for second-lead meetings). Changing the negotiator is done
+- `POST /admin/sales-meetings/{meeting}/take` is a supernegotiator action.
+  Changing the negotiator is done
   inside the lead (`PUT /admin/leads/{lead}/assignee`), not from the cartable;
   `PUT /admin/sales-meetings/{meeting}/assignee` is not available to
   supernegotiators.
@@ -286,26 +293,55 @@ The old `design.projects.view` / `design.projects.manage` permissions are remove
 Assigned admins must have at least `design-projects.manage.own` or `design-projects.manage`.
 Picker: `GET /admin/admins?design_permission=manage` returns admins with either manage permission.
 
-### CRM second-lead additions
+### CRM additions
 
-- `crm.customers.view` / `crm.customers.manage` — customers. `manage` covers
-  create, update, delete, activate/deactivate and notes. `crm.leads.manage` also
-  allows updating a customer (`PUT /admin/customers/{customer}`) but not
-  create/delete/activate/deactivate or notes.
-- `crm.leads.view` / `crm.leads.manage` — the second-lead queue / brief / CRM
-  cartable evaluation. `manage` covers the second-lead evaluation
-  (`POST /admin/crm/second-leads/{lead}/evaluate`) and customer edit. CRM add-lead
-  (`POST /admin/customers/{customer}/leads`) requires `crm.customers.manage`.
+- `crm.customers.view` / `crm.customers.manage` / `crm.customers.request-lead`
+  — customers. `manage` covers create, update, delete, activate/deactivate and
+  notes. `crm.leads.manage` also allows updating a customer
+  (`PUT /admin/customers/{customer}`) but not
+  create/delete/activate/deactivate or notes. `request-lead` allows a CRM
+  specialist to add a lead only for a customer unit bound to them.
+- A user with role `crm-specialist` (without `crm.customers.manage`) sees only
+  customers bound to them in `customer_unit_crm_specialists`; the customer list
+  exposes `crm_assigned_units`, and profile endpoints return `403` for unbound
+  customers.
 - `crm.leads.cartable.view` / `crm.leads.cartable.manage` /
   `crm.leads.cartable.manage.own` — the CRM lead cartable
-  (`GET /admin/crm/leads/my`). `view` and `manage` see all second leads;
-  `manage.own` sees only leads assigned to the acting admin (`admin_id`).
-  Lead read/write endpoints accept the cartable permissions for second leads.
-- The CRM second-lead brief `prospectors[]` lists admins with
-  `marketing.leads.prospector` or `marketing.leads.prospector-head` (managers
-  excluded).
-- The CRM second-lead brief `negotiators[]` lists admins with
-  `sales.leads.negotiate` or `sales.leads.super-negotiator`.
+  (`GET /admin/crm/leads/my`). `view` and `manage` see all referred leads
+  (`crm_referred_at`) plus leads awaiting evaluation (`stage = lead` with
+  `crm_specialist_id`); `manage.own` sees only leads assigned to the acting
+  admin (`admin_id`) and pending-evaluation leads created by them
+  (`crm_specialist_id = current admin`). Query `mine=1` filters to own leads;
+  `GET /admin/crm/leads/stats` returns `{ total, pending_evaluation, funnel_2_1,
+  funnel_2_2 }`. Cold-pool leads are not part of the CRM cartable; the
+  specialist sees their own leads (including assigned customer units'
+  cold-pool leads) read-only in the leads control center (`GET /admin/leads`
+  and `/admin/leads/stats`, scoped by `LeadAccess::scopeLeadsForView`). Editing
+  a cold-pool lead still requires `marketing.leads.manage` or
+  `marketing.leads.pools.manage`.
+- `crm.happy-calls.view` / `crm.happy-calls.manage` / `crm.happy-calls.evaluate`
+  — post-delivery happy-call flow (see `docs/flows/32-happy-calls.md`):
+  - `view`: read access to the assigned invoice's delivery/qualification
+    endpoints (the duplicate `GET /admin/happy-calls/my` endpoint was removed)
+  - `manage`: CRM manager list (`GET /admin/happy-calls/manager`) and assignment
+    (`POST /admin/happy-calls/{happyCall}/assign`)
+  - `evaluate`: submit the order qualification for an assigned happy call
+- CRM add-lead (`POST /admin/customers/{customer}/leads`) requires
+  `crm.customers.manage` or `crm.customers.request-lead` (only for a unit bound
+  to the specialist) and a unit with a negotiator binding; the lead enters the
+  unified evaluation queue at `lead` stage, and if created by a CRM specialist
+  it stores `crm_specialist_id` and appears in their CRM cartable under
+  «در انتظار ارزیابی».
+- `crm.leads.view` / `crm.leads.manage` are legacy CRM lead permissions kept for
+  compatibility (customer edit/CRM record access); seeded CRM roles use the
+  cartable and happy-call permissions instead.
+- CRM specialists can access only their assigned invoices through
+  `HappyCallAccess`; delivery permissions (`production.deliveries.*`) remain
+  unchanged for delivery staff.
+- Customer + unit CRM specialist bindings (`GET/PUT
+  /admin/customers/{customer}/crm-specialists`) accept only active admins with
+  role `crm-specialist`; the customer CRM specialists tab picker uses
+  `GET /admin/admins/picker?crm_role=specialist`.
 
 Removed CRM permissions: `crm.customers.create`, `crm.customers.edit`,
 `crm.customers.delete`, `crm.leads.create`. No automatic migration of existing
@@ -489,7 +525,7 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 | 13 | `marketing-manager` | مدیر مارکتینگ | marketing, crm, sales, products |
 | 14 | `marketing-team-lead` | سرپرست تیم مارکتینگ | marketing, crm, sales, products |
 | 15 | `marketing-specialist` | کارشناس مارکتینگ | marketing, sales, products |
-| 16 | `crm-manager` | مدیر CRM | crm, marketing, sales, products |
+| 16 | `crm-manager` | مدیر CRM | crm, sales, products |
 | 17 | `crm-specialist` | کارشناس CRM | crm, sales, products |
 | 18 | `lead-evaluator` | ارزیاب لید | marketing, crm, sales, products |
 | 19 | `production-manager` | مدیر تولید | production |
@@ -509,6 +545,25 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 - `RoleSeeder` is idempotent (`updateOrCreate` + `syncPermissions`).
 - `PermissionSeeder` only creates permissions, departments and `super-admin`;
   the old `manager`/`specialist`/`viewer` definitions were removed.
+- Final permissions for the evaluation/CRM roles:
+  - `lead-evaluator`: `marketing.input-requests.view/manage`,
+    `marketing.leads.pools.view`, `crm.customers.view` (no `crm.leads.*`).
+  - `crm-specialist`: `crm.leads.cartable.manage.own`, `crm.happy-calls.view`,
+    `crm.happy-calls.evaluate`, `crm.customers.view`,
+    `crm.customers.request-lead`, `sales.shop.view`, `products.view`.
+    (No `marketing.*` or `crm.settings.*` permissions, so the Marketing and
+    CRM settings menu sections stay hidden; cold-pool leads are view-only.)
+  - `crm-manager`: `crm.customers.view/manage`, `crm.leads.cartable.manage.own`,
+    `crm.happy-calls.view/manage`, `crm.settings.view/manage`,
+    `sales.shop.view`, `products.view`. Like the specialist, the manager's CRM
+    cartable and leads control center are personal (own leads only), and the
+    Marketing menu section is hidden.
+  - `marketing-team-lead`: `marketing.leads.manage`, `marketing.leads.pools.view/manage`,
+    `marketing.leads.prospector-head`, `marketing.input-requests.view`,
+    `marketing.settings.view`, `crm.customers.view`, `sales.shop.view`, `products.view`.
+    This role (and super-admin) is also the only reviewer of Funnel 3 information
+    discrepancies (`LeadAccess::isDiscrepancyReviewer`) — see flow 13.
+  - `marketing-specialist`: `marketing.leads.prospector`, `sales.shop.view`, `products.view`.
 
 ### Seeded test users
 
@@ -689,11 +744,14 @@ single route module permission. The route middleware is only a coarse gate; the
 controller/policy decides `view`/`manage` from the record context:
 
 - **Leads** (`LeadAccess`): marketing roles, prospecting roles, pools,
-  `marketing.input-requests.*` (evaluation leads at `stage = lead`),
-  `crm.leads.*` (second leads), `crm.leads.cartable.*` (second leads),
+  `marketing.input-requests.*` (all evaluation leads at `stage = lead`),
+  `crm.leads.cartable.*` (referred CRM leads, `crm_referred_at`),
   `sales.leads.negotiate` (own sale-stage leads), `sales.leads.super-negotiator`
   (sale-stage leads, read-only; can reassign the negotiator via
   `PUT /admin/leads/{lead}/assignee`).
+- **Happy-call invoices** (`HappyCallAccess`): delivery staff with
+  `production.deliveries.view/manage` or the assigned CRM specialist
+  (`crm.happy-calls.view/evaluate` + `happy_calls.crm_specialist_id = admin`).
 - **Customers** (`CustomerPolicy`): `crm.customers.*`, lead permissions
   (including `marketing.leads.prospector*`, `sales.leads.negotiate`,
   `sales.leads.super-negotiator`), sales pre-invoice/invoice/credit/shop
@@ -752,7 +810,9 @@ controller/policy decides `view`/`manage` from the record context:
   `GET /admin/pre-invoices/{id}` for the freeze flag.
 - `GET /admin/input-requests/{lead}` includes `lead_detail` (`LeadResource`) and
   `notes` (`LeadNoteResource[]`) in addition to the evaluation brief.
-- `GET /admin/crm/second-leads/{lead}/brief` includes `notes`.
+- `GET /admin/happy-calls/manager` returns paginated `HappyCallResource` rows.
+- `GET /admin/crm/leads/stats` returns CRM cartable status counts and
+  `GET /admin/deliveries/qualification-stats` returns evaluation status counts.
 
 ## 9. Errors
 

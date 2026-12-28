@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Enums\InvoiceStatus;
 use App\Enums\ProductionBatchStatus;
+use App\Support\HappyCallAccess;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -37,8 +38,15 @@ class DeliveryOrderResource extends JsonResource
             && $quantityMatches
             && $fullyPaid;
 
+        $happyCall = $invoice->relationLoaded('happyCall') ? $invoice->happyCall : null;
+        $hasAssignedSpecialist = $invoice->relationLoaded('happyCall')
+            ? $happyCall?->crm_specialist_id !== null
+            : HappyCallAccess::hasAssignedSpecialist($invoice);
+
         return [
             'id' => $invoice->id,
+            // sady: شناسه لید برای نمایش تاریخچه کامل لید در صفحه ارزیابی
+            'lead_id' => $invoice->lead_id,
             'pre_invoice_code' => $invoice->pre_invoice_code,
             'status' => $invoice->status?->value,
             'status_label' => $invoice->status?->label(),
@@ -80,6 +88,12 @@ class DeliveryOrderResource extends JsonResource
                 ? (float) $invoice->qualification_average
                 : null,
             'qualification_completed_at' => JalaliDate::toJalaliDateTime($invoice->qualification_completed_at),
+            'qualification_status' => $invoice->qualification_completed_at !== null ? 'completed' : 'pending',
+            'has_assigned_crm_specialist' => $hasAssignedSpecialist,
+            'crm_specialist' => $this->whenLoaded('happyCall', fn () => $happyCall?->crmSpecialist ? [
+                'id' => $happyCall->crmSpecialist->id,
+                'full_name' => trim($happyCall->crmSpecialist->first_name.' '.$happyCall->crmSpecialist->last_name),
+            ] : null),
             'created_at' => JalaliDate::toJalaliDateTime($invoice->created_at),
         ];
     }

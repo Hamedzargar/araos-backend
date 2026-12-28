@@ -4,6 +4,7 @@ namespace App\Actions\Production;
 
 use App\Models\CrmQualificationQuestion;
 use App\Models\Invoice;
+use App\Support\HappyCallAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -24,6 +25,12 @@ class SaveOrderQualificationAction
         if (! $invoice->customerDelivery()->exists()) {
             throw ValidationException::withMessages([
                 'invoice' => 'فقط سفارش‌های تحویل‌شده قابل ارزیابی هستند.',
+            ]);
+        }
+
+        if (! HappyCallAccess::hasAssignedSpecialist($invoice)) {
+            throw ValidationException::withMessages([
+                'invoice' => 'تا زمانی که کارشناس CRM به سفارش تخصیص نیابد، ارزیابی امکان‌پذیر نیست.',
             ]);
         }
 

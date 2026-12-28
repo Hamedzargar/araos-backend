@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/leads`
 - Auth: `auth:admin-api`
-- Permissions: `marketing.leads.view/manage`, `marketing.leads.pools.view/manage`, `marketing.leads.prospector`, `marketing.leads.prospector-head`, `marketing.leads.prospector-manager`, `marketing.settings.view/manage`, `marketing.input-requests.view/manage`, `crm.leads.view/manage`, `crm.leads.cartable.view/manage/manage.own`, `sales.leads.negotiate`, `sales.leads.super-negotiator`
+- Permissions: `marketing.leads.view/manage`, `marketing.leads.pools.view/manage`, `marketing.leads.prospector`, `marketing.leads.prospector-head`, `marketing.leads.prospector-manager`, `marketing.settings.view/manage`, `marketing.input-requests.view/manage`, `crm.customers.view/manage`, `crm.leads.cartable.view/manage/manage.own`, `crm.happy-calls.view/manage/evaluate`, `sales.leads.negotiate`, `sales.leads.super-negotiator`
 
 ## v2 — Marketing funnel redesign (implemented)
 
@@ -17,15 +17,26 @@
 `funnel_4` → `funnel_5` → `invoiced` (+ `cold_pool`,
 `death_pool`, `cancelled`).
 
+- `funnel_3` = sale work until the pre-invoice code is consumed (issuing the code keeps the lead here and editable).
+- `funnel_4` (label «پیش‌فاکتور») = pre-invoice created, not yet converted by finance (`pre_invoice`); the lead stays here even if paid share reaches 70% until the invoice is actually converted.
+- `funnel_5` (label «پیش‌فاکتور رسمی») = invoice converted (`finance_approved` or later) and paid share >= 70% until settlement (100%).
+- `invoiced` (label «فاکتور رسمی») = invoice converted and fully paid / settled.
+- At 70% the finance conversion (`finance_approved`) and production start stay unchanged; the lead moves to `funnel_5` only after that conversion, and to `invoiced` only after full payment.
+
 Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
 `funnel_3`, `funnel_4`, `funnel_5`, `invoiced` = Sale.
 
 ### Actions
 - `POST /admin/leads/{lead}/advance` — advance one funnel step (data completion).
-- `POST /admin/input-requests/{lead}/approve` — evaluation → `funnel_1_1`
-  (accepts `existing_customer_id` to assign an existing customer).
-- `POST /admin/pre-invoices` — create pre-invoice (`funnel_4` → `funnel_5`).
-- Finance approval → `invoiced`.
+  In `funnel_4` / `funnel_5` it returns `422`: pre-invoice stages change only via payment and finance conversion.
+- `POST /admin/input-requests/{lead}/approve` — evaluation action (`action`
+  required: `assign_specialist`, `team_lead`, `random_pool`, `crm_cartable`);
+  accepts `existing_customer_id` and `negotiator_id`.
+- `POST /admin/input-requests/{lead}/reject` — reject to `cold_pool` or
+  `death_pool` (`destination`, default `death_pool`).
+- `POST /admin/pre-invoices` — consume the pre-invoice code (lead must be in `funnel_3`); the lead moves to `funnel_4` (or `funnel_5`/`invoiced` if the invoice is already converted and paid share qualifies).
+- At 70% paid: the pre-invoice converts to `finance_approved` (financial behavior unchanged) and the lead moves to `funnel_5`.
+- Full payment/settlement (on a converted invoice) → `invoiced`.
 
 ### Assignment & binding
 - Prospecting roles are `marketing.leads.prospector` (prospector),
@@ -62,6 +73,12 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   (prospector, head, manager, super-admin) sees only leads assigned to self
   (`admin_id = current admin`). Use the lead listing (`GET /admin/leads`) to
   see all marketing-stage leads.
+- **Specialist listing (`GET /admin/leads`)**: a prospector sees all leads
+  whose latest `lead_assignments` row with role `prospector` belongs to them,
+  in every stage (sale stages, `invoiced`, pools, `cancelled`), until a
+  `customer_unit_crm_specialists` binding exists for the lead's customer +
+  organizational unit. Sale-stage and pool rows are read-only
+  (`can_manage = false`); after CRM binding, list/show return no access.
 - **Super-admin**: must be the lead's assignee to manage/complete lead data
   (update, advance, complete, schedule, final-info, products, invoice). It can
   take/assign the lead to itself first (`POST /admin/leads/{lead}/take` or
@@ -91,12 +108,10 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   - Sale stage: target must be active and have `sales.leads.negotiate` or
     `sales.leads.super-negotiator`; otherwise `422` on `assigned_admin_id`.
     Reassigns the lead negotiator, upserts the customer-unit negotiator binding,
-    and updates the lead's sales meetings `expert_id`. Second-lead leads are not
-    assignable this way.
+    and updates the lead's sales meetings `expert_id`.
 - **Assignee picker** — `GET /admin/admins?lead_permission=prospector` returns
   active admins with `marketing.leads.prospector` or
-  `marketing.leads.prospector-head`, excluding managers. The CRM second-lead
-  brief `prospectors[]` uses the same list.
+  `marketing.leads.prospector-head`, excluding managers.
 
 ### Pools & marketing settings
 
@@ -113,101 +128,100 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
 - `marketing.showroom-slots.view` / `marketing.showroom-slots.manage` —
   showroom slots and availability (`/admin/showroom-slots`).
 
-### Second lead (existing customer + org unit)
+### Unified evaluation — Lead & Customer (`input-requests`)
 
-A **second lead** is a new lead for an existing customer whose organization unit
-already has a negotiator. It bypasses marketing evaluation and starts at
-`funnel_2_1`.
+All leads at `stage = lead` enter the single evaluation queue
+`GET /admin/input-requests`.
 
-**Detection**
-- Marketing create (`POST /admin/leads`): if a customer with the same
-  `trade_name` exists and its org unit has a negotiator binding, the lead is
-  created as a second lead (`is_second_lead = true`, `customer_locked = true`).
-- If the customer exists but the org unit has **no** negotiator, the lead is
-  **not** a second lead (`is_second_lead = false`) and still goes through
-  evaluation. A new customer record is created for the lead; the evaluation
-  brief lists the existing customer under `similar_customers` so the evaluator
-  can assign it (`existing_customer_id`).
-- CRM add-lead: `POST /admin/customers/{customer}/leads` (see below).
+**Lead creation**
+- Marketing create (`POST /admin/leads`) always creates a normal lead at
+  `lead` stage. Existing customers are linked during evaluation
+  (`existing_customer_id` / similar customers).
+- CRM add-lead (`POST /admin/customers/{customer}/leads`) creates a lead for an
+  existing customer + organization unit that has a negotiator binding. The lead
+  enters the same evaluation queue at `lead` stage with `customer_locked = true`.
+  A lead created by a CRM specialist stores `crm_specialist_id`; for these
+  CRM-originated leads only `crm_cartable` and reject are allowed (the other
+  evaluation actions are disabled/blocked) and CRM referral does not require a
+  prior delivered+evaluated order.
+- Only valid negotiators (`sales.leads.negotiate` or
+  `sales.leads.super-negotiator`) are accepted/returned for
+  `customer_unit_negotiators` bindings; invalid bindings are ignored.
+- `GET /admin/customers/{customer}/units-with-negotiator` returns the eligible
+  units (`organization_unit`, `admin`). Permission: `crm.leads.view|manage` or
+  `crm.customers.manage`.
+- CRM add-lead requires `crm.customers.manage` or `crm.customers.request-lead`
+  (the latter only for a unit bound to the acting CRM specialist); the selected
+  unit must have a negotiator binding. Leads created by a CRM specialist store
+  `crm_specialist_id` and appear in their CRM cartable under «در انتظار
+  ارزیابی» (`stage = lead`).
 
-**CRM add-lead**
-- `GET /admin/customers/{customer}/units-with-negotiator` → org units that have a
-  negotiator binding (`organization_unit`, `admin { id, full_name }`).
-  Permission: `crm.leads.view` (or `crm.leads.manage` or `crm.customers.manage`).
-- `POST /admin/customers/{customer}/leads` — same fields as create-lead, with
-  `organizational_unit` required (must be a unit with a negotiator). Creates the
-  lead at `lead` stage with `is_second_lead = true`, `customer_locked = true`.
-  Permission: `crm.customers.manage`.
+**Evaluation actions** (`POST /admin/input-requests/{lead}/approve`)
+`action` is required; `pool` is required except for `crm_cartable`.
+- `assign_specialist` — only when the lead has an attached marketing specialist
+  (active prospector assignment or eligible `admin_id`). Keeps that specialist,
+  moves to `funnel_1_1` and records the evaluation note/notification.
+- `team_lead` — only when no marketing specialist is attached; requires
+  `team_lead_id` (active admin with role `marketing-team-lead`). Assigns the
+  lead to that team lead (`lead_assignments.role = team_lead`,
+  `admin_id = team_lead_id`), moves to `funnel_1_1`, records a note and
+  notifies the team lead.
+- `random_pool` — only when no marketing specialist is attached; moves to
+  `funnel_1_1` with `admin_id = null`, releases active assignments, records a
+  note and notifies team leads (`prospector-head`). These leads are picked via
+  `POST /admin/leads/request`, which only selects `funnel_1_1` leads with
+  `admin_id = null`.
+- `crm_cartable` — requires a delivered order with a completed qualification
+  for the same customer + organizational unit and a bound CRM specialist
+  (`customer_unit_crm_specialists`). Sets `stage = funnel_2_1`,
+  `crm_referred_at`, `crm_specialist_id`, assigns the CRM specialist
+  (`role = crm_specialist`) and places the lead in their CRM cartable.
+- `negotiator_id` (optional, any approve action) validates the admin with
+  `sales.leads.negotiate` / `sales.leads.super-negotiator` and upserts
+  `customer_unit_negotiators` for the resolved customer + unit.
 
-**Second-lead evaluation (CRM)**
-- `GET /admin/crm/second-leads` — queue of second leads not yet evaluated.
-  Permission: `crm.leads.view` (or `crm.leads.manage`).
-- `GET /admin/crm/second-leads/{lead}/brief` — returns the lead + `brief` + `notes`:
-  Permission: `crm.leads.view` (or `crm.leads.manage`).
-  - `prospectors[]` — admins with `marketing.leads.prospector` or
-    `marketing.leads.prospector-head` (managers are excluded).
-  - `negotiators[]` - admins with `sales.leads.negotiate` or
-    `sales.leads.super-negotiator`.
-  - Prospector row: `{ id, full_name, completed_leads, customer_history }`.
-    - `completed_leads` — **global** total of leads the admin completed as a
-      prospector (a prospector assignment released with
-      `released_reason = "handoff"`).
-    - `customer_history` — scoped to the lead's customer:
-      `{ leads, completed_leads, last_activity_at }`. `leads` = leads the admin
-      handled as a prospector for this customer; `completed_leads` = the subset
-      handed off; `last_activity_at` = latest assignment activity (Jalali
-      datetime, nullable).
-  - Negotiator row: `{ id, full_name, meetings, pre_invoices, sales, customer_history }`.
-    - `meetings` / `pre_invoices` / `sales` — **global** totals (completed
-      meetings as expert; pre-invoices created; non-pre-invoice, non-cancelled
-      invoices created).
-    - `customer_history` — scoped to the lead's customer with the same fields
-      plus `last_activity_at` (latest meeting/invoice activity, Jalali datetime,
-      nullable).
-- `POST /admin/crm/second-leads/{lead}/evaluate` (permission `crm.leads.manage`):
-  ```json
-  { "prospector_id": 5, "negotiator_id": 7 }
-  ```
-  - upserts the persistent negotiator binding (`customer_unit_negotiators`) for
-    the customer + org unit;
-  - assigns the prospector;
-  - moves the lead to `funnel_2_1` and stamps `second_lead_evaluated_at`;
-  - records a read-only lead note (`side = marketing`, `stage = evaluation`)
-    and notifies the selected prospector (`LeadEvaluatedNotification`, accepted
-    message). The CRM evaluator is not notified if they are the prospector.
+**Reject** (`POST /admin/input-requests/{lead}/reject`)
+- `destination`: `cold_pool` or `death_pool` (default `death_pool`).
+- Requires `rejection_reason_id`; optional `rejection_notes`; releases the
+  active assignment, records a note and notifies the prospector.
 
 **CRM lead cartable**
-- `GET /admin/crm/leads/my` — second leads in `funnel_2_1` / `funnel_2_2`.
-  Permission: `crm.leads.cartable.view`, `crm.leads.cartable.manage`, or
-  `crm.leads.cartable.manage.own`.
-  - `view` / `manage` see all second leads.
-  - `manage.own` sees only leads assigned to the acting admin (`admin_id`).
-  - Lead read/write endpoints accept the cartable permissions for second leads
-    (`manage.own` only for own leads).
-  No «request lead».
+- `GET /admin/crm/leads/my` — referred leads (`crm_referred_at` not null) in
+  `funnel_2_1` / `funnel_2_2` plus pending-evaluation leads (`stage = lead`,
+  `crm_specialist_id` not null). Permission: `crm.leads.cartable.view`,
+  `crm.leads.cartable.manage` (all) or `crm.leads.cartable.manage.own` (own
+  only). Query: `stage=lead|funnel_2_1|funnel_2_2`; `mine=1` filters to
+  `admin_id = current admin` or `crm_specialist_id = current admin`.
+- `GET /admin/crm/leads/stats` returns `{ total, pending_evaluation, funnel_2_1,
+  funnel_2_2 }` with the same scoping.
+- Cold-pool leads are not listed in the CRM cartable. A CRM specialist sees
+  their own leads (including their assigned customer units' cold-pool leads) in
+  the leads control center `GET /admin/leads` / `GET /admin/leads/stats`
+  (scoped by `LeadAccess::scopeLeadsForView`); cold-pool rows there are
+  view-only.
+- Role `crm-specialist` and `crm-manager` both have
+  `crm.leads.cartable.manage.own`, so their cartable is personal (own leads
+  only); view/manage-all is reserved for super-admin/system-manager.
+- Lead read/write endpoints accept cartable permissions for referred leads and
+  own pending-evaluation leads (`manage.own` only for own leads).
 
-**Handoff (2-2→3-1)**
+**Handoff (2-2→3)**
 - If a negotiator binding exists for the customer + org unit, the lead is
   assigned to that negotiator (`admin_id`) and the meeting is created with
   `expert_id = negotiator`. Otherwise the lead stays unassigned (claimable via
   `POST /admin/sales/request`).
 
-**Customer lock (concept 2)**
-- `customer_locked = true` when the lead is linked to an **existing** customer:
-  a second lead, or a lead whose evaluation assigned an existing customer
-  (`POST /admin/input-requests/{lead}/approve` with `existing_customer_id`). It
-  is independent of `is_second_lead`.
-- When locked, the 1-1→2-1 advance does **not** update customer/address fields;
-  only the contact person fields (phone, position, email) are editable. The
-  customer-level fields (`industry`, `other_industry`,
-  `number_of_employees`, `organization_email`, `city_id`, `address_detail`,
-  `address_name`, `postal_code`) are optional on the wire and ignored.
+**Customer lock**
+- `customer_locked = true` when the lead is linked to an existing customer
+  (CRM add-lead or evaluation assigning an existing customer via
+  `existing_customer_id`).
+- When locked, the 1-1→2-1 advance does not update customer/address fields;
+  only the contact person fields (phone, position, email) are editable.
 
 **Negotiator binding**
 - `customer_unit_negotiators` (`customer_id`, `organization_unit`, `admin_id`,
   `assigned_by`, `assigned_at`) is the single source of truth. It is upserted by
-  `POST /admin/sales/request` (when a negotiator claims a lead) and by the
-  second-lead evaluation.
+  `POST /admin/sales/request` and by evaluation approval with `negotiator_id`.
 
 ### Cartable (`GET /admin/leads/my`)
 
@@ -269,7 +283,7 @@ Removed: `is_outbound`, `interaction_status`, `lead_goal`, `occasion`,
 
 When no items are added, the sales person can record a «customer not interested»
 reason. This is **information only** — it does not reject the lead or change the
-stage; the lead advances to `funnel_4` normally.
+stage; the lead stays in `funnel_3` until the code is consumed.
 
 Reason list: `GET /admin/lead-rejection-reasons?context=lead_not_interested`
 → `{ id, title }[]` (active reasons). The seeded reasons are **product-related**:
@@ -277,7 +291,7 @@ Reason list: `GET /admin/lead-rejection-reasons?context=lead_not_interested`
 «محصولات مورد نیاز موجود نیست», «محصولات با نیاز مشتری مطابقت ندارد»,
 «حداقل سفارش محصولات بالاست», «زمان تحویل محصولات مناسب نیست».
 
-Save on the Funnel 3 → 4 advance:
+Save / issue code in Funnel 3 (`POST /admin/leads/{lead}/advance`):
 
 `POST /admin/leads/{lead}/advance`
 
@@ -298,11 +312,10 @@ Save on the Funnel 3 → 4 advance:
 - `information_discrepancy` — optional boolean (default `false`). When `true`,
   `information_discrepancy_notes` is **required** (string, max 2000). When
   `false`, the notes are cleared to `null`.
-- `purchase_volume` / `total_budget` — required on the Funnel 3 → 4 advance.
+- `purchase_volume` / `total_budget` — required on Funnel 3 saves.
 - Stored on `leads.not_interested_reason_id` / `leads.not_interested_notes` and
   `leads.information_discrepancy` / `leads.information_discrepancy_notes`.
-- The lead still moves to `funnel_4`; no rejection/cold-pool stage is set and
-  the discrepancy does **not** block the advance.
+- The lead stays in `funnel_3` and gets its `lead_code` (if not already set); no rejection/cold-pool stage is set and the discrepancy does **not** block the save.
 - `LeadResource` returns `not_interested_reason { id, title } | null`,
   `not_interested_notes`, `information_discrepancy` (bool) and
   `information_discrepancy_notes` (string|null).
@@ -324,8 +337,84 @@ Saves the one-time «آیا اطلاعات درست است؟» gate without chan
 - Sets `information_discrepancy`, `information_discrepancy_notes` (cleared when
   `false`) and `information_gate_completed_at = now()` (only the first time).
 - `LeadResource` exposes `information_gate_completed` (bool).
-- Leaving Funnel 3 (`funnel_3 → funnel_4`) also marks the gate completed if it
-  was not saved.
+- Saving in Funnel 3 (including issuing the code) also marks the gate completed
+  if it was not saved.
+
+### Discrepancy review (Marketing team lead)
+
+Only the `marketing-team-lead` role (and super-admin) can review a discrepancy,
+in **any stage** (including `cold_pool`, `death_pool`, `funnel_4`, `funnel_5`,
+`invoiced`, etc.). The UI shows a yellow «بررسی» button wherever an unresolved
+discrepancy exists (lead tables, cartables, lead detail and funnel wizard);
+clicking it opens a two-step modal on the same page: «آیا مغایرت را تأیید
+می‌کنی؟» (بله/خیر) and, on «بله», the correction form.
+
+**Unresolved discrepancy (lead lock):** `information_discrepancy = true` and
+either `information_discrepancy_status = null` or
+`information_discrepancy_status = confirmed` with
+`information_discrepancy_corrected_at = null`. The lock is cleared by «خیر»
+(tag removed) or by «بله» + saving the corrections.
+
+Endpoints:
+
+- `POST /admin/leads/{lead}/discrepancy-review` — body `{ "confirmed": true|false }`
+- `PUT /admin/leads/{lead}/discrepancy-customer` — correct customer/lead data
+  (Funnel 1 to 2) after confirmation.
+
+Rules:
+
+- Allowed in any stage when `information_discrepancy = true`; other roles
+  receive `403`.
+- `confirmed = true`: sets `information_discrepancy_status = confirmed`,
+  `information_discrepancy_reviewed_at/by`, keeps the discrepancy tag/notes,
+  adds a lead note, and enables the edit form
+  (`can_edit_discrepancy_customer = true`). The badge label becomes
+  «مغایرت تأیید شد» (red). The lead stays locked until the corrections are
+  saved. In `cold_pool`, the lead stays in `cold_pool` until the corrections
+  are saved (it is not moved on the confirmation click itself).
+- `confirmed = false`: removes the tag (`information_discrepancy = false`,
+  `information_discrepancy_notes = null`), records status `rejected` with
+  reviewer/time, and writes a lead note preserving the original discrepancy
+  text. The lead is unlocked immediately and stays in its current stage
+  (`cold_pool` stays `cold_pool`, never moved to death pool).
+- **After saving corrections for a `cold_pool` lead** (confirmed discrepancy):
+  the lead is moved to `death_pool` permanently (`death_pool_permanent = true`,
+  active assignment released, `admin_id = null`) and cannot be returned:
+  `return-to-cold-pool` and `revive` return `422 lead_death_pool_permanent`,
+  and the UI shows a red «غیر قابل بازگشت» badge instead of the return button.
+  Leads in other stages (e.g. `funnel_3`) are not moved to death pool.
+- `PUT discrepancy-customer` is allowed only once, when the discrepancy is
+  `confirmed` and `information_discrepancy_corrected_at` is still `null`
+  (`can_edit_discrepancy_customer = true`). After the first successful save,
+  `can_edit_discrepancy_customer` becomes `false` and any further attempt
+  returns `422 discrepancy_already_corrected`. It updates the contact (name, phone/phones, organizational
+  position, email), customer (industry, other industry, number of employees,
+  organization email), default address, lead creation info, Funnel 2-1 fields,
+  and Funnel 2-2 connection/scheduling (for sale stages: syncing
+  `sales_meetings` and reserving/releasing the showroom slot),
+  recalculates the lead score, and sets `information_discrepancy_corrected_at`
+  (which clears the lock).
+- Locked fields: `legal_name`, `trade_name` (company name) and
+  `organizational_unit`; sending them returns `422` (`prohibited`).
+- After review, a Funnel 3 save (`POST /admin/leads/{lead}/advance`) cannot
+  overwrite `information_discrepancy` / `information_discrepancy_notes`.
+- **Action lock:** while a lead has an unresolved discrepancy, the
+  `EnsureLeadDiscrepancyResolved` middleware blocks all workflow mutations
+  (`PUT/DELETE /leads/{lead}`, `advance`, `information-gate`, `take`,
+  `assignee`, `items` writes, `reject`, `revive`, `send-to-evaluation`,
+  `send-to-death-pool`, `return-to-cold-pool`, `return-to-pool`, `complete`,
+  `schedule`, `invoice`, `sales/leads/{lead}/*`,
+  `sales-meetings/{meeting}/*`, `input-requests/{lead}/approve|reject`) with
+  `422 lead_discrepancy_unresolved`. Only discrepancy review/correction, reads
+  and lead notes remain allowed. Random lead requests
+  (`RequestLeadAction`, `RequestSalesLeadAction`) exclude locked leads, and
+  pre-invoice creation from a locked lead's code is rejected.
+- `LeadResource` and `SalesMeetingResource.lead` expose
+  `has_unresolved_discrepancy`; `LeadResource` also exposes
+  `information_discrepancy_status`, `information_discrepancy_reviewed_at`,
+  `information_discrepancy_reviewed_by`,
+  `information_discrepancy_corrected_at`, `can_review_discrepancy` and
+  `can_edit_discrepancy_customer`.
 
 ### Request bodies (v2)
 
@@ -420,7 +509,9 @@ See `docs/validation-formats.md` for the full format table.
 `POST /admin/leads/{lead}/advance` (stage-specific fields):
 - 1-1→2-1: contact + customer + address (see **Funnel 1-1 → 2-1** below).
 - 2-1→2-2: `order_size` (**required**), `purchase_intent`, `request_category_id`,
-  `request_title` (**required**).
+  `request_title` (**required**). The 2-1 data is saved and the score recalculated;
+  if the resulting level is `stone`, the lead stays in `funnel_2_1` and the
+  endpoint returns `422` on `level` (see **Funnel 2-1 → 2-2 (Stone gate)**).
 - 2-2→3-1: `connection_type`, `customer_site_suggested_date/time`,
   `customer_site_address`, `showroom_slot_id`.
 - 3-1→3-2: `not_interested_reason_id`, `not_interested_notes`,
@@ -486,6 +577,23 @@ Rules:
   `phone_extension` / `phones.{index}.extension` when an extension is sent with
   a non-`fixed` type or is not 1–5 digits.
 
+### Funnel 2-1 → 2-2 (Stone gate)
+
+Endpoint: `POST /admin/leads/{lead}/advance`.
+
+- The 2-1 fields (`order_size`, `purchase_intent`, `request_category_id`,
+  `request_title`, `other_values`) are applied and the lead score is
+  recalculated before deciding whether to advance.
+- If the recalculated level is `stone` (`score` below the `silver` threshold),
+  the saved fields and new score are kept, the lead stays in `funnel_2_1`, no
+  stage-advance side effects run, and the API responds `422` with a validation
+  error on `level`:
+  «امتیاز لید در سطح Stone است و امکان ادامه به مرحله بعد وجود ندارد.»
+- Otherwise the lead advances to `funnel_2_2` as usual.
+- The score/level badge is displayed on the funnel wizard for stages
+  `funnel_2_1` … `funnel_5`; when a Stone attempt is blocked, the frontend
+  refetches the lead so the badge shows the saved score/level.
+
 ### Funnel 2-2 → 3 (marketing handoff)
 
 Endpoint: `POST /admin/leads/{lead}/advance`.
@@ -504,8 +612,9 @@ Side effects (all in the same transaction):
   [`16-sales-meetings.md`](16-sales-meetings.md).
 - If a unit negotiator binding exists, the new meeting's `expert_id` is set to
   that negotiator and they are notified (`SalesMeetingCreatedNotification`).
-- A no-show on the meeting reopens the lead to `funnel_2_2` and reassigns the
-  latest prospector (flow 16 §4).
+- A no-show on the meeting reopens the lead to `funnel_2_2`, reassigns the
+  latest prospector, records the reason in the lead notes, and removes the old
+  meeting and sales access to the lead from the sales cartable (flow 16 §4).
 
 After the handoff, marketing has no further action. The lead leaves the
 marketing cartable and appears in the sales queue.
@@ -615,24 +724,44 @@ product{id,name}|null, assigned_to`.
 `GET /admin/input-requests` (list) and `GET /admin/input-requests/{lead}` (show)
 return the evaluation brief. Permission: `marketing.input-requests.view` (or
 `marketing.input-requests.manage`). Approve/reject require
-`marketing.input-requests.manage`. Each list row includes `new_customer`,
-`similar_customers`, and `messages`; the show returns the full brief plus
-`lead_detail` (`LeadResource`) and `notes` (`LeadNoteResource[]`).
+`marketing.input-requests.manage`.
 
-Lead detail and notes are authorized by domain access: `marketing.input-requests.*`
-can view/manage evaluation leads (`stage = lead`), `crm.leads.*` can view/manage
-second leads, and `sales.leads.negotiate` can view/manage own sale-stage leads
+The show response includes `lead_detail` (`LeadResource`) and `notes`
+(`LeadNoteResource[]`), plus:
+- `marketing_specialist`: attached prospector `{ id, full_name } | null`
+- `negotiator`: current `customer_unit_negotiators` binding for the customer +
+  unit `{ id, full_name } | null`
+- `team_leads`: active admins with role `marketing-team-lead`
+- `crm_referral`: `{ eligible, crm_specialist, has_successful_purchase, messages }`
+  where eligibility requires a delivered + evaluated order in the same unit and
+  a bound CRM specialist
+- `available_actions`: `{ assign_specialist, team_lead, random_pool, crm_cartable }`
+- `new_customer`, `similar_customers` (units include `assigned_admin` and
+  `negotiator`), and `messages`.
+
+Lead detail and notes are authorized by domain access:
+`marketing.input-requests.*` for `stage = lead` leads, cartable permissions for
+referred CRM leads, and `sales.leads.negotiate` for own sale-stage leads
 (`sales.leads.super-negotiator` is read-only for sale-stage leads and can change
 the negotiator via `PUT /admin/leads/{lead}/assignee`).
 
-> **Second leads are excluded.** `GET /admin/input-requests` only lists
-> `is_second_lead = false` leads at `stage = lead`. CRM-created second leads
-> (`is_second_lead = true`) are evaluated via `GET /admin/crm/second-leads`;
-> `GET /admin/input-requests/{lead}` and the approve/reject actions return `404`
-> for a second lead.
-
 ```json
 {
+  "marketing_specialist": { "id": 5, "full_name": "..." },
+  "negotiator": { "id": 7, "full_name": "..." },
+  "team_leads": [{ "id": 12, "full_name": "..." }],
+  "crm_referral": {
+    "eligible": true,
+    "crm_specialist": { "id": 3, "full_name": "..." },
+    "has_successful_purchase": true,
+    "messages": []
+  },
+  "available_actions": {
+    "assign_specialist": true,
+    "team_lead": false,
+    "random_pool": false,
+    "crm_cartable": true
+  },
   "lead": { "id": 1, "trade_name": "...", "contact_name": "...", "phone": "...",
             "organizational_unit": "marketing", "organizational_unit_label": "مارکتینگ",
             "input_source": { "id": 1, "name": "..." } },
@@ -645,7 +774,8 @@ the negotiator via `PUT /admin/leads/{lead}/assignee`).
       "units": [
         { "organization_unit": "marketing", "organization_unit_label": "مارکتینگ",
           "available": false, "reason": "active_admin",
-          "assigned_admin": { "id": 5, "full_name": "..." } }
+          "assigned_admin": { "id": 5, "full_name": "..." },
+          "negotiator": { "id": 7, "full_name": "..." } }
       ],
       "leads_count": 3,
       "last_lead_at": "2026-..."
@@ -659,17 +789,14 @@ the negotiator via `PUT /admin/leads/{lead}/assignee`).
 }
 ```
 
-- `similar_customers` matched by **token/partial** `trade_name`/`legal_name`
-  (e.g. «بهار الماس» matches «بهار» and «مواد غذایی بهار»), plus exact
+- `similar_customers` matched by token/partial `trade_name`/`legal_name`, exact
   `national_id`, contact `phone`, `email`.
-- `units[].available` / `reason` (`active_admin` | `reserved` | null) come from the
-  assignment binding rule.
-- `messages` are advisory rows; the evaluator **manually selects** a customer.
-- **Manual selection is always allowed**, even when `similar_customers` is empty:
-  search any customer with `GET /admin/customers?search=` and send its id as
-  `existing_customer_id`.
-- Approve with `existing_customer_id` to assign an existing customer (backend
-  re-checks unit availability), or omit it to keep the new customer.
+- `units[].available` / `reason` (`active_admin` | `reserved` | null) come from
+  the assignment binding rule; `units[].negotiator` is the unit negotiator.
+- `messages` are advisory rows; the evaluator manually selects a customer.
+- Manual selection is always allowed via `GET /admin/customers?search=` and
+  `existing_customer_id`; approve with it assigns the existing customer
+  (backend re-checks unit availability), or omit it to keep the new customer.
 
 > **Legacy sections below are superseded by v2.** Do not use the old stage table
 > or the old create/complete payloads (`is_outbound`, `lead_goal`, `occasion`,
@@ -707,8 +834,48 @@ A lead is a potential sale. It is linked to a **customer** and a **contact perso
 - `lead` stage keeps its SLA (from `crm_sla_stages.lead`); `funnel_3` has no
   deadline until the negotiator marks the meeting attended (`POST
   /admin/sales-meetings/{meeting}/attend`), then the timer starts from
-  `crm_sla_stages.funnel_3`. `funnel_5`, `invoiced`, `cold_pool`, `death_pool`,
-  `cancelled` have no SLA.
+  `crm_sla_stages.funnel_3`. Exception: **fast-track** leads
+  (`connection_type = fast_track` / meeting `route = fast_track`) have no
+  attendance step; their Funnel 3 SLA timer starts as soon as the lead is
+  assigned to/received by a sales negotiator (handoff assignment,
+  `POST /admin/sales/request`, or owner reassignment).
+- Entering `funnel_4` (pre-invoice created / code consumed) ends the Funnel 3
+  timer and starts a separate Funnel 4 timer from `crm_sla_stages.funnel_4`
+  (`deadline = now + hours`, `sla_minutes` updated).
+- Reassigning the owner (marketing specialist via `assignee`/`take`, or sales
+  negotiator via lead `assignee` or sales-meeting `assignee`/`take`) releases
+  the previous assignment (`released_reason = reassigned`), creates a new one
+  with `assigned_at = now` and `deadline = now + deadline_hours` for the
+  current stage, and clears `leads.sla_expired_at`. In `funnel_3` the timer is
+  restarted when attendance was already recorded (completed meeting or a
+  previously active assignment with a deadline) or the lead is fast-track;
+  before attendance a normal lead keeps `deadline = null`.
+- Reopening a no-show meeting returns the lead from `funnel_3` to
+  `funnel_2_2`, assigns it to the latest marketing specialist, clears
+  `sla_expired_at`, and restarts the 24h marketing SLA timer for `funnel_2_2`.
+- Entering `funnel_5` (70% paid) ends the Funnel 4 timer and clears the timer:
+  `deadline = null`, `sla_minutes = null` — `funnel_5` has no SLA timer.
+- `invoiced`, `funnel_5`, `cold_pool`, `death_pool`, `cancelled` have no SLA.
+- Sales SLA expiry does NOT auto-move the lead to `cold_pool`: `leads.sla_expired_at`
+  is set, the lead keeps its sale stage/assignee, and it waits for the sales
+  reaction (`sla_expired = true`, «منقضی شد» + «کولد» badges). Sales can continue
+  normal work or send it to `cold_pool` with a reason + notes (a lead note is
+  recorded).
+- `POST /admin/sales/leads/{lead}/reject` (send to cold pool) is blocked with
+  `422` in `funnel_4`, `funnel_5`, and `invoiced` — pre-invoice stages must use
+  the pre-invoice cancellation flow instead. In `funnel_3` the cancel button in
+  the sales detail/funnel wizard is shown only after the meeting is completed
+  (`has_completed_meeting = true`); when a pre-invoice is cancelled and the lead
+  returns to `funnel_3`, the button becomes available again.
+- Cancelled leads (`stage = cancelled`) stay viewable by the assigned salesperson
+  (and supernegotiator) with «لغو شده» + «کولد» badges until they are sent to
+  `cold_pool` the same way.
+- `LeadResource` exposes `has_completed_meeting` (when `salesMeetings` is
+  loaded, e.g. `GET /admin/leads/{lead}`) for the Funnel 3 cancel/edit buttons.
+- SLA fields in `LeadResource`/`SalesMeetingResource` come only from the active
+  assignment (`released_at = null`); the only fallback is for `cold_pool` when
+  the latest assignment was released with `released_reason = 'sla'` (expired
+  badge). `funnel_5` and `invoiced` always return `null` SLA fields.
 - `LeadResource` exposes `sla_deadline` (ISO), `sla_released_reason`,
   `sla_minutes`; `LeadAssignmentResource` exposes `deadline` (ISO),
   `deadline_jalali`, `sla_minutes`.
@@ -767,6 +934,11 @@ Response `201`:
 `GET /admin/leads`
 
 Query: `stage`, `exclude_stage`, `pool`, `admin_id`, `search`, `page`, `per_page`.
+
+Scope: marketing specialists (`marketing.leads.prospector`) see all leads whose
+latest `prospector` assignment is theirs across every stage, excluding leads
+whose customer + organizational unit has a `customer_unit_crm_specialists`
+binding. `GET /admin/leads/stats` follows the same scope.
 
 Response `200`:
 
@@ -1026,7 +1198,7 @@ Side effects:
 - `meeting`: `null` for lead notes; for meeting notes `{ id, route, route_label,
   date, time }`.
 - `lead_id` is the lead row id (`leads.id`, شناسه لید) for both sources.
-- `lead_code` is the lead's pre-invoice code (`leads.lead_code`, کد لید) for
+- `lead_code` is the lead's pre-invoice code (`leads.lead_code`, کد پیش‌فاکتور) for
   both sources.
 - `GET /admin/leads/{lead}` does not embed `sales_meetings[].notes`; use this
   endpoint for the combined timeline.
@@ -1038,7 +1210,7 @@ Each note carries:
 | `side` | `marketing` or `sale` (derived from the lead stage at creation). |
 | `stage` | `lead_create` (note added at lead creation), `evaluation` (note added while the lead is at `lead`), or the funnel stage value (`funnel_1_1` … `funnel_5`). |
 | `lead_id` | the lead row id (`leads.id`, شناسه لید). |
-| `lead_code` | the lead's pre-invoice code (`leads.lead_code`, کد لید) for display. |
+| `lead_code` | the lead's pre-invoice code (`leads.lead_code`, کد پیش‌فاکتور) for display. |
 
 - `lead_stage` is optional; when omitted, the lead's current stage is used.
 - Notes created at lead creation (`POST /admin/leads` with `note`) get
@@ -1046,10 +1218,8 @@ Each note carries:
 
 ## Bulk import (Excel)
 
-Bulk-create marketing leads from an Excel sheet. Leads follow the **normal
-add-lead path**, so they are **not bypassing evaluation**. An existing customer
-whose organization unit already has a negotiator becomes a **second lead**
-(`is_second_lead = true`), exactly like `POST /admin/leads`.
+Bulk-create marketing leads from an Excel sheet. All leads follow the normal
+add-lead path and enter the unified evaluation queue (`stage = lead`).
 
 - Permission: `marketing.leads.prospector-head`,
   `marketing.leads.prospector-manager`, or non-prospector
@@ -1112,8 +1282,8 @@ Response `200`:
     "skipped": 1,
     "failed": 1,
     "rows": [
-      { "row": 2, "status": "created", "lead_id": 10, "trade_name": "شرکت آزمون الف", "is_second_lead": false },
-      { "row": 3, "status": "created", "lead_id": 11, "trade_name": "استارتاپ آزمون", "is_second_lead": false },
+      { "row": 2, "status": "created", "lead_id": 10, "trade_name": "شرکت آزمون الف" },
+      { "row": 3, "status": "created", "lead_id": 11, "trade_name": "استارتاپ آزمون" },
       { "row": 4, "status": "skipped", "reason": "duplicate", "trade_name": "شرکت آزمون الف" },
       { "row": 5, "status": "failed", "trade_name": null, "errors": { "trade_name": ["The trade name field is required."] } }
     ]
@@ -1124,8 +1294,6 @@ Response `200`:
 - `status` per row: `created` | `skipped` | `failed`.
 - `skipped.reason` is `duplicate`.
 - `failed.errors` is keyed by field (or `row` for unexpected errors).
-- `is_second_lead` tells the frontend whether the row went to the CRM second-lead
-  queue instead of evaluation.
 - A missing header row returns `422` with `errors.file`.
 
 ## Dropdowns, scoring & other values
@@ -1199,7 +1367,7 @@ Then:
 - `LeadAssignmentSeeder` assigns them to marketing admins.
 - `LeadDeliverySeeder` delivers them to sales.
 - `SalesAssignmentSeeder` assigns sales experts.
-- `LeadFinalizeSeeder` advances them to `funnel_4` (generates `lead_code`) and
+- `LeadFinalizeSeeder` issues `lead_code` while keeping them in `funnel_3` and
   completes their sales meetings.
 
 ## Current code gaps

@@ -131,7 +131,7 @@ class SupplyOrderController extends Controller
             ->when(isset($data['search']), fn ($q) => $q->where(function ($q) use ($data) {
                 $q->whereHas('supplier', fn ($s) => $s->where('name', 'like', "%{$data['search']}%"))
                     ->orWhereHas('component.product', fn ($p) => $p->where('name', 'like', "%{$data['search']}%"))
-                    ->orWhereHas('invoice', fn ($i) => $i->where('pre_invoice_code', 'like', "%{$data['search']}%"));
+                    ->orWhereHas('invoice', fn ($i) => $i->where('pre_invoice_code', 'like', "%{$data['search']}%")->orWhereRaw('CAST(id AS TEXT) LIKE ?', ["%{$data['search']}%"]));
             }));
 
         $actor = $request->user();

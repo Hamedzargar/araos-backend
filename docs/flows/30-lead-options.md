@@ -196,6 +196,10 @@ organizational_position 2, order_size 3, purchase_intent 2; max score 100.
 to score them, set `scored = true` and a `coefficient` in `marketing.dropdowns`
 and set `score` on the source/category rows.
 
+- **Stone gate at Funnel 2-1 → 2-2:** the 2-1 fields are saved and the score
+  recalculated first; if the resulting level is `stone`, the advance is blocked
+  with `422` and the lead stays in `funnel_2_1` (see flow 13).
+
 ### "Other" score
 
 When a scored dropdown resolves to "other" — the selected option key is `other`

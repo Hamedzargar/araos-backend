@@ -149,7 +149,7 @@ All active notifications share the payload shape (`title`, `body`,
 ### Lead evaluation notification
 
 `App\Notifications\LeadEvaluatedNotification` is sent to the lead's prospector
-when a lead is evaluated (flow 13 §5 and second-lead evaluation).
+when a lead is evaluated (flow 13 §5).
 
 - `title`: `لید پذیرفته شد` / `لید رد شد`
 - `body`:
@@ -170,7 +170,7 @@ prospector when a sales meeting is marked as a no-show (flow 16 §4).
 - `body`: `جلسه لید «{customer}» با وضعیت «{status_label}» ثبت شد و لید برای تنظیم جلسه جدید به شما بازگشت.` plus `دلیل: {reason}.` when a reason is given.
 - `action_url`: `/leads/{lead_id}`
 - `severity`: `warning`
-- `context`: `{ lead_id, meeting_id, status: "customer_no_show"|"expert_no_show", reason, notes }`
+- `context`: `{ lead_id, meeting_id, status: "customer_no_show"|"expert_no_show", reason }`
 
 ### New sales meeting
 
@@ -330,8 +330,9 @@ The following keys are catalogued and dispatched:
   `lead_reassigned`, `lead_returned_to_pool`, `lead_revived`, `lead_rejected`,
   `lead_stage_advanced`, `lead_handed_off_to_sales`,
   `lead_claimed_by_negotiator`, `lead_finalized`, `lead_invoiced`,
-  `lead_sla_breached`, `lead_awaiting_evaluation`, `second_lead_created`,
-  `customer_changed`
+  `lead_sla_breached`, `lead_awaiting_evaluation`, `lead_evaluated`,
+  `lead_sent_to_team_lead`, `lead_sent_to_random_pool`, `lead_referred_to_crm`,
+  `happy_call_assigned`, `happy_call_unassigned`, `customer_changed`
 - Sales meetings: `sales_meeting_assigned`, `sales_meeting_status_changed`,
   `sales_meeting_completed`, `showroom_slot_changed`
 - Pre-invoice / invoice / payments / finance: `pre_invoice_created`,

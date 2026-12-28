@@ -4,7 +4,9 @@ namespace App\Support;
 
 use App\Enums\LeadStage;
 use App\Models\Admin;
+use App\Models\CustomerUnitCrmSpecialist;
 use App\Models\Lead;
+use App\Models\LeadAssignment;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -108,6 +110,78 @@ class LeadAccess
         ], true);
     }
 
+    public static function isCrmLead(Lead $lead): bool
+    {
+        return $lead->crm_referred_at !== null;
+    }
+
+    /**
+     * sady: اتصال کارشناس CRM به مشتری + واحد سازمانی لید.
+     */
+    public static function hasCrmSpecialistBinding(Lead $lead): bool
+    {
+        $unit = $lead->customerUser?->organizational_unit;
+
+        if ($lead->customer_id === null || $unit === null) {
+            return false;
+        }
+
+        return CustomerUnitCrmSpecialist::query()
+            ->where('customer_id', $lead->customer_id)
+            ->where('organization_unit', $unit)
+            ->exists();
+    }
+
+    /**
+     * sady: لید متعلق به کارشناس CRM است اگر به او تخصیص یافته باشد یا
+     * مشتری+واحد سازمانی آن به او واگذار شده باشد.
+     */
+    public static function isCrmSpecialistOwner(Admin $admin, Lead $lead): bool
+    {
+        if ($lead->crm_specialist_id !== null && (int) $lead->crm_specialist_id === (int) $admin->id) {
+            return true;
+        }
+
+        if ($lead->admin_id !== null && (int) $lead->admin_id === (int) $admin->id) {
+            return true;
+        }
+
+        $unit = $lead->customerUser?->organizational_unit;
+
+        if ($lead->customer_id === null || $unit === null) {
+            return false;
+        }
+
+        return CustomerUnitCrmSpecialist::query()
+            ->where('customer_id', $lead->customer_id)
+            ->where('organization_unit', $unit)
+            ->where('admin_id', $admin->id)
+            ->exists();
+    }
+
+    /**
+     * sady: لید متعلق به کارشناس مارکتینگ است اگر آخرین تخصیص prospector آن
+     * به همین کاربر باشد و هنوز کارشناس CRM به مشتری+واحد وصل نشده باشد.
+     */
+    public static function isMarketingSpecialistOwner(Admin $admin, Lead $lead): bool
+    {
+        if (self::hasCrmSpecialistBinding($lead)) {
+            return false;
+        }
+
+        $latestProspectorId = LeadAssignment::query()
+            ->where('lead_id', $lead->id)
+            ->where('role', 'prospector')
+            ->orderByDesc('id')
+            ->value('admin_id');
+
+        if ($latestProspectorId !== null) {
+            return (int) $latestProspectorId === (int) $admin->id;
+        }
+
+        return self::isMarketingStage($lead) && $lead->admin_id === $admin->id;
+    }
+
     public static function canViewAll(Admin $admin): bool
     {
         return self::isSuperAdmin($admin)
@@ -150,7 +224,7 @@ class LeadAccess
                 return true;
             }
 
-            return self::hasPermission($admin, self::SUPER_NEGOTIATOR) && ! $lead->is_second_lead;
+            return self::hasPermission($admin, self::SUPER_NEGOTIATOR);
         }
 
         if ($lead !== null && ! self::isMarketingStage($lead)) {
@@ -172,7 +246,13 @@ class LeadAccess
             return true;
         }
 
-        if ($lead->is_second_lead) {
+        // sady: کارشناس CRM فقط لید سرد را می‌بیند و اجازه ویرایش/تعیین تکلیف آن را ندارد
+        if ($lead->stage?->value === LeadStage::ColdPool->value
+            && ! self::hasPermission($admin, self::POOLS_MANAGE)) {
+            return false;
+        }
+
+        if (self::isCrmLead($lead)) {
             if (self::hasPermission($admin, self::CRM_LEADS_MANAGE)
                 || self::hasPermission($admin, self::CRM_CARTABLE_MANAGE)) {
                 return true;
@@ -183,7 +263,7 @@ class LeadAccess
             }
         }
 
-        if (! $lead->is_second_lead
+        if (! self::isCrmLead($lead)
             && $lead->stage?->value === LeadStage::Lead->value
             && self::hasPermission($admin, self::INPUT_REQUESTS_MANAGE)) {
             return true;
@@ -199,7 +279,8 @@ class LeadAccess
             return true;
         }
 
-        return (self::isProspector($admin) || self::isProspectorHead($admin) || self::isProspectorManager($admin))
+        return self::isMarketingStage($lead)
+            && (self::isProspector($admin) || self::isProspectorHead($admin) || self::isProspectorManager($admin))
             && $lead->admin_id === $admin->id;
     }
 
@@ -209,7 +290,12 @@ class LeadAccess
             return true;
         }
 
-        if ($lead->is_second_lead) {
+        if (self::hasPermission($admin, self::CRM_CARTABLE_MANAGE_OWN)
+            && self::isCrmSpecialistOwner($admin, $lead)) {
+            return true;
+        }
+
+        if (self::isCrmLead($lead)) {
             if (self::hasPermission($admin, self::CRM_LEADS_VIEW)
                 || self::hasPermission($admin, self::CRM_LEADS_MANAGE)
                 || self::hasPermission($admin, self::CRM_CARTABLE_VIEW)
@@ -222,7 +308,17 @@ class LeadAccess
             }
         }
 
-        if (! $lead->is_second_lead
+        if (! self::isCrmLead($lead)
+            && $lead->stage?->value === LeadStage::Lead->value
+            && $lead->crm_specialist_id !== null
+            && (self::hasPermission($admin, self::CRM_CARTABLE_VIEW)
+                || self::hasPermission($admin, self::CRM_CARTABLE_MANAGE)
+                || (self::hasPermission($admin, self::CRM_CARTABLE_MANAGE_OWN)
+                    && (int) $lead->crm_specialist_id === (int) $admin->id))) {
+            return true;
+        }
+
+        if (! self::isCrmLead($lead)
             && $lead->stage?->value === LeadStage::Lead->value
             && (self::hasPermission($admin, self::INPUT_REQUESTS_VIEW)
                 || self::hasPermission($admin, self::INPUT_REQUESTS_MANAGE))) {
@@ -239,11 +335,22 @@ class LeadAccess
             }
         }
 
+        // sady: لید لغو‌شده برای مشاهدهٔ فروش (منتظر واکنش فروشنده) باز است
+        if ($lead->stage?->value === LeadStage::Cancelled->value) {
+            if (self::hasPermission($admin, self::SUPER_NEGOTIATOR)) {
+                return true;
+            }
+
+            if (self::hasPermission($admin, self::NEGOTIATOR) && $lead->admin_id === $admin->id) {
+                return true;
+            }
+        }
+
         if (self::isProspectorHead($admin) || self::isProspectorManager($admin)) {
             return self::isMarketingStage($lead);
         }
 
-        if (self::isProspector($admin) && $lead->admin_id === $admin->id) {
+        if (self::isProspector($admin) && self::isMarketingSpecialistOwner($admin, $lead)) {
             return true;
         }
 
@@ -267,7 +374,40 @@ class LeadAccess
         }
 
         if (self::isProspector($admin)) {
-            $conditions[] = fn (Builder $q) => $q->where('admin_id', $admin->id);
+            // sady: همه لیدهای کارشناس مارکتینگ در همه مراحل تا زمان اتصال کارشناس CRM به مشتری+واحد
+            $conditions[] = fn (Builder $q) => $q
+                ->where(function (Builder $q) use ($admin) {
+                    $q->whereExists(function ($sub) use ($admin) {
+                        $sub->selectRaw('1')
+                            ->from('lead_assignments as la')
+                            ->whereColumn('la.lead_id', 'leads.id')
+                            ->where('la.role', 'prospector')
+                            ->where('la.admin_id', $admin->id)
+                            ->whereNotExists(function ($later) {
+                                $later->selectRaw('1')
+                                    ->from('lead_assignments as later_la')
+                                    ->whereColumn('later_la.lead_id', 'la.lead_id')
+                                    ->where('later_la.role', 'prospector')
+                                    ->whereColumn('later_la.id', '>', 'la.id');
+                            });
+                    })->orWhere(function (Builder $q) use ($admin) {
+                        $q->where('admin_id', $admin->id)
+                            ->whereIn('stage', LeadStage::marketingStages())
+                            ->whereNotExists(function ($sub) {
+                                $sub->selectRaw('1')
+                                    ->from('lead_assignments as la')
+                                    ->whereColumn('la.lead_id', 'leads.id')
+                                    ->where('la.role', 'prospector');
+                            });
+                    });
+                })
+                ->whereNotExists(function ($sub) {
+                    $sub->selectRaw('1')
+                        ->from('customer_unit_crm_specialists as cus')
+                        ->join('customer_user as cu', 'cu.id', '=', 'leads.customer_user_id')
+                        ->whereColumn('cus.customer_id', 'leads.customer_id')
+                        ->whereColumn('cus.organization_unit', 'cu.organizational_unit');
+                });
         }
 
         if (self::hasPermission($admin, self::POOLS_VIEW)) {
@@ -279,27 +419,53 @@ class LeadAccess
         }
 
         if (SaleAccess::isSuperNegotiator($admin)) {
-            $conditions[] = fn (Builder $q) => $q->whereIn('stage', LeadStage::saleStages());
+            $conditions[] = fn (Builder $q) => $q->whereIn('stage', [
+                ...LeadStage::saleStages(),
+                LeadStage::Cancelled->value,
+            ]);
         }
 
         if (self::hasPermission($admin, self::CRM_CARTABLE_VIEW) || self::hasPermission($admin, self::CRM_CARTABLE_MANAGE)) {
-            $conditions[] = fn (Builder $q) => $q->where('is_second_lead', true);
+            $conditions[] = fn (Builder $q) => $q->where(function (Builder $inner) {
+                $inner->whereNotNull('crm_referred_at')
+                    ->orWhere(fn (Builder $pending) => $pending
+                        ->where('stage', LeadStage::Lead->value)
+                        ->whereNotNull('crm_specialist_id'));
+            });
         }
 
         if (self::hasPermission($admin, self::CRM_CARTABLE_MANAGE_OWN)) {
-            $conditions[] = fn (Builder $q) => $q->where('is_second_lead', true)->where('admin_id', $admin->id);
+            $conditions[] = fn (Builder $q) => $q->where(function (Builder $inner) use ($admin) {
+                $inner->where('crm_specialist_id', $admin->id)
+                    ->orWhere('admin_id', $admin->id)
+                    ->orWhereExists(function ($sub) use ($admin) {
+                        $sub->selectRaw('1')
+                            ->from('customer_unit_crm_specialists as cus')
+                            ->join('customer_user as cu', 'cu.id', '=', 'leads.customer_user_id')
+                            ->whereColumn('cus.customer_id', 'leads.customer_id')
+                            ->whereColumn('cus.organization_unit', 'cu.organizational_unit')
+                            ->where('cus.admin_id', $admin->id);
+                    });
+            });
         }
 
         if (self::hasPermission($admin, self::INPUT_REQUESTS_VIEW) || self::hasPermission($admin, self::INPUT_REQUESTS_MANAGE)) {
-            $conditions[] = fn (Builder $q) => $q->where('stage', LeadStage::Lead->value)->where('is_second_lead', false);
+            $conditions[] = fn (Builder $q) => $q
+                ->where('stage', LeadStage::Lead->value)
+                ->whereNull('crm_referred_at');
         }
 
         if (self::hasPermission($admin, self::CRM_LEADS_VIEW) || self::hasPermission($admin, self::CRM_LEADS_MANAGE)) {
-            $conditions[] = fn (Builder $q) => $q->where('is_second_lead', true);
+            $conditions[] = fn (Builder $q) => $q->whereNotNull('crm_referred_at');
         }
 
         if (self::hasPermission($admin, self::NEGOTIATOR)) {
-            $conditions[] = fn (Builder $q) => $q->whereIn('stage', LeadStage::saleStages())->where('admin_id', $admin->id);
+            $conditions[] = fn (Builder $q) => $q
+                ->where(function (Builder $inner) {
+                    $inner->whereIn('stage', LeadStage::saleStages())
+                        ->orWhere('stage', LeadStage::Cancelled->value);
+                })
+                ->where('admin_id', $admin->id);
         }
 
         if ($conditions === []) {
@@ -353,6 +519,43 @@ class LeadAccess
 
         return ($names->contains(self::PROSPECTOR) || $names->contains(self::PROSPECTOR_HEAD))
             && ! $names->contains(self::PROSPECTOR_MANAGER);
+    }
+
+    public static function isTeamLead(Admin $admin): bool
+    {
+        return $admin->is_active && $admin->hasRole('marketing-team-lead');
+    }
+
+    /**
+     * sady: بررسی مغایرت اطلاعات Funnel 3 فقط توسط نقش تیم لید مارکتینگ
+     * (و superadmin) انجام می‌شود.
+     */
+    public static function isDiscrepancyReviewer(Admin $admin): bool
+    {
+        return $admin->is_active
+            && ($admin->hasRole('marketing-team-lead') || self::isSuperAdmin($admin));
+    }
+
+    public static function canReviewDiscrepancy(Admin $admin, Lead $lead): bool
+    {
+        return self::isDiscrepancyReviewer($admin)
+            && (bool) $lead->information_discrepancy
+            && $lead->information_discrepancy_status !== Lead::DISCREPANCY_STATUS_CONFIRMED;
+    }
+
+    public static function canEditDiscrepancyCustomer(Admin $admin, Lead $lead): bool
+    {
+        return self::isDiscrepancyReviewer($admin)
+            && (bool) $lead->information_discrepancy
+            && $lead->information_discrepancy_status === Lead::DISCREPANCY_STATUS_CONFIRMED
+            && $lead->information_discrepancy_corrected_at === null;
+    }
+
+    public static function teamLeadsQuery(): Builder
+    {
+        return Admin::query()
+            ->where('is_active', true)
+            ->whereHas('globalRoles', fn (Builder $q) => $q->where('name', 'marketing-team-lead'));
     }
 
     public static function scopeAssignableProspectors(Builder $query): Builder

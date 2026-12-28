@@ -87,7 +87,7 @@ class FinancePaymentController extends Controller
             ))
             ->when(isset($data['search']), fn ($q) => $q->where(
                 fn ($search) => $search
-                    ->whereHas('invoice', fn ($invoice) => $invoice->where('pre_invoice_code', 'like', "%{$data['search']}%"))
+                    ->whereHas('invoice', fn ($invoice) => $invoice->where('pre_invoice_code', 'like', "%{$data['search']}%")->orWhereRaw('CAST(id AS TEXT) LIKE ?', ["%{$data['search']}%"]))
                     ->orWhereHas('invoice.customer', fn ($customer) => $customer->where('legal_name', 'like', "%{$data['search']}%"))
                     ->orWhereHas('credit', fn ($credit) => $credit->where('credit_code', 'like', "%{$data['search']}%"))
             ));

@@ -3,6 +3,7 @@
 namespace App\Actions\Crm;
 
 use App\Enums\LeadStage;
+use App\Enums\SalesMeetingStatus;
 use App\Models\Admin;
 use App\Models\CrmSlaStage;
 use App\Models\Lead;
@@ -31,9 +32,9 @@ class ResolveLeadAssignmentAction
 
             // sady: مهلت SLA از تنظیمات همان مرحله خوانده می‌شود؛ مراحل بدون SLA deadline ندارند
             $stageKey = $stage ?? $lead->stage?->value;
-            // sady: در Funnel 3 تا زدن «حضور یافت» تایمر شروع نمی‌شود
+            // sady: در Funnel 3 تا زدن «حضور یافت» تایمر شروع نمی‌شود؛ به‌جز فست‌ترک که به‌محض دریافت فعال است
             $hours = $stageKey === LeadStage::Funnel3->value
-                ? null
+                ? ($lead->isFastTrack() ? CrmSlaStage::hoursFor($stageKey) : null)
                 : CrmSlaStage::hoursFor($stageKey);
 
             $assignment = LeadAssignment::create([
@@ -49,7 +50,11 @@ class ResolveLeadAssignmentAction
                 'sla_minutes' => $hours !== null ? $hours * 60 : null,
             ]);
 
-            $lead->update(['admin_id' => $admin->id]);
+            // sady: با شروع تخصیص جدید، وضعیت انقضای قبلی پاک می‌شود
+            $lead->update([
+                'admin_id' => $admin->id,
+                'sla_expired_at' => null,
+            ]);
 
             return $assignment;
         });
@@ -58,9 +63,32 @@ class ResolveLeadAssignmentAction
     public function reassign(Lead $lead, Admin $admin, string $role, ?string $stage = null): LeadAssignment
     {
         return DB::transaction(function () use ($lead, $admin, $role, $stage) {
+            $stageKey = $stage ?? $lead->stage?->value;
+
+            // sady: تغییر مالک در Funnel 3 بعد از ثبت حضور (یا برای فست‌ترک)، تایمر SLA را برای مالک جدید ریست می‌کند
+            $funnel3TimerActive = $stageKey === LeadStage::Funnel3->value
+                && (
+                    $lead->isFastTrack()
+                    || $lead->assignments()->whereNull('released_at')->whereNotNull('deadline')->exists()
+                    || $lead->salesMeetings()->where('status', SalesMeetingStatus::Completed->value)->exists()
+                );
+
             $this->release($lead, 'reassigned');
 
-            return $this->assign($lead, $admin, $role, $stage, force: true);
+            $assignment = $this->assign($lead, $admin, $role, $stage, force: true);
+
+            if ($funnel3TimerActive) {
+                $hours = CrmSlaStage::hoursFor(LeadStage::Funnel3->value);
+
+                if ($hours !== null) {
+                    $assignment->update([
+                        'deadline' => now()->addHours($hours),
+                        'sla_minutes' => $hours * 60,
+                    ]);
+                }
+            }
+
+            return $assignment->fresh();
         });
     }
 

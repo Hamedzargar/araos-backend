@@ -2,6 +2,7 @@
 
 namespace App\Actions\Production;
 
+use App\Actions\Crm\EnsureHappyCallAction;
 use App\Actions\PreInvoice\SyncInvoiceStageAction;
 use App\Actions\PreInvoice\TransitionInvoiceStatusAction;
 use App\Enums\InvoiceStatus;
@@ -89,6 +90,7 @@ class DeliverOrderToCustomerAction
             ]);
 
             (new TransitionInvoiceStatusAction)->execute($invoice, InvoiceStatus::Completed, $adminId);
+            (new EnsureHappyCallAction)->execute($invoice->fresh());
 
             $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
             $recipients = Notifier::withPermission(

@@ -6,13 +6,25 @@ use App\Actions\Crm\RequestSalesLeadAction;
 use App\Enums\LeadStage;
 use App\Models\Admin;
 use App\Models\Lead;
+use App\Support\SaleAccess;
 use Illuminate\Database\Seeder;
 
 class SalesAssignmentSeeder extends Seeder
 {
     public function run(): void
     {
-        $admins = Admin::orderBy('id')->get();
+        // sady: فقط کارشناسان فروش مجاز به‌عنوان negotiator تخصیص یابند
+        $admins = Admin::query()
+            ->where('is_active', true)
+            ->whereHas('globalRoles', fn ($query) => $query->where('name', 'sales-specialist'))
+            ->orderBy('id')
+            ->get();
+
+        if ($admins->isEmpty()) {
+            $admins = SaleAccess::scopeAssignableNegotiators(Admin::query())
+                ->orderBy('id')
+                ->get();
+        }
 
         if ($admins->isEmpty()) {
             return;

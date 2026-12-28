@@ -271,7 +271,37 @@ return [
     'lead_evaluated' => [
         'label' => 'ارزیابی لید',
         'class' => LeadEvaluatedNotification::class,
-        'enabled' => false,
+        'enabled' => true,
+        'roles' => null,
+    ],
+    'lead_sent_to_team_lead' => [
+        'label' => 'ارسال لید به تیم لید مارکتینگ',
+        'class' => DomainNotification::class,
+        'enabled' => true,
+        'roles' => null,
+    ],
+    'lead_sent_to_random_pool' => [
+        'label' => 'ارسال لید به استخر برداشت رندم',
+        'class' => DomainNotification::class,
+        'enabled' => true,
+        'roles' => null,
+    ],
+    'lead_referred_to_crm' => [
+        'label' => 'ارجاع لید به کارتابل CRM',
+        'class' => DomainNotification::class,
+        'enabled' => true,
+        'roles' => null,
+    ],
+    'happy_call_assigned' => [
+        'label' => 'تخصیص هپی‌کال به کارشناس CRM',
+        'class' => DomainNotification::class,
+        'enabled' => true,
+        'roles' => null,
+    ],
+    'happy_call_unassigned' => [
+        'label' => 'هپی‌کال در انتظار تخصیص مدیر CRM',
+        'class' => DomainNotification::class,
+        'enabled' => true,
         'roles' => null,
     ],
     'lead_reopened' => [
@@ -360,12 +390,6 @@ return [
     ],
     'lead_awaiting_evaluation' => [
         'label' => 'لید در انتظار ارزیابی',
-        'class' => DomainNotification::class,
-        'enabled' => false,
-        'roles' => null,
-    ],
-    'second_lead_created' => [
-        'label' => 'ایجاد لید دوم',
         'class' => DomainNotification::class,
         'enabled' => false,
         'roles' => null,

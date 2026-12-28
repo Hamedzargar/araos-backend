@@ -110,7 +110,7 @@ class DomainAccessTest extends TestCase
     {
         $viewer = $this->makeAdmin('input-evaluator@example.com', ['marketing.input-requests.view']);
         $manager = $this->makeAdmin('input-evaluator-manager@example.com', ['marketing.input-requests.manage']);
-        $lead = $this->makeLead('lead', ['is_second_lead' => false]);
+        $lead = $this->makeLead('lead');
 
         $this->actingAs($viewer, 'admin-api');
         $this->getJson("/admin/leads/{$lead->id}")->assertOk();
@@ -125,20 +125,17 @@ class DomainAccessTest extends TestCase
         $this->putJson("/admin/leads/{$lead->id}", ['request_title' => 'Updated'])->assertOk();
     }
 
-    public function test_crm_second_lead_evaluator_can_view_second_lead_detail(): void
+    public function test_crm_evaluator_can_view_referred_lead_detail(): void
     {
-        $viewer = $this->makeAdmin('second-evaluator@example.com', ['crm.leads.view']);
-        $manager = $this->makeAdmin('second-evaluator-manager@example.com', ['crm.leads.manage']);
-        $lead = $this->makeLead('lead', [
-            'is_second_lead' => true,
+        $viewer = $this->makeAdmin('crm-evaluator@example.com', ['crm.leads.view']);
+        $manager = $this->makeAdmin('crm-evaluator-manager@example.com', ['crm.leads.manage']);
+        $lead = $this->makeLead('funnel_2_1', [
+            'crm_referred_at' => now(),
             'customer_locked' => true,
         ]);
 
         $this->actingAs($viewer, 'admin-api');
         $this->getJson("/admin/leads/{$lead->id}")->assertOk();
-        $this->getJson("/admin/crm/second-leads/{$lead->id}/brief")
-            ->assertOk()
-            ->assertJsonStructure(['data' => ['lead', 'brief', 'notes']]);
         $this->putJson("/admin/leads/{$lead->id}", ['request_title' => 'Blocked'])->assertForbidden();
 
         $this->actingAs($manager, 'admin-api');

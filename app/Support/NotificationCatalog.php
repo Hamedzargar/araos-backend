@@ -13,6 +13,7 @@ use App\Models\DataEntryRequest;
 use App\Models\Department;
 use App\Models\DesignProject;
 use App\Models\DesignSnapshot;
+use App\Models\HappyCall;
 use App\Models\Inquiry;
 use App\Models\Invoice;
 use App\Models\InvoiceCancellationRequest;
@@ -61,12 +62,12 @@ class NotificationCatalog
 
     private static function invoiceCode(Invoice $invoice): string
     {
-        return $invoice->pre_invoice_code ?? "پیش‌فاکتور #{$invoice->id}";
+        return (string) $invoice->id;
     }
 
     private static function supplyOrderCode(SupplyOrder $order): string
     {
-        return $order->invoice?->pre_invoice_code ?? "سفارش #{$order->id}";
+        return (string) ($order->invoice?->id ?? $order->id);
     }
 
     private static function productName(?Product $product, ?int $fallbackId = null): string
@@ -632,6 +633,98 @@ class NotificationCatalog
         );
     }
 
+    public static function leadSentToTeamLead(Lead $lead, Admin $teamLead, ?Admin $actor = null): DomainNotification
+    {
+        $customer = self::leadCustomer($lead);
+        $teamLeadName = self::adminName($teamLead);
+
+        return new DomainNotification(
+            key: 'lead_sent_to_team_lead',
+            title: "لید «{$customer}» به تیم لید مارکتینگ ارسال شد",
+            body: "لید «{$customer}» توسط ارزیاب به کارتابل تیم لید مارکتینگ ({$teamLeadName}) ارسال شد.",
+            actionUrl: "/leads/{$lead->id}",
+            severity: 'info',
+            context: [
+                'lead_id' => $lead->id,
+                'team_lead_id' => $teamLead->id,
+                'actor_id' => $actor?->id,
+            ],
+        );
+    }
+
+    public static function leadSentToRandomPool(Lead $lead, ?Admin $actor = null): DomainNotification
+    {
+        $customer = self::leadCustomer($lead);
+
+        return new DomainNotification(
+            key: 'lead_sent_to_random_pool',
+            title: "لید «{$customer}» به استخر برداشت رندم ارسال شد",
+            body: "لید «{$customer}» توسط ارزیاب به استخر بدون کارشناس (برداشت رندم) ارسال شد.",
+            actionUrl: "/leads/{$lead->id}",
+            severity: 'info',
+            context: ['lead_id' => $lead->id, 'actor_id' => $actor?->id],
+        );
+    }
+
+    public static function happyCallAssigned(HappyCall $happyCall, Admin $specialist, ?Admin $actor = null): DomainNotification
+    {
+        $customer = self::customerName($happyCall->customer, $happyCall->customer_id);
+        $code = (string) $happyCall->invoice_id;
+
+        return new DomainNotification(
+            key: 'happy_call_assigned',
+            title: "سفارش «{$code}» به لیست تماس شما تخصیص یافت",
+            body: "سفارش «{$code}» مشتری «{$customer}» برای تماس و ارزیابی به شما تخصیص یافت.",
+            actionUrl: '/crm/leads',
+            severity: 'info',
+            context: [
+                'happy_call_id' => $happyCall->id,
+                'invoice_id' => $happyCall->invoice_id,
+                'customer_id' => $happyCall->customer_id,
+                'crm_specialist_id' => $specialist->id,
+                'actor_id' => $actor?->id,
+            ],
+        );
+    }
+
+    public static function happyCallUnassigned(HappyCall $happyCall, ?Admin $actor = null): DomainNotification
+    {
+        $customer = self::customerName($happyCall->customer, $happyCall->customer_id);
+        $code = (string) $happyCall->invoice_id;
+
+        return new DomainNotification(
+            key: 'happy_call_unassigned',
+            title: "سفارش «{$code}» در انتظار تخصیص کارشناس CRM است",
+            body: "سفارش تحویل‌شده «{$code}» مشتری «{$customer}» بدون کارشناس CRM است و باید به کارشناس تخصیص یابد.",
+            actionUrl: '/crm/happy-calls/manager',
+            severity: 'warning',
+            context: [
+                'happy_call_id' => $happyCall->id,
+                'invoice_id' => $happyCall->invoice_id,
+                'customer_id' => $happyCall->customer_id,
+                'actor_id' => $actor?->id,
+            ],
+        );
+    }
+
+    public static function leadReferredToCrm(Lead $lead, Admin $crmSpecialist, ?Admin $actor = null): DomainNotification
+    {
+        $customer = self::leadCustomer($lead);
+
+        return new DomainNotification(
+            key: 'lead_referred_to_crm',
+            title: "لید «{$customer}» به کارتابل CRM شما ارجاع شد",
+            body: "لید «{$customer}» توسط ارزیاب به کارتابل CRM شما ارجاع شد.",
+            actionUrl: "/leads/{$lead->id}",
+            severity: 'info',
+            context: [
+                'lead_id' => $lead->id,
+                'crm_specialist_id' => $crmSpecialist->id,
+                'actor_id' => $actor?->id,
+            ],
+        );
+    }
+
     public static function leadRevived(Lead $lead, ?Admin $actor = null): DomainNotification
     {
         $customer = self::leadCustomer($lead);
@@ -761,20 +854,6 @@ class NotificationCatalog
             actionUrl: "/input-requests/{$lead->id}",
             severity: 'info',
             context: ['lead_id' => $lead->id, 'actor_id' => $actor?->id],
-        );
-    }
-
-    public static function secondLeadCreated(Lead $lead, ?Admin $actor = null): DomainNotification
-    {
-        $customer = self::leadCustomer($lead);
-
-        return new DomainNotification(
-            key: 'second_lead_created',
-            title: "لید دوم برای مشتری «{$customer}» ثبت شد",
-            body: "لید دوم برای مشتری «{$customer}» ثبت شد.",
-            actionUrl: "/leads/{$lead->id}",
-            severity: 'info',
-            context: ['lead_id' => $lead->id, 'customer_id' => $lead->customer_id, 'actor_id' => $actor?->id],
         );
     }
 

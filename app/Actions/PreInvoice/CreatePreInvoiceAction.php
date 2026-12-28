@@ -140,9 +140,10 @@ class CreatePreInvoiceAction
 
             $lead->update([
                 'pre_invoice_created_at' => now(),
-                'stage' => LeadStage::Funnel5->value,
-                'entered_stage_at' => now(),
             ]);
+
+            // sady: مرحلهٔ لید بر اساس مبلغ پرداختی تعیین می‌شود (پیش‌فرض Funnel 4)
+            (new SyncLeadStageWithPaymentAction)->execute($invoice->fresh());
 
             $actor = $createdBy ? Admin::find($createdBy) : Notifier::actor();
             $recipients = Notifier::withPermission('sales.pre-invoices.manage', 'sales.pre-invoices.view');
@@ -177,15 +178,21 @@ class CreatePreInvoiceAction
             ]);
         }
 
-        if ($lead->stage !== LeadStage::Funnel4) {
-            throw ValidationException::withMessages([
-                'pre_invoice_code' => 'این لید هنوز به مرحله پیش‌فاکتور نرسیده است.',
-            ]);
-        }
-
         if (Invoice::where('lead_id', $lead->id)->blocksLeadCodeReuse()->exists()) {
             throw ValidationException::withMessages([
                 'pre_invoice_code' => 'برای این لید قبلاً پیش‌فاکتور ثبت شده است.',
+            ]);
+        }
+
+        if ($lead->hasUnresolvedDiscrepancy()) {
+            throw ValidationException::withMessages([
+                'pre_invoice_code' => 'این لید مغایرت اطلاعات دارد؛ ابتدا باید توسط تیم لید مارکتینگ بررسی و تعیین تکلیف شود.',
+            ]);
+        }
+
+        if ($lead->stage !== LeadStage::Funnel3) {
+            throw ValidationException::withMessages([
+                'pre_invoice_code' => 'این لید در مرحلهٔ صدور پیش‌فاکتور نیست.',
             ]);
         }
 
@@ -199,7 +206,7 @@ class CreatePreInvoiceAction
     }
 
     /**
-     * Persist the funnel_4 shop data captured at checkout.
+     * Persist the Funnel 3 shop data captured at checkout.
      *
      * @param  array<string, mixed>  $data
      */

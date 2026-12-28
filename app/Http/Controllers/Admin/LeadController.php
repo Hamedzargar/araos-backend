@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Crm\AdvanceLeadFunnelAction;
 use App\Actions\Crm\AssignLeadNegotiatorAction;
+use App\Actions\Crm\ColdPoolLeadAction;
 use App\Actions\Crm\CompleteLeadAction;
 use App\Actions\Crm\CreateLeadAction;
 use App\Actions\Crm\FinalizeLeadAction;
@@ -29,6 +30,7 @@ use App\Http\Requests\Lead\RejectLeadRequest;
 use App\Http\Requests\Lead\ReviveLeadRequest;
 use App\Http\Requests\Lead\SaveInformationGateRequest;
 use App\Http\Requests\Lead\ScheduleLeadRequest;
+use App\Http\Requests\Lead\SendColdLeadToEvaluationRequest;
 use App\Http\Requests\Lead\StoreLeadNoteRequest;
 use App\Http\Requests\Lead\StoreLeadRequest;
 use App\Http\Requests\Lead\UpdateLeadRequest;
@@ -78,7 +80,7 @@ class LeadController extends Controller
 
         $query = Lead::query()
             // sady: تخصیص‌ها برای نمایش مهلت SLA در کارتابل‌ها
-            ->with(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle', 'assignments' => fn ($q) => $q->orderByDesc('id')])
+            ->with(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle', 'invoice', 'assignments' => fn ($q) => $q->orderByDesc('id')])
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->whereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"))
                 ->orWhereHas('customerUser.user', fn ($u) => $u
@@ -86,6 +88,10 @@ class LeadController extends Controller
                     ->orWhere('last_name', 'like', "%{$request->search}%")
                     ->orWhere('phone_number', 'like', "%{$request->search}%"))))
             ->when($request->filled('stage'), fn ($q) => $q->where('stage', $request->stage))
+            // sady: فیلتر لیدهای دارای مغایرت اطلاعاتِ در انتظار بررسی (بدون «مغایرت تأیید شد»)
+            ->when($request->boolean('discrepancy'), fn ($q) => $q
+                ->where('information_discrepancy', true)
+                ->whereNull('information_discrepancy_status'))
             ->when($request->filled('exclude_stage'), fn ($q) => $q->where('stage', '!=', $request->input('exclude_stage')))
             ->when($request->filled('pool'), fn ($q) => $q->where('pool', $request->input('pool')))
             ->when($request->filled('input_source_id'), fn ($q) => $q->where('input_source_id', $request->integer('input_source_id')));
@@ -116,7 +122,7 @@ class LeadController extends Controller
         abort_unless(LeadAccess::canViewLead($request->user(), $lead), 403);
 
         $lead->load([
-            'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle', 'notes.author',
+            'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle', 'invoice', 'notes.author',
             'salesMeetings.expert', 'showroomSlot', 'customerSiteAddress',
             'assignments' => fn ($q) => $q->orderByDesc('id'),
         ]);
@@ -243,9 +249,13 @@ class LeadController extends Controller
         return response()->noContent();
     }
 
-    public function stats(): JsonResponse
+    public function stats(Request $request): JsonResponse
     {
-        $byStage = Lead::query()
+        // sady: شمارنده‌ها با همان محدودهٔ دید کاربر هماهنگ باشند
+        $query = Lead::query();
+        LeadAccess::scopeLeadsForView($query, $request->user());
+
+        $byStage = (clone $query)
             ->selectRaw('stage, COUNT(*) as total')
             ->groupBy('stage')
             ->pluck('total', 'stage');
@@ -254,7 +264,12 @@ class LeadController extends Controller
         foreach (LeadStage::cases() as $stage) {
             $data[$stage->value] = (int) ($byStage[$stage->value] ?? 0);
         }
-        $data['total'] = Lead::query()->count();
+        $data['total'] = (clone $query)->count();
+        // sady: شمارنده لیدهای دارای مغایرت اطلاعاتِ در انتظار بررسی (بدون «مغایرت تأیید شد»)
+        $data['discrepancy'] = (clone $query)
+            ->where('information_discrepancy', true)
+            ->whereNull('information_discrepancy_status')
+            ->count();
 
         return ApiResponse::success($data);
     }
@@ -388,6 +403,15 @@ class LeadController extends Controller
      */
     public function rejectSalesLead(RejectLeadRequest $request, Lead $lead): Response
     {
+        $user = $request->user();
+
+        abort_unless(
+            $lead->admin_id === $user->id
+                || \App\Support\SaleAccess::isSuperNegotiator($user)
+                || \App\Support\SaleAccess::isSuperAdmin($user),
+            403,
+        );
+
         (new RejectSalesLeadAction)->execute(
             $lead,
             $request->integer('rejection_reason_id'),
@@ -493,9 +517,67 @@ class LeadController extends Controller
         return response()->noContent();
     }
 
+    /**
+     * sady: ارسال لید سرد به صف ارزیابی با یادداشت اجباری.
+     */
+    public function sendToEvaluation(SendColdLeadToEvaluationRequest $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
+        $lead = (new ColdPoolLeadAction)->sendToEvaluation(
+            $lead,
+            $request->validated(),
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+    }
+
+    /**
+     * sady: انتقال لید سرد به استخر مرگ.
+     */
+    public function sendToDeathPool(Request $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
+        $lead = (new ColdPoolLeadAction)->sendToDeathPool($lead);
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+    }
+
+    /**
+     * sady: بازگشت لید از استخر مرگ به استخر سرد.
+     */
+    public function returnToColdPool(Request $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
+        if ($lead->death_pool_permanent) {
+            return ApiResponse::error(
+                'lead_death_pool_permanent',
+                'این لید به دلیل تأیید مغایرت در استخر مرگ قفل شده و قابل بازگشت نیست.',
+                [],
+                422
+            );
+        }
+
+        $lead = (new ColdPoolLeadAction)->returnToColdPool($lead);
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+    }
+
     public function revive(ReviveLeadRequest $request, Lead $lead): JsonResponse
     {
         abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
+        if ($lead->death_pool_permanent) {
+            return ApiResponse::error(
+                'lead_death_pool_permanent',
+                'این لید به دلیل تأیید مغایرت در استخر مرگ قفل شده و قابل بازگشت نیست.',
+                [],
+                422
+            );
+        }
 
         $lead = (new ReviveLeadAction)->execute(
             $lead,

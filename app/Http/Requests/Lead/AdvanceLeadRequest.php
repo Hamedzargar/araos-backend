@@ -28,6 +28,7 @@ class AdvanceLeadRequest extends FormRequest
         $isFunnel11 = $stage === LeadStage::Funnel11;
         $isFunnel21 = $stage === LeadStage::Funnel21;
         $isFunnel3 = $stage === LeadStage::Funnel3;
+        $isNotInterested = $isFunnel3 && $this->filled('not_interested_reason_id');
         $customerLocked = $lead instanceof Lead && $lead->customer_locked;
         $contactUserId = $lead instanceof Lead ? $lead->customerUser?->user_id : null;
 
@@ -84,9 +85,10 @@ class AdvanceLeadRequest extends FormRequest
                 Rule::requiredIf(fn () => $isFunnel3 && $this->boolean('information_discrepancy')),
             ],
 
-            // Funnel 3 -> Funnel 4 (صدور کد لید)
-            'purchase_volume' => [Rule::requiredIf($isFunnel3), 'nullable', 'numeric', 'min:0'],
-            'total_budget' => [Rule::requiredIf($isFunnel3), 'nullable', 'numeric', 'min:0'],
+            // Funnel 3 (صدور کد پیش‌فاکتور و ماندن در همین مرحله)
+            // sady: ثبت عدم علاقه نیازی به حجم خرید/بودجه ندارد
+            'purchase_volume' => [Rule::requiredIf($isFunnel3 && ! $isNotInterested), 'nullable', 'numeric', 'min:0'],
+            'total_budget' => [Rule::requiredIf($isFunnel3 && ! $isNotInterested), 'nullable', 'numeric', 'min:0'],
         ] + $this->contactPhoneRules();
     }
 }

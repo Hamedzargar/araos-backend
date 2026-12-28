@@ -14,6 +14,12 @@ class CustomerPolicy
 
     public function view(Admin $user, Customer $customer): bool
     {
+        if ($this->isScopedCrmSpecialist($user)) {
+            return $customer->unitCrmSpecialists()
+                ->where('admin_id', $user->id)
+                ->exists();
+        }
+
         return $this->canRead($user);
     }
 
@@ -92,5 +98,10 @@ class CustomerPolicy
     protected function canManage(Admin $user): bool
     {
         return $user->hasRole('super-admin') || $user->can('crm.customers.manage');
+    }
+
+    public function isScopedCrmSpecialist(Admin $user): bool
+    {
+        return $user->hasRole('crm-specialist') && ! $user->can('crm.customers.manage');
     }
 }

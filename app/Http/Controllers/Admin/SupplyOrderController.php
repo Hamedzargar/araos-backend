@@ -49,6 +49,7 @@ use App\Http\Resources\SupplyOrderRequestResource;
 use App\Http\Resources\SupplyOrderResource;
 use App\Models\Admin;
 use App\Models\InvoiceItemComponent;
+use App\Models\Product;
 use App\Models\RejectionReason;
 use App\Models\Supplier;
 use App\Models\SupplyOrder;
@@ -211,16 +212,23 @@ class SupplyOrderController extends Controller
             abort(403, 'شما به این تامین‌کننده دسترسی ندارید.');
         }
 
-        $warehouseId = $data['warehouse_id'] ?? Warehouse::main()?->id;
+        $explicitWarehouseId = $data['warehouse_id'] ?? null;
+        $mainWarehouseId = Warehouse::main()?->id;
 
-        if (! $warehouseId) {
-            throw ValidationException::withMessages(['warehouse_id' => 'انبار اصلی تعریف نشده است.']);
-        }
-
-        $orders = DB::transaction(function () use ($data, $warehouseId) {
+        $orders = DB::transaction(function () use ($data, $explicitWarehouseId, $mainWarehouseId) {
             $orders = [];
 
             foreach ($data['items'] as $item) {
+                // Explicit warehouse wins; otherwise route each product to its
+                // own default warehouse (depot when assigned, main otherwise).
+                $warehouseId = $explicitWarehouseId
+                    ?? Product::find($item['product_id'])?->destinationWarehouse()?->id
+                    ?? $mainWarehouseId;
+
+                if (! $warehouseId) {
+                    throw ValidationException::withMessages(['warehouse_id' => 'انبار مقصد کالا تعریف نشده است.']);
+                }
+
                 $orders[] = (new CreateSupplyOrderAction)->execute(
                     (int) $item['product_id'],
                     (int) $item['quantity'],

@@ -14,6 +14,7 @@ class WarehouseResource extends JsonResource
             'name' => $this->name,
             'address' => $this->address,
             'is_main' => $this->is_main,
+            'is_depot' => (bool) $this->is_depot,
             'is_active' => $this->is_active,
             'stock_count' => $this->whenCounted('stock'),
             'users_count' => $this->whenCounted('users'),

@@ -35,6 +35,7 @@ class CreateProductAction
         'category_id',
         'brand_id',
         'unit_of_measure_id',
+        'warehouse_id',
         // Printed specs
         'material',
         'has_fixed_size',
@@ -75,6 +76,7 @@ class CreateProductAction
                 'brand',
                 'color',
                 'unitOfMeasure',
+                'warehouse',
                 'suppliers',
                 'variations.color',
             ]);
@@ -93,6 +95,7 @@ class CreateProductAction
             unset($data['category_id']);
             $data['brand_id'] = $data['brand_id'] ?? $parent->brand_id;
             $data['is_brandable'] = $data['is_brandable'] ?? $parent->is_brandable;
+            $data['warehouse_id'] = $data['warehouse_id'] ?? $parent->warehouse_id;
         }
 
         // Variations inherit their unit of measure from the parent product;

@@ -45,6 +45,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'category_id',
     'brand_id',
     'unit_of_measure_id',
+    'warehouse_id',
     'material',
     'has_fixed_size',
     'size_type',
@@ -346,6 +347,69 @@ class Product extends Model implements HasMedia
                 'name' => 'تعداد',
                 'symbol' => 'عدد',
             ]);
+    }
+
+    /**
+     * The product's default (depot) warehouse. Null means the main warehouse.
+     */
+    public function warehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class);
+    }
+
+    /**
+     * The explicitly selected warehouse id, falling back to the root parent
+     * for variations.
+     */
+    public function resolvedWarehouseId(): ?int
+    {
+        if ($this->warehouse_id !== null) {
+            return (int) $this->warehouse_id;
+        }
+
+        $root = $this->rootParent();
+
+        if ($root !== null && $root->getKey() !== $this->getKey() && $root->warehouse_id !== null) {
+            return (int) $root->warehouse_id;
+        }
+
+        return null;
+    }
+
+    /**
+     * The warehouse this product's stock is received into / consumed from.
+     * Defaults to the main warehouse unless a depot warehouse is assigned to
+     * the product (and that depot is still active).
+     */
+    public function destinationWarehouse(): ?Warehouse
+    {
+        $warehouseId = $this->resolvedWarehouseId();
+
+        if ($warehouseId !== null) {
+            $warehouse = Warehouse::query()
+                ->whereKey($warehouseId)
+                ->where('is_depot', true)
+                ->where('is_active', true)
+                ->first();
+
+            if ($warehouse) {
+                return $warehouse;
+            }
+        }
+
+        return Warehouse::main();
+    }
+
+    /**
+     * Total available stock across all active warehouses (on_hand − reserved).
+     */
+    public function totalAvailableStock(): int
+    {
+        return (int) WarehouseStock::query()
+            ->where('product_id', $this->id)
+            ->whereHas('warehouse', fn ($query) => $query->where('is_active', true))
+            ->get()
+            ->sum(fn (WarehouseStock $stock) => $stock->available());
     }
 
     public function suppliers(): BelongsToMany
@@ -691,25 +755,6 @@ class Product extends Model implements HasMedia
             ->flatMap(fn (SupplierQuote $quote) => $quote->leadTimes)
             ->filter(fn (SupplierQuoteLeadTime $leadTime) => $leadTime->normal_days !== null)
             ->min(fn (SupplierQuoteLeadTime $leadTime) => (int) $leadTime->normal_days);
-    }
-
-    /**
-     * Available stock in the main warehouse (on_hand − reserved).
-     */
-    public function mainWarehouseAvailable(): int
-    {
-        $main = Warehouse::main();
-
-        if (! $main) {
-            return 0;
-        }
-
-        $stock = WarehouseStock::query()
-            ->where('warehouse_id', $main->id)
-            ->where('product_id', $this->id)
-            ->first();
-
-        return $stock?->available() ?? 0;
     }
 
     /**

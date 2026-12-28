@@ -32,7 +32,6 @@ use App\Models\Bundle;
 use App\Models\Invoice;
 use App\Models\Lead;
 use App\Models\Product;
-use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Support\ApiResponse;
 use App\Support\BankAccount;
@@ -674,7 +673,6 @@ class PreInvoiceController extends Controller
     protected function simulateProduction(array &$items): void
     {
         $simulator = (new ProductionCapacitySimulator((int) config('production.horizon_days', 60)))->load();
-        $mainWarehouse = Warehouse::main();
         $bufferDays = (int) config('production.buffer_days', 1);
 
         $order = array_keys($items);
@@ -701,7 +699,7 @@ class PreInvoiceController extends Controller
                 continue;
             }
 
-            $covered = $this->mainWarehouseCovers($mainWarehouse, $items[$i]['_materials']);
+            $covered = $this->warehouseCovers($items[$i]['_materials']);
             $materialReady = $covered
                 ? Carbon::today()
                 : Carbon::today()->addDays($items[$i]['_supply_days']);
@@ -785,15 +783,20 @@ class PreInvoiceController extends Controller
     }
 
     /**
+     * Whether every material is covered by the stock of its destination
+     * warehouse (the product's depot warehouse, or the main warehouse).
+     *
      * @param  array<int, array{product_id: int, quantity: int}>  $materials
      */
-    protected function mainWarehouseCovers(?Warehouse $warehouse, array $materials): bool
+    protected function warehouseCovers(array $materials): bool
     {
-        if (! $warehouse) {
-            return false;
-        }
-
         foreach ($materials as $material) {
+            $warehouse = Product::find($material['product_id'])?->destinationWarehouse();
+
+            if (! $warehouse) {
+                return false;
+            }
+
             $stock = WarehouseStock::query()
                 ->where('warehouse_id', $warehouse->id)
                 ->where('product_id', $material['product_id'])

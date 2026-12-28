@@ -45,7 +45,7 @@ class SaleProductCardResource extends JsonResource
                 ? new CategoryResource($product->resolvedCategory())
                 : null,
             'color' => $product->color ? new ColorResource($product->color) : null,
-            'stock_quantity' => $product->mainWarehouseAvailable(),
+            'stock_quantity' => $product->totalAvailableStock(),
             'minimum_lead_time' => $product->minimumLeadTime(),
             'last_inquiry_at' => JalaliDate::toJalaliDateTime($product->lastInquiryAt()),
             'systematic_price' => $systematic['price'],

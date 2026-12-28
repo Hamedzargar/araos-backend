@@ -17,6 +17,7 @@ class StoreWarehouseRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'address' => ['nullable', 'string', 'max:255'],
             'is_main' => ['nullable', 'boolean'],
+            'is_depot' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
         ];
     }

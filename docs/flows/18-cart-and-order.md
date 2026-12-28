@@ -317,9 +317,9 @@ Validation:
 |---|---|
 | `pre_invoice_code` | required, string, exists `leads.pre_invoice_code` |
 | `legal_name` | nullable; required when the customer's `legal_name` is empty |
-| `national_id` | nullable; required when the customer's `national_id` is empty |
-| `economic_code` | nullable; required when the customer's `economic_code` is empty |
-| `postal_code` | nullable; required when the customer's default address has no `postal_code` |
+| `national_id` | nullable; digits only, exactly 11 digits; required when the customer's `national_id` is empty |
+| `economic_code` | nullable; digits only, 1–14 digits; required when the customer's `economic_code` is empty |
+| `postal_code` | nullable; digits only, exactly 10 digits; required when the customer's default address has no `postal_code` |
 | `delivery_method` | required, `ship_to_address` \| `customer_pickup` |
 | `delivery_address_id` | nullable, required when `delivery_method = ship_to_address`, exists `customer_addresses.id` |
 | `delivery_mode` | required, `consolidated` \| `split` |

@@ -6,6 +6,7 @@ use App\Http\Requests\Lead\Concerns\ValidatesContactPhone;
 use App\Rules\JalaliDate;
 use App\Rules\ValidLeadOption;
 use App\Rules\ValidOtherValues;
+use App\Support\IranianFormats;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateLeadRequest extends FormRequest
@@ -27,14 +28,14 @@ class UpdateLeadRequest extends FormRequest
             'full_name' => ['sometimes', 'required', 'string', 'max:255'],
             'organizational_unit' => ['nullable', new ValidLeadOption('organizational_unit')],
             'organizational_position' => ['nullable', new ValidLeadOption('organizational_position')],
-            'phone' => ['sometimes', 'required', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
+            'phone' => ['sometimes', 'required', 'string', 'regex:'.IranianFormats::PHONE],
             'email' => ['nullable', 'email', 'max:255'],
             'input_source_id' => ['nullable', 'integer', 'exists:input_sources,id'],
             'lead_type' => ['nullable', new ValidLeadOption('lead_type')],
             'interaction_type' => ['nullable', new ValidLeadOption('interaction_type')],
             'request_title' => ['nullable', 'string'],
             'referrer_name' => ['nullable', 'string', 'max:255'],
-            'referrer_phone' => ['nullable', 'string', 'regex:/^09\d{9}$/'],
+            'referrer_phone' => ['nullable', 'string', 'regex:'.IranianFormats::MOBILE],
             'other_channel_name' => ['nullable', 'string', 'max:255'],
             'other_values' => ['nullable', 'array', new ValidOtherValues],
 

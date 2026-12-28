@@ -132,6 +132,14 @@ Failure:
 - See `docs/digit-normalization.md` for the covered fields and the one-time
   cleanup command.
 
+### Iranian field formats
+
+- Contact, identity, address and bank fields accept **digits only** (no dashes
+  or spaces) in fixed Iranian formats (mobile `09xxxxxxxxx`, national ID 11
+  digits, postal code 10 digits, sheba `IR` + 24 digits, etc.).
+- See `docs/validation-formats.md` for the field-by-field rules and the
+  endpoints that enforce them.
+
 ### Permissions
 
 | Entity | View | Create | Edit | Delete |

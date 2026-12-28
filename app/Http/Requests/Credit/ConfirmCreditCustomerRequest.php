@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Credit;
 
+use App\Support\IranianFormats;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ConfirmCreditCustomerRequest extends FormRequest
@@ -15,7 +16,7 @@ class ConfirmCreditCustomerRequest extends FormRequest
     {
         return [
             'customer_name' => ['required', 'string', 'max:255'],
-            'customer_phone' => ['required', 'string', 'regex:/^09\d{9}$/'],
+            'customer_phone' => ['required', 'string', 'regex:'.IranianFormats::MOBILE],
         ];
     }
 }

@@ -251,6 +251,9 @@ Notes:
   **default** address (created if missing). They are optional on the wire but
   required when the stored value is empty (`422` on the matching key). Once set,
   the lead's `shop_data_complete` becomes `true`.
+- **Shop-data formats** (digits only, see `docs/validation-formats.md`):
+  `national_id` exactly 11 digits, `economic_code` 1–14 digits, `postal_code`
+  exactly 10 digits.
 - Dates are **Jalali** (`1405/07/28`) - see §14. The API accepts and returns Jalali; you never convert.
 - Creation does **not** create a payment or receipt. Add payments afterwards via
   §9.1. `payment_mode` is no longer sent; the server stores `full` for backward

@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Production;
 
 use App\Models\SupplyOrder;
+use App\Support\IranianFormats;
 use App\Support\SupplyOrderAmountGuard;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -31,7 +32,7 @@ class UpdateSupplyOrderRequest extends FormRequest
             'payment_execution' => ['nullable', Rule::in(['bank_transfer', 'check'])],
             'bank_account' => ['nullable', 'string', 'max:255'],
             'check_beneficiary' => ['nullable', 'string', 'max:255'],
-            'check_national_id' => ['nullable', 'string', 'max:255'],
+            'check_national_id' => ['nullable', 'string', 'regex:'.IranianFormats::NATIONAL_CODE],
             'check_due_date' => ['nullable', 'string'],
             'check_description' => ['nullable', 'string'],
 

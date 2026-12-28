@@ -1275,7 +1275,7 @@ The show/list payload includes:
   "payment_execution": "check",
   "bank_account": "کارت بانک ملت - 1234...",
   "check_beneficiary": "شرکت پارس هدیه ایرانیان",
-  "check_national_id": "14009876543",
+  "check_national_id": "1400987654",
   "check_due_date": "1405/02/12",
   "check_description": "خرید کالای ماگ حرارتی مشکی",
   "invoice_media_id": 91
@@ -1285,6 +1285,7 @@ The show/list payload includes:
 - `settlement_method` — `cash` | `credit`.
 - `invoice_type` — `official` | `unofficial`.
 - `payment_execution` — `bank_transfer` | `check`.
+- `check_national_id` — optional, digits only, exactly 10 digits (national code).
 - `check_due_date` — Jalali `Y/m/d`.
 - `invoice_media_id` — a `media` id (uploaded purchase invoice); returned as
   `invoice_media { id, url, file_name }`.
@@ -1358,7 +1359,9 @@ Goal: `paid_amount` = `document_amount` (finance-only).
 ```
 
 The bank fields are optional — omitted values fall back to the supplier profile and
-are **snapshotted** on the request. The request starts `pending`.
+are **snapshotted** on the request. When sent, they are digits only:
+`bank_account_number` 1–16 digits, `bank_card_number` exactly 16 digits,
+`bank_sheba_number` `IR` + 24 digits (see `docs/validation-formats.md`). The request starts `pending`.
 
 **Finance**
 

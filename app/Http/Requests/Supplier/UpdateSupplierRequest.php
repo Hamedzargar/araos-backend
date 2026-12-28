@@ -5,6 +5,7 @@ namespace App\Http\Requests\Supplier;
 use App\Models\Admin;
 use App\Models\Supplier;
 use App\Rules\SupplyAdminMatchesPrinted;
+use App\Support\IranianFormats;
 use App\Support\ProductRules;
 use App\Support\SupplyAccess;
 use Illuminate\Foundation\Http\FormRequest;
@@ -44,11 +45,11 @@ class UpdateSupplierRequest extends FormRequest
             'contact_name' => ['sometimes', 'string', 'max:255'],
             'head_office_address' => ['sometimes', 'string'],
 
-            'contact_mobile' => ['nullable', 'string', 'regex:/^09\d{9}$/'],
+            'contact_mobile' => ['nullable', 'string', 'regex:'.IranianFormats::MOBILE],
             'phones' => ['nullable', 'array', 'min:1'],
             'phones.*.type' => ['required', Rule::in(['phone', 'fixed'])],
-            'phones.*.number' => ['required', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
-            'phones.*.extension' => ['nullable', 'string', 'regex:/^\d{1,5}$/'],
+            'phones.*.number' => ['required', 'string', 'regex:'.IranianFormats::PHONE],
+            'phones.*.extension' => ['nullable', 'string', 'regex:'.IranianFormats::EXTENSION],
             'phones.*.label' => ['nullable', 'string', 'max:100'],
             'phones.*.is_default' => ['nullable', 'boolean'],
 
@@ -70,20 +71,20 @@ class UpdateSupplierRequest extends FormRequest
                 ],
             'is_active' => ['nullable', 'boolean'],
 
-            'national_id' => ['nullable', 'string', 'regex:/^\d{11}$/'],
-            'national_code' => ['nullable', 'string', 'regex:/^\d{10}$/'],
-            'economic_code' => ['nullable', 'string', 'regex:/^\d{1,14}$/'],
-            'landline' => ['nullable', 'string', 'regex:/^0\d{9,10}$/'],
+            'national_id' => ['nullable', 'string', 'regex:'.IranianFormats::NATIONAL_ID],
+            'national_code' => ['nullable', 'string', 'regex:'.IranianFormats::NATIONAL_CODE],
+            'economic_code' => ['nullable', 'string', 'regex:'.IranianFormats::ECONOMIC_CODE],
+            'landline' => ['nullable', 'string', 'regex:'.IranianFormats::LANDLINE],
             'warehouse_address' => ['nullable', 'string'],
             'financial_manager_name' => ['nullable', 'string', 'max:255'],
-            'financial_manager_mobile' => ['nullable', 'string', 'regex:/^09\d{9}$/'],
+            'financial_manager_mobile' => ['nullable', 'string', 'regex:'.IranianFormats::MOBILE],
 
             'bank_accounts' => ['nullable', 'array'],
             'bank_accounts.*.bank_name' => ['required', 'string', 'max:255'],
             'bank_accounts.*.account_holder' => ['required', 'string', 'max:255'],
-            'bank_accounts.*.account_number' => ['required', 'string', 'regex:/^\d{1,16}$/'],
-            'bank_accounts.*.card_number' => ['required', 'string', 'regex:/^\d{16}$/'],
-            'bank_accounts.*.sheba_number' => ['required', 'string', 'regex:/^IR\d{24}$/'],
+            'bank_accounts.*.account_number' => ['required', 'string', 'regex:'.IranianFormats::BANK_ACCOUNT],
+            'bank_accounts.*.card_number' => ['required', 'string', 'regex:'.IranianFormats::BANK_CARD],
+            'bank_accounts.*.sheba_number' => ['required', 'string', 'regex:'.IranianFormats::SHEBA],
             'bank_accounts.*.is_default' => ['nullable', 'boolean'],
 
             'connected_goods' => ['nullable', 'array'],

@@ -611,6 +611,7 @@ Fixed seeded list:
   "first_name": "علی",
   "last_name": "احمدی",
   "email": "ali@example.com",
+  "phone": "09120000000",
   "password": "password123",
   "password_confirmation": "password123",
   "roles": ["supplier-manager"],
@@ -618,6 +619,8 @@ Fixed seeded list:
 }
 ```
 
+- `phone` = optional; digits only, mobile `09xxxxxxxxx` or landline `0` + 9–10
+  digits (see `docs/validation-formats.md`).
 - `roles` = global role names.
 - `departments` = department ids (grouping only).
 

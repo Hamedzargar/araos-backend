@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Production;
 
+use App\Support\IranianFormats;
 use Illuminate\Foundation\Http\FormRequest;
 
 class SubmitSupplyOrderRequestRequest extends FormRequest
@@ -20,9 +21,9 @@ class SubmitSupplyOrderRequestRequest extends FormRequest
             'supplier_bank_account_id' => ['nullable', 'integer', 'exists:supplier_bank_accounts,id'],
             'bank_name' => ['nullable', 'string', 'max:255'],
             'bank_account_holder' => ['nullable', 'string', 'max:255'],
-            'bank_account_number' => ['nullable', 'string', 'regex:/^\d{1,16}$/'],
-            'bank_card_number' => ['nullable', 'string', 'regex:/^\d{16}$/'],
-            'bank_sheba_number' => ['nullable', 'string', 'regex:/^IR\d{24}$/'],
+            'bank_account_number' => ['nullable', 'string', 'regex:'.IranianFormats::BANK_ACCOUNT],
+            'bank_card_number' => ['nullable', 'string', 'regex:'.IranianFormats::BANK_CARD],
+            'bank_sheba_number' => ['nullable', 'string', 'regex:'.IranianFormats::SHEBA],
             'notes' => ['nullable', 'string'],
         ];
     }

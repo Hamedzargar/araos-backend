@@ -5,6 +5,7 @@ namespace App\Http\Requests\Customer\Concerns;
 use App\Models\CrmDataRule;
 use App\Rules\ValidLeadOption;
 use App\Rules\ValidOtherValues;
+use App\Support\IranianFormats;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -26,7 +27,7 @@ trait ValidatesCustomer
             'legal_name' => array_merge([$required, 'string', 'max:255'], $unique('legal_name')),
             'organization_type' => ['nullable', 'string', 'max:255'],
             'website' => ['nullable', 'string', 'max:255'],
-            'national_id' => array_merge(['nullable', 'string', 'regex:/^\d{11}$/'], $unique('national_id')),
+            'national_id' => array_merge(['nullable', 'string', 'regex:'.IranianFormats::NATIONAL_ID], $unique('national_id')),
             'sepidar_code' => [
                 'nullable', 'string', 'max:255',
                 Rule::unique('customers', 'sepidar_code')->whereNull('deleted_at')->ignore($id),
@@ -34,7 +35,7 @@ trait ValidatesCustomer
             'trade_name' => array_merge(['nullable', 'string', 'max:255'], $unique('trade_name')),
             'industry' => ['nullable', new ValidLeadOption('industry')],
             'other_industry' => ['nullable', new ValidLeadOption('industry')],
-            'economic_code' => ['nullable', 'string', 'regex:/^\d{1,14}$/'],
+            'economic_code' => ['nullable', 'string', 'regex:'.IranianFormats::ECONOMIC_CODE],
             'number_of_employees' => ['nullable', 'integer', 'min:0'],
             'email' => ['nullable', 'email', 'max:255'],
             'is_active' => ['nullable', 'boolean'],
@@ -46,14 +47,14 @@ trait ValidatesCustomer
             'addresses.*.state_id' => ['nullable', 'integer', 'exists:states,id'],
             'addresses.*.city_id' => ['nullable', 'integer', 'exists:cities,id'],
             'addresses.*.address_detail' => ['nullable', 'string'],
-            'addresses.*.postal_code' => ['nullable', 'string', 'regex:/^\d{10}$/'],
-            'addresses.*.phone_number' => ['nullable', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
+            'addresses.*.postal_code' => ['nullable', 'string', 'regex:'.IranianFormats::POSTAL_CODE],
+            'addresses.*.phone_number' => ['nullable', 'string', 'regex:'.IranianFormats::PHONE],
             'addresses.*.is_default' => ['nullable', 'boolean'],
 
             'relations' => ['nullable', 'array'],
             'relations.*.id' => ['nullable', 'integer'],
             'relations.*.full_name' => ['nullable', 'string', 'max:255'],
-            'relations.*.phone' => ['required', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
+            'relations.*.phone' => ['required', 'string', 'regex:'.IranianFormats::PHONE],
             'relations.*.email' => ['nullable', 'email', 'max:255'],
             'relations.*.organizational_unit' => ['nullable', new ValidLeadOption('organizational_unit')],
             'relations.*.organizational_position' => ['nullable', new ValidLeadOption('organizational_position')],

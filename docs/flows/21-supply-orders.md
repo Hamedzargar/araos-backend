@@ -159,7 +159,7 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
   "payment_execution": "check",
   "bank_account": "...",
   "check_beneficiary": "...",
-  "check_national_id": "...",
+  "check_national_id": "1234567890",
   "check_due_date": "1405/02/12",
   "check_description": "...",
   "invoice_media_id": 91
@@ -167,6 +167,9 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
 ```
 
 - `document_amount` is the total stated on the uploaded purchase invoice.
+- `check_national_id` is optional and must be exactly 10 digits (national code,
+  digits only); it is a separate field from supplier/customer `national_id`
+  (11 digits). A mismatch returns `422 check_national_id`.
 - Cash orders send it on `POST .../payment-requests` (stored on the request).
 - Credit/term orders never create a payment request, so they send it here; it is
   stored on `supply_orders.document_amount`.
@@ -202,8 +205,10 @@ Each part stores `files`, `description` (brief), `approved_at` (design team),
   gated.
 - **Bank selection:** `supplier_bank_account_id` (saved account) or plain-text
   `bank_name` / `bank_account_holder` / `bank_account_number` /
-  `bank_card_number` / `bank_sheba_number` (snapshotted only). See
-  `docs/flows/11-suppliers.md` §11.
+  `bank_card_number` / `bank_sheba_number` (snapshotted only). Plain-text bank
+  fields are digits only: `bank_account_number` 1–16 digits, `bank_card_number`
+  exactly 16 digits, `bank_sheba_number` `IR` + 24 digits. See
+  `docs/flows/11-suppliers.md` §11 and `docs/validation-formats.md`.
 - Creating a payment request **auto-accepts the order** if it was not accepted
   yet (`supplier_accepted_at` set, `buying` stage → `in_progress`), so the
   stage reflects the finance work instead of staying "در انتظار پذیرش".

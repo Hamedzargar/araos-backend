@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Lead\Concerns;
 
+use App\Support\IranianFormats;
 use Closure;
 use Illuminate\Validation\Rule;
 
@@ -20,7 +21,7 @@ trait ValidatesContactPhone
         return [
             'phone_type' => ['nullable', Rule::in(['phone', 'fixed'])],
             'phone_extension' => [
-                'nullable', 'string', 'regex:/^\d{1,5}$/',
+                'nullable', 'string', 'regex:'.IranianFormats::EXTENSION,
                 function (string $attribute, mixed $value, Closure $fail): void {
                     if ($value === null || $value === '') {
                         return;
@@ -33,9 +34,9 @@ trait ValidatesContactPhone
             ],
             'phones' => ['nullable', 'array'],
             'phones.*.type' => ['required', Rule::in(['phone', 'fixed'])],
-            'phones.*.number' => ['required', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
+            'phones.*.number' => ['required', 'string', 'regex:'.IranianFormats::PHONE],
             'phones.*.extension' => [
-                'nullable', 'string', 'regex:/^\d{1,5}$/',
+                'nullable', 'string', 'regex:'.IranianFormats::EXTENSION,
                 function (string $attribute, mixed $value, Closure $fail): void {
                     if ($value === null || $value === '') {
                         return;

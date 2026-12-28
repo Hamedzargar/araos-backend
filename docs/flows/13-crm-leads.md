@@ -371,12 +371,12 @@ any number of **additional** phones. Each phone is stored in
 | Field | Type | Rules |
 |---|---|---|
 | `phone_type` | string | optional, `phone` (همراه/mobile) or `fixed` (ثابت/landline). Defaults to `phone` when `phone` is sent without a type. |
-| `phone` | string | optional on create / `sometimes` required on update, max 30. The primary phone number. |
-| `phone_extension` | string | optional, max 20. **Only allowed when `phone_type = fixed`**; omit or send `null` for `phone`. |
+| `phone` | string | optional on create / `sometimes` required on update. Digits only: mobile `09xxxxxxxxx` or landline `0` + 9–10 digits (no dashes/spaces). The primary phone number. |
+| `phone_extension` | string | optional, 1–5 digits. **Only allowed when `phone_type = fixed`**; omit or send `null` for `phone`. |
 | `phones` | array | optional. Additional phones for the same contact (the primary is the flat fields above). |
 | `phones[].type` | string | required, `phone` or `fixed`. |
-| `phones[].number` | string | required, max 30. |
-| `phones[].extension` | string | optional, max 20. **Only allowed when `phones[].type = fixed`**. |
+| `phones[].number` | string | required, digits only: mobile `09xxxxxxxxx` or landline `0` + 9–10 digits. |
+| `phones[].extension` | string | optional, 1–5 digits. **Only allowed when `phones[].type = fixed`**. |
 
 Rules:
 
@@ -389,7 +389,7 @@ Rules:
 - `phone_extension` is nullable even for `fixed`; send `null`/omit when there is
   no extension.
 - `referrer_phone` is **not** part of this contract: it stays a single string
-  with no type/extension.
+  with no type/extension, and must be a mobile number `09xxxxxxxxx`.
 - Example (fixed primary + one additional mobile + one additional fixed):
 
   ```json
@@ -410,6 +410,12 @@ Rules:
     `fixed`.
   - `422 phones.{index}.extension` when an additional phone's extension is sent
     and its `type` is not `fixed`.
+  - `422 phone` / `phones.{index}.number` when a number does not match the
+    digits-only Iranian phone format; `422 phone_extension` /
+    `phones.{index}.extension` when an extension is not 1–5 digits.
+  - `422 referrer_phone` when it is not a mobile number `09xxxxxxxxx`.
+
+See `docs/validation-formats.md` for the full format table.
 
 `POST /admin/leads/{lead}/advance` (stage-specific fields):
 - 1-1→2-1: contact + customer + address (see **Funnel 1-1 → 2-1** below).
@@ -436,9 +442,9 @@ Payload:
 
 | Field | Maps to | Rules |
 |---|---|---|
-| `phone` | contact `users.phone_number` + default `customer_user_phones` | required, string, max 30, unique per user (ignores the current contact). |
+| `phone` | contact `users.phone_number` + default `customer_user_phones` | required, digits only mobile `09xxxxxxxxx` or landline `0` + 9–10 digits, unique per user (ignores the current contact). |
 | `phone_type` | default `customer_user_phones.type` | optional, `phone` (همراه) or `fixed` (ثابت); defaults to `phone`. |
-| `phone_extension` | default `customer_user_phones.extension` | optional, max 20; **only when `phone_type = fixed`**. |
+| `phone_extension` | default `customer_user_phones.extension` | optional, 1–5 digits; **only when `phone_type = fixed`**. |
 | `phones[]` | additional `customer_user_phones` rows | optional; each `{type, number, extension}`; replaces non-default phones. |
 | `organizational_position` | contact `customer_user.organizational_position` | required, `OrganizationalPosition` enum. |
 | `contact_email` | contact `users.email` | optional, email, max 255, unique per user (ignores the current contact). |
@@ -449,7 +455,7 @@ Payload:
 | `city_id` | default address `city_id` | required, exists `cities.id`. |
 | `address_detail` | default address `address_detail` | required, string. |
 | `address_name` | default address `address_name` | optional, max 255. |
-| `postal_code` | default address `postal_code` | optional, max 20. |
+| `postal_code` | default address `postal_code` | optional, digits only, exactly 10 digits. |
 
 Rules:
 
@@ -476,8 +482,9 @@ Rules:
   `showroom_slot_id` at **2-2→3-1**.
 - **422 keys:** `phone`, `organizational_position`, `industry`,
   `other_industry` (when `industry = other`), `city_id`,
-  `address_detail`; plus `phone_extension` / `phones.{index}.extension` when an
-  extension is sent with a non-`fixed` type.
+  `address_detail`, `postal_code` (when present and not 10 digits); plus
+  `phone_extension` / `phones.{index}.extension` when an extension is sent with
+  a non-`fixed` type or is not 1–5 digits.
 
 ### Funnel 2-2 → 3 (marketing handoff)
 

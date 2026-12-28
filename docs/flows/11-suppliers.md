@@ -38,6 +38,7 @@ Suppliers provide product components. A supplier must be **approved** before it 
 - Work areas and categories are flat taxonomies. A supplier can have **multiple** categories and work areas.
 - Phones are rows (`supplier_phones`): `type` (`phone` | `fixed`), `number`, optional `extension` (fixed only), optional `label` (e.g. «فروش», «مدیر»), `is_default`. Creation writes the first row; the profile manages the rest.
 - Bank accounts are rows (`supplier_bank_accounts`): `bank_name`, `account_holder`, `account_number`, `card_number`, `sheba_number`, `is_default`. Completion records the first row; the profile manages the rest.
+- Contact, identity, address and bank fields are **digits only** in fixed Iranian formats (`number` mobile/landline, `extension` 1–5 digits, `national_id` 11 digits, `national_code` 10 digits, `economic_code` up to 14 digits, `account_number` up to 16 digits, `card_number` 16 digits, `sheba_number` `IR` + 24 digits). See `docs/validation-formats.md`.
 - Connected goods are **product variations**.
 - Documents: `official_newspaper`, `vat_cert`, `contract`.
 - Rating is stable per supplier (4.2–4.9).
@@ -52,7 +53,7 @@ Suppliers provide product components. A supplier must be **approved** before it 
 | `legal_name` | required when `nature = legal` |
 | `supplier_name` | required when `nature = natural` |
 | `contact_name` | required |
-| `contact_mobile` **or** `phones[]` | at least one; `contact_mobile` is a convenience for the first phone row |
+| `contact_mobile` **or** `phones[]` | at least one; `contact_mobile` is a convenience for the first phone row. `contact_mobile` must be mobile (`09xxxxxxxxx`); `phones[].number` accepts mobile or landline (`0` + 9–10 digits); `phones[].extension` is 1–5 digits |
 | `head_office_address` | required |
 | `category_ids[]` | optional at creation; required for `is_profile_completed` |
 | `work_area_ids[]` | optional at creation; required for `is_profile_completed` |
@@ -66,15 +67,15 @@ Suppliers provide product components. A supplier must be **approved** before it 
 
 | Field | Notes |
 |---|---|
-| `national_id` | required when `nature = legal` |
-| `national_code` | required when `nature = natural` |
+| `national_id` | required when `nature = legal`; digits only, exactly 11 digits |
+| `national_code` | required when `nature = natural`; digits only, exactly 10 digits |
 | `supplier_sepidar_code` | required for **all** suppliers (unique) |
-| `economic_code` | required for **all** suppliers |
-| `landline` | required |
+| `economic_code` | required for **all** suppliers; 1–14 digits |
+| `landline` | required; digits only, `0` + 9–10 digits (`02112345678`) |
 | `warehouse_address` | required |
 | `financial_manager_name` | required |
-| `financial_manager_mobile` | required |
-| ≥ 1 bank account | `bank_name`, `account_holder`, `account_number`, `card_number`, `sheba_number` |
+| `financial_manager_mobile` | required; mobile `09xxxxxxxxx` |
+| ≥ 1 bank account | `bank_name`, `account_holder`, `account_number` (1–16 digits), `card_number` (16 digits), `sheba_number` (`IR` + 24 digits) |
 | ≥ 1 phone | creation field |
 | ≥ 1 category | creation field |
 | ≥ 1 work area | creation field |
@@ -207,7 +208,7 @@ Response `200`:
     "national_code": null,
     "economic_code": "201010101010",
     "warehouse_address": "تهران، شهرک صنعتی نمونه",
-    "landline": "021-12345678",
+    "landline": "02112345678",
     "financial_manager_name": "رضا کریمی",
     "financial_manager_mobile": "09120001003",
     "is_profile_completed": true,
@@ -225,7 +226,7 @@ Response `200`:
     "work_areas": [{ "id": 1, "name": "چاپ", "slug": "chap" }],
     "phones": [
       { "id": 1, "type": "phone", "number": "09120001001", "extension": null, "label": "مدیر", "is_default": true },
-      { "id": 2, "type": "fixed", "number": "021-12345678", "extension": "101", "label": "فروش", "is_default": false }
+      { "id": 2, "type": "fixed", "number": "02112345678", "extension": "101", "label": "فروش", "is_default": false }
     ],
     "bank_accounts": [
       {
@@ -290,7 +291,7 @@ Payload:
   ```json
   "phones": [
     { "type": "phone", "number": "09120001001", "label": "مدیر", "is_default": true },
-    { "type": "fixed", "number": "021-12345678", "extension": "101", "label": "فروش" }
+    { "type": "fixed", "number": "02112345678", "extension": "101", "label": "فروش" }
   ]
   ```
 - `category_ids` / `work_area_ids` are optional at creation but required for `is_profile_completed`.
@@ -358,20 +359,20 @@ Response item: `{ "id", "name", "slug", "is_active" }`.
 ## 8. Phones
 
 - `GET /admin/suppliers/{supplier}/phones`
-- `POST /admin/suppliers/{supplier}/phones` → `{ "type": "fixed", "number": "021-12345678", "extension": "101", "label": "فروش", "is_default": false }`
+- `POST /admin/suppliers/{supplier}/phones` → `{ "type": "fixed", "number": "02112345678", "extension": "101", "label": "فروش", "is_default": false }`
 - `PUT /admin/suppliers/{supplier}/phones/{phone}`
 - `DELETE /admin/suppliers/{supplier}/phones/{phone}`
 
-Exactly one phone is `is_default = true`; deleting the default promotes the next row. These endpoints recompute `is_profile_completed`.
+`number` must be digits only: mobile (`09xxxxxxxxx`) or landline (`0` + 9–10 digits); `extension` is 1–5 digits. Exactly one phone is `is_default = true`; deleting the default promotes the next row. These endpoints recompute `is_profile_completed`.
 
 ## 9. Bank accounts
 
 - `GET /admin/suppliers/{supplier}/bank-accounts`
-- `POST /admin/suppliers/{supplier}/bank-accounts` → `{ "bank_name": "بانک ملت", "account_holder": "...", "account_number": "...", "card_number": "...", "sheba_number": "...", "is_default": true }`
+- `POST /admin/suppliers/{supplier}/bank-accounts` → `{ "bank_name": "بانک ملت", "account_holder": "...", "account_number": "1234567890", "card_number": "6037991234567890", "sheba_number": "IR123456789012345678901234", "is_default": true }`
 - `PUT /admin/suppliers/{supplier}/bank-accounts/{account}`
 - `DELETE /admin/suppliers/{supplier}/bank-accounts/{account}`
 
-Exactly one account is `is_default = true`; deleting the default promotes the next row. These endpoints recompute `is_profile_completed`.
+Digits only: `account_number` 1–16 digits, `card_number` exactly 16 digits, `sheba_number` uppercase `IR` + 24 digits. Exactly one account is `is_default = true`; deleting the default promotes the next row. These endpoints recompute `is_profile_completed`.
 
 ## 10. Profile completion gate
 

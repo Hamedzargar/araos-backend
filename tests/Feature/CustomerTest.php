@@ -49,8 +49,8 @@ class CustomerTest extends TestCase
                 'state_id' => $state->id,
                 'city_id' => $city->id,
                 'address_detail' => 'خیابان ولیعصر',
-                'postal_code' => '12345',
-                'phone_number' => '0210000',
+                'postal_code' => '1234567890',
+                'phone_number' => '02112345678',
                 'is_default' => true,
             ]],
             'relations' => [[

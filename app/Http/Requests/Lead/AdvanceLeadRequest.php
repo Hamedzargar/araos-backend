@@ -8,6 +8,7 @@ use App\Models\Lead;
 use App\Rules\JalaliDate;
 use App\Rules\ValidLeadOption;
 use App\Rules\ValidOtherValues;
+use App\Support\IranianFormats;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -36,7 +37,7 @@ class AdvanceLeadRequest extends FormRequest
         return [
             // 1-1 -> 2-1: contact / customer / address
             'phone' => [
-                $required, 'string', 'regex:/^(09\d{9}|0\d{9,10})$/',
+                $required, 'string', 'regex:'.IranianFormats::PHONE,
                 Rule::unique('users', 'phone_number')->ignore($contactUserId),
             ],
             'organizational_position' => [$required, new ValidLeadOption('organizational_position')],
@@ -55,7 +56,7 @@ class AdvanceLeadRequest extends FormRequest
             'city_id' => [$customerRequired, 'integer', 'exists:cities,id'],
             'address_detail' => [$customerRequired, 'string'],
             'address_name' => ['nullable', 'string', 'max:255'],
-            'postal_code' => ['nullable', 'string', 'regex:/^\d{10}$/'],
+            'postal_code' => ['nullable', 'string', 'regex:'.IranianFormats::POSTAL_CODE],
 
             // 2-1 -> 2-2
             'order_size' => [Rule::requiredIf($isFunnel21), 'nullable', new ValidLeadOption('order_size')],

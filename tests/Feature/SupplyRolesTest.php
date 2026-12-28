@@ -239,7 +239,7 @@ class SupplyRolesTest extends TestCase
             'assigned_admin_id' => $other->id,
             'supplier_sepidar_code' => 'SEP-0001',
             'economic_code' => '222222222',
-            'landline' => '021-12345678',
+            'landline' => '02112345678',
             'warehouse_address' => 'تهران، شهرک صنعتی نمونه',
             'financial_manager_name' => 'رضا کریمی',
             'financial_manager_mobile' => '09120000001',

@@ -133,7 +133,7 @@ No finance gate at creation. `buying` stage is pending.
 - Blocked `422` (`payment_request`) for a cancelled supply order or a free
   (same-supplier complementary) supply order.
 - **Supplier profile gate:** the order's supplier must have `is_profile_completed = true`, otherwise `422` with `errors.supplier` («پروفایل تامین‌کننده تکمیل نشده است.»). The automatic `not_required` request (credit/no-gate path) is **not** gated.
-- **Bank selection:** send `supplier_bank_account_id` (an account saved on the supplier) **or** plain-text `bank_name` / `bank_account_holder` / `bank_account_number` / `bank_card_number` / `bank_sheba_number`. Plain text is snapshotted on the request (`bank_snapshot`) and is **not** saved to the supplier. If neither is sent, the supplier's default account is snapshotted. See `docs/flows/11-suppliers.md` §11.
+- **Bank selection:** send `supplier_bank_account_id` (an account saved on the supplier) **or** plain-text `bank_name` / `bank_account_holder` / `bank_account_number` / `bank_card_number` / `bank_sheba_number`. Plain text is snapshotted on the request (`bank_snapshot`) and is **not** saved to the supplier. If neither is sent, the supplier's default account is snapshotted. Plain-text bank fields are digits only: `bank_account_number` 1–16 digits, `bank_card_number` exactly 16 digits, `bank_sheba_number` `IR` + 24 digits (see `docs/validation-formats.md`). See `docs/flows/11-suppliers.md` §11.
 
 Credit/term orders auto-create a `not_required` payment request. When the
 invoice is uploaded in stage 4, the same request is updated with the real

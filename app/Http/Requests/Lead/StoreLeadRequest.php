@@ -6,6 +6,7 @@ use App\Http\Requests\Lead\Concerns\ValidatesContactPhone;
 use App\Models\InputSource;
 use App\Rules\ValidLeadOption;
 use App\Rules\ValidOtherValues;
+use App\Support\IranianFormats;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -29,14 +30,14 @@ class StoreLeadRequest extends FormRequest
             'trade_name' => ['required', 'string', 'max:255'],
             'organizational_unit' => ['required', new ValidLeadOption('organizational_unit')],
             'full_name' => ['required', 'string', 'max:255'],
-            'phone' => ['nullable', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
+            'phone' => ['nullable', 'string', 'regex:'.IranianFormats::PHONE],
 
             // Lead info
             'lead_type' => ['required', new ValidLeadOption('lead_type')],
             'interaction_type' => ['required', new ValidLeadOption('interaction_type')],
             'input_source_id' => ['required', 'integer', 'exists:input_sources,id'],
             'referrer_name' => ['nullable', 'string', 'max:255', Rule::requiredIf($requiresReferrer)],
-            'referrer_phone' => ['nullable', 'string', 'regex:/^09\d{9}$/', Rule::requiredIf($requiresReferrer)],
+            'referrer_phone' => ['nullable', 'string', 'regex:'.IranianFormats::MOBILE, Rule::requiredIf($requiresReferrer)],
             'other_channel_name' => ['nullable', 'string', 'max:255', Rule::requiredIf($requiresOther)],
             'other_values' => ['nullable', 'array', new ValidOtherValues],
             'note' => ['nullable', 'string'],

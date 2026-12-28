@@ -7,6 +7,7 @@ use App\Enums\DeliveryMode;
 use App\Http\Requests\PreInvoice\Concerns\ValidatesPreInvoiceSelections;
 use App\Models\Lead;
 use App\Rules\JalaliDate;
+use App\Support\IranianFormats;
 use App\Support\SaleMethods;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -34,15 +35,15 @@ class StorePreInvoiceRequest extends FormRequest
                 Rule::requiredIf(fn () => blank($customer?->legal_name)),
             ],
             'national_id' => [
-                'nullable', 'string', 'regex:/^\d{11}$/',
+                'nullable', 'string', 'regex:'.IranianFormats::NATIONAL_ID,
                 Rule::requiredIf(fn () => blank($customer?->national_id)),
             ],
             'economic_code' => [
-                'nullable', 'string', 'regex:/^\d{1,14}$/',
+                'nullable', 'string', 'regex:'.IranianFormats::ECONOMIC_CODE,
                 Rule::requiredIf(fn () => blank($customer?->economic_code)),
             ],
             'postal_code' => [
-                'nullable', 'string', 'regex:/^\d{10}$/',
+                'nullable', 'string', 'regex:'.IranianFormats::POSTAL_CODE,
                 Rule::requiredIf(fn () => blank($defaultAddress?->postal_code)),
             ],
 

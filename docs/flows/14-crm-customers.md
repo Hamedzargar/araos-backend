@@ -136,6 +136,13 @@ Payload:
 
 `organizational_unit` is optional.
 
+Formats (digits only; see `docs/validation-formats.md`):
+`national_id` exactly 11 digits, `economic_code` 1–14 digits,
+`addresses[].postal_code` exactly 10 digits,
+`addresses[].phone_number` mobile `09xxxxxxxxx` or landline `0` + 9–10 digits,
+`relations[].phone` mobile `09xxxxxxxxx` or landline `0` + 9–10 digits.
+Format mismatches return `422` on the matching field key.
+
 Response `201`:
 
 ```json

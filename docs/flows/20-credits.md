@@ -85,6 +85,7 @@ Response `200`: `{ "data": { "credit": { ... } } }` with `status = requested`.
 ```
 
 - Allowed from `requested` or `customer_confirmed`.
+- `customer_phone` must be a mobile number `09xxxxxxxxx` (digits only). See `docs/validation-formats.md`.
 - Sets `customer_name`, `customer_phone`, `customer_confirmed_at`.
 - Status: `customer_confirmed`.
 

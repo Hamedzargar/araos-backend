@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Support\IranianFormats;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -18,7 +19,7 @@ class StoreAdminRequest extends FormRequest
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:admins,email'],
-            'phone' => ['nullable', 'string', 'regex:/^(09\d{9}|0\d{9,10})$/'],
+            'phone' => ['nullable', 'string', 'regex:'.IranianFormats::PHONE],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'status' => ['sometimes', 'string', Rule::in(['active', 'suspended'])],
             'is_active' => ['sometimes', 'boolean'],

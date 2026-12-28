@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Production;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class ApproveSupplyComponentDesignRequest extends FormRequest
 {
@@ -15,7 +16,11 @@ class ApproveSupplyComponentDesignRequest extends FormRequest
     {
         return [
             'approved' => ['required', 'boolean'],
-            'rejection_reason_id' => ['nullable', 'integer', 'exists:rejection_reasons,id'],
+            'rejection_reason_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('rejection_reasons', 'id')->whereNull('deleted_at'),
+            ],
             'notes' => ['nullable', 'string'],
         ];
     }

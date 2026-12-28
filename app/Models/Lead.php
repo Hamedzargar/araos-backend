@@ -48,6 +48,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'rejection_reason_title',
     'rejection_notes',
     'not_interested_reason_id',
+    'not_interested_reason_title',
     'not_interested_notes',
     'information_discrepancy',
     'information_discrepancy_notes',

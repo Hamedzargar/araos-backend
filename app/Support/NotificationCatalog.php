@@ -95,7 +95,7 @@ class NotificationCatalog
             key: 'password_changed',
             title: 'رمز عبور حساب شما تغییر کرد',
             body: 'رمز عبور حساب شما تغییر کرد.',
-            actionUrl: '/account',
+            actionUrl: self::NOTIFICATIONS_URL,
             severity: 'warning',
             context: ['admin_id' => $admin->id],
         );
@@ -123,7 +123,7 @@ class NotificationCatalog
             key: 'account_deactivated',
             title: 'حساب شما غیرفعال شد',
             body: 'حساب شما غیرفعال شد.',
-            actionUrl: '/account',
+            actionUrl: self::NOTIFICATIONS_URL,
             severity: 'warning',
             context: ['admin_id' => $admin->id],
         );
@@ -139,7 +139,7 @@ class NotificationCatalog
             key: 'role_removed',
             title: "نقش «{$role}» از شما گرفته شد",
             body: "نقش «{$role}» از شما گرفته شد.",
-            actionUrl: '/account',
+            actionUrl: self::NOTIFICATIONS_URL,
             severity: 'warning',
             context: ['admin_id' => $admin->id, 'role' => $role],
         );
@@ -151,7 +151,7 @@ class NotificationCatalog
             key: 'admin_created',
             title: 'حساب کاربری جدید برای شما ایجاد شد',
             body: 'حساب کاربری جدید برای شما ایجاد شد.',
-            actionUrl: '/account',
+            actionUrl: self::NOTIFICATIONS_URL,
             severity: 'info',
             context: ['admin_id' => $admin->id],
         );
@@ -163,7 +163,7 @@ class NotificationCatalog
             key: 'department_assigned',
             title: "شما به دپارتمان «{$department->name}» اضافه شدید",
             body: "شما به دپارتمان «{$department->name}» اضافه شدید.",
-            actionUrl: '/account',
+            actionUrl: self::NOTIFICATIONS_URL,
             severity: 'info',
             context: ['admin_id' => $admin->id, 'department_id' => $department->id],
         );
@@ -1190,7 +1190,7 @@ class NotificationCatalog
             body: "اعتبار «{$code}» توسط مشتری تأیید شد.",
             actionUrl: "/credits/{$credit->id}",
             severity: 'info',
-            context: ['credit_id' => $credit->id, 'actor_id' => $actor?->id],
+            context: ['credit_id' => $credit->id, 'invoice_id' => $credit->invoice_id, 'actor_id' => $actor?->id],
         );
     }
 
@@ -1204,7 +1204,7 @@ class NotificationCatalog
             body: "سند امضاشده اعتبار «{$code}» بارگذاری شد.",
             actionUrl: "/credits/{$credit->id}",
             severity: 'info',
-            context: ['credit_id' => $credit->id, 'actor_id' => $actor?->id],
+            context: ['credit_id' => $credit->id, 'invoice_id' => $credit->invoice_id, 'actor_id' => $actor?->id],
         );
     }
 
@@ -1218,7 +1218,7 @@ class NotificationCatalog
             body: "اعتبار «{$code}» تأیید شد.",
             actionUrl: "/credits/{$credit->id}",
             severity: 'info',
-            context: ['credit_id' => $credit->id, 'actor_id' => $actor?->id],
+            context: ['credit_id' => $credit->id, 'invoice_id' => $credit->invoice_id, 'actor_id' => $actor?->id],
         );
     }
 
@@ -1233,7 +1233,7 @@ class NotificationCatalog
             body: "اعتبار «{$code}» رد شد.{$suffix}",
             actionUrl: "/credits/{$credit->id}",
             severity: 'warning',
-            context: ['credit_id' => $credit->id, 'reason' => $reason, 'actor_id' => $actor?->id],
+            context: ['credit_id' => $credit->id, 'invoice_id' => $credit->invoice_id, 'reason' => $reason, 'actor_id' => $actor?->id],
         );
     }
 
@@ -1247,7 +1247,7 @@ class NotificationCatalog
             body: "اعتبار «{$code}» مصرف شد.",
             actionUrl: "/credits/{$credit->id}",
             severity: 'info',
-            context: ['credit_id' => $credit->id, 'actor_id' => $actor?->id],
+            context: ['credit_id' => $credit->id, 'invoice_id' => $credit->invoice_id, 'actor_id' => $actor?->id],
         );
     }
 
@@ -1261,7 +1261,7 @@ class NotificationCatalog
             body: "اعتبار «{$code}» لغو شد.",
             actionUrl: "/credits/{$credit->id}",
             severity: 'warning',
-            context: ['credit_id' => $credit->id, 'actor_id' => $actor?->id],
+            context: ['credit_id' => $credit->id, 'invoice_id' => $credit->invoice_id, 'actor_id' => $actor?->id],
         );
     }
 
@@ -1277,7 +1277,7 @@ class NotificationCatalog
             key: 'coupon_changed',
             title: "کد تخفیف «{$coupon->code}» {$label} شد",
             body: "کد تخفیف «{$coupon->code}» {$label} شد.",
-            actionUrl: "/coupons/{$coupon->id}",
+            actionUrl: '/sales/coupons',
             severity: 'info',
             context: ['coupon_id' => $coupon->id, 'action' => $action, 'actor_id' => $actor?->id],
         );
@@ -1285,18 +1285,19 @@ class NotificationCatalog
 
     public static function couponBudgetClosed(CouponBudget $budget, ?Admin $actor = null): DomainNotification
     {
-        $code = "{$budget->year} / Q{$budget->quarter}";
+        $quarter = $budget->quarter?->value;
+        $code = "{$budget->year} / Q{$quarter}";
 
         return new DomainNotification(
             key: 'coupon_budget_closed',
             title: "بودجه کد تخفیف «{$code}» بسته شد",
             body: "بودجه کد تخفیف «{$code}» بسته شد.",
-            actionUrl: '/coupons',
+            actionUrl: '/finance/coupon-budgets',
             severity: 'info',
             context: [
                 'coupon_budget_id' => $budget->id,
                 'year' => $budget->year,
-                'quarter' => $budget->quarter,
+                'quarter' => $quarter,
                 'actor_id' => $actor?->id,
             ],
         );
@@ -1308,7 +1309,7 @@ class NotificationCatalog
             key: 'coupon_used',
             title: "کد تخفیف «{$coupon->code}» استفاده شد",
             body: "کد تخفیف «{$coupon->code}» استفاده شد.",
-            actionUrl: "/coupons/{$coupon->id}",
+            actionUrl: '/sales/coupons',
             severity: 'info',
             context: ['coupon_id' => $coupon->id, 'invoice_id' => $coupon->invoice_id, 'actor_id' => $actor?->id],
         );
@@ -1320,7 +1321,7 @@ class NotificationCatalog
             key: 'coupon_returned',
             title: "کد تخفیف «{$coupon->code}» برگشت داده شد",
             body: "کد تخفیف «{$coupon->code}» برگشت داده شد.",
-            actionUrl: "/coupons/{$coupon->id}",
+            actionUrl: '/sales/coupons',
             severity: 'info',
             context: ['coupon_id' => $coupon->id, 'actor_id' => $actor?->id],
         );
@@ -1378,6 +1379,7 @@ class NotificationCatalog
         $code = self::supplyOrderCode($order);
         $label = $approved ? 'تأیید' : 'رد';
         $suffix = ! $approved && $reason ? " دلیل: {$reason}." : '';
+        $project = $order->designSnapshot?->invoiceItem?->designProject;
 
         return new DomainNotification(
             key: 'supply_order_design_reviewed',
@@ -1387,6 +1389,8 @@ class NotificationCatalog
             severity: $approved ? 'info' : 'warning',
             context: [
                 'supply_order_id' => $order->id,
+                'invoice_id' => $order->invoice_id,
+                'design_project_id' => $project?->id,
                 'approved' => $approved,
                 'reason' => $reason,
                 'actor_id' => $actor?->id,
@@ -1527,7 +1531,12 @@ class NotificationCatalog
             body: "سفارش تأمین «{$code}» در انبار با وضعیت «{$status}» ثبت شد.",
             actionUrl: "/supply-orders/{$order->id}",
             severity: $status === 'accepted' ? 'info' : 'warning',
-            context: ['supply_order_id' => $order->id, 'warehouse_status' => $status, 'actor_id' => $actor?->id],
+            context: [
+                'supply_order_id' => $order->id,
+                'invoice_id' => $order->invoice_id,
+                'warehouse_status' => $status,
+                'actor_id' => $actor?->id,
+            ],
         );
     }
 
@@ -1542,7 +1551,12 @@ class NotificationCatalog
             body: "سفارش تأمین «{$code}» با تأخیر مواجه شد.{$suffix}",
             actionUrl: "/supply-orders/{$order->id}",
             severity: 'warning',
-            context: ['supply_order_id' => $order->id, 'reason' => $reason, 'actor_id' => $actor?->id],
+            context: [
+                'supply_order_id' => $order->id,
+                'invoice_id' => $order->invoice_id,
+                'reason' => $reason,
+                'actor_id' => $actor?->id,
+            ],
         );
     }
 
@@ -1612,7 +1626,7 @@ class NotificationCatalog
             key: 'production_batch_line_assigned',
             title: "بچ #{$batch->id} به خط «{$line}» تخصیص یافت",
             body: "بچ #{$batch->id} به خط «{$line}» تخصیص یافت.",
-            actionUrl: "/production-batches/{$batch->id}",
+            actionUrl: '/production-batches',
             severity: 'info',
             context: ['batch_id' => $batch->id, 'line' => $line, 'actor_id' => $actor?->id],
         );
@@ -1624,7 +1638,7 @@ class NotificationCatalog
             key: 'production_batch_started',
             title: "بچ #{$batch->id} شروع شد",
             body: "بچ #{$batch->id} شروع شد.",
-            actionUrl: "/production-batches/{$batch->id}",
+            actionUrl: '/production-batches',
             severity: 'info',
             context: ['batch_id' => $batch->id, 'actor_id' => $actor?->id],
         );
@@ -1636,9 +1650,13 @@ class NotificationCatalog
             key: 'production_batch_completed',
             title: "بچ #{$batch->id} تکمیل شد",
             body: "بچ #{$batch->id} تکمیل شد.",
-            actionUrl: "/production-batches/{$batch->id}",
+            actionUrl: '/production-batches',
             severity: 'info',
-            context: ['batch_id' => $batch->id, 'actor_id' => $actor?->id],
+            context: [
+                'batch_id' => $batch->id,
+                'invoice_id' => $batch->invoiceItem?->invoice_id,
+                'actor_id' => $actor?->id,
+            ],
         );
     }
 
@@ -1648,9 +1666,13 @@ class NotificationCatalog
             key: 'production_batch_sent_to_delivery',
             title: "بچ #{$batch->id} به واحد تحویل ارسال شد",
             body: "بچ #{$batch->id} به واحد تحویل ارسال شد.",
-            actionUrl: "/production-batches/{$batch->id}",
+            actionUrl: '/production-batches',
             severity: 'info',
-            context: ['batch_id' => $batch->id, 'actor_id' => $actor?->id],
+            context: [
+                'batch_id' => $batch->id,
+                'invoice_id' => $batch->invoiceItem?->invoice_id,
+                'actor_id' => $actor?->id,
+            ],
         );
     }
 
@@ -1662,7 +1684,7 @@ class NotificationCatalog
             key: 'production_batch_split',
             title: "بچ #{$batch->id} به {$count} بچ تقسیم شد",
             body: "بچ #{$batch->id} به {$count} بچ تقسیم شد.",
-            actionUrl: "/production-batches/{$batch->id}",
+            actionUrl: '/production-batches',
             severity: 'info',
             context: ['batch_id' => $batch->id, 'new_batch_ids' => array_values($newBatchIds), 'actor_id' => $actor?->id],
         );
@@ -1686,7 +1708,7 @@ class NotificationCatalog
             key: 'production_scrap_reported',
             title: "ضایعات در بچ #{$batch->id} ثبت شد: {$quantity} عدد",
             body: "ضایعات در بچ #{$batch->id} ثبت شد: {$quantity} عدد.",
-            actionUrl: "/production-batches/{$batch->id}",
+            actionUrl: '/production-batches',
             severity: 'warning',
             context: [
                 'batch_id' => $batch->id,
@@ -1705,7 +1727,7 @@ class NotificationCatalog
             key: 'production_scrap_resolved',
             title: "درخواست ضایعات بچ #{$batchId} حل شد",
             body: "درخواست ضایعات بچ #{$batchId} حل شد.",
-            actionUrl: "/production-batches/{$batchId}",
+            actionUrl: '/production-batches',
             severity: 'info',
             context: ['batch_id' => $batchId, 'scrap_request_id' => $scrapRequest->id, 'actor_id' => $actor?->id],
         );
@@ -1719,7 +1741,7 @@ class NotificationCatalog
             key: 'production_qc_failed',
             title: "واحد #{$unit->id} در QC رد شد",
             body: "واحد #{$unit->id} در QC رد شد.",
-            actionUrl: "/production-batches/{$batchId}",
+            actionUrl: '/production-batches',
             severity: 'warning',
             context: ['unit_id' => $unit->id, 'batch_id' => $batchId, 'actor_id' => $actor?->id],
         );
@@ -1731,7 +1753,7 @@ class NotificationCatalog
             key: 'production_batch_delayed',
             title: "بچ #{$batch->id} با تأخیر مواجه شد",
             body: "بچ #{$batch->id} با تأخیر مواجه شد.",
-            actionUrl: "/production-batches/{$batch->id}",
+            actionUrl: '/production-batches',
             severity: 'warning',
             context: ['batch_id' => $batch->id, 'actor_id' => $actor?->id],
         );
@@ -1857,7 +1879,7 @@ class NotificationCatalog
             key: 'stock_adjusted',
             title: "موجودی انبار «{$warehouse}» برای «{$product}» تنظیم شد",
             body: "موجودی انبار «{$warehouse}» برای «{$product}» تنظیم شد.",
-            actionUrl: "/warehouses/{$stock->warehouse_id}",
+            actionUrl: '/warehouses/operations',
             severity: 'info',
             context: [
                 'warehouse_id' => $stock->warehouse_id,
@@ -1911,6 +1933,7 @@ class NotificationCatalog
             context: [
                 'reservation_id' => $reservation->id,
                 'invoice_id' => $reservation->invoice_id,
+                'warehouse_id' => $reservation->warehouse_id,
                 'action' => $action,
                 'actor_id' => $actor?->id,
             ],
@@ -2022,16 +2045,18 @@ class NotificationCatalog
     {
         $invoice = $snapshot->invoice;
         $code = $invoice ? self::invoiceCode($invoice) : "فاکتور #{$snapshot->invoice_id}";
+        $project = $snapshot->invoiceItem?->designProject;
 
         return new DomainNotification(
             key: 'design_snapshot_created',
             title: "نسخه جدید طراحی برای سفارش «{$code}» ایجاد شد",
             body: "نسخه جدید طراحی برای سفارش «{$code}» ایجاد شد.",
-            actionUrl: "/design-projects/{$snapshot->invoice_item_id}",
+            actionUrl: $project ? "/design-projects/{$project->id}" : '/design-projects',
             severity: 'info',
             context: [
                 'design_snapshot_id' => $snapshot->id,
-                'design_project_id' => $snapshot->invoice_item_id,
+                'design_project_id' => $project?->id,
+                'invoice_id' => $snapshot->invoice_id,
                 'version' => $snapshot->version,
                 'actor_id' => $actor?->id,
             ],
@@ -2071,7 +2096,7 @@ class NotificationCatalog
             key: 'data_entry_request_created',
             title: "درخواست ورود اطلاعات جدید برای «{$product}» ثبت شد",
             body: "درخواست ورود اطلاعات جدید برای «{$product}» ثبت شد.",
-            actionUrl: "/data-entry-requests/{$request->id}",
+            actionUrl: '/products/data-entry',
             severity: 'info',
             context: [
                 'data_entry_request_id' => $request->id,
@@ -2089,7 +2114,7 @@ class NotificationCatalog
             key: 'data_entry_request_assigned',
             title: "درخواست ورود اطلاعات «{$product}» به شما تخصیص یافت",
             body: "درخواست ورود اطلاعات «{$product}» به شما تخصیص یافت.",
-            actionUrl: "/data-entry-requests/{$request->id}",
+            actionUrl: '/products/data-entry',
             severity: 'info',
             context: [
                 'data_entry_request_id' => $request->id,
@@ -2108,7 +2133,7 @@ class NotificationCatalog
             key: 'data_entry_request_finished',
             title: "درخواست ورود اطلاعات «{$product}» {$label} شد",
             body: "درخواست ورود اطلاعات «{$product}» {$label} شد.",
-            actionUrl: "/data-entry-requests/{$request->id}",
+            actionUrl: '/products/data-entry',
             severity: $status === 'done' ? 'info' : 'warning',
             context: [
                 'data_entry_request_id' => $request->id,
@@ -2130,7 +2155,7 @@ class NotificationCatalog
             key: 'settings_changed',
             title: "تنظیمات «{$label}» تغییر کرد",
             body: "تنظیمات «{$label}» تغییر کرد.",
-            actionUrl: "/settings/{$group}",
+            actionUrl: '/settings',
             severity: 'info',
             context: ['group' => $group, 'actor_id' => $actor?->id],
         );
@@ -2144,7 +2169,7 @@ class NotificationCatalog
             key: 'settings_reset',
             title: "تنظیمات «{$label}» به حالت پیش‌فرض بازگشت",
             body: "تنظیمات «{$label}» به حالت پیش‌فرض بازگشت.",
-            actionUrl: "/settings/{$group}",
+            actionUrl: '/settings',
             severity: 'warning',
             context: ['group' => $group, 'actor_id' => $actor?->id],
         );

@@ -21,7 +21,7 @@ class LeadRejectionReasonController extends Controller
         $reasons = RejectionReason::query()
             ->where('context', $context)
             ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')), fn ($q) => $q->where('is_active', true))
-            ->orderBy('id')
+            ->ordered()
             ->paginate($request->integer('per_page', 100));
 
         return ApiResponse::success(

@@ -25,11 +25,13 @@ class UpdateSupplierRequest extends FormRequest
         $isPrintedOnly = $this->has('is_printed_only')
             ? $this->boolean('is_printed_only')
             : (bool) ($supplier instanceof Supplier ? $supplier->is_printed_only : false);
-        $assignedAdminRule = $actor instanceof Admin && SupplyAccess::hasAny($actor)
+        $autoAssign = $actor instanceof Admin && SupplyAccess::autoAssignsSupplierAdmin($actor);
+        $assignedAdminRule = ! $autoAssign && $actor instanceof Admin && SupplyAccess::hasAny($actor)
             ? 'required'
             : 'nullable';
 
         return [
+            'mode' => ['nullable', Rule::in(['completion'])],
             'nature' => ['sometimes', Rule::in(['legal', 'natural'])],
             'legal_name' => ['nullable', 'required_if:nature,legal', 'string', 'max:255'],
             'supplier_name' => ['nullable', 'required_if:nature,natural', 'string', 'max:255'],
@@ -58,12 +60,14 @@ class UpdateSupplierRequest extends FormRequest
             'email' => ['nullable', 'email', 'max:255'],
             'registration_number' => ['nullable', 'string', 'max:255'],
             'is_printed_only' => ['nullable', 'boolean'],
-            'assigned_admin_id' => [
-                $assignedAdminRule,
-                'integer',
-                'exists:admins,id',
-                new SupplyAdminMatchesPrinted($isPrintedOnly),
-            ],
+            'assigned_admin_id' => $autoAssign
+                ? ['nullable']
+                : [
+                    $assignedAdminRule,
+                    'integer',
+                    'exists:admins,id',
+                    new SupplyAdminMatchesPrinted($isPrintedOnly),
+                ],
             'is_active' => ['nullable', 'boolean'],
 
             'national_id' => ['nullable', 'string', 'max:255'],
@@ -111,8 +115,11 @@ class UpdateSupplierRequest extends FormRequest
                     $validator->errors()->add('is_printed_only', 'کارشناس/مدیر چاپ فقط می‌تواند تامین‌کننده چاپی داشته باشد.');
                 }
 
+                $autoAssign = SupplyAccess::autoAssignsSupplierAdmin($actor);
+
                 if (SupplyAccess::hasAny($actor) && ! SupplyAccess::canEditAssignedAdmin($actor)) {
-                    if ($this->has('assigned_admin_id')
+                    if (! $autoAssign
+                        && $this->has('assigned_admin_id')
                         && (int) $this->input('assigned_admin_id') !== $supplier->assigned_admin_id) {
                         $validator->errors()->add('assigned_admin_id', 'تغییر مسئول تامین‌کننده فقط توسط مدیر تامین امکان‌پذیر است.');
                     }
@@ -120,6 +127,23 @@ class UpdateSupplierRequest extends FormRequest
                     if ($this->has('is_printed_only')
                         && $this->boolean('is_printed_only') !== (bool) $supplier->is_printed_only) {
                         $validator->errors()->add('is_printed_only', 'تغییر نوع چاپی تامین‌کننده فقط توسط مدیر تامین امکان‌پذیر است.');
+                    }
+                }
+
+                if ($autoAssign
+                    && SupplyAccess::canUpdateSupplier($actor, $supplier)
+                    && ! $validator->errors()->has('is_printed_only')) {
+                    $isPrinted = $this->has('is_printed_only')
+                        ? $this->boolean('is_printed_only')
+                        : (bool) $supplier->is_printed_only;
+
+                    if (! SupplyAccess::matchesPrintedSupplier($actor, $isPrinted)) {
+                        $validator->errors()->add(
+                            'is_printed_only',
+                            $isPrinted
+                                ? 'برای تامین‌کننده چاپی، فقط کارشناس چاپ قابل انتخاب است.'
+                                : 'برای تامین‌کننده غیرچاپی، فقط کارشناس تامین (بدون دسترسی چاپ) قابل انتخاب است.',
+                        );
                     }
                 }
             },

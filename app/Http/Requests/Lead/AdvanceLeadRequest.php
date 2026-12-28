@@ -74,7 +74,7 @@ class AdvanceLeadRequest extends FormRequest
             // Funnel 3 (gate + items)
             'not_interested_reason_id' => [
                 'nullable', 'integer',
-                Rule::exists('rejection_reasons', 'id')->where('context', 'lead_not_interested'),
+                Rule::exists('rejection_reasons', 'id')->where('context', 'lead_not_interested')->whereNull('deleted_at'),
             ],
             'not_interested_notes' => ['nullable', 'string'],
             'information_discrepancy' => ['nullable', 'boolean'],

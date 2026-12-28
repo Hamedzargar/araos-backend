@@ -607,12 +607,14 @@ class LeadTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.stage', 'funnel_4')
             ->assertJsonPath('data.not_interested_reason.id', $reason->id)
+            ->assertJsonPath('data.not_interested_reason_title', 'مشتری علاقه‌ای ندارد')
             ->assertJsonPath('data.not_interested_notes', 'تماس گرفته شد');
 
         $this->assertDatabaseHas('leads', [
             'id' => $lead->id,
             'stage' => 'funnel_4',
             'not_interested_reason_id' => $reason->id,
+            'not_interested_reason_title' => 'مشتری علاقه‌ای ندارد',
             'not_interested_notes' => 'تماس گرفته شد',
         ]);
     }

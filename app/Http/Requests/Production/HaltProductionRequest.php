@@ -21,7 +21,8 @@ class HaltProductionRequest extends FormRequest
                 'integer',
                 Rule::exists('rejection_reasons', 'id')
                     ->where('context', 'production_stop')
-                    ->where('is_active', true),
+                    ->where('is_active', true)
+                    ->whereNull('deleted_at'),
             ],
             'reason' => ['nullable', 'string', 'max:2000'],
             'notes' => ['nullable', 'string', 'max:2000'],

@@ -17,6 +17,7 @@ class StoreRejectionReasonRequest extends FormRequest
             'context' => ['required', 'string', 'max:100'],
             'title' => ['required', 'string', 'max:255'],
             'is_active' => ['nullable', 'boolean'],
+            'sort_order' => ['nullable', 'integer', 'min:0'],
         ];
     }
 }

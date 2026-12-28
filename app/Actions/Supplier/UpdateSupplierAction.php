@@ -8,6 +8,7 @@ use App\Models\Supplier;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use App\Support\SupplierProfileCompleteness;
+use App\Support\SupplyAccess;
 use Illuminate\Support\Facades\DB;
 
 class UpdateSupplierAction
@@ -20,6 +21,8 @@ class UpdateSupplierAction
     public function execute(Supplier $supplier, array $data): Supplier
     {
         return DB::transaction(function () use ($supplier, $data) {
+            $isCompletionMode = ($data['mode'] ?? null) === 'completion';
+
             $workAreaIds = $data['work_area_ids'] ?? null;
             $categoryIds = $data['category_ids'] ?? null;
             $phones = $data['phones'] ?? null;
@@ -37,6 +40,7 @@ class UpdateSupplierAction
                 $data['connected_goods'],
                 $data['documents'],
                 $data['request_type'],
+                $data['mode'],
             );
 
             if (array_key_exists('legal_name', $data) || array_key_exists('supplier_name', $data)) {
@@ -47,11 +51,18 @@ class UpdateSupplierAction
                 unset($data['is_active']);
             }
 
-            $data['is_approved'] = false;
-            $data['status'] = SupplierStatus::PendingApproval->value;
-            $data['rejection_reason_id'] = null;
-            $data['rejection_reason_title'] = null;
-            $data['rejection_notes'] = null;
+            if (! $isCompletionMode) {
+                $data['is_approved'] = false;
+                $data['status'] = SupplierStatus::PendingApproval->value;
+                $data['rejection_reason_id'] = null;
+                $data['rejection_reason_title'] = null;
+                $data['rejection_notes'] = null;
+            }
+
+            $actor = auth('admin-api')->user();
+            if ($actor instanceof Admin && SupplyAccess::autoAssignsSupplierAdmin($actor)) {
+                $data['assigned_admin_id'] = $actor->id;
+            }
 
             $oldAssignedAdminId = $supplier->assigned_admin_id;
 

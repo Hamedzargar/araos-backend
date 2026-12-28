@@ -20,7 +20,8 @@ class RejectSupplierRequest extends FormRequest
                 'integer',
                 Rule::exists('rejection_reasons', 'id')
                     ->where('context', 'supplier')
-                    ->where('is_active', true),
+                    ->where('is_active', true)
+                    ->whereNull('deleted_at'),
             ],
             'rejection_notes' => ['nullable', 'string', 'max:2000'],
         ];

@@ -96,6 +96,31 @@ class SupplyAccess
         return self::isOfficer($admin) || self::isPrintedOfficer($admin);
     }
 
+    /**
+     * Officers cannot choose the supplier's assigned admin: it is derived from
+     * the acting officer. Managers (and super-admins) can still choose.
+     */
+    public static function autoAssignsSupplierAdmin(Admin $admin): bool
+    {
+        if (self::isManager($admin) || self::isPrintedManager($admin)) {
+            return false;
+        }
+
+        return self::isOfficer($admin) || self::isPrintedOfficer($admin);
+    }
+
+    public static function matchesPrintedSupplier(Admin $admin, bool $isPrintedOnly): bool
+    {
+        $permissions = self::permissionNames($admin);
+
+        if ($isPrintedOnly) {
+            return $permissions->contains(self::PRINTED_OFFICER);
+        }
+
+        return $permissions->contains(self::OFFICER)
+            && ! $permissions->contains(self::PRINTED_OFFICER);
+    }
+
     public static function isPrintedOnly(Admin $admin): bool
     {
         if (self::isSuperAdmin($admin)) {

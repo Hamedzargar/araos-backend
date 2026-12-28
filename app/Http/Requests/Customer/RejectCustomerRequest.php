@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Customer;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class RejectCustomerRequest extends FormRequest
 {
@@ -14,7 +15,11 @@ class RejectCustomerRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'rejection_reason_id' => ['required', 'integer', 'exists:rejection_reasons,id'],
+            'rejection_reason_id' => [
+                'required',
+                'integer',
+                Rule::exists('rejection_reasons', 'id')->whereNull('deleted_at'),
+            ],
             'rejection_notes' => ['nullable', 'string'],
         ];
     }

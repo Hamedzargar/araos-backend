@@ -14,9 +14,10 @@ class UpdateRejectionReasonRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'context' => ['sometimes', 'string', 'max:100'],
+            // `context` is immutable after creation and intentionally not accepted here.
             'title' => ['sometimes', 'string', 'max:255'],
             'is_active' => ['sometimes', 'boolean'],
+            'sort_order' => ['sometimes', 'integer', 'min:0'],
         ];
     }
 }

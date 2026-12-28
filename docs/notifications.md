@@ -46,6 +46,9 @@
 - `action_url` is a frontend route to the related page. When the event has no
   related page (login events), it is `/notifications` (the notification listing
   page).
+- `context` carries the IDs used to build `action_url` (and, for role-split
+  notifications, the IDs the frontend needs to pick the role-specific route —
+  see "Action URLs and role-specific routing").
 
 ## Notification settings
 
@@ -191,7 +194,7 @@ when an operation decision changes the order's delivery date (flow 26 §2).
 - `title`: `تغییر تاریخ تحویل سفارش`
 - `body`: `تاریخ تحویل سفارش {pre_invoice_code} به {date} تغییر یافت.`
   (`سفارش #{id}` when the order has no invoice code).
-- `action_url`: `/supply-orders/{supply_order_id}`
+- `action_url`: `/pre-invoices/{invoice_id}` (or `/pre-invoices` when the order has no invoice)
 - `severity`: `warning`
 - `context`: `{ supply_order_id, invoice_id, new_delivery_date, actor_id }`
 
@@ -253,7 +256,7 @@ custom permissions changed (self-change is skipped).
 
 - `title`: `دسترسی‌های شما تغییر کرد`
 - `body`: `دسترسی‌های سفارشی حساب شما به‌روزرسانی شد.`
-- `action_url`: `/account`
+- `action_url`: `/notifications`
 - `severity`: `info`
 - `context`: `{ admin_id, before, after, actor_id }`
 
@@ -264,7 +267,7 @@ was assigned (self-assignment is skipped).
 
 - `title`: `نقش جدید به شما اختصاص یافت`
 - `body`: `نقش «{role}» به شما اختصاص یافت.` or `نقش جدیدی به شما اختصاص یافت.`
-- `action_url`: `/account`
+- `action_url`: `/notifications`
 - `severity`: `info`
 - `context`: `{ admin_id, role, department_id, actor_id }`
 
@@ -298,6 +301,16 @@ stored in `data.context.key` (and is the `key` in
 `/admin/notification-settings`). Payloads are built by
 `App\Support\NotificationCatalog`; the full list (title, body, action_url,
 severity, context) is in `docs/notifications-catalog.csv`.
+
+`docs/notifications-catalog.csv` columns:
+
+- `action_url` — the default frontend route emitted by the backend
+  (`{placeholder}` names are `context` keys).
+- `route_ids` — the `context` keys relevant to the route: placeholders used in
+  `action_url`/`role_routes`, plus IDs useful for selecting or filtering the
+  target screen.
+- `role_routes` — `role:url` pairs for role-split notifications (empty when the
+  default `action_url` is correct for every recipient).
 
 The following keys are catalogued and dispatched:
 
@@ -365,6 +378,81 @@ The following keys are catalogued and dispatched:
 
 Catalogued but not yet dispatched (no trigger in code yet):
 `login_new_device`, `sales_meeting_reminder`, `delivery_scheduled`.
+
+## Action URLs and role-specific routing
+
+Every notification payload carries `data.action_url` (a frontend route) and
+`data.context`. `docs/notifications-catalog.csv` documents, per notification
+key:
+
+- `action_url` — the default frontend route emitted by the backend.
+- `route_ids` — the `context` keys relevant to the route: placeholders used in
+  `action_url`/`role_routes`, plus IDs useful for selecting or filtering the
+  target screen.
+- `role_routes` — `role:url` pairs for role-split notifications; empty when the
+  default `action_url` is correct for every recipient.
+
+The backend builds one payload per notification and sends it to all recipients,
+so `action_url` is the default route. For role-split notifications the frontend
+picks the route for the current admin's role using `role_routes` and the IDs in
+`context` (the placeholders in `role_routes` are `context` keys).
+
+### Role-split domains
+
+| Domain | Keys | Default `action_url` | Role route | Context IDs |
+|---|---|---|---|---|
+| Leads | `lead_stage_advanced`, `lead_handed_off_to_sales`, `lead_claimed_by_negotiator`, `lead_finalized`, `lead_invoiced`, `second_lead_created`, `showroom_slot_changed` | `/leads/{lead_id}` | sales → `/sales/leads/{lead_id}` | `lead_id` |
+| Price inquiries | `price_inquiry_created`, `price_inquiry_supplier_changed`, `price_inquiry_quote_saved`, `price_inquiry_answered` | `/price-inquiries/{price_inquiry_id}` | sale → `/sales/products/{product_id}` | `price_inquiry_id`, `product_id` |
+| Pre-invoices | `signed_sla_uploaded`, `payment_added`, `payment_overdue`, `payment_bounced`, `invoice_finance_approved`, `pre_invoice_converted`, `invoice_status_changed`, `invoice_cancelled`, `cancellation_requested` | `/pre-invoices/{invoice_id}` | finance → `/finance/pre-invoices/{invoice_id}` | `invoice_id` |
+| Wallet refund | `wallet_refunded` | `/customers/{customer_id}` | finance → `/finance/pre-invoices/{invoice_id}` | `customer_id`, `invoice_id` |
+| Credits | `credit_requested`, `credit_customer_confirmed`, `credit_document_uploaded`, `credit_approved`, `credit_rejected`, `credit_consumed`, `credit_cancelled` | `/credits/{credit_id}` | finance → `/finance/credits/{credit_id}`; sale → `/pre-invoices/{invoice_id}` | `credit_id`, `invoice_id` |
+| Coupons | `coupon_budget_closed` | `/finance/coupon-budgets` | sales → `/sales/coupons` | `coupon_budget_id` |
+| Supply orders (finance requirement) | `supply_order_finance_requirement_set` | `/supply-orders/{supply_order_id}` | finance → `/finance/supply-order-payment-requests` | `supply_order_id` |
+| Supply orders (payment requests) | `supply_order_payment_request_created`, `supply_order_payment_request_receipt_uploaded` | `/supply-orders/{supply_order_id}` | finance → `/finance/supply-order-payment-requests/{request_id}` | `supply_order_id`, `request_id` |
+| Supply orders (payment orders) | `supply_order_payment_order_created`, `supply_order_payment_order_reviewed`, `supply_order_payment_order_paid` | `/supply-orders/{supply_order_id}` | finance → `/finance/supply-order-payment-orders/{payment_order_id}` | `supply_order_id`, `payment_order_id` |
+| Supply orders (finance list) | `supply_order_payment_recorded`, `supply_order_final_settlement_completed`, `supply_order_cancelled`, `overpayment_shortfall_credit` | `/supply-orders/{supply_order_id}` | finance → `/finance/supply-order-payment-orders` | `supply_order_id` (+ `payment_id` / `supplier_credit_id`) |
+| Supply orders (design) | `supply_order_design_reviewed` | `/supply-orders/{supply_order_id}` | design → `/design-projects/{design_project_id}` (fallback `/design-projects`) | `supply_order_id`, `design_project_id`, `invoice_id` |
+| Supply orders (sales / operations) | `supply_order_delayed`, `supply_order_warehouse_approved` | `/supply-orders/{supply_order_id}` | sales → `/pre-invoices/{invoice_id}`; operations → `/operation-decisions` (only `supply_order_delayed`) | `supply_order_id`, `invoice_id` |
+| Supply orders (warehouse approval) | `supply_order_awaiting_warehouse_approval` | `/supply-orders/{supply_order_id}` | warehouse → `/supply-orders/{supply_order_id}/warehouse-approval` | `supply_order_id`, `warehouse_id` |
+| Supply orders (incoming) | `incoming_supply_order_awaiting_approval` | `/supply-orders/{supply_order_id}` | warehouse → `/warehouses/incoming` | `supply_order_id`, `warehouse_id` |
+| Supply orders (warehouse recorded) | `warehouse_approval_recorded` | `/supply-orders/{supply_order_id}` | operations → `/operation-decisions` | `supply_order_id` |
+| Warehouse stock | `stock_adjusted` | `/warehouses/operations` | — | `warehouse_id`, `product_id` |
+| Stock reservations | `stock_reservation_changed` | `/pre-invoices/{invoice_id}` | warehouse → `/warehouses/operations` | `reservation_id`, `invoice_id`, `warehouse_id` |
+| Production batches | `production_batch_line_assigned`, `production_batch_started`, `production_batch_completed`, `production_batch_sent_to_delivery`, `production_batch_split`, `production_scrap_reported`, `production_scrap_resolved`, `production_qc_failed`, `production_batch_delayed` | `/production-batches` | delivery → `/deliveries/{invoice_id}` (only `production_batch_completed`, `production_batch_sent_to_delivery`) | `batch_id` (+ `invoice_id` for delivery) |
+
+Notes:
+
+- The default `action_url` is always valid for the primary role of the domain
+  (prospector/CRM for leads, supply for price inquiries and supply orders,
+  sales for pre-invoices, credits and coupons, production for batches).
+- Role routes mirror the admin API paths without the `/admin` prefix; the
+  frontend route table is the final authority.
+- `design_snapshot_created` links to `/design-projects/{design_project_id}`
+  (the `DesignProject.id`, resolved from the snapshot's invoice item), falling
+  back to `/design-projects` when no project exists. `context.design_project_id`
+  is the project id (or `null`).
+- `supply_order_design_reviewed` resolves `design_project_id` from the order's
+  design snapshot; when it is `null`, design recipients fall back to
+  `/design-projects`.
+- Production batch notifications default to the batches list
+  (`/production-batches`), which is safe for admins with
+  `production.batches.view` / `.manage`. The batch line screen
+  (`/production-batches/{batch_id}`) requires `production.operations.manage`;
+  the frontend may deep-link to it using `context.batch_id` only when the admin
+  has that permission.
+- Notifications without a detail screen use the list/home route:
+  `data_entry_request_*` → `/products/data-entry`; `coupon_changed`,
+  `coupon_used`, `coupon_returned` → `/sales/coupons`; `settings_changed`,
+  `settings_reset` → `/settings`; account/security notifications
+  (`password_changed`, `account_deactivated`, `role_removed`, `admin_created`,
+  `department_assigned`, `RoleAssignedNotification`,
+  `PermissionChangedNotification`) → `/notifications`.
+- `SupplyOrderDeliveryDateChangedNotification` is sent to sales recipients and
+  links to `/pre-invoices/{invoice_id}` (fallback `/pre-invoices`).
+- When the related record is missing, these notifications fall back to the list
+  route: `ProductUpdatedNotification` → `/products`; `payment_*` and
+  `cancellation_*` → `/pre-invoices`; `stock_reservation_changed` →
+  `/pre-invoices`.
 
 ## Removed notifications
 

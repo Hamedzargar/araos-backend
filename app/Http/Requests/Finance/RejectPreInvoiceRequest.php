@@ -18,7 +18,7 @@ class RejectPreInvoiceRequest extends FormRequest
             'rejection_reason_id' => [
                 'required',
                 'integer',
-                Rule::exists('rejection_reasons', 'id')->where('context', 'pre_invoice'),
+                Rule::exists('rejection_reasons', 'id')->where('context', 'pre_invoice')->whereNull('deleted_at'),
             ],
             'rejection_notes' => ['nullable', 'string', 'max:2000'],
         ];

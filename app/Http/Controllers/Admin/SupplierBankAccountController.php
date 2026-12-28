@@ -9,6 +9,7 @@ use App\Http\Resources\SupplierBankAccountResource;
 use App\Models\Supplier;
 use App\Models\SupplierBankAccount;
 use App\Support\ApiResponse;
+use App\Support\SupplierProfileCompleteness;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
@@ -43,6 +44,8 @@ class SupplierBankAccountController extends Controller
             'is_default' => $isDefault,
         ]);
 
+        (new SupplierProfileCompleteness)->sync($supplier);
+
         return ApiResponse::success(new SupplierBankAccountResource($account), [], 201);
     }
 
@@ -63,6 +66,8 @@ class SupplierBankAccountController extends Controller
             $supplier->bankAccounts()->orderBy('id')->first()?->update(['is_default' => true]);
         }
 
+        (new SupplierProfileCompleteness)->sync($supplier);
+
         return ApiResponse::success(new SupplierBankAccountResource($account->fresh()));
     }
 
@@ -77,6 +82,8 @@ class SupplierBankAccountController extends Controller
         if ($wasDefault) {
             $supplier->bankAccounts()->orderBy('id')->first()?->update(['is_default' => true]);
         }
+
+        (new SupplierProfileCompleteness)->sync($supplier);
 
         return response()->json(null, 204);
     }

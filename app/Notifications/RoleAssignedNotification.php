@@ -13,8 +13,7 @@ class RoleAssignedNotification extends BaseNotification
         public readonly ?Model $actor,
         public readonly ?string $role,
         public readonly ?int $departmentId,
-    ) {
-    }
+    ) {}
 
     public function toDatabase(Admin|AnonymousNotifiable $notifiable): array
     {
@@ -23,7 +22,7 @@ class RoleAssignedNotification extends BaseNotification
             'body' => $this->role
                 ? "نقش «{$this->role}» به شما اختصاص یافت."
                 : 'نقش جدیدی به شما اختصاص یافت.',
-            'action_url' => '/account',
+            'action_url' => self::NOTIFICATIONS_URL,
             'severity' => 'info',
             'context' => [
                 'admin_id' => $this->admin->id,

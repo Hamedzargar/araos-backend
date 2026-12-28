@@ -24,7 +24,9 @@ class SupplyOrderDeliveryDateChangedNotification extends BaseNotification
         return [
             'title' => 'تغییر تاریخ تحویل سفارش',
             'body' => "تاریخ تحویل {$label} به {$date} تغییر یافت.",
-            'action_url' => "/supply-orders/{$this->order->id}",
+            'action_url' => $this->order->invoice_id
+                ? "/pre-invoices/{$this->order->invoice_id}"
+                : '/pre-invoices',
             'severity' => 'warning',
             'context' => [
                 'supply_order_id' => $this->order->id,

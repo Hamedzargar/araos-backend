@@ -635,10 +635,14 @@ class SupplyOrderController extends Controller
 
         $data = $request->validated();
         $approved = (bool) $data['approved'];
+        $reasonTitle = $approved
+            ? null
+            : RejectionReason::find($data['rejection_reason_id'] ?? null)?->title;
 
         $component->update([
             'supplier_design_approved' => $approved,
             'rejection_reason_id' => $approved ? null : ($data['rejection_reason_id'] ?? null),
+            'rejection_reason_title' => $reasonTitle,
             'rejection_notes' => $approved ? null : ($data['notes'] ?? null),
             'rejection_context' => $approved ? null : 'supply_order_design',
         ]);
@@ -653,9 +657,6 @@ class SupplyOrderController extends Controller
         ]);
 
         $actor = Notifier::actor();
-        $reasonTitle = $approved
-            ? null
-            : RejectionReason::find($data['rejection_reason_id'] ?? null)?->title;
 
         Notifier::toAdmins(
             Notifier::withPermission(
@@ -685,10 +686,14 @@ class SupplyOrderController extends Controller
 
         $data = $request->validated();
         $approved = (bool) $data['approved'];
+        $reasonTitle = $approved
+            ? null
+            : RejectionReason::find($data['rejection_reason_id'] ?? null)?->title;
 
         $component->update([
             'supplier_approved' => $approved,
             'rejection_reason_id' => $approved ? null : ($data['rejection_reason_id'] ?? null),
+            'rejection_reason_title' => $reasonTitle,
             'rejection_notes' => $approved ? null : ($data['notes'] ?? null),
             'rejection_context' => $approved ? null : 'supply_order',
         ]);

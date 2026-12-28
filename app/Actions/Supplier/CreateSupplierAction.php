@@ -7,6 +7,7 @@ use App\Models\Admin;
 use App\Models\Supplier;
 use App\Notifications\SupplierCreatedNotification;
 use App\Support\SupplierProfileCompleteness;
+use App\Support\SupplyAccess;
 use Illuminate\Support\Facades\DB;
 
 class CreateSupplierAction
@@ -42,6 +43,11 @@ class CreateSupplierAction
             $data['is_approved'] = false;
             $data['status'] = SupplierStatus::PendingApproval->value;
             $data['created_by'] = $data['created_by'] ?? auth('admin-api')->user()?->id;
+
+            $actor = auth('admin-api')->user();
+            if ($actor instanceof Admin && SupplyAccess::autoAssignsSupplierAdmin($actor)) {
+                $data['assigned_admin_id'] = $actor->id;
+            }
 
             $supplier = Supplier::create($data);
 

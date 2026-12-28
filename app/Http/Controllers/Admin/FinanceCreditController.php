@@ -128,7 +128,7 @@ class FinanceCreditController extends Controller
         $reasons = RejectionReason::query()
             ->where('context', 'credit')
             ->where('is_active', true)
-            ->orderBy('title')
+            ->ordered()
             ->get(['id', 'title']);
 
         return ApiResponse::success([

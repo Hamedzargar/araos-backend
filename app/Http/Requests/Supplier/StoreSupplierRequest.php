@@ -19,6 +19,9 @@ class StoreSupplierRequest extends FormRequest
 
     public function rules(): array
     {
+        $actor = auth('admin-api')->user();
+        $autoAssign = $actor instanceof Admin && SupplyAccess::autoAssignsSupplierAdmin($actor);
+
         return [
             'nature' => ['required', Rule::in(['legal', 'natural'])],
             'legal_name' => ['nullable', 'required_if:nature,legal', 'string', 'max:255'],
@@ -48,12 +51,14 @@ class StoreSupplierRequest extends FormRequest
             'email' => ['nullable', 'email', 'max:255'],
             'registration_number' => ['nullable', 'string', 'max:255'],
             'is_printed_only' => ['nullable', 'boolean'],
-            'assigned_admin_id' => [
-                'nullable',
-                'integer',
-                'exists:admins,id',
-                new SupplyAdminMatchesPrinted($this->boolean('is_printed_only')),
-            ],
+            'assigned_admin_id' => $autoAssign
+                ? ['nullable']
+                : [
+                    'nullable',
+                    'integer',
+                    'exists:admins,id',
+                    new SupplyAdminMatchesPrinted($this->boolean('is_printed_only')),
+                ],
             'is_active' => ['nullable', 'boolean'],
 
             'national_id' => ['nullable', 'string', 'max:255'],
@@ -94,6 +99,18 @@ class StoreSupplierRequest extends FormRequest
                     && SupplyAccess::isPrintedOnly($actor)
                     && ! $this->boolean('is_printed_only')) {
                     $validator->errors()->add('is_printed_only', 'کارشناس/مدیر چاپ فقط می‌تواند تامین‌کننده چاپی ایجاد کند.');
+                }
+
+                if ($actor instanceof Admin
+                    && SupplyAccess::autoAssignsSupplierAdmin($actor)
+                    && ! $validator->errors()->has('is_printed_only')
+                    && ! SupplyAccess::matchesPrintedSupplier($actor, $this->boolean('is_printed_only'))) {
+                    $validator->errors()->add(
+                        'is_printed_only',
+                        $this->boolean('is_printed_only')
+                            ? 'برای تامین‌کننده چاپی، فقط کارشناس چاپ قابل انتخاب است.'
+                            : 'برای تامین‌کننده غیرچاپی، فقط کارشناس تامین (بدون دسترسی چاپ) قابل انتخاب است.',
+                    );
                 }
             },
         ];

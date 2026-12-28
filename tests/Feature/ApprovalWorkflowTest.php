@@ -6,6 +6,8 @@ use App\Enums\SupplierStatus;
 use App\Models\Admin;
 use App\Models\RejectionReason;
 use App\Models\Supplier;
+use App\Models\SupplierCategory;
+use App\Models\SupplierWorkArea;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -237,6 +239,111 @@ class ApprovalWorkflowTest extends TestCase
         $this->assertNull($fresh->rejection_reason_id);
         $this->assertNull($fresh->rejection_reason_title);
         $this->assertNull($fresh->rejection_notes);
+    }
+
+    public function test_completion_only_update_keeps_approval(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload())->assertCreated();
+        $supplier = Supplier::firstOrFail();
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/approve")->assertOk();
+
+        $this->putJson("/admin/suppliers/{$supplier->id}", [
+            'mode' => 'completion',
+            'assigned_admin_id' => $supplier->assigned_admin_id,
+            'supplier_sepidar_code' => 'SEP-9999',
+            'economic_code' => '999999999',
+            'landline' => '021-99999999',
+            'warehouse_address' => 'تهران، آدرس جدید انبار',
+            'financial_manager_name' => 'مدیر مالی جدید',
+            'financial_manager_mobile' => '09120000009',
+            'bank_accounts' => [[
+                'bank_name' => 'بانک ملی',
+                'account_holder' => 'شرکت نمونه',
+                'account_number' => '9876543210',
+                'card_number' => '6037990000000000',
+                'sheba_number' => 'IR000000000000000000000000',
+            ]],
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'approved')
+            ->assertJsonPath('data.is_approved', true);
+
+        $fresh = $supplier->fresh();
+        $this->assertSame(SupplierStatus::Approved->value, $fresh->status->value);
+        $this->assertTrue($fresh->is_approved);
+        $this->assertSame('999999999', $fresh->economic_code);
+    }
+
+    public function test_completion_mode_update_recomputes_profile_completed(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $category = SupplierCategory::create(['name' => 'بسته‌بندی', 'slug' => 'bastebandi']);
+        $area = SupplierWorkArea::create(['name' => 'تولید مقوا', 'slug' => 'tolyd-mkoa']);
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload([
+            'category_ids' => [$category->id],
+            'work_area_ids' => [$area->id],
+        ]))->assertCreated();
+
+        $supplier = Supplier::firstOrFail();
+        $this->assertFalse($supplier->is_profile_completed);
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/approve")->assertOk();
+
+        $this->putJson("/admin/suppliers/{$supplier->id}", [
+            'mode' => 'completion',
+            'assigned_admin_id' => $supplier->assigned_admin_id,
+            'supplier_sepidar_code' => 'SEP-0001',
+            'landline' => '021-12345678',
+            'warehouse_address' => 'تهران، شهرک صنعتی نمونه',
+            'financial_manager_name' => 'رضا کریمی',
+            'financial_manager_mobile' => '09120000001',
+            'bank_accounts' => [[
+                'bank_name' => 'بانک ملت',
+                'account_holder' => 'شرکت نمونه',
+                'account_number' => '1234567890',
+                'card_number' => '6037991234567890',
+                'sheba_number' => 'IR123456789012345678901234',
+            ]],
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'approved')
+            ->assertJsonPath('data.is_profile_completed', true);
+
+        $this->assertTrue($supplier->fresh()->is_profile_completed);
+    }
+
+    public function test_bank_account_endpoint_recomputes_profile_completed(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $category = SupplierCategory::create(['name' => 'بسته‌بندی', 'slug' => 'bastebandi']);
+        $area = SupplierWorkArea::create(['name' => 'تولید مقوا', 'slug' => 'tolyd-mkoa']);
+
+        $this->postJson('/admin/suppliers', $this->wizardPayload([
+            'category_ids' => [$category->id],
+            'work_area_ids' => [$area->id],
+            'supplier_sepidar_code' => 'SEP-0002',
+            'landline' => '021-12345678',
+            'warehouse_address' => 'تهران، شهرک صنعتی نمونه',
+            'financial_manager_name' => 'رضا کریمی',
+            'financial_manager_mobile' => '09120000001',
+        ]))->assertCreated();
+
+        $supplier = Supplier::firstOrFail();
+        $this->assertFalse($supplier->is_profile_completed);
+
+        $this->postJson("/admin/suppliers/{$supplier->id}/bank-accounts", [
+            'bank_name' => 'بانک ملت',
+            'account_holder' => 'شرکت نمونه',
+            'account_number' => '1234567890',
+            'card_number' => '6037991234567890',
+            'sheba_number' => 'IR123456789012345678901234',
+        ])->assertCreated();
+
+        $this->assertTrue($supplier->fresh()->is_profile_completed);
     }
 
     public function test_approve_rejected_supplier_is_blocked(): void

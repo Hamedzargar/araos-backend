@@ -18,7 +18,7 @@ class RejectSupplyOrderStageRequest extends FormRequest
             'rejection_reason_id' => [
                 'required',
                 'integer',
-                Rule::exists('rejection_reasons', 'id')->where('context', 'supply_order'),
+                Rule::exists('rejection_reasons', 'id')->where('context', 'supply_order')->whereNull('deleted_at'),
             ],
             'notes' => ['nullable', 'string', 'max:2000'],
         ];

@@ -21,10 +21,12 @@ Suppliers provide product components. A supplier must be **approved** before it 
   - Officers can create suppliers and edit their assigned suppliers; managers can edit all/printed. Delete is manager-only.
   - Only managers may change `assigned_admin_id` or `is_printed_only`.
   - Creating a supplier: `assigned_admin_id` is optional. Editing a supplier as a supply role requires `assigned_admin_id`.
+  - `supply.officer` / `supply.printed-officer` (non-manager) cannot choose the assigned admin: on create and on update/completion `assigned_admin_id` is auto-derived from the acting officer (any sent value is ignored). Managers and super-admins still choose it.
   - Assigned admin validation: printed supplier → `supply.printed-officer`; non-printed supplier → `supply.officer` and **not** `supply.printed-officer`. Super-admins are excluded.
   - Picker: `GET /admin/admins?supply_permission=officer|printed_officer` (filters by permission, excludes super-admins).
 - Creating a supplier sets `status = pending_approval` and `is_approved = false`.
 - Updating a supplier resets approval: `status = pending_approval`, `is_approved = false`, and clears `rejection_reason_id` / `rejection_reason_title` / `rejection_notes`.
+- Exception: sending `mode = completion` on update (the profile-completion form) updates the supplier **without** resetting approval or clearing rejection fields. Creation always starts `pending_approval`; profile edits (no `mode` / any other value) reset approval.
 - Approval is flat (no steps):
   - `POST /admin/suppliers/{supplier}/approve` → `status = approved`, `is_approved = true`, clears rejection fields.
   - `POST /admin/suppliers/{supplier}/reject` → `status = rejected`, `is_approved = false`, saves `rejection_reason_id` + `rejection_reason_title` + `rejection_notes`.
@@ -60,7 +62,7 @@ Suppliers provide product components. A supplier must be **approved** before it 
 
 ### Completion fields
 
-`is_profile_completed` is **auto-derived** on every create/update. It is `true` only when all of these are present:
+`is_profile_completed` is **auto-derived** on every create/update (including the phone and bank-account CRUD endpoints). It is `true` only when all of these are present:
 
 | Field | Notes |
 |---|---|
@@ -292,7 +294,7 @@ Payload:
   ]
   ```
 - `category_ids` / `work_area_ids` are optional at creation but required for `is_profile_completed`.
-- `assigned_admin_id` is optional at creation; it must match the printed permission rule when sent.
+- `assigned_admin_id` is optional at creation; it must match the printed permission rule when sent. For `supply.officer` / `supply.printed-officer` actors it is auto-derived from the acting admin and any sent value is ignored.
 - `is_active` is optional and defaults to `true` when omitted or `null`.
 - Completion fields (`national_id`, `economic_code`, `landline`, `warehouse_address`, `financial_manager_name`, `financial_manager_mobile`, `bank_accounts[]`) may be sent on create; they are optional and only affect `is_profile_completed`.
 
@@ -308,18 +310,20 @@ Response `201`:
 
 Payload: same as create, all optional. `phones[]` / `bank_accounts[]` replace the set when present. `contact_mobile` updates the default phone.
 
+`mode` (optional string, `completion`): marks the request as coming from the profile-completion form. When `mode = completion`, the update does **not** reset approval (`status`, `is_approved`, and rejection fields are left untouched). Omitted or any other value is treated as a profile edit and resets approval. `mode` is not persisted.
+
 `is_active` (nullable boolean): a boolean sets the active flag; `null` or omitted leaves the current value unchanged. There is no dedicated activate/deactivate endpoint.
 
 Supply-role edit rules:
-- `assigned_admin_id` is required when the acting admin has a supply-role permission.
+- `assigned_admin_id` is required when the acting admin has a supply-role permission, except for `supply.officer` / `supply.printed-officer` (non-manager) actors, where it is auto-derived from the acting admin and any sent value is ignored (applies to completion mode too).
 - Officers can edit only their assigned suppliers; managers can edit all/printed.
 - Only managers may change `assigned_admin_id` or `is_printed_only`.
 - `is_printed_only` changes must keep `assigned_admin_id` compatible with the printed permission rule.
 
 Side effects:
-- approval resets: `is_approved = false`, `status = pending_approval`, rejection fields cleared
+- approval resets (unless `mode = completion`): `is_approved = false`, `status = pending_approval`, rejection fields cleared
 - `is_profile_completed` is recomputed
-- toggling `is_active` via this endpoint also triggers the reset above
+- toggling `is_active` via this endpoint also triggers the reset above (unless `mode = completion`)
 
 Response `200`:
 
@@ -358,7 +362,7 @@ Response item: `{ "id", "name", "slug", "is_active" }`.
 - `PUT /admin/suppliers/{supplier}/phones/{phone}`
 - `DELETE /admin/suppliers/{supplier}/phones/{phone}`
 
-Exactly one phone is `is_default = true`; deleting the default promotes the next row.
+Exactly one phone is `is_default = true`; deleting the default promotes the next row. These endpoints recompute `is_profile_completed`.
 
 ## 9. Bank accounts
 
@@ -367,7 +371,7 @@ Exactly one phone is `is_default = true`; deleting the default promotes the next
 - `PUT /admin/suppliers/{supplier}/bank-accounts/{account}`
 - `DELETE /admin/suppliers/{supplier}/bank-accounts/{account}`
 
-Exactly one account is `is_default = true`; deleting the default promotes the next row.
+Exactly one account is `is_default = true`; deleting the default promotes the next row. These endpoints recompute `is_profile_completed`.
 
 ## 10. Profile completion gate
 
@@ -477,6 +481,9 @@ supplier that is not `pending_approval` returns `422` on `status`.
 - `POST /admin/rejection-reasons`
 - `PUT /admin/rejection-reasons/{rejectionReason}`
 - `DELETE /admin/rejection-reasons/{rejectionReason}`
+
+See flow 31 (`docs/flows/31-rejection-reasons.md`) for sorting, soft delete,
+and title-snapshot behavior.
 
 ## 15. Bulk import (Excel)
 

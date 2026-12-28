@@ -9,6 +9,7 @@ use App\Models\City;
 use App\Models\CrmSlaStage;
 use App\Models\Customer;
 use App\Models\Lead;
+use App\Models\RejectionReason;
 use App\Models\SalesMeeting;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
@@ -248,6 +249,12 @@ class AdvanceLeadFunnelAction
             if (! filter_var($attributes['information_discrepancy'], FILTER_VALIDATE_BOOLEAN)) {
                 $attributes['information_discrepancy_notes'] = null;
             }
+        }
+
+        if (array_key_exists('not_interested_reason_id', $attributes)) {
+            $attributes['not_interested_reason_title'] = $attributes['not_interested_reason_id'] !== null
+                ? RejectionReason::find($attributes['not_interested_reason_id'])?->title
+                : null;
         }
 
         return $attributes;

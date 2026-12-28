@@ -9,6 +9,7 @@ use App\Http\Resources\SupplierPhoneResource;
 use App\Models\Supplier;
 use App\Models\SupplierPhone;
 use App\Support\ApiResponse;
+use App\Support\SupplierProfileCompleteness;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
@@ -40,6 +41,8 @@ class SupplierPhoneController extends Controller
             'is_default' => $isDefault,
         ]);
 
+        (new SupplierProfileCompleteness)->sync($supplier);
+
         return ApiResponse::success(new SupplierPhoneResource($phone), [], 201);
     }
 
@@ -60,6 +63,8 @@ class SupplierPhoneController extends Controller
             $supplier->phones()->orderBy('id')->first()?->update(['is_default' => true]);
         }
 
+        (new SupplierProfileCompleteness)->sync($supplier);
+
         return ApiResponse::success(new SupplierPhoneResource($phone->fresh()));
     }
 
@@ -74,6 +79,8 @@ class SupplierPhoneController extends Controller
         if ($wasDefault) {
             $supplier->phones()->orderBy('id')->first()?->update(['is_default' => true]);
         }
+
+        (new SupplierProfileCompleteness)->sync($supplier);
 
         return response()->json(null, 204);
     }

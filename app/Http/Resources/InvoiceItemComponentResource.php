@@ -86,6 +86,7 @@ class InvoiceItemComponentResource extends JsonResource
             'approved_at' => JalaliDate::toJalaliDateTime($this->approved_at),
 
             'rejection_reason_id' => $this->rejection_reason_id,
+            'rejection_reason_title' => $this->rejection_reason_title,
             'rejection_notes' => $this->rejection_notes,
             'rejection_context' => $this->rejection_context,
 

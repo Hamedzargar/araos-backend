@@ -18,7 +18,7 @@ class DelaySupplyOrderRequest extends FormRequest
             'reason_id' => [
                 'required',
                 'integer',
-                Rule::exists('rejection_reasons', 'id')->where('context', 'supply_order'),
+                Rule::exists('rejection_reasons', 'id')->where('context', 'supply_order')->whereNull('deleted_at'),
             ],
             'description' => ['nullable', 'string'],
             'announced_date' => ['required', 'string'],

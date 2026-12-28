@@ -23,7 +23,7 @@ class WarehouseApproveSupplyOrderRequest extends FormRequest
             'rejection_reason_id' => [
                 'nullable',
                 'integer',
-                Rule::exists('rejection_reasons', 'id')->where('context', 'supply_order'),
+                Rule::exists('rejection_reasons', 'id')->where('context', 'supply_order')->whereNull('deleted_at'),
             ],
             'notes' => ['nullable', 'string'],
         ];

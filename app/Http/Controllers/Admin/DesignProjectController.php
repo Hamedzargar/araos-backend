@@ -108,6 +108,7 @@ class DesignProjectController extends Controller
             // Design review clears any prior supplier rejection so the supplier
             // re-reviews the updated row.
             'rejection_reason_id' => $approved ? null : $item->rejection_reason_id,
+            'rejection_reason_title' => $approved ? null : $item->rejection_reason_title,
             'rejection_notes' => $approved ? null : $item->rejection_notes,
             'rejection_context' => $approved ? null : $item->rejection_context,
             'supplier_design_approved' => $approved ? null : $item->supplier_design_approved,
@@ -150,6 +151,7 @@ class DesignProjectController extends Controller
                 $component->update([
                     'approved_at' => $component->approved_at ?? now(),
                     'rejection_reason_id' => null,
+                    'rejection_reason_title' => null,
                     'rejection_notes' => null,
                     'rejection_context' => null,
                     'supplier_design_approved' => null,

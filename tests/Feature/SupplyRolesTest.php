@@ -195,6 +195,60 @@ class SupplyRolesTest extends TestCase
         ])->assertForbidden();
     }
 
+    public function test_officer_create_supplier_auto_assigns_self(): void
+    {
+        $officer = $this->makeAdmin(['supply.officer']);
+        $other = $this->makeAdmin(['supply.officer']);
+        $printedOfficer = $this->makeAdmin(['supply.printed-officer']);
+
+        $this->actingAs($officer, 'admin-api');
+
+        $this->postJson('/admin/suppliers', [
+            'nature' => 'legal',
+            'legal_name' => 'شرکت نمونه',
+            'contact_name' => 'علی رضایی',
+            'head_office_address' => 'تهران، خیابان نمونه',
+            'contact_mobile' => '09120000000',
+            'assigned_admin_id' => $other->id,
+        ])->assertCreated()
+            ->assertJsonPath('data.assigned_admin_id', $officer->id);
+
+        $this->actingAs($printedOfficer, 'admin-api');
+
+        $this->postJson('/admin/suppliers', [
+            'nature' => 'legal',
+            'legal_name' => 'شرکت چاپی',
+            'contact_name' => 'علی رضایی',
+            'head_office_address' => 'تهران، خیابان نمونه',
+            'contact_mobile' => '09120000000',
+            'is_printed_only' => true,
+        ])->assertCreated()
+            ->assertJsonPath('data.assigned_admin_id', $printedOfficer->id);
+    }
+
+    public function test_officer_completion_auto_assigns_self_without_admin_field(): void
+    {
+        $officer = $this->makeAdmin(['supply.officer']);
+        $other = $this->makeAdmin(['supply.officer']);
+        $supplier = $this->makeSupplier('Normal', false, $officer->id);
+
+        $this->actingAs($officer, 'admin-api');
+
+        $this->putJson("/admin/suppliers/{$supplier->id}", [
+            'mode' => 'completion',
+            'assigned_admin_id' => $other->id,
+            'supplier_sepidar_code' => 'SEP-0001',
+            'economic_code' => '222222222',
+            'landline' => '021-12345678',
+            'warehouse_address' => 'تهران، شهرک صنعتی نمونه',
+            'financial_manager_name' => 'رضا کریمی',
+            'financial_manager_mobile' => '09120000001',
+        ])->assertOk()
+            ->assertJsonPath('data.assigned_admin_id', $officer->id);
+
+        $this->assertSame($officer->id, $supplier->fresh()->assigned_admin_id);
+    }
+
     public function test_inquiry_stage_permissions_and_officer_supplier_filtering(): void
     {
         $manager = $this->makeAdmin(['supply.manager']);

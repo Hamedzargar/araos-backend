@@ -111,6 +111,7 @@ class LeadResource extends JsonResource
                 'id' => $this->notInterestedReason->id,
                 'title' => $this->notInterestedReason->title,
             ] : null),
+            'not_interested_reason_title' => $this->not_interested_reason_title,
             'not_interested_notes' => $this->not_interested_notes,
             'information_discrepancy' => (bool) $this->information_discrepancy,
             'information_discrepancy_notes' => $this->information_discrepancy_notes,

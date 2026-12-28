@@ -49,6 +49,7 @@ use Spatie\MediaLibrary\InteractsWithMedia;
     'notes',
     'approved_at',
     'rejection_reason_id',
+    'rejection_reason_title',
     'rejection_notes',
     'rejection_context',
     'assigned_admin_id',

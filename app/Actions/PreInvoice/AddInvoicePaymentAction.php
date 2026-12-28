@@ -74,6 +74,8 @@ class AddInvoicePaymentAction
 
             $this->notifyPaymentAdded($invoice, $payment, $createdBy);
 
+            (new SyncLeadStageWithPaymentAction)->execute($invoice->fresh());
+
             return $invoice->fresh(['payments']);
         }
 

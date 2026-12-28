@@ -1,11 +1,13 @@
-# 24 — Order qualification
+# 24 — Order qualification & Happy Calls
 
 - Flow ID: `production.order-qualification`
-- Status: draft
+- Status: canonical
 - Audience: Admin frontend (Delivery, CRM)
 - Base path: `/admin`
 - Auth: `auth:admin-api`
-- Permissions: `production.deliveries.view` (read), `production.deliveries.manage` (save)
+- Permissions:
+  - Delivery staff: `production.deliveries.view` (read), `production.deliveries.manage` (save)
+  - CRM happy calls: `crm.happy-calls.view` (read own list), `crm.happy-calls.manage` (manager list + assign), `crm.happy-calls.evaluate` (submit evaluation for assigned order)
 
 ## Purpose
 
@@ -14,10 +16,19 @@ current qualification questions and stores the customer's answers per order.
 When every active question is answered, the overall average is calculated and
 stored on the invoice with one decimal.
 
+Delivered orders also create a **happy-call** record (see
+`docs/flows/31-happy-calls.md`) that routes the order to the CRM specialist
+bound to the customer + organizational unit, or to the CRM manager list when no
+specialist is bound. The assigned CRM specialist evaluates the order through
+the same qualification endpoints.
+
 ## Rules
 
 - Only **delivered** orders can be evaluated (a `customer_deliveries` row must
   exist).
+- The order must have an assigned CRM specialist (a `happy_calls` row with
+  `crm_specialist_id` not null); otherwise the qualification endpoints return
+  `422` and the order is excluded from the evaluation list (`only_assigned=1`).
 - Questions are the **active** rows from
   `/admin/crm/settings/qualification-questions`.
 - Answers are **order-scoped**: one row per invoice + question.
@@ -34,6 +45,25 @@ stored on the invoice with one decimal.
   the snapshotted questions/answers are returned. Later question edits,
   additions, or deletions do not affect it.
 - New orders use the current active question list.
+- Customer satisfaction score / score history are derived from the invoices
+  (`CustomerProfileStats`, `GET /admin/customers/{customer}/scores`); completing
+  the qualification updates them automatically.
+
+## Access
+
+- Delivery staff with `production.deliveries.view|manage` can view delivered
+  orders and evaluate assigned ones; unassigned delivered orders are blocked
+  with `422` until a CRM specialist is assigned.
+- A CRM specialist with `crm.happy-calls.view` / `crm.happy-calls.evaluate` can
+  access only invoices whose happy-call record is assigned to them
+  (`happy_calls.crm_specialist_id = current admin`). This also scopes
+  `GET /admin/deliveries` and `GET /admin/deliveries/qualification-stats` to
+  their assigned delivered orders.
+- CRM managers do not evaluate unless they are the assigned specialist.
+- `GET /admin/deliveries/qualification-stats` returns `pending`, `completed` and
+  `total` counts for delivered orders with an assigned CRM specialist (scoped
+  for CRM-only users); the evaluation list accepts
+  `qualification_status=pending|completed` and `only_assigned=1`.
 
 ## 1. Get the order qualification
 
@@ -93,6 +123,12 @@ stored on the invoice with one decimal.
 - When all active questions are answered, the average is calculated and stored.
 - Returns the same shape as `GET`.
 
+## 3. Delivery detail for the evaluation page
+
+`GET /admin/deliveries/{invoice}` returns the delivery order (`delivery_order`)
+used by the evaluation page. Accessible to delivery staff or the CRM specialist
+assigned to the invoice's happy call.
+
 ## Question changes
 
 | Change | Effect on a completed order | Effect on a new order |
@@ -108,22 +144,28 @@ Deleting a question sets the answer's `crm_qualification_question_id` to `null`
 
 | Action | Requires |
 |---|---|
-| `show` | a `customer_deliveries` row for the invoice |
-| `store` | a `customer_deliveries` row; at least one active question; valid scores |
+| `show` delivery/qualification | delivery permission or assigned CRM specialist (`crm.happy-calls.view/evaluate`) |
+| `store` qualification | delivery manage permission or assigned CRM specialist (`crm.happy-calls.evaluate`) |
+| evaluation | a `customer_deliveries` row for the invoice; at least one active question; valid scores |
 
 ## Errors
 
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing `production.deliveries.*` |
+| 403 | Missing permission or not the assigned CRM specialist |
 | 404 | Invoice not found |
 | 422 | Order not delivered, no active questions, invalid score, missing answer text |
 
-## Current code gaps
+## Connection to CRM referral (evaluation state 4)
 
-- The question snapshot is text-only; the original question row may be deleted
-  after the order is completed.
+`POST /admin/input-requests/{lead}/approve` with `action = crm_cartable` requires
+a delivered order with `qualification_completed_at` set for the **same
+customer and organizational unit** as the lead, plus a bound CRM specialist.
+Completing the happy-call evaluation unlocks this condition. Exception:
+CRM-originated leads (`leads.crm_specialist_id` set to a valid active
+`crm-specialist`) are eligible without a prior purchase, and only the
+`crm_cartable` action (or reject) is allowed for them.
 
 ## Confirmed decisions
 
@@ -132,3 +174,5 @@ Deleting a question sets the answer's `crm_qualification_question_id` to `null`
 3. Answers are order-scoped with `answer_text` + `score` (1–10).
 4. The frontend handles next/prev; the API accepts a batch.
 5. The average is stored on the invoice with one decimal.
+6. The assigned CRM specialist evaluates the happy call; delivery permissions remain unchanged.
+7. Once completed, the order is locked and disappears from pending happy-call lists.

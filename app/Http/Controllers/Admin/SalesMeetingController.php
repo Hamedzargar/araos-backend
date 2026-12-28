@@ -6,6 +6,7 @@ use App\Actions\Crm\AdvanceSalesMeetingStatusAction;
 use App\Actions\Sales\AssignSalesMeetingAction;
 use App\Actions\Sales\ReopenLeadAfterMeetingNoShowAction;
 use App\Enums\LeadStage;
+use App\Enums\PreferredInteractionType;
 use App\Enums\SalesMeetingStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SalesMeeting\AssignSalesMeetingRequest;
@@ -46,22 +47,28 @@ class SalesMeetingController extends Controller
     {
         return SalesMeeting::query()
             // sady: تخصیص‌های لید برای نمایش مهلت SLA در کارتابل فروش
-            ->with(['lead.customer', 'lead.customerUser.user', 'lead.assignments' => fn ($q) => $q->orderByDesc('id'), 'expert', 'notes.author'])
+            ->with(['lead.customer', 'lead.customerUser.user', 'lead.showroomSlot', 'lead.assignments' => fn ($q) => $q->orderByDesc('id'), 'expert', 'notes.author'])
             // sady: ملاقات‌های منقضی‌شده (لید به‌خاطر SLA در استخر سرد است)
             ->when($request->boolean('expired'), fn ($q) => $this->applyExpiredFilter($q))
             ->when($request->filled('status'), function ($q) use ($request) {
                 $q->where('status', $request->input('status'));
 
+                // sady: فست‌ترک در انتظار ملاقات نیست و مستقیم وارد Funnel 3 می‌شود
+                if ($request->input('status') === SalesMeetingStatus::Scheduled->value) {
+                    $q->where(fn ($route) => $route
+                        ->whereNull('route')
+                        ->orWhere('route', '!=', PreferredInteractionType::FastTrack->value));
+                }
+
                 // sady: ملاقات‌های منقضی‌شده در «انجام شده» شمرده/نمایش داده نمی‌شوند
                 if ($request->input('status') === SalesMeetingStatus::Completed->value
                     && ! $request->boolean('expired')) {
-                    $q->whereDoesntHave('lead', fn ($l) => $l
-                        ->where('stage', LeadStage::ColdPool->value)
-                        ->whereHas('assignments', fn ($a) => $a->where('released_reason', 'sla')));
+                    $q->whereDoesntHave('lead', fn ($l) => $l->whereNotNull('sla_expired_at'));
                 }
             })
-            // sady: فیلتر بر اساس مرحله فانل لید
-            ->when($request->filled('stage'), fn ($q) => $q->whereHas('lead', fn ($l) => $l->where('stage', $request->input('stage'))))
+            // sady: فیلتر بر اساس مرحله فانل لید (گروه فاکتور = از Funnel 5 به بعد)
+            ->when($request->input('stage') === 'invoiced_group', fn ($q) => $q->whereHas('lead', fn ($l) => $l->whereIn('stage', [LeadStage::Funnel5->value, LeadStage::Invoiced->value])))
+            ->when($request->filled('stage') && $request->input('stage') !== 'invoiced_group', fn ($q) => $q->whereHas('lead', fn ($l) => $l->where('stage', $request->input('stage'))))
             ->when($request->filled('search'), fn ($q) => $q->whereHas('lead', fn ($l) => $l
                 ->whereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"))
                 ->orWhereHas('customerUser.user', fn ($u) => $u
@@ -82,13 +89,12 @@ class SalesMeetingController extends Controller
     }
 
     /**
-     * sady: شرط ملاقات‌های منقضی‌شده — لید در استخر سرد است و تخصیصش با SLA آزاد شده.
+     * sady: شرط ملاقات‌های منقضی‌شده — لیدهای فروش با sla_expired_at که هنوز
+     * در مرحلهٔ فروش منتظر واکنش هستند (لیدهای cold_pool از scope فروش خارج‌اند).
      */
     protected function applyExpiredFilter(Builder $query): Builder
     {
-        return $query->whereHas('lead', fn ($l) => $l
-            ->where('stage', LeadStage::ColdPool->value)
-            ->whereHas('assignments', fn ($a) => $a->where('released_reason', 'sla')));
+        return $query->whereHas('lead', fn ($l) => $l->whereNotNull('sla_expired_at'));
     }
 
     // sady: آمار وضعیت‌ها فقط برای ملاقات‌های خود کاربر (هم‌خوان با لیست my)
@@ -102,15 +108,32 @@ class SalesMeetingController extends Controller
             ->groupBy('status')
             ->pluck('total', 'status');
 
+        // sady: فست‌ترک در «در انتظار ملاقات» شمرده نمی‌شود (مستقیم وارد Funnel 3 می‌شود)
+        $scheduled = (clone $query)
+            ->where('status', SalesMeetingStatus::Scheduled->value)
+            ->where(fn ($route) => $route
+                ->whereNull('route')
+                ->orWhere('route', '!=', PreferredInteractionType::FastTrack->value))
+            ->count();
+
         $expired = $this->applyExpiredFilter(clone $query)->count();
         $completedExpired = $this->applyExpiredFilter(
             (clone $query)->where('status', SalesMeetingStatus::Completed->value)
         )->count();
 
+        // sady: تعداد ملاقات‌های لیدهای در مرحله Funnel 3 و Funnel 4
+        $funnel3 = (clone $query)->whereHas('lead', fn ($l) => $l->where('stage', LeadStage::Funnel3->value))->count();
+        $funnel4 = (clone $query)->whereHas('lead', fn ($l) => $l->where('stage', LeadStage::Funnel4->value))->count();
+        // sady: فاکتور از Funnel 5 به بعد
+        $invoiced = (clone $query)->whereHas('lead', fn ($l) => $l->whereIn('stage', [LeadStage::Funnel5->value, LeadStage::Invoiced->value]))->count();
+
         return ApiResponse::success([
             'total' => (int) $query->count(),
-            'scheduled' => (int) ($byStatus['scheduled'] ?? 0),
+            'scheduled' => (int) $scheduled,
             'completed' => max(0, (int) ($byStatus['completed'] ?? 0) - $completedExpired),
+            'funnel_3' => (int) $funnel3,
+            'funnel_4' => (int) $funnel4,
+            'invoiced' => (int) $invoiced,
             'customer_no_show' => (int) ($byStatus['customer_no_show'] ?? 0),
             'expert_no_show' => (int) ($byStatus['expert_no_show'] ?? 0),
             'cancelled' => (int) ($byStatus['cancelled'] ?? 0),
@@ -161,6 +184,21 @@ class SalesMeetingController extends Controller
 
             $hours = CrmSlaStage::hoursFor($lead->stage?->value);
 
+            // sady: اگر برای لید کارشناس فروش هست ولی تخصیص فعال ساخته نشده، ساخته شود
+            if (! $assignment && $lead->admin_id !== null && $lead->customerUser?->organizational_unit !== null) {
+                $negotiator = $salesMeeting->expert ?? $lead->admin;
+
+                if ($negotiator) {
+                    $assignment = (new \App\Actions\Crm\ResolveLeadAssignmentAction)->assign(
+                        $lead,
+                        $negotiator,
+                        'negotiator',
+                        $lead->stage?->value,
+                        force: true,
+                    );
+                }
+            }
+
             // sady: فقط اگر تایمر هنوز فعال نشده باشد، از همین لحظه فعال می‌شود
             if ($assignment && $assignment->deadline === null && $hours !== null) {
                 $assignment->update([
@@ -190,7 +228,6 @@ class SalesMeetingController extends Controller
             $salesMeeting,
             $status,
             $request->input('reason'),
-            $request->input('notes'),
         );
 
         return response()->noContent();
@@ -198,6 +235,6 @@ class SalesMeetingController extends Controller
 
     protected function loadMeeting(SalesMeeting $meeting): SalesMeeting
     {
-        return $meeting->load(['lead.customer', 'lead.customerUser.user', 'expert', 'notes.author']);
+        return $meeting->load(['lead.customer', 'lead.customerUser.user', 'lead.showroomSlot', 'expert', 'notes.author']);
     }
 }

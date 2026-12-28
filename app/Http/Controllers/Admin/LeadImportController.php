@@ -36,9 +36,9 @@ class LeadImportController extends Controller
     /**
      * Import marketing leads from an uploaded .xlsx file.
      *
-     * Leads follow the normal add-lead path (including second-lead detection),
-     * so they are not bypassing evaluation. Duplicates are skipped; rows are
-     * processed independently (partial success).
+     * Leads follow the normal add-lead path and enter the unified evaluation
+     * queue. Duplicates are skipped; rows are processed independently (partial
+     * success).
      */
     public function import(ImportLeadsRequest $request): JsonResponse
     {
@@ -153,8 +153,7 @@ class LeadImportController extends Controller
             ['other_channel_name', 'نام کانال دیگر', 'شرطی', 'وقتی کانال ورودی «سایر» است'],
             ['', '', '', ''],
             ['توجه', '', '', 'ردیف‌های نمونه (زردرنگ) را قبل از آپلود حذف کنید.'],
-            ['توجه', '', '', 'لیدهای واردشده مسیر عادی ارزیابی را طی می‌کنند (ارزیابی دور زده نمی‌شود).'],
-            ['توجه', '', '', 'اگر مشتری و واحد سازمانی از قبل مذاکره‌کننده داشته باشد، لید به‌صورت «لید دوم» ثبت می‌شود.'],
+            ['توجه', '', '', 'لیدهای واردشده مسیر عادی ارزیابی لید و مشتری را طی می‌کنند.'],
         ], null, 'A1');
         $this->styleHeader($help, 4);
         $help->getColumnDimension('A')->setWidth(28);

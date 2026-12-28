@@ -203,6 +203,11 @@ class Invoice extends Model
         return $this->hasOne(CustomerDelivery::class);
     }
 
+    public function happyCall(): HasOne
+    {
+        return $this->hasOne(HappyCall::class);
+    }
+
     public function qualificationAnswers(): HasMany
     {
         return $this->hasMany(InvoiceQualificationAnswer::class);

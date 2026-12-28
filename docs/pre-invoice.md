@@ -246,7 +246,7 @@ The full per-line error contract (`exceeds_capacity`, `capacity_shortfalls`,
 Notes:
 
 - `delivery_address_id` is **required** when `delivery_method = "ship_to_address"`.
-- **Funnel 4 shop data:** `legal_name`, `national_id`, `economic_code` are
+- **Funnel 3 shop data:** `legal_name`, `national_id`, `economic_code` are
   persisted on the customer; `postal_code` is persisted on the customer's
   **default** address (created if missing). They are optional on the wire but
   required when the stored value is empty (`422` on the matching key). Once set,

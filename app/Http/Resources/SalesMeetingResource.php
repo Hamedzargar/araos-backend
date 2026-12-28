@@ -17,21 +17,31 @@ class SalesMeetingResource extends JsonResource
         return [
             'id' => $this->id,
             'lead_id' => $this->lead_id,
-            'lead' => $this->whenLoaded('lead', fn () => $this->lead ? [
-                'id' => $this->lead->id,
-                'full_name' => $this->lead->contactName(),
-                'organization_name' => $this->lead->customer?->legal_name,
-                'lead_code' => $this->lead->lead_code,
-                'stage' => $this->lead->stage?->value,
-                'stage_label' => $this->lead->stage?->label(),
-                'is_second_lead' => (bool) $this->lead->is_second_lead,
-                // sady: مهلت SLA تخصیص فعال/آخرین تخصیص؛ در Funnel 3 تا «حضور یافت» deadline null است
-                'sla_deadline' => ($assignment = $this->lead->relationLoaded('assignments')
-                    ? ($this->lead->assignments->firstWhere('released_at', null) ?? $this->lead->assignments->first())
-                    : null)?->deadline?->toIso8601String(),
-                'sla_released_reason' => $assignment?->released_reason,
-                'sla_minutes' => $assignment?->sla_minutes,
-            ] : null),
+            'lead' => $this->whenLoaded('lead', function () {
+                if (! $this->lead) {
+                    return null;
+                }
+
+                $assignment = $this->lead->slaAssignment();
+
+                return [
+                    'id' => $this->lead->id,
+                    'full_name' => $this->lead->contactName(),
+                    'organization_name' => $this->lead->customer?->legal_name,
+                    'lead_code' => $this->lead->lead_code,
+                    'stage' => $this->lead->stage?->value,
+                    'stage_label' => $this->lead->stage?->label(),
+                    // sady: وضعیت مغایرت برای قفل اقدامات در کارتابل فروش
+                    'information_discrepancy' => (bool) $this->lead->information_discrepancy,
+                    'information_discrepancy_status' => $this->lead->information_discrepancy_status,
+                    'has_unresolved_discrepancy' => $this->lead->hasUnresolvedDiscrepancy(),
+                    // sady: SLA فقط از تخصیص فعال (و در cold_pool منقضی‌شده)
+                    'sla_deadline' => $assignment?->deadline?->toIso8601String(),
+                    'sla_released_reason' => $assignment?->released_reason,
+                    'sla_minutes' => $assignment?->sla_minutes,
+                    'sla_expired' => $this->lead->sla_expired_at !== null,
+                ];
+            }),
             'expert' => $this->whenLoaded('expert', fn () => $this->expert ? [
                 'id' => $this->expert->id,
                 'full_name' => trim($this->expert->first_name.' '.$this->expert->last_name),
@@ -41,8 +51,8 @@ class SalesMeetingResource extends JsonResource
             'can_manage' => $this->canManage($request),
             'route' => $this->route,
             'route_label' => LeadOptions::label('connection_type', $this->route),
-            'date' => $this->date,
-            'time' => $this->time,
+            'date' => $this->resolvedDate(),
+            'time' => $this->resolvedTime(),
             'schedule_label' => $this->scheduleLabel(),
             'status' => $this->status?->value,
             'status_label' => $this->statusLabel(),
@@ -102,8 +112,56 @@ class SalesMeetingResource extends JsonResource
             return 'فست‌ترک';
         }
 
-        if ($this->date === null && $this->time === null) {
+        if ($this->resolvedDate() === null && $this->resolvedTime() === null) {
             return 'بدون زمان‌بندی';
+        }
+
+        return null;
+    }
+
+    /** sady: تاریخ جلسه؛ در نبود تاریخ روی جلسه، از شوروم/محل مشتری لید خوانده می‌شود */
+    protected function resolvedDate(): ?string
+    {
+        if ($this->date !== null) {
+            return $this->date;
+        }
+
+        $lead = $this->relationLoaded('lead') ? $this->lead : null;
+
+        if (! $lead) {
+            return null;
+        }
+
+        if ($this->route === 'showroom') {
+            return $lead->showroomSlot?->date;
+        }
+
+        if ($this->route === 'customer_site') {
+            return $lead->customer_site_suggested_date;
+        }
+
+        return null;
+    }
+
+    /** sady: ساعت جلسه؛ در نبود ساعت روی جلسه، از شوروم/محل مشتری لید خوانده می‌شود */
+    protected function resolvedTime(): ?string
+    {
+        if ($this->time !== null) {
+            return $this->time;
+        }
+
+        $lead = $this->relationLoaded('lead') ? $this->lead : null;
+
+        if (! $lead) {
+            return null;
+        }
+
+        if ($this->route === 'showroom') {
+            return $lead->showroomSlot?->start_time;
+        }
+
+        if ($this->route === 'customer_site') {
+            return $lead->customer_site_suggested_time;
         }
 
         return null;

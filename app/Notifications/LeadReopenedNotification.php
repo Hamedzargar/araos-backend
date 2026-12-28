@@ -15,7 +15,6 @@ class LeadReopenedNotification extends BaseNotification
         public readonly SalesMeeting $meeting,
         public readonly SalesMeetingStatus $status,
         public readonly ?string $reason = null,
-        public readonly ?string $notes = null,
     ) {}
 
     public function toDatabase(Admin|AnonymousNotifiable $notifiable): array
@@ -39,7 +38,6 @@ class LeadReopenedNotification extends BaseNotification
                 'meeting_id' => $this->meeting->id,
                 'status' => $this->status->value,
                 'reason' => $this->reason,
-                'notes' => $this->notes,
             ],
         ];
     }

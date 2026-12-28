@@ -3,16 +3,20 @@
 namespace App\Actions\Crm;
 
 use App\Actions\Sales\NotifySalesMeetingCreatedAction;
+use App\Enums\LeadLevel;
 use App\Enums\LeadStage;
 use App\Enums\SalesMeetingStatus;
 use App\Models\City;
 use App\Models\CrmSlaStage;
 use App\Models\Customer;
 use App\Models\Lead;
+use App\Models\RejectionReason;
 use App\Models\SalesMeeting;
+use App\Models\ShowroomSlot;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class AdvanceLeadFunnelAction
 {
@@ -23,39 +27,72 @@ class AdvanceLeadFunnelAction
     public function execute(Lead $lead, array $data = []): Lead
     {
         $from = $lead->stage;
+
+        // sady: Funnel 3 تا زمان مصرف کد پیش‌فاکتور ادامه دارد؛ صدور کد مرحله را عوض نمی‌کند
+        if ($from === LeadStage::Funnel3) {
+            return $this->saveFunnel3($lead, $data);
+        }
+
+        // sady: مراحل پیش‌فاکتور / پیش‌فاکتور رسمی فقط با پرداخت و تایید مالی تغییر می‌کنند
+        if (in_array($from, [LeadStage::Funnel4, LeadStage::Funnel5], true)) {
+            throw ValidationException::withMessages([
+                'stage' => 'مرحلهٔ پیش‌فاکتور/پیش‌فاکتور رسمی فقط با پرداخت و تایید مالی تغییر می‌کند.',
+            ]);
+        }
+
         $to = $from?->next();
 
         if ($to === null) {
             return $lead;
         }
 
-        return DB::transaction(function () use ($lead, $from, $to, $data) {
+        $blockedByStone = false;
+
+        $lead = DB::transaction(function () use ($lead, $from, $to, $data, &$blockedByStone) {
             if ($from === LeadStage::Funnel11) {
                 $this->applyFunnel11Data($lead, $data);
             }
 
-            $attributes = $this->applyData($from, $data);
-            // sady: با خروج از Funnel 3 (صدور کد لید) گیت اطلاعات هم تکمیل‌شده ثبت می‌شود
-            if ($from === LeadStage::Funnel3 && $lead->information_gate_completed_at === null) {
-                $attributes['information_gate_completed_at'] = now();
+            // sady: گیت Stone روی گذار ۲-۱→۲-۲؛ داده‌های ۲-۱ ذخیره و امتیاز محاسبه می‌شود
+            // و اگر سطح لید Stone باشد، لید در ۲-۱ می‌ماند.
+            if ($from === LeadStage::Funnel21) {
+                $lead->update($this->applyData($from, $data));
+                $lead = (new RecalculateLeadAction)->execute($lead->fresh());
+
+                if ($lead->level() === LeadLevel::Stone) {
+                    $blockedByStone = true;
+
+                    return $lead;
+                }
             }
+
+            $attributes = $this->applyData($from, $data);
             $attributes['stage'] = $to->value;
+            $attributes['sla_expired_at'] = null;
             $attributes['entered_stage_at'] = now();
+
+            $negotiator = null;
 
             if ($from === LeadStage::Funnel22 && $to === LeadStage::Funnel3) {
                 (new ResolveLeadAssignmentAction)->release($lead, 'handoff');
                 $attributes['admin_id'] = null;
                 $attributes['final_info_submitted_at'] = now();
                 $this->createMeeting($lead, $data);
-                $this->assignUnitNegotiator($lead, $attributes);
-            }
-
-            if ($from === LeadStage::Funnel3 && $to === LeadStage::Funnel4) {
-                (new GenerateLeadCodeAction)->execute($lead);
-                $this->completeScheduledMeetings($lead);
+                $negotiator = $this->assignUnitNegotiator($lead, $attributes);
             }
 
             $lead->update($attributes);
+
+            // sady: برای کارشناس فروش متصل به واحد، تخصیص فعال negotiator ساخته می‌شود
+            if ($negotiator && $lead->customerUser?->organizational_unit !== null) {
+                (new ResolveLeadAssignmentAction)->assign(
+                    $lead->fresh(),
+                    $negotiator,
+                    'negotiator',
+                    LeadStage::Funnel3->value,
+                    force: true,
+                );
+            }
 
             $actor = Notifier::actor();
             $isHandoff = $from === LeadStage::Funnel22 && $to === LeadStage::Funnel3;
@@ -87,6 +124,76 @@ class AdvanceLeadFunnelAction
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });
+
+        if ($blockedByStone) {
+            throw ValidationException::withMessages([
+                'level' => 'امتیاز لید در سطح Stone است و امکان ادامه به مرحله بعد وجود ندارد.',
+            ]);
+        }
+
+        return $lead;
+    }
+
+    /**
+     * sady: ذخیره تغییرات Funnel 3 و صدور کد پیش‌فاکتور (در صورت نبود کد) بدون تغییر مرحله.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function saveFunnel3(Lead $lead, array $data): Lead
+    {
+        return DB::transaction(function () use ($lead, $data) {
+            $attributes = $this->applyData(LeadStage::Funnel3, $data);
+
+            // sady: بعد از بررسی مغایرت توسط تیم لید، وضعیت از مسیر Funnel 3 بازنویسی نشود
+            if ($lead->information_discrepancy_status !== null) {
+                unset($attributes['information_discrepancy'], $attributes['information_discrepancy_notes']);
+            }
+
+            if ($lead->information_gate_completed_at === null) {
+                $attributes['information_gate_completed_at'] = now();
+            }
+
+            $lead->update($attributes);
+            $lead = $lead->fresh();
+
+            // sady: ثبت عدم علاقه → ذخیره دلیل/توضیحات در تاریخچه یادداشت‌های لید
+            if (array_key_exists('not_interested_reason_id', $data)
+                || array_key_exists('not_interested_notes', $data)) {
+                $reason = $lead->not_interested_reason_id
+                    ? RejectionReason::find($lead->not_interested_reason_id)
+                    : null;
+                $notes = trim((string) ($lead->not_interested_notes ?? ''));
+
+                $body = 'مشتری به کالا/محصولات علاقه‌مند نیست.';
+                if ($reason?->title) {
+                    $body .= " دلیل: {$reason->title}.";
+                }
+                if ($notes !== '') {
+                    $body .= " توضیحات: {$notes}";
+                }
+
+                $actor = Notifier::actor();
+
+                $lead->notes()->create([
+                    'body' => $body,
+                    'context' => LeadStage::Funnel3->value,
+                    'side' => 'sale',
+                    'stage' => LeadStage::Funnel3->value,
+                    'noted_by' => $actor?->id,
+                ]);
+            }
+
+            // sady: صدور کد فقط وقتی فیلدهای خرید ارسال شده باشند (نه صرفاً ثبت عدم علاقه)
+            $hasPurchaseFields = array_key_exists('purchase_volume', $data)
+                || array_key_exists('total_budget', $data);
+
+            if (! $lead->lead_code && $hasPurchaseFields) {
+                $lead = (new GenerateLeadCodeAction)->execute($lead);
+                $this->completeScheduledMeetings($lead);
+            }
+
+            return (new RecalculateLeadAction)->execute($lead->fresh());
+        });
     }
 
     /**
@@ -103,7 +210,10 @@ class AdvanceLeadFunnelAction
             return;
         }
 
-        $hours = CrmSlaStage::hoursFor($to->value);
+        // sady: Funnel 3 تا زمان «حضور یافت» تایمر ندارد؛ به‌جز فست‌ترک که به‌محض دریافت فعال است
+        $hours = $to === LeadStage::Funnel3
+            ? ($lead->isFastTrack() ? CrmSlaStage::hoursFor($to->value) : null)
+            : CrmSlaStage::hoursFor($to->value);
 
         $assignment->update([
             'stage' => $to->value,
@@ -256,11 +366,22 @@ class AdvanceLeadFunnelAction
     protected function createMeeting(Lead $lead, array $data): void
     {
         $binding = $lead->unitNegotiator();
+        $route = $data['connection_type'] ?? $lead->connection_type;
+
+        // sady: برای شوروم، تاریخ/ساعت جلسه از بازه شوروم انتخاب‌شده خوانده می‌شود
+        $date = $data['customer_site_suggested_date'] ?? null;
+        $time = $data['customer_site_suggested_time'] ?? null;
+        if ($route === 'showroom') {
+            $slotId = $data['showroom_slot_id'] ?? $lead->showroom_slot_id;
+            $slot = $slotId ? ShowroomSlot::find($slotId) : null;
+            $date = $slot?->date;
+            $time = $slot?->start_time;
+        }
 
         $meeting = $lead->salesMeetings()->create([
-            'route' => $data['connection_type'] ?? $lead->connection_type,
-            'date' => $data['customer_site_suggested_date'] ?? null,
-            'time' => $data['customer_site_suggested_time'] ?? null,
+            'route' => $route,
+            'date' => $date,
+            'time' => $time,
             'status' => SalesMeetingStatus::Scheduled->value,
             'expert_id' => $binding?->admin_id,
         ]);
@@ -273,17 +394,21 @@ class AdvanceLeadFunnelAction
      *
      * @param  array<string, mixed>  $attributes
      */
-    protected function assignUnitNegotiator(Lead $lead, array &$attributes): void
+    protected function assignUnitNegotiator(Lead $lead, array &$attributes): ?\App\Models\Admin
     {
         $binding = $lead->unitNegotiator();
 
         if ($binding) {
             $attributes['admin_id'] = $binding->admin_id;
+
+            return $binding->admin;
         }
+
+        return null;
     }
 
     /**
-     * Reaching funnel_4 means the visit happened: close any scheduled meeting.
+     * Issuing the pre-invoice code in funnel_3 means the visit happened: close any scheduled meeting.
      */
     protected function completeScheduledMeetings(Lead $lead): void
     {

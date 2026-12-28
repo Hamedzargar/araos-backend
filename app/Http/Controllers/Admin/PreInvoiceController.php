@@ -120,6 +120,7 @@ class PreInvoiceController extends Controller
 
         $base = $base->when($request->filled('search'), fn ($q) => $q->where(function ($q) use ($request) {
             $q->where('pre_invoice_code', 'like', "%{$request->search}%")
+                ->orWhereRaw('CAST(id AS TEXT) LIKE ?', ["%{$request->search}%"])
                 ->orWhereHas('customer', fn ($c) => $c->where('legal_name', 'like', "%{$request->search}%"));
         }));
 

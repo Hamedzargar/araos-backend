@@ -135,15 +135,15 @@ class PermissionRestructureTest extends TestCase
         $other = $this->makeAdmin('cartable-other@example.com', ['crm.leads.cartable.view']);
 
         $ownLead = $this->makeLead('funnel_2_1', [
-            'is_second_lead' => true,
+            'crm_referred_at' => now(),
             'admin_id' => $ownManager->id,
         ]);
         $otherLead = $this->makeLead('funnel_2_1', [
-            'is_second_lead' => true,
+            'crm_referred_at' => now(),
             'admin_id' => $other->id,
         ]);
         $regularLead = $this->makeLead('funnel_2_1', [
-            'is_second_lead' => false,
+            'crm_referred_at' => null,
             'admin_id' => $ownManager->id,
         ]);
 
@@ -177,49 +177,26 @@ class PermissionRestructureTest extends TestCase
     {
         $viewer = $this->makeAdmin('input-viewer@example.com', ['marketing.input-requests.view']);
         $manager = $this->makeAdmin('input-manager@example.com', ['marketing.input-requests.manage']);
-        $lead = $this->makeLead('lead', ['is_second_lead' => false]);
-        $approveLead = $this->makeLead('lead', ['is_second_lead' => false]);
+        $lead = $this->makeLead('lead');
+        $approveLead = $this->makeLead('lead');
 
         $this->actingAs($viewer, 'admin-api');
         $this->getJson('/admin/input-requests')->assertOk();
         $this->getJson("/admin/input-requests/{$lead->id}")->assertOk();
         $this->getJson('/admin/lead-rejection-reasons')->assertOk();
-        $this->postJson("/admin/input-requests/{$approveLead->id}/approve", ['pool' => 'first_pool'])->assertForbidden();
-
-        $this->actingAs($manager, 'admin-api');
-        $this->getJson('/admin/input-requests')->assertOk();
-        $this->postJson("/admin/input-requests/{$approveLead->id}/approve", ['pool' => 'first_pool'])
-            ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_1_1');
-    }
-
-    public function test_crm_second_lead_evaluation_view_and_manage_permissions(): void
-    {
-        $viewer = $this->makeAdmin('second-viewer@example.com', ['crm.leads.view']);
-        $manager = $this->makeAdmin('second-manager@example.com', ['crm.leads.manage']);
-        $prospector = $this->makeAdmin('second-prospector@example.com', ['marketing.leads.prospector']);
-        $negotiator = $this->makeAdmin('second-negotiator@example.com', ['sales.leads.negotiate']);
-        $lead = $this->makeLead('lead', [
-            'is_second_lead' => true,
-            'customer_locked' => true,
-        ]);
-
-        $this->actingAs($viewer, 'admin-api');
-        $this->getJson('/admin/crm/second-leads')->assertOk();
-        $this->getJson("/admin/crm/second-leads/{$lead->id}/brief")->assertOk();
-        $this->postJson("/admin/crm/second-leads/{$lead->id}/evaluate", [
-            'prospector_id' => $prospector->id,
-            'negotiator_id' => $negotiator->id,
+        $this->postJson("/admin/input-requests/{$approveLead->id}/approve", [
+            'action' => 'random_pool',
+            'pool' => 'first_pool',
         ])->assertForbidden();
 
         $this->actingAs($manager, 'admin-api');
-        $this->getJson('/admin/crm/second-leads')->assertOk();
-        $this->postJson("/admin/crm/second-leads/{$lead->id}/evaluate", [
-            'prospector_id' => $prospector->id,
-            'negotiator_id' => $negotiator->id,
+        $this->getJson('/admin/input-requests')->assertOk();
+        $this->postJson("/admin/input-requests/{$approveLead->id}/approve", [
+            'action' => 'random_pool',
+            'pool' => 'first_pool',
         ])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_2_1');
+            ->assertJsonPath('data.stage', 'funnel_1_1');
     }
 
     public function test_production_monitoring_finalized_batches_and_deliveries_permissions(): void

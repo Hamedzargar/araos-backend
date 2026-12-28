@@ -334,7 +334,7 @@ Validation:
 | `items.*.delivery_date` | nullable, Jalali date |
 | `items.*.selections.*` | see §1; each id must exist |
 
-**Funnel 4 shop data:** `legal_name`, `national_id`, `economic_code` are
+**Funnel 3 shop data:** `legal_name`, `national_id`, `economic_code` are
 persisted on the customer; `postal_code` is persisted on the customer's
 **default** address (created if missing). Once set, the lead's
 `shop_data_complete` becomes `true`.

@@ -15,8 +15,9 @@ class RequestLeadAction
     public function execute(Admin $admin): ?Lead
     {
         return DB::transaction(function () use ($admin) {
-            $lead = Lead::whereIn('stage', LeadStage::marketingStages())
+            $lead = Lead::where('stage', LeadStage::Funnel11->value)
                 ->whereNull('admin_id')
+                ->whereDiscrepancyResolved()
                 ->inRandomOrder()
                 ->lockForUpdate()
                 ->first();

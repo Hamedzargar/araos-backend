@@ -2,6 +2,8 @@
 
 namespace App\Actions\Finance;
 
+use App\Actions\PreInvoice\ConvertPreInvoiceIfEligibleAction;
+use App\Actions\PreInvoice\SyncLeadStageWithPaymentAction;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Models\InvoicePayment;
@@ -28,6 +30,13 @@ class MarkInvoicePaymentPaidAction
             'paid_at' => now(),
             'payment_date' => $payment->payment_date ?? now()->toDateString(),
         ]);
+
+        $payment = $payment->fresh();
+
+        if ($payment->invoice) {
+            (new ConvertPreInvoiceIfEligibleAction)->execute($payment->invoice->fresh());
+            (new SyncLeadStageWithPaymentAction)->execute($payment->invoice->fresh());
+        }
 
         return $payment->fresh(['invoice.customer', 'invoice.items', 'invoice.payments', 'credit']);
     }

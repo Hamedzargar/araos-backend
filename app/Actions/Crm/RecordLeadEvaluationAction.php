@@ -9,6 +9,8 @@ use App\Models\LeadAssignment;
 use App\Models\RejectionReason;
 use App\Notifications\LeadEvaluatedNotification;
 use App\Support\JalaliDate;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 
 class RecordLeadEvaluationAction
 {
@@ -54,6 +56,62 @@ class RecordLeadEvaluationAction
 
         $this->recordNote($lead, $evaluator, implode(' ', $parts));
         $this->notifyProspector($lead, $prospector, $evaluator, 'rejected', $reasonTitle, $description, $poolLabel);
+    }
+
+    public function sentToTeamLead(Lead $lead, ?Admin $evaluator, Admin $teamLead): void
+    {
+        $evaluatorName = $this->name($evaluator);
+        $teamLeadName = $this->name($teamLead);
+        $date = JalaliDate::toJalaliDateTimeValue(now());
+
+        $this->recordNote(
+            $lead,
+            $evaluator,
+            "لید توسط {$evaluatorName} در {$date} به تیم لید مارکتینگ ({$teamLeadName}) ارسال شد.",
+        );
+
+        Notifier::toAdmin(
+            $teamLead,
+            NotificationCatalog::leadSentToTeamLead($lead, $teamLead, $evaluator),
+            $evaluator,
+        );
+    }
+
+    public function sentToRandomPool(Lead $lead, ?Admin $evaluator): void
+    {
+        $evaluatorName = $this->name($evaluator);
+        $date = JalaliDate::toJalaliDateTimeValue(now());
+
+        $this->recordNote(
+            $lead,
+            $evaluator,
+            "لید توسط {$evaluatorName} در {$date} به استخر برداشت رندم ارسال شد.",
+        );
+
+        Notifier::toAdmins(
+            Notifier::withPermission('marketing.leads.prospector-head'),
+            NotificationCatalog::leadSentToRandomPool($lead, $evaluator),
+            $evaluator,
+        );
+    }
+
+    public function referredToCrm(Lead $lead, ?Admin $evaluator, Admin $crmSpecialist): void
+    {
+        $evaluatorName = $this->name($evaluator);
+        $specialistName = $this->name($crmSpecialist);
+        $date = JalaliDate::toJalaliDateTimeValue(now());
+
+        $this->recordNote(
+            $lead,
+            $evaluator,
+            "لید توسط {$evaluatorName} در {$date} به کارتابل CRM ارجاع شد و به {$specialistName} تخصیص یافت.",
+        );
+
+        Notifier::toAdmin(
+            $crmSpecialist,
+            NotificationCatalog::leadReferredToCrm($lead, $crmSpecialist, $evaluator),
+            $evaluator,
+        );
     }
 
     protected function recordNote(Lead $lead, ?Admin $evaluator, string $body): void

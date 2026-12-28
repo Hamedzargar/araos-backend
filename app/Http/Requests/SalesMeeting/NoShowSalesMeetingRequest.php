@@ -17,7 +17,6 @@ class NoShowSalesMeetingRequest extends FormRequest
         return [
             'who' => ['nullable', Rule::in(['customer', 'expert'])],
             'reason' => ['nullable', 'string'],
-            'notes' => ['nullable', 'string'],
         ];
     }
 }

@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Actions\Crm;
+
+use App\Enums\LeadStage;
+use App\Models\Admin;
+use App\Models\Lead;
+use Illuminate\Support\Facades\DB;
+
+class ReviewLeadDiscrepancyAction
+{
+    /**
+     * sady: تأیید یا رد مغایرت اطلاعات Funnel 3 توسط تیم لید مارکتینگ.
+     * «بله» وضعیت را confirmed می‌کند و امکان ویرایش اطلاعات مشتری را باز می‌کند؛
+     * «خیر» تگ مغایرت را حذف می‌کند و سابقه را در تاریخچه یادداشت‌ها نگه می‌دارد.
+     */
+    public function execute(Lead $lead, Admin $actor, bool $confirmed): Lead
+    {
+        return DB::transaction(function () use ($lead, $actor, $confirmed) {
+            $actorName = trim($actor->first_name.' '.$actor->last_name) ?: $actor->email;
+            $previousNotes = trim((string) ($lead->information_discrepancy_notes ?? ''));
+
+            if ($confirmed) {
+                $attributes = [
+                    'information_discrepancy' => true,
+                    'information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED,
+                    'information_discrepancy_reviewed_at' => now(),
+                    'information_discrepancy_reviewed_by' => $actor->id,
+                ];
+                $body = "مغایرت اطلاعات توسط {$actorName} تأیید شد.";
+            } else {
+                $attributes = [
+                    'information_discrepancy' => false,
+                    'information_discrepancy_notes' => null,
+                    'information_discrepancy_status' => Lead::DISCREPANCY_STATUS_REJECTED,
+                    'information_discrepancy_reviewed_at' => now(),
+                    'information_discrepancy_reviewed_by' => $actor->id,
+                ];
+                $body = "مغایرت اطلاعات توسط {$actorName} تأیید نشد و تگ مغایرت حذف شد.";
+                if ($previousNotes !== '') {
+                    $body .= "\nمغایرت ثبت‌شده: {$previousNotes}";
+                }
+            }
+
+            $lead->update($attributes);
+
+            $stage = $lead->stage?->value ?? LeadStage::Funnel3->value;
+
+            $lead->notes()->create([
+                'body' => $body,
+                'context' => $stage,
+                'side' => 'marketing',
+                'stage' => $stage,
+                'noted_by' => $actor->id,
+            ]);
+
+            return $lead->fresh();
+        });
+    }
+}

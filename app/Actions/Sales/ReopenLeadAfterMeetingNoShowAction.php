@@ -25,9 +25,11 @@ class ReopenLeadAfterMeetingNoShowAction
         SalesMeeting $meeting,
         SalesMeetingStatus $status,
         ?string $reason = null,
-        ?string $notes = null,
     ): void {
-        DB::transaction(function () use ($meeting, $status, $reason, $notes) {
+        $reason = $reason !== null ? trim($reason) : null;
+        $reason = $reason === '' ? null : $reason;
+
+        DB::transaction(function () use ($meeting, $status, $reason) {
             $meeting->update([
                 'status' => $status->value,
                 'no_show_reason' => $reason,
@@ -39,12 +41,18 @@ class ReopenLeadAfterMeetingNoShowAction
                 return;
             }
 
+            $previousStage = $lead->stage?->value;
+            $actor = auth('admin-api')->user();
             $prospector = $this->latestProspector($lead);
+            // sady: اگر لید از CRM آمده، عدم حضور باید به کارتابل کارشناس CRM همان لید برگردد
+            $crmSpecialist = $lead->isCrmOriginated()
+                ? ($lead->crmSpecialist ?? Admin::find($lead->crm_specialist_id))
+                : null;
 
             (new ResolveLeadAssignmentAction)->release($lead, 'no_show');
             (new ReleaseShowroomSlotAction)->execute($lead);
 
-            $lead->update([
+            $attributes = [
                 'stage' => LeadStage::Funnel22->value,
                 'entered_stage_at' => now(),
                 'final_info_submitted_at' => null,
@@ -52,15 +60,22 @@ class ReopenLeadAfterMeetingNoShowAction
                 'customer_site_suggested_date' => null,
                 'customer_site_suggested_time' => null,
                 'customer_site_address' => null,
-            ]);
+            ];
+
+            if ($crmSpecialist && $lead->crm_referred_at === null) {
+                $attributes['crm_referred_at'] = now();
+            }
+
+            $lead->update($attributes);
 
             $assigned = false;
+            $assignee = $crmSpecialist ?? $prospector;
 
-            if ($prospector && $lead->customerUser?->organizational_unit !== null) {
+            if ($assignee && $lead->customerUser?->organizational_unit !== null) {
                 (new ResolveLeadAssignmentAction)->assign(
                     $lead,
-                    $prospector,
-                    'prospector',
+                    $assignee,
+                    $crmSpecialist ? 'crm_specialist' : 'prospector',
                     LeadStage::Funnel22->value,
                     force: true,
                 );
@@ -68,12 +83,24 @@ class ReopenLeadAfterMeetingNoShowAction
                 $assigned = true;
             }
 
+            // sady: ثبت دلیل/توضیحات عدم حضور در تاریخچه یادداشت‌های لید
+            $noteBody = "جلسه لید با وضعیت «{$status->label()}» ثبت شد.";
+            if ($reason !== null) {
+                $noteBody .= " دلیل / توضیحات: {$reason}";
+            }
+
+            $lead->notes()->create([
+                'body' => $noteBody,
+                'context' => $previousStage,
+                'side' => 'sale',
+                'stage' => $previousStage,
+                'noted_by' => $actor?->id,
+            ]);
+
             $lead = (new RecalculateLeadAction)->execute($lead->fresh());
 
-            $actor = auth('admin-api')->user();
-
-            if ($assigned && $prospector && (! $actor || $prospector->id !== $actor->id)) {
-                $prospector->notify(new LeadReopenedNotification($lead, $meeting, $status, $reason, $notes));
+            if ($assigned && $assignee && (! $actor || $assignee->id !== $actor->id)) {
+                $assignee->notify(new LeadReopenedNotification($lead, $meeting, $status, $reason));
             }
         });
     }

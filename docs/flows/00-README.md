@@ -44,6 +44,7 @@ Canonical, frontend-readable flow documentation for the AraOS API.
 | 28 | Supplier accounting | `supply.supplier-accounting` | draft |
 | 29 | App settings | `settings.app-settings` | canonical |
 | 30 | Lead options | `marketing.lead-options` | canonical |
+| 31 | Happy calls | `crm.happy-calls` | canonical |
 
 ## Conventions
 

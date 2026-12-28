@@ -11,7 +11,10 @@ use App\Support\Notifier;
 class SlaLeadAction
 {
     /**
-     * Release overdue assignments: marketing -> pool, sale -> cold_pool.
+     * sady: تخصیص‌های منقضی‌شده:
+     * - مارکتینگ (prospector): آزادسازی و برگشت به استخر (مثل قبل)
+     * - فروش (negotiator): لید به cold_pool منتقل نمی‌شود؛ فقط sla_expired_at ثبت می‌شود
+     *   و لید با همان کارشناس/مرحله منتظر واکنش فروش می‌ماند.
      */
     public function execute(): int
     {
@@ -31,16 +34,16 @@ class SlaLeadAction
                 continue;
             }
 
-            $assignment->update(['released_at' => $now, 'released_reason' => 'sla']);
-
             if ($assignment->role === 'prospector') {
+                $assignment->update(['released_at' => $now, 'released_reason' => 'sla']);
                 $lead->update(['admin_id' => null]);
             } else {
-                $lead->update([
-                    'admin_id' => null,
-                    'stage' => LeadStage::ColdPool->value,
-                    'entered_stage_at' => $now,
-                ]);
+                // sady: فروش؛ جلوگیری از پردازش مکرر و عدم انتقال خودکار به استخر سرد
+                if ($lead->sla_expired_at !== null) {
+                    continue;
+                }
+
+                $lead->update(['sla_expired_at' => $now]);
             }
 
             $recipients = Notifier::withPermission(

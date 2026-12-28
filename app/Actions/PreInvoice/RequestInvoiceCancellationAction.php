@@ -28,9 +28,10 @@ class RequestInvoiceCancellationAction
             InvoiceStatus::PreInvoice,
             InvoiceStatus::FinanceApproved,
             InvoiceStatus::Supply,
+            InvoiceStatus::Production,
         ], true)) {
             throw ValidationException::withMessages([
-                'invoice' => 'لغو سفارش فقط تا مرحله تامین امکان‌پذیر است.',
+                'invoice' => 'لغو سفارش فقط تا پایان مرحله تولید امکان‌پذیر است.',
             ]);
         }
 

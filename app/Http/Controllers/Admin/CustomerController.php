@@ -41,7 +41,15 @@ class CustomerController extends Controller
             : 'id';
         $sortDir = $request->input('sort_dir') === 'asc' ? 'asc' : 'desc';
 
+        $user = $request->user();
+        $scopedCrmSpecialist = $user->hasRole('crm-specialist') && ! $user->can('crm.customers.manage');
+
         $customers = Customer::query()
+            ->when($scopedCrmSpecialist, fn ($q) => $q->whereHas(
+                'unitCrmSpecialists',
+                fn ($binding) => $binding->where('admin_id', $user->id),
+            ))
+            ->with(['unitCrmSpecialists' => fn ($q) => $q->where('admin_id', $user->id)])
             ->when($request->filled('exclude_id'), fn ($q) => $q->where('id', '!=', $request->integer('exclude_id')))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('legal_name', 'like', "%{$request->search}%")

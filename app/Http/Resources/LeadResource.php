@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\SalesMeetingStatus;
 use App\Models\Admin;
 use App\Support\JalaliDate;
 use App\Support\LeadAccess;
@@ -13,11 +14,8 @@ class LeadResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        // sady: آخرین تخصیص فعال یا آخرین تخصیص برای نمایش مهلت SLA
-        $slaAssignment = $this->relationLoaded('assignments')
-            ? ($this->assignments->firstWhere('released_at', null) ?? $this->assignments->first())
-            : null;
-        // sady: در Funnel 3 تایمر فقط بعد از «حضور یافت» (وقتی deadline ست شده) نمایش داده می‌شود
+        // sady: SLA فقط از تخصیص فعال (و در cold_pool منقضی‌شده) خوانده می‌شود
+        $slaAssignment = $this->slaAssignment();
 
         return [
             'id' => $this->id,
@@ -63,6 +61,7 @@ class LeadResource extends JsonResource
             'sla_deadline' => $slaAssignment?->deadline?->toIso8601String(),
             'sla_released_reason' => $slaAssignment?->released_reason,
             'sla_minutes' => $slaAssignment?->sla_minutes,
+            'sla_expired' => $this->sla_expired_at !== null,
             'pool' => $this->pool?->value,
             'pool_label' => $this->pool?->label(),
             'score' => $this->score,
@@ -84,6 +83,8 @@ class LeadResource extends JsonResource
             'referrer_phone' => $this->referrer_phone,
             'other_channel_name' => $this->other_channel_name,
             'lead_code' => $this->lead_code,
+            // sady: کد سفارش (شناسه فاکتور) بعد از صدور پیش‌فاکتور
+            'invoice_id' => $this->invoice?->id,
             'created_by' => $this->created_by,
             'total_budget' => $this->total_budget !== null ? (float) $this->total_budget : null,
             'purchase_volume' => $this->purchase_volume !== null ? (float) $this->purchase_volume : null,
@@ -99,11 +100,17 @@ class LeadResource extends JsonResource
             'customer_site_address_id' => $this->customer_site_address_id,
             'next_action' => $this->nextAction(),
             'shop_data_complete' => $this->shopDataComplete(),
-            'can_create_pre_invoice' => $this->stage?->value === 'funnel_4',
-            'is_second_lead' => (bool) $this->is_second_lead,
+            'can_create_pre_invoice' => $this->stage?->value === 'funnel_3' && $this->lead_code !== null,
             'customer_locked' => (bool) $this->customer_locked,
-            'second_lead_evaluated_at' => JalaliDate::toJalaliDateTime($this->second_lead_evaluated_at),
+            'crm_referred_at' => JalaliDate::toJalaliDateTime($this->crm_referred_at),
+            'crm_specialist_id' => $this->crm_specialist_id,
+            'crm_specialist' => $this->whenLoaded('crmSpecialist', fn () => $this->crmSpecialist ? [
+                'id' => $this->crmSpecialist->id,
+                'full_name' => trim($this->crmSpecialist->first_name.' '.$this->crmSpecialist->last_name),
+            ] : null),
             'items' => LeadItemResource::collection($this->whenLoaded('items')),
+            // sady: تاریخچه تخصیص‌ها برای مودال تاریخچه لید
+            'assignments' => LeadAssignmentResource::collection($this->whenLoaded('assignments')),
             'rejection_reason_id' => $this->rejection_reason_id,
             'rejection_reason_title' => $this->rejection_reason_title,
             'rejection_notes' => $this->rejection_notes,
@@ -114,8 +121,28 @@ class LeadResource extends JsonResource
             'not_interested_notes' => $this->not_interested_notes,
             'information_discrepancy' => (bool) $this->information_discrepancy,
             'information_discrepancy_notes' => $this->information_discrepancy_notes,
+            'has_unresolved_discrepancy' => $this->resource->hasUnresolvedDiscrepancy(),
+            'death_pool_permanent' => (bool) $this->death_pool_permanent,
+            // sady: بررسی مغایرت توسط تیم لید مارکتینگ (تأیید/رد + زمان اصلاح)
+            'information_discrepancy_status' => $this->information_discrepancy_status,
+            'information_discrepancy_reviewed_at' => $this->information_discrepancy_reviewed_at
+                ? JalaliDate::toJalaliDateTime($this->information_discrepancy_reviewed_at)
+                : null,
+            'information_discrepancy_reviewed_by' => $this->information_discrepancy_reviewed_by,
+            'information_discrepancy_corrected_at' => $this->information_discrepancy_corrected_at
+                ? JalaliDate::toJalaliDateTime($this->information_discrepancy_corrected_at)
+                : null,
+            'can_review_discrepancy' => $this->canReviewDiscrepancy($request),
+            'can_edit_discrepancy_customer' => $this->canEditDiscrepancyCustomer($request),
             // sady: گیت اولیه Funnel 3 فقط یک بار نمایش داده می‌شود
             'information_gate_completed' => $this->information_gate_completed_at !== null,
+            // sady: آیا جلسهٔ فروش این لید انجام شده است؟
+            'has_completed_meeting' => $this->whenLoaded(
+                'salesMeetings',
+                fn () => $this->salesMeetings->contains(
+                    fn ($meeting) => $meeting->status === SalesMeetingStatus::Completed
+                )
+            ),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];
@@ -149,6 +176,20 @@ class LeadResource extends JsonResource
         return $actor !== null && LeadAccess::canManageLead($actor, $this->resource);
     }
 
+    protected function canReviewDiscrepancy(Request $request): bool
+    {
+        $actor = $this->actor($request);
+
+        return $actor !== null && LeadAccess::canReviewDiscrepancy($actor, $this->resource);
+    }
+
+    protected function canEditDiscrepancyCustomer(Request $request): bool
+    {
+        $actor = $this->actor($request);
+
+        return $actor !== null && LeadAccess::canEditDiscrepancyCustomer($actor, $this->resource);
+    }
+
     /**
      * @return array{key: string, label: string, can_act: bool}
      */
@@ -156,22 +197,30 @@ class LeadResource extends JsonResource
     {
         $key = match ($this->stage?->value) {
             'lead' => 'evaluate',
-            'funnel_1_1', 'funnel_2_1', 'funnel_2_2', 'funnel_3' => 'complete_data',
-            'funnel_4' => $this->shopDataComplete() ? 'copy_lead_code' : 'complete_shop_data',
-            'funnel_5' => 'create_pre_invoice',
+            'funnel_1_1', 'funnel_2_1', 'funnel_2_2' => 'complete_data',
+            'funnel_3' => $this->lead_code ? 'copy_lead_code' : 'complete_data',
+            'funnel_4', 'funnel_5' => 'view_pre_invoice',
             default => 'view',
         };
 
         $labels = [
             'evaluate' => 'ارزیابی',
             'complete_data' => 'تکمیل اطلاعات',
-            'copy_lead_code' => 'کپی کد',
+            'copy_lead_code' => 'کپی کد پیش‌فاکتور',
+            'view_pre_invoice' => 'مشاهده پیش‌فاکتور',
             'complete_shop_data' => 'تکمیل اطلاعات فروشگاه',
             'create_pre_invoice' => 'ایجاد پیش‌فاکتور',
             'view' => 'مشاهده',
         ];
 
-        return ['key' => $key, 'label' => $labels[$key] ?? 'مشاهده', 'can_act' => true];
+        $label = $labels[$key] ?? 'مشاهده';
+
+        // sady: در Funnel 5 سفارش تبدیل شده و در صفحه فاکتورهاست
+        if ($key === 'view_pre_invoice' && $this->stage?->value === 'funnel_5') {
+            $label = 'مشاهده فاکتور';
+        }
+
+        return ['key' => $key, 'label' => $label, 'can_act' => true];
     }
 
     protected function shopDataComplete(): bool

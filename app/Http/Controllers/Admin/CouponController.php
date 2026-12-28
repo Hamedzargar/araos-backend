@@ -40,7 +40,7 @@ class CouponController extends Controller
             ->when(isset($data['search']), fn ($q) => $q->where(
                 fn ($search) => $search
                     ->where('code', 'like', "%{$data['search']}%")
-                    ->orWhereHas('invoice', fn ($invoice) => $invoice->where('pre_invoice_code', 'like', "%{$data['search']}%"))
+                    ->orWhereHas('invoice', fn ($invoice) => $invoice->where('pre_invoice_code', 'like', "%{$data['search']}%")->orWhereRaw('CAST(id AS TEXT) LIKE ?', ["%{$data['search']}%"]))
                     ->orWhereHas('customer', fn ($customer) => $customer->where('legal_name', 'like', "%{$data['search']}%"))
             ))
             ->orderByDesc('id')

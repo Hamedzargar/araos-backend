@@ -161,7 +161,7 @@ class FinancePreInvoiceController extends Controller
             ->when(isset($data['invoice_id']), fn ($q) => $q->where('invoice_id', (int) $data['invoice_id']))
             ->when($search !== null && $search !== '', function ($q) use ($search) {
                 $q->where(function ($q) use ($search) {
-                    $q->whereHas('invoice', fn ($invoice) => $invoice->where('pre_invoice_code', 'like', "%{$search}%"))
+                    $q->whereHas('invoice', fn ($invoice) => $invoice->where('pre_invoice_code', 'like', "%{$search}%")->orWhereRaw('CAST(id AS TEXT) LIKE ?', ["%{$search}%"]))
                         ->orWhereHas('invoice.customer', fn ($customer) => $customer
                             ->where('legal_name', 'like', "%{$search}%")
                             ->orWhere('trade_name', 'like', "%{$search}%"));

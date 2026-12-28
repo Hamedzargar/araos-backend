@@ -5,7 +5,8 @@
 - Audience: Admin frontend (Production, Delivery)
 - Base path: `/admin`
 - Auth: `auth:admin-api`
-- Permissions: `production.deliveries.view` (read), `production.deliveries.manage` (deliver)
+- Permissions: `production.deliveries.view` (read), `production.deliveries.manage` (deliver),
+  and `crm.happy-calls.view|evaluate` for the CRM specialist's own assigned delivered orders
 
 ## Purpose
 
@@ -37,16 +38,25 @@ order-scoped and is allowed only when **all** batches are ready and the order is
 
 ## 1. Delivery list
 
-`GET /admin/deliveries?status&search&per_page`
+`GET /admin/deliveries?status&search&per_page&only_assigned&qualification_status`
 
 | Query | Notes |
 |---|---|
 | `status` | `pending` (not completed, has ready batches) \| `delivered` (completed) |
 | `search` | invoice code or customer legal name |
 | `per_page` | default 15 |
+| `only_assigned` | boolean; only delivered orders with an assigned CRM specialist |
+| `qualification_status` | `pending` \| `completed` (filter by qualification state) |
+
+`GET /admin/deliveries/qualification-stats` returns
+`{ pending, completed, total }` for delivered orders with an assigned CRM
+specialist (scoped to the acting CRM specialist when the caller lacks delivery
+permissions).
 
 The list includes invoices that have at least one completed batch handed to
-delivery, or a customer delivery.
+delivery, or a customer delivery. Delivery staff see all invoices; a CRM user
+without delivery permissions sees only invoices whose happy call is assigned to
+them (`happy_calls.crm_specialist_id = current admin`).
 
 Row fields:
 
@@ -131,7 +141,7 @@ Response:
 | HTTP | When |
 |---|---|
 | 401 | Missing/invalid admin token |
-| 403 | Missing `production.deliveries.*` |
+| 403 | Missing `production.deliveries.*` / `crm.happy-calls.*` (for list/detail) |
 | 404 | Invoice not found |
 | 422 | Batches incomplete, batches not handed to delivery, quantity mismatch, invoice not 100% paid, open delayed supply order or delayed batch |
 

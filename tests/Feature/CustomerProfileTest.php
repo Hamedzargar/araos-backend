@@ -113,10 +113,10 @@ class CustomerProfileTest extends TestCase
         $source = InputSource::create(['name' => 'Phone Call']);
 
         $firstLead = $this->makeLead($customer, $admin, $source, LeadStage::Invoiced);
-        $secondLead = $this->makeLead($customer, $admin, $source, LeadStage::Invoiced);
+        $invoicedLead = $this->makeLead($customer, $admin, $source, LeadStage::Invoiced);
 
         $first = $this->makeInvoice($customer, $firstLead, $bundle, $admin, 20_350_000_000, 8.7, 'Great quality');
-        $second = $this->makeInvoice($customer, $secondLead, $bundle, $admin, 30_000_000_000, 9.1, 'On time');
+        $second = $this->makeInvoice($customer, $invoicedLead, $bundle, $admin, 30_000_000_000, 9.1, 'On time');
 
         $this->getJson("/admin/customers/{$customer->id}")
             ->assertOk()

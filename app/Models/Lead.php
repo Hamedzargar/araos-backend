@@ -7,8 +7,12 @@ use App\Casts\JalaliDateTime;
 use App\Enums\LeadLevel;
 use App\Enums\LeadPool;
 use App\Enums\LeadStage;
+use App\Enums\PreferredInteractionType;
+use App\Support\CrmAccess;
+use App\Support\SaleAccess;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -24,6 +28,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'pool',
     'score',
     'entered_stage_at',
+    'sla_expired_at',
     'admin_id',
     'order_size',
     'total_budget',
@@ -41,9 +46,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'follow_up_at',
     'is_duplicate',
     'is_correctable',
-    'is_second_lead',
     'customer_locked',
-    'second_lead_evaluated_at',
+    'crm_referred_at',
+    'crm_specialist_id',
     'rejection_reason_id',
     'rejection_reason_title',
     'rejection_notes',
@@ -51,6 +56,11 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'not_interested_notes',
     'information_discrepancy',
     'information_discrepancy_notes',
+    'information_discrepancy_status',
+    'information_discrepancy_reviewed_at',
+    'information_discrepancy_reviewed_by',
+    'information_discrepancy_corrected_at',
+    'death_pool_permanent',
     'information_gate_completed_at',
     'created_by',
     'lead_type',
@@ -66,16 +76,23 @@ class Lead extends Model
 {
     use HasAuditLog, SoftDeletes;
 
+    public const DISCREPANCY_STATUS_CONFIRMED = 'confirmed';
+
+    public const DISCREPANCY_STATUS_REJECTED = 'rejected';
+
     protected $casts = [
         'stage' => LeadStage::class,
         'pool' => LeadPool::class,
         'score' => 'integer',
         'is_duplicate' => 'boolean',
         'is_correctable' => 'boolean',
-        'is_second_lead' => 'boolean',
         'customer_locked' => 'boolean',
         'information_discrepancy' => 'boolean',
+        'information_discrepancy_reviewed_at' => 'datetime',
+        'information_discrepancy_corrected_at' => 'datetime',
+        'death_pool_permanent' => 'boolean',
         'information_gate_completed_at' => 'datetime',
+        'sla_expired_at' => 'datetime',
         'total_budget' => 'decimal:2',
         'purchase_volume' => 'decimal:2',
         'other_values' => 'array',
@@ -83,9 +100,42 @@ class Lead extends Model
         'entered_stage_at' => JalaliDateTime::class,
         'pre_invoice_created_at' => JalaliDateTime::class,
         'final_info_submitted_at' => JalaliDateTime::class,
-        'second_lead_evaluated_at' => JalaliDateTime::class,
+        'crm_referred_at' => JalaliDateTime::class,
         'follow_up_at' => JalaliDateTime::class,
     ];
+
+    /**
+     * sady: لید مغایرت اطلاعات دارد و هنوز تعیین تکلیف نشده است.
+     * قفل تا پاسخ «خیر» (حذف تگ) یا «بله + ذخیره اصلاحات» باقی می‌ماند.
+     */
+    public function hasUnresolvedDiscrepancy(): bool
+    {
+        if (! $this->information_discrepancy) {
+            return false;
+        }
+
+        if ($this->information_discrepancy_status === self::DISCREPANCY_STATUS_REJECTED) {
+            return false;
+        }
+
+        if ($this->information_discrepancy_status === self::DISCREPANCY_STATUS_CONFIRMED) {
+            return $this->information_discrepancy_corrected_at === null;
+        }
+
+        return true;
+    }
+
+    public function scopeWhereDiscrepancyResolved(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q) {
+            $q->where('information_discrepancy', false)
+                ->orWhere('information_discrepancy_status', self::DISCREPANCY_STATUS_REJECTED)
+                ->orWhere(function (Builder $q2) {
+                    $q2->where('information_discrepancy_status', self::DISCREPANCY_STATUS_CONFIRMED)
+                        ->whereNotNull('information_discrepancy_corrected_at');
+                });
+        });
+    }
 
     public function inputSource(): BelongsTo
     {
@@ -120,10 +170,36 @@ class Lead extends Model
             return null;
         }
 
-        return CustomerUnitNegotiator::query()
+        $binding = CustomerUnitNegotiator::query()
             ->where('customer_id', $this->customer_id)
             ->where('organization_unit', $unit)
+            ->with('admin')
             ->first();
+
+        if (! $binding?->admin || ! SaleAccess::isAssignableNegotiator($binding->admin)) {
+            return null;
+        }
+
+        return $binding;
+    }
+
+    /**
+     * sady: لید از سمت CRM ثبت شده است (توسط کارشناس CRM معتبر).
+     */
+    public function isCrmOriginated(): bool
+    {
+        if ($this->crm_specialist_id === null) {
+            return false;
+        }
+
+        $specialist = $this->crmSpecialist ?? Admin::find($this->crm_specialist_id);
+
+        return $specialist !== null && CrmAccess::isCrmSpecialist($specialist);
+    }
+
+    public function crmSpecialist(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'crm_specialist_id');
     }
 
     /**
@@ -159,6 +235,20 @@ class Lead extends Model
         return in_array($this->stage?->value, LeadStage::saleStages(), true);
     }
 
+    /**
+     * sady: لید فست‌ترک مرحله «حضور یافت» ندارد و مستقیم وارد Funnel 3 می‌شود.
+     */
+    public function isFastTrack(): bool
+    {
+        if ($this->connection_type === PreferredInteractionType::FastTrack->value) {
+            return true;
+        }
+
+        return $this->salesMeetings()
+            ->where('route', PreferredInteractionType::FastTrack->value)
+            ->exists();
+    }
+
     public function admin(): BelongsTo
     {
         return $this->belongsTo(Admin::class);
@@ -187,6 +277,40 @@ class Lead extends Model
     public function assignments(): HasMany
     {
         return $this->hasMany(LeadAssignment::class);
+    }
+
+    /**
+     * sady: تخصیصی که مبنای نمایش SLA است.
+     * فقط تخصیص فعال؛ و در cold_pool فقط اگر آخرین تخصیص با دلیل sla آزاد شده باشد
+     * (برای نمایش «منقضی شده»). در funnel_5 و invoiced هیچ SLA/تایمری نیست.
+     */
+    public function slaAssignment(): ?LeadAssignment
+    {
+        if (! $this->relationLoaded('assignments')) {
+            return null;
+        }
+
+        $stage = $this->stage?->value;
+
+        if (in_array($stage, [LeadStage::Funnel5->value, LeadStage::Invoiced->value], true)) {
+            return null;
+        }
+
+        $active = $this->assignments->firstWhere('released_at', null);
+
+        if ($active) {
+            return $active;
+        }
+
+        if ($stage === LeadStage::ColdPool->value) {
+            $latest = $this->assignments->first();
+
+            if ($latest?->released_reason === 'sla') {
+                return $latest;
+            }
+        }
+
+        return null;
     }
 
     public function salesMeetings(): HasMany

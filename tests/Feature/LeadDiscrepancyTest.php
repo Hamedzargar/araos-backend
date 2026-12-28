@@ -1,0 +1,458 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Admin;
+use App\Models\City;
+use App\Models\Customer;
+use App\Models\Lead;
+use App\Models\State;
+use App\Models\User;
+use App\Support\LeadScoreCalculator;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class LeadDiscrepancyTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function makeTeamLead(): Admin
+    {
+        $role = Role::firstOrCreate(['name' => 'marketing-team-lead', 'guard_name' => 'admin-api']);
+
+        $admin = Admin::create([
+            'first_name' => 'Team',
+            'last_name' => 'Lead',
+            'email' => 'team-lead'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+            'is_active' => true,
+        ]);
+
+        $admin->assignRole($role);
+
+        return $admin;
+    }
+
+    protected function makeNonTeamLeadWithManagePermission(): Admin
+    {
+        Permission::firstOrCreate(['name' => 'marketing.leads.manage', 'guard_name' => 'admin-api']);
+
+        $admin = Admin::create([
+            'first_name' => 'Other',
+            'last_name' => 'Admin',
+            'email' => 'other'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+            'is_active' => true,
+        ]);
+
+        $admin->givePermissionTo('marketing.leads.manage');
+
+        return $admin;
+    }
+
+    /**
+     * @return array{0: Lead, 1: City}
+     */
+    protected function makeDiscrepantLead(string $stage = 'funnel_3'): array
+    {
+        $state = State::create(['name' => 'تهران']);
+        $city = City::create(['state_id' => $state->id, 'name' => 'تهران']);
+
+        $customer = Customer::create([
+            'legal_name' => 'شرکت قدیمی',
+            'trade_name' => 'نام تجاری قدیمی',
+            'industry' => 'fmcg',
+            'number_of_employees' => 10,
+            'email' => 'old-org@example.com',
+        ]);
+        $customer->addresses()->create([
+            'address_name' => 'آدرس اصلی',
+            'state_id' => $state->id,
+            'city_id' => $city->id,
+            'address_detail' => 'آدرس قدیمی',
+            'postal_code' => '1111111111',
+            'is_default' => true,
+        ]);
+
+        $user = User::create([
+            'first_name' => 'علی',
+            'last_name' => 'قدیمی',
+            'phone_number' => '09'.random_int(100000000, 999999999),
+            'email' => 'old-contact'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        $customerUser = $customer->customerUsers()->create([
+            'user_id' => $user->id,
+            'organizational_unit' => 'marketing',
+            'organizational_position' => 'expert',
+            'is_default' => true,
+        ]);
+
+        $lead = Lead::create([
+            'customer_id' => $customer->id,
+            'customer_user_id' => $customerUser->id,
+            'stage' => $stage,
+            'information_discrepancy' => true,
+            'information_discrepancy_notes' => 'اطلاعات تماس و صنعت مشتری اشتباه است.',
+            'information_gate_completed_at' => now(),
+            'order_size' => 'medium',
+            'purchase_intent' => 'research_comparison',
+            'request_title' => 'عنوان قدیمی',
+        ]);
+
+        return [$lead, $city];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function updatePayload(City $city): array
+    {
+        return [
+            'full_name' => 'نام جدید رابط',
+            'phone' => '09121112233',
+            'phone_type' => 'phone',
+            'organizational_position' => 'manager',
+            'contact_email' => 'new-contact@example.com',
+            'phones' => [
+                ['type' => 'fixed', 'number' => '02188889999', 'extension' => '123'],
+            ],
+            'industry' => 'it_tech',
+            'other_industry' => null,
+            'number_of_employees' => 250,
+            'organization_email' => 'new-org@example.com',
+            'city_id' => $city->id,
+            'address_detail' => 'آدرس جدید',
+            'address_name' => 'آدرس اصلی',
+            'postal_code' => '1234567890',
+            'input_source_id' => null,
+            'lead_type' => 'pull',
+            'interaction_type' => 'phone',
+            'referrer_name' => 'معرف جدید',
+            'referrer_phone' => '09120000001',
+            'other_channel_name' => null,
+            'order_size' => 'small',
+            'purchase_intent' => 'no_budget_curiosity',
+            'request_category_id' => null,
+            'request_title' => 'عنوان اصلاح‌شده',
+            'connection_type' => 'customer_site',
+            'customer_site_suggested_date' => '1405/02/05',
+            'customer_site_suggested_time' => '11:00',
+            'customer_site_address' => 'آدرس محل مشتری جدید',
+            'showroom_slot_id' => null,
+        ];
+    }
+
+    public function test_team_lead_can_confirm_discrepancy(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead] = $this->makeDiscrepantLead();
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => true])
+            ->assertOk()
+            ->assertJsonPath('data.information_discrepancy', true)
+            ->assertJsonPath('data.information_discrepancy_status', 'confirmed')
+            ->assertJsonPath('data.can_review_discrepancy', false)
+            ->assertJsonPath('data.can_edit_discrepancy_customer', true);
+
+        $this->assertDatabaseHas('leads', [
+            'id' => $lead->id,
+            'stage' => 'funnel_3',
+            'information_discrepancy' => true,
+            'information_discrepancy_status' => 'confirmed',
+            'information_discrepancy_reviewed_by' => $teamLead->id,
+            'death_pool_permanent' => false,
+        ]);
+
+        $this->assertDatabaseHas('notes', [
+            'notable_type' => Lead::class,
+            'notable_id' => $lead->id,
+            'noted_by' => $teamLead->id,
+        ]);
+    }
+
+    public function test_non_team_lead_cannot_review_or_edit_discrepancy(): void
+    {
+        $other = $this->makeNonTeamLeadWithManagePermission();
+        [$lead, $city] = $this->makeDiscrepantLead();
+
+        $this->actingAs($other, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => true])
+            ->assertForbidden();
+
+        $lead->update([
+            'information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED,
+            'information_discrepancy_reviewed_by' => $other->id,
+            'information_discrepancy_reviewed_at' => now(),
+        ]);
+
+        $this->actingAs($other, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
+            ->assertForbidden();
+    }
+
+    public function test_team_lead_can_reject_discrepancy_and_tag_is_removed(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead] = $this->makeDiscrepantLead();
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => false])
+            ->assertOk()
+            ->assertJsonPath('data.information_discrepancy', false)
+            ->assertJsonPath('data.information_discrepancy_notes', null)
+            ->assertJsonPath('data.information_discrepancy_status', 'rejected');
+
+        $lead->refresh();
+        $this->assertFalse($lead->information_discrepancy);
+        $this->assertNull($lead->information_discrepancy_notes);
+        $this->assertSame('rejected', $lead->information_discrepancy_status);
+        $this->assertSame($teamLead->id, $lead->information_discrepancy_reviewed_by);
+
+        $note = $lead->notes()->firstOrFail();
+        $this->assertStringContainsString('تأیید نشد', $note->body);
+        $this->assertStringContainsString('اطلاعات تماس و صنعت مشتری اشتباه است.', $note->body);
+    }
+
+    public function test_update_customer_requires_confirmed_discrepancy(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead, $city] = $this->makeDiscrepantLead();
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
+            ->assertForbidden();
+
+        // sady: بررسی و ویرایش مغایرت در مراحل دیگر (نه فقط Funnel 3) هم مجاز است
+        $lead->update(['stage' => 'funnel_4']);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => true])
+            ->assertOk();
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
+            ->assertOk();
+    }
+
+    public function test_locked_company_and_unit_fields_are_rejected(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead, $city] = $this->makeDiscrepantLead();
+        $lead->update(['information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED]);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", array_merge(
+                $this->updatePayload($city),
+                ['trade_name' => 'نام جدید شرکت', 'organizational_unit' => 'sales'],
+            ))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['trade_name', 'organizational_unit']);
+    }
+
+    public function test_team_lead_can_update_customer_after_confirming_discrepancy(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead, $city] = $this->makeDiscrepantLead();
+        $lead->update(['information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED]);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
+            ->assertOk()
+            ->assertJsonPath('data.information_discrepancy_status', 'confirmed')
+            ->assertJsonPath('data.can_edit_discrepancy_customer', false)
+            ->assertJsonPath('data.order_size', 'small')
+            ->assertJsonPath('data.connection_type', 'customer_site');
+
+        // sady: بعد از ثبت اولین اصلاحات، ویرایش مجدد مجاز نیست
+        $this->actingAs($teamLead, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'discrepancy_already_corrected');
+
+        $lead->refresh();
+        $customer = $lead->customer->fresh();
+        $contactUser = $lead->customerUser->user->fresh();
+
+        $this->assertSame('نام', $contactUser->first_name);
+        $this->assertSame('جدید رابط', $contactUser->last_name);
+        $this->assertSame('09121112233', $contactUser->phone_number);
+        $this->assertSame('new-contact@example.com', $contactUser->email);
+        $this->assertSame('manager', $lead->customerUser->fresh()->organizational_position);
+
+        $this->assertSame('it_tech', $customer->industry);
+        $this->assertSame(250, $customer->number_of_employees);
+        $this->assertSame('new-org@example.com', $customer->email);
+        $this->assertSame('آدرس جدید', $customer->addresses()->where('is_default', true)->value('address_detail'));
+
+        // Locked fields must remain untouched.
+        $this->assertSame('شرکت قدیمی', $customer->legal_name);
+        $this->assertSame('نام تجاری قدیمی', $customer->trade_name);
+        $this->assertSame('marketing', $lead->customerUser->fresh()->organizational_unit);
+
+        $this->assertSame('small', $lead->order_size);
+        $this->assertSame('no_budget_curiosity', $lead->purchase_intent);
+        $this->assertSame('عنوان اصلاح‌شده', $lead->request_title);
+        $this->assertSame('customer_site', $lead->connection_type);
+        $this->assertSame('آدرس محل مشتری جدید', $lead->customer_site_address);
+        $this->assertNotNull($lead->information_discrepancy_corrected_at);
+        $this->assertSame((new LeadScoreCalculator)->score($lead), $lead->score);
+    }
+
+    public function test_funnel_3_save_cannot_overwrite_reviewed_discrepancy(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead] = $this->makeDiscrepantLead();
+        $lead->update(['information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED]);
+
+        $payload = [
+            'information_discrepancy' => false,
+            'information_discrepancy_notes' => null,
+            'purchase_volume' => 10,
+            'total_budget' => 1000000,
+        ];
+
+        // sady: تأیید بدون ذخیره اصلاحات هنوز قفل است
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/advance", $payload)
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
+
+        $lead->update(['information_discrepancy_corrected_at' => now()]);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/advance", $payload)
+            ->assertOk();
+
+        $lead->refresh();
+        $this->assertTrue($lead->information_discrepancy);
+        $this->assertSame('confirmed', $lead->information_discrepancy_status);
+        $this->assertSame('اطلاعات تماس و صنعت مشتری اشتباه است.', $lead->information_discrepancy_notes);
+    }
+
+    protected function makeSuperAdmin(): Admin
+    {
+        $role = Role::firstOrCreate(['name' => 'super-admin', 'guard_name' => 'admin-api']);
+
+        $admin = Admin::create([
+            'first_name' => 'Super',
+            'last_name' => 'Admin',
+            'email' => 'super'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+            'is_active' => true,
+        ]);
+
+        $admin->assignRole($role);
+
+        return $admin;
+    }
+
+    public function test_cold_pool_lead_with_unresolved_discrepancy_is_locked_until_reviewed_and_corrected(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead, $city] = $this->makeDiscrepantLead('cold_pool');
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/send-to-death-pool")
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/return-to-pool")
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/advance", [])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
+
+        // sady: ثبت یادداشت آزاد است
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/notes", ['body' => 'یادداشت تست قفل'])
+            ->assertOk();
+
+        // sady: بررسی مغایرت در استخر سرد مجاز است؛ «بله» هنوز لید را منتقل نمی‌کند
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => true])
+            ->assertOk()
+            ->assertJsonPath('data.information_discrepancy_status', 'confirmed')
+            ->assertJsonPath('data.stage', 'cold_pool')
+            ->assertJsonPath('data.death_pool_permanent', false);
+
+        // sady: تأیید بدون ذخیره اصلاحات هنوز قفل است
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/send-to-death-pool")
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
+
+        // sady: ذخیره اصلاحات در استخر سرد، لید را به استخر مرگ دائمی منتقل می‌کند
+        $this->actingAs($teamLead, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'death_pool')
+            ->assertJsonPath('data.death_pool_permanent', true);
+
+        $lead->refresh();
+        $this->assertNotNull($lead->information_discrepancy_corrected_at);
+        $this->assertSame('death_pool', $lead->stage?->value);
+        $this->assertTrue($lead->death_pool_permanent);
+        $this->assertSame(0, $lead->salesMeetings()->count());
+
+        // sady: بازگشت از استخر مرگ و revive برای این لید ممنوع است
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/return-to-cold-pool")
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'lead_death_pool_permanent');
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/revive", [])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'lead_death_pool_permanent');
+    }
+
+    public function test_rejecting_discrepancy_removes_tag_and_unlocks_lead(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead] = $this->makeDiscrepantLead('cold_pool');
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => false])
+            ->assertOk();
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/send-to-death-pool")
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'death_pool')
+            ->assertJsonPath('data.death_pool_permanent', false);
+    }
+
+    public function test_locked_leads_are_excluded_from_random_sales_requests(): void
+    {
+        $superAdmin = $this->makeSuperAdmin();
+        [$locked] = $this->makeDiscrepantLead();
+        [$normal] = $this->makeDiscrepantLead();
+        $locked->update(['admin_id' => null, 'stage' => 'funnel_3']);
+        $normal->update([
+            'admin_id' => null,
+            'stage' => 'funnel_3',
+            'information_discrepancy' => false,
+            'information_discrepancy_notes' => null,
+        ]);
+
+        $this->actingAs($superAdmin, 'admin-api')
+            ->getJson('/admin/sales/request/brief')
+            ->assertOk()
+            ->assertJsonPath('data.lead_id', $normal->id);
+
+        $this->actingAs($superAdmin, 'admin-api')
+            ->postJson("/admin/sales/leads/{$locked->id}/finalize")
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
+    }
+}

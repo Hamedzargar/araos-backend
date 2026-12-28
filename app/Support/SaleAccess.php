@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadStage;
+use App\Enums\SalesMeetingStatus;
 use App\Models\Admin;
 use App\Models\Invoice;
 use App\Models\Lead;
@@ -311,8 +312,26 @@ class SaleAccess
             || self::isSuperNegotiator($admin);
     }
 
+    /**
+     * sady: فقط جلسهٔ scheduled با لید در مرحله فروش قابل اقدام است؛
+     * جلسه‌های عدم حضور/تکمیل‌شده و لیدهای برگشته به مارکتینگ غیرفعال‌اند.
+     */
+    public static function isActionableSalesMeeting(SalesMeeting $meeting): bool
+    {
+        $meeting->loadMissing('lead');
+        $stage = $meeting->lead?->stage?->value;
+
+        return $meeting->status === SalesMeetingStatus::Scheduled
+            && $stage !== null
+            && in_array($stage, LeadStage::saleStages(), true);
+    }
+
     public static function canManageMeeting(Admin $admin, SalesMeeting $meeting): bool
     {
+        if (! self::isActionableSalesMeeting($meeting)) {
+            return false;
+        }
+
         if (self::isSuperAdmin($admin)) {
             return $meeting->expert_id === $admin->id;
         }
@@ -323,22 +342,41 @@ class SaleAccess
 
     public static function canTakeMeeting(Admin $admin, SalesMeeting $meeting): bool
     {
+        if (! self::isActionableSalesMeeting($meeting)) {
+            return false;
+        }
+
         if (self::isSuperAdmin($admin)) {
             return true;
         }
 
         return self::isSuperNegotiator($admin)
-            && ! $meeting->lead?->is_second_lead
             && $meeting->expert_id !== $admin->id;
     }
 
     public static function canAssignMeeting(Admin $admin, SalesMeeting $meeting): bool
     {
-        return self::isSuperAdmin($admin);
+        return self::isSuperAdmin($admin) && self::isActionableSalesMeeting($meeting);
+    }
+
+    protected static function excludeNoShowMeetings(Builder $query): Builder
+    {
+        return $query
+            ->whereNotIn('status', [
+                SalesMeetingStatus::CustomerNoShow->value,
+                SalesMeetingStatus::ExpertNoShow->value,
+            ])
+            // sady: لیدهای منتقل‌شده به استخر سرد/مرگ از کارتابل و لیست فروش خارج می‌شوند
+            ->whereDoesntHave('lead', fn (Builder $q) => $q->whereIn('stage', [
+                LeadStage::ColdPool->value,
+                LeadStage::DeathPool->value,
+            ]));
     }
 
     public static function scopeMeetingsForIndex(Builder $query, Admin $admin): Builder
     {
+        $query = self::excludeNoShowMeetings($query);
+
         if (self::canViewAllMeetings($admin)) {
             return $query;
         }
@@ -352,7 +390,7 @@ class SaleAccess
 
     public static function scopeMeetingsForMy(Builder $query, Admin $admin): Builder
     {
-        return $query->where('expert_id', $admin->id);
+        return self::excludeNoShowMeetings($query)->where('expert_id', $admin->id);
     }
 
     public static function isAssignableNegotiator(Admin $admin): bool

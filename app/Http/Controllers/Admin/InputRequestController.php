@@ -11,6 +11,7 @@ use App\Http\Requests\Lead\QualifyLeadRequest;
 use App\Http\Requests\Lead\RejectLeadRequest;
 use App\Http\Resources\LeadNoteResource;
 use App\Http\Resources\LeadResource;
+use App\Models\Admin;
 use App\Models\Lead;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
@@ -18,6 +19,7 @@ use App\Support\LeadOptions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Lead evaluation queue: leads awaiting qualification (the CRM "input requests").
@@ -29,7 +31,7 @@ class InputRequestController extends Controller
         $leads = Lead::query()
             ->with(['inputSource', 'customer', 'customerUser.user'])
             ->where('stage', LeadStage::Lead->value)
-            ->where('is_second_lead', false)
+            ->whereNull('crm_referred_at')
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
@@ -57,6 +59,11 @@ class InputRequestController extends Controller
                     'new_customer' => $brief['new_customer'],
                     'similar_customers' => $brief['similar_customers'],
                     'messages' => $brief['messages'],
+                    'marketing_specialist' => $brief['marketing_specialist'],
+                    'negotiator' => $brief['negotiator'],
+                    'team_leads' => $brief['team_leads'],
+                    'crm_referral' => $brief['crm_referral'],
+                    'available_actions' => $brief['available_actions'],
                 ]);
             }),
             ApiResponse::paginationMeta($leads)
@@ -65,7 +72,7 @@ class InputRequestController extends Controller
 
     public function show(Lead $lead): JsonResponse
     {
-        abort_if($lead->is_second_lead, 404);
+        abort_unless($lead->stage === LeadStage::Lead, 404);
 
         $lead->load(['customer', 'customerUser.user', 'customerUser.phones', 'inputSource', 'admin', 'notes.author']);
 
@@ -79,33 +86,64 @@ class InputRequestController extends Controller
     }
 
     /**
-     * Qualify: move the lead into the funnel (FE picks pool 1–5 and optionally an
-     * existing customer).
+     * Qualify: run one of the evaluation actions (approve to specialist, team
+     * lead pool, random pool, CRM cartable) or the legacy approve.
      */
     public function approve(QualifyLeadRequest $request, Lead $lead): JsonResponse
     {
-        abort_if($lead->is_second_lead, 404);
+        abort_unless($lead->stage === LeadStage::Lead, 404);
 
-        $lead = (new QualifyLeadAction)->approve(
-            $lead,
-            LeadPool::from($request->input('pool')),
-            $request->filled('existing_customer_id') ? $request->integer('existing_customer_id') : null,
-        );
+        $action = $request->input('action');
+        $pool = $request->filled('pool')
+            ? LeadPool::from($request->input('pool'))
+            : LeadPool::FirstPool;
+        $existingCustomerId = $request->filled('existing_customer_id')
+            ? $request->integer('existing_customer_id')
+            : null;
+        $negotiatorId = $request->filled('negotiator_id')
+            ? $request->integer('negotiator_id')
+            : null;
+
+        // sady: لیدهای ثبت‌شده از سمت CRM فقط قابل ارجاع به کارتابل CRM هستند
+        if ($lead->isCrmOriginated() && $action !== 'crm_cartable') {
+            throw ValidationException::withMessages([
+                'action' => 'برای لیدهای ثبت‌شده از سمت CRM فقط ارسال به کارتابل CRM یا رد لید مجاز است.',
+            ]);
+        }
+
+        $qualify = new QualifyLeadAction;
+
+        $lead = match ($action) {
+            'assign_specialist' => $qualify->approveToSpecialist($lead, $pool, $existingCustomerId, $negotiatorId),
+            'team_lead' => $qualify->sendToTeamLead(
+                $lead,
+                Admin::findOrFail($request->integer('team_lead_id')),
+                $pool,
+                $existingCustomerId,
+                $negotiatorId,
+            ),
+            'random_pool' => $qualify->sendToRandomPool($lead, $pool, $existingCustomerId, $negotiatorId),
+            'crm_cartable' => $qualify->sendToCrmCartable($lead, $existingCustomerId, $negotiatorId),
+            default => throw ValidationException::withMessages([
+                'action' => 'عملیات ارزیابی نامعتبر است.',
+            ]),
+        };
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones'])));
     }
 
     /**
-     * Qualify reject: move the lead to the Death Pool.
+     * Qualify reject: move the lead to the chosen pool (cold/death).
      */
     public function reject(RejectLeadRequest $request, Lead $lead): Response
     {
-        abort_if($lead->is_second_lead, 404);
+        abort_unless($lead->stage === LeadStage::Lead, 404);
 
         (new QualifyLeadAction)->reject(
             $lead,
             $request->integer('rejection_reason_id'),
-            $request->input('rejection_notes')
+            $request->input('rejection_notes'),
+            LeadStage::from($request->input('destination', LeadStage::DeathPool->value)),
         );
 
         return response()->noContent();

@@ -11,13 +11,13 @@ use Illuminate\Support\Facades\DB;
 class InvoiceLeadAction
 {
     /**
-     * Move the lead to the pre-invoiced funnel stage.
+     * Move the lead to the pre-invoice funnel stage.
      */
     public function execute(Lead $lead): Lead
     {
         return DB::transaction(function () use ($lead) {
             $lead->update([
-                'stage' => LeadStage::Funnel5->value,
+                'stage' => LeadStage::Funnel4->value,
                 'entered_stage_at' => now(),
             ]);
 

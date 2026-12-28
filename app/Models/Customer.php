@@ -74,4 +74,9 @@ class Customer extends Model
     {
         return $this->hasMany(CustomerUnitNegotiator::class);
     }
+
+    public function unitCrmSpecialists(): HasMany
+    {
+        return $this->hasMany(CustomerUnitCrmSpecialist::class);
+    }
 }

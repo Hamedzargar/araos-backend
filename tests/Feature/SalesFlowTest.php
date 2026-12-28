@@ -73,10 +73,12 @@ class SalesFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.scheduled', 1);
 
-        // funnel_3 -> funnel_4; the meeting is completed.
+        // funnel_3: issuing the pre-invoice code keeps the lead in funnel_3 and completes the meeting.
         $this->postJson("/admin/sales/leads/{$lead->id}/finalize")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_4');
+            ->assertJsonPath('data.stage', 'funnel_3');
+
+        $this->assertNotNull($lead->fresh()->lead_code);
 
         $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'completed']);
 
@@ -96,7 +98,10 @@ class SalesFlowTest extends TestCase
             ->assertJsonPath('data.0.id', $lead->id)
             ->assertJsonPath('data.0.status', 'pending_approval');
 
-        $this->postJson("/admin/input-requests/{$lead->id}/approve", ['pool' => 'third_pool'])
+        $this->postJson("/admin/input-requests/{$lead->id}/approve", [
+            'action' => 'random_pool',
+            'pool' => 'third_pool',
+        ])
             ->assertOk()
             ->assertJsonPath('data.stage', 'funnel_1_1')
             ->assertJsonPath('data.pool', 'third_pool');
@@ -165,7 +170,9 @@ class SalesFlowTest extends TestCase
 
         $this->postJson("/admin/sales/leads/{$lead->id}/finalize")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_4');
+            ->assertJsonPath('data.stage', 'funnel_3');
+
+        $this->assertNotNull($lead->fresh()->lead_code);
 
         $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'completed']);
     }
@@ -275,6 +282,35 @@ class SalesFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.brief.type', 'fast_track')
             ->assertJsonPath('data.brief.text', 'این یک مشتری فست‌ترک است.');
+    }
+
+    public function test_fast_track_scheduled_meetings_are_excluded_from_waiting_for_meeting(): void
+    {
+        $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
+
+        $lead = $this->createLead();
+        $lead->update(['stage' => 'funnel_3', 'connection_type' => 'fast_track']);
+
+        SalesMeeting::create([
+            'lead_id' => $lead->id,
+            'expert_id' => $admin->id,
+            'route' => 'fast_track',
+            'status' => 'scheduled',
+        ]);
+
+        $this->getJson('/admin/sales-meetings/stats')
+            ->assertOk()
+            ->assertJsonPath('data.scheduled', 0)
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.funnel_3', 1);
+
+        $this->getJson('/admin/sales-meetings?status=scheduled')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        $this->getJson('/admin/sales-meetings')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
     }
 
     public function test_sales_request_accepts_previewed_lead_id(): void

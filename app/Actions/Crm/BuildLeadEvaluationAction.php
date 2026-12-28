@@ -3,9 +3,12 @@
 namespace App\Actions\Crm;
 
 use App\Models\Customer;
+use App\Models\CustomerUnitNegotiator;
 use App\Models\Lead;
 use App\Models\LeadAssignment;
+use App\Support\LeadAccess;
 use App\Support\LeadOptions;
+use App\Support\SaleAccess;
 
 class BuildLeadEvaluationAction
 {
@@ -26,7 +29,46 @@ class BuildLeadEvaluationAction
         $similar = $this->similarCustomers($newCustomer, $phone, $email);
         $messages = $this->messages($similar);
 
+        $marketingSpecialist = (new ResolveLeadMarketingSpecialistAction)->execute($lead);
+        $crmReferral = (new CheckCrmReferralEligibilityAction)->execute($lead);
+        $crmOriginated = $lead->isCrmOriginated();
+        $teamLeads = LeadAccess::teamLeadsQuery()
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($admin) => [
+                'id' => $admin->id,
+                'full_name' => trim($admin->first_name.' '.$admin->last_name),
+            ])
+            ->values()
+            ->all();
+
+        $unit = $lead->customerUser?->organizational_unit;
+        $negotiator = ($newCustomer && $unit)
+            ? $this->negotiatorFor((int) $newCustomer->id, $unit)
+            : null;
+
         return [
+            'marketing_specialist' => $marketingSpecialist ? [
+                'id' => $marketingSpecialist->id,
+                'full_name' => trim($marketingSpecialist->first_name.' '.$marketingSpecialist->last_name),
+            ] : null,
+            'negotiator' => $negotiator,
+            'team_leads' => $teamLeads,
+            'crm_referral' => $crmReferral,
+            // sady: برای لیدهای ثبت‌شده از سمت CRM فقط ارجاع به کارتابل CRM مجاز است
+            'available_actions' => $crmOriginated
+                ? [
+                    'assign_specialist' => false,
+                    'team_lead' => false,
+                    'random_pool' => false,
+                    'crm_cartable' => (bool) $crmReferral['eligible'],
+                ]
+                : [
+                    'assign_specialist' => $marketingSpecialist !== null,
+                    'team_lead' => $marketingSpecialist === null && $teamLeads !== [],
+                    'random_pool' => $marketingSpecialist === null,
+                    'crm_cartable' => (bool) $crmReferral['eligible'],
+                ],
             'lead' => [
                 'id' => $lead->id,
                 'trade_name' => $newCustomer?->trade_name,
@@ -182,6 +224,28 @@ class BuildLeadEvaluationAction
                 'id' => $active->admin->id,
                 'full_name' => trim($active->admin->first_name.' '.$active->admin->last_name),
             ] : null,
+            'negotiator' => $this->negotiatorFor($customer->id, $unit),
+        ];
+    }
+
+    /**
+     * @return array{id: int, full_name: string}|null
+     */
+    protected function negotiatorFor(int $customerId, string $unit): ?array
+    {
+        $binding = CustomerUnitNegotiator::query()
+            ->where('customer_id', $customerId)
+            ->where('organization_unit', $unit)
+            ->with('admin')
+            ->first();
+
+        if (! $binding?->admin || ! SaleAccess::isAssignableNegotiator($binding->admin)) {
+            return null;
+        }
+
+        return [
+            'id' => $binding->admin->id,
+            'full_name' => trim($binding->admin->first_name.' '.$binding->admin->last_name),
         ];
     }
 

@@ -5,8 +5,8 @@
 - Audience: Admin frontend
 - Base path: `/admin/customers`
 - Auth: `auth:admin-api`
-- Permissions: `crm.customers.view`, `crm.customers.manage`, `crm.leads.manage`
-  (update only)
+- Permissions: `crm.customers.view`, `crm.customers.manage`,
+  `crm.customers.request-lead`, `crm.leads.manage` (update only)
 
 ## v2 — Customer lifecycle (implemented)
 
@@ -92,6 +92,12 @@ exists).
 
 The show payload also includes `profile_stats` (see section 9). The same payload
 is available from `GET /admin/customers/{customer}/profile`.
+
+A user with role `crm-specialist` who lacks `crm.customers.manage` sees only
+customers with a `customer_unit_crm_specialists` binding to them in the list;
+list rows include `crm_assigned_units`, and profile/sub-resource endpoints
+return `403` for unbound customers. Such specialists can add leads for their
+assigned units when they hold `crm.customers.request-lead` (see flow 13).
 
 ## 3. Create a customer
 
@@ -370,7 +376,7 @@ Query: `active` (boolean: `1`/`0` or `true`/`false`), `page`, `per_page`
 
 - `id` is the lead row id (`leads.id`, شناسه لید).
 - `lead_code` here is the display code `LID-{lead id}` (not the pre-invoice
-  code `leads.lead_code`). The pre-invoice code (کد لید) is exposed as
+  code `leads.lead_code`). The pre-invoice code (کد پیش‌فاکتور) is exposed as
   `lead_code` on lead and note resources (flow 13 §12, flow 14 §13).
 - `progress` is `LeadStage::completionPercent()`.
 - `status_tone` is derived from the stage (`slate`, `blue`, `purple`, `amber`,
@@ -445,7 +451,7 @@ customer notes and the customer's lead notes (call results), newest first.
   lead notes and appear here with `source = lead_note` and `stage = evaluation`.
 - `lead_id` is the lead row id (`leads.id`, شناسه لید) for lead notes; `null`
   for customer notes.
-- `lead_code` is the lead's pre-invoice code (`leads.lead_code`, کد لید) for
+- `lead_code` is the lead's pre-invoice code (`leads.lead_code`, کد پیش‌فاکتور) for
   lead notes; `null` for customer notes.
 - `editable` is `true` only for `customer_note`.
 - `key` is unique across both sources (`{source}:{id}`); use it as the list key.

@@ -33,6 +33,12 @@ class CustomerResource extends JsonResource
             'wallet' => $this->whenLoaded('wallet', fn () => [
                 'balance' => (float) ($this->wallet?->balance ?? 0),
             ]),
+            'crm_assigned_units' => $this->whenLoaded('unitCrmSpecialists', fn () => $this->unitCrmSpecialists
+                ->map(fn ($binding) => [
+                    'organization_unit' => $binding->organization_unit,
+                    'organization_unit_label' => LeadOptions::label('organizational_unit', $binding->organization_unit),
+                ])
+                ->values()),
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'updated_at' => JalaliDate::toJalaliDateTime($this->updated_at),
         ];

@@ -31,17 +31,37 @@ class RoleSeederTest extends TestCase
         $this->assertTrue($dataEntry->permissions->pluck('name')->contains('data-entry-requests.manage'));
 
         $crmManager = Role::where('name', 'crm-manager')->firstOrFail();
-        $this->assertTrue($crmManager->permissions->pluck('name')->contains('crm.settings.view'));
-        $this->assertTrue($crmManager->permissions->pluck('name')->contains('crm.settings.manage'));
+        $crmManagerPermissions = $crmManager->permissions->pluck('name');
+        $this->assertTrue($crmManagerPermissions->contains('crm.settings.view'));
+        $this->assertTrue($crmManagerPermissions->contains('crm.settings.manage'));
+        $this->assertTrue($crmManagerPermissions->contains('crm.happy-calls.view'));
+        $this->assertTrue($crmManagerPermissions->contains('crm.happy-calls.manage'));
+        $this->assertTrue($crmManagerPermissions->contains('crm.leads.cartable.manage.own'));
+        $this->assertFalse($crmManagerPermissions->contains('crm.leads.cartable.view'));
+        $this->assertFalse($crmManagerPermissions->contains('crm.leads.cartable.manage'));
+        $this->assertFalse($crmManagerPermissions->contains('marketing.leads.pools.view'));
+        $this->assertSame(['crm', 'sales', 'products'], $crmManager->modules);
 
         $crmSpecialist = Role::where('name', 'crm-specialist')->firstOrFail();
         $crmSpecialistPermissions = $crmSpecialist->permissions->pluck('name');
-        $this->assertTrue($crmSpecialistPermissions->contains('crm.settings.view'));
-        $this->assertTrue($crmSpecialistPermissions->contains('crm.settings.manage'));
-        $this->assertTrue($crmSpecialistPermissions->contains('crm.leads.cartable.manage'));
-        $this->assertTrue($crmSpecialistPermissions->contains('marketing.leads.pools.view'));
+        $this->assertFalse($crmSpecialistPermissions->contains('crm.settings.view'));
+        $this->assertFalse($crmSpecialistPermissions->contains('crm.settings.manage'));
+        $this->assertTrue($crmSpecialistPermissions->contains('crm.leads.cartable.manage.own'));
+        $this->assertFalse($crmSpecialistPermissions->contains('crm.leads.cartable.view'));
+        $this->assertFalse($crmSpecialistPermissions->contains('crm.leads.cartable.manage'));
+        $this->assertTrue($crmSpecialistPermissions->contains('crm.happy-calls.view'));
+        $this->assertTrue($crmSpecialistPermissions->contains('crm.happy-calls.evaluate'));
+        $this->assertFalse($crmSpecialistPermissions->contains('crm.happy-calls.manage'));
+        $this->assertFalse($crmSpecialistPermissions->contains('marketing.leads.pools.view'));
         $this->assertTrue($crmSpecialistPermissions->contains('crm.customers.view'));
+        $this->assertTrue($crmSpecialistPermissions->contains('crm.customers.request-lead'));
         $this->assertFalse($crmSpecialistPermissions->contains('crm.customers.manage'));
+
+        $leadEvaluator = Role::where('name', 'lead-evaluator')->firstOrFail();
+        $leadEvaluatorPermissions = $leadEvaluator->permissions->pluck('name');
+        $this->assertTrue($leadEvaluatorPermissions->contains('marketing.input-requests.manage'));
+        $this->assertFalse($leadEvaluatorPermissions->contains('crm.leads.view'));
+        $this->assertFalse($leadEvaluatorPermissions->contains('crm.leads.manage'));
 
         $warehouseManager = Role::where('name', 'warehouse-manager')->firstOrFail();
         $this->assertTrue($warehouseManager->permissions->pluck('name')->contains('warehouses.stock.adjust'));

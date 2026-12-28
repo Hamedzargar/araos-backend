@@ -5,17 +5,17 @@ namespace App\Actions\Crm;
 use App\Enums\LeadStage;
 use App\Models\Admin;
 use App\Models\Customer;
-use App\Models\CustomerUnitNegotiator;
 use App\Models\Lead;
+use App\Support\CrmAccess;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 
-class CreateSecondLeadAction
+class CreateCustomerLeadAction
 {
     /**
-     * Create a lead for an existing customer + organization unit (evaluation
-     * bypassed). The lead is queued for the CRM second-lead evaluation.
+     * Create a lead for an existing customer + organization unit. The lead
+     * enters the unified evaluation queue at `lead` stage.
      *
      * @param  array<string, mixed>  $data
      */
@@ -50,6 +50,9 @@ class CreateSecondLeadAction
 
             (new SyncContactPhonesAction)->execute($relation, $data);
 
+            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
+            $crmSpecialistId = $actor && CrmAccess::isCrmSpecialist($actor) ? $actor->id : null;
+
             $lead = Lead::create([
                 'customer_id' => $customer->id,
                 'customer_user_id' => $relation->id,
@@ -63,25 +66,14 @@ class CreateSecondLeadAction
                 'other_values' => $data['other_values'] ?? null,
                 'stage' => LeadStage::Lead->value,
                 'entered_stage_at' => now(),
-                'is_second_lead' => true,
                 'customer_locked' => true,
                 'created_by' => $adminId,
+                'crm_specialist_id' => $crmSpecialistId,
             ]);
 
-            $actor = $adminId ? Admin::find($adminId) : Notifier::actor();
-            $recipients = Notifier::withPermission('crm.leads.manage', 'crm.customers.manage');
-            $negotiator = CustomerUnitNegotiator::query()
-                ->where('customer_id', $customer->id)
-                ->where('organization_unit', $unit)
-                ->first();
-
-            if ($negotiator?->admin_id) {
-                $recipients->push(Admin::find($negotiator->admin_id));
-            }
-
             Notifier::toAdmins(
-                $recipients,
-                NotificationCatalog::secondLeadCreated($lead, $actor),
+                Notifier::withPermission('marketing.input-requests.manage'),
+                NotificationCatalog::leadAwaitingEvaluation($lead, $actor),
                 $actor,
             );
 

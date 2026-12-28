@@ -4,6 +4,7 @@ namespace App\Actions\Coupon;
 
 use App\Actions\PreInvoice\ConvertPreInvoiceIfEligibleAction;
 use App\Actions\PreInvoice\RecordInvoicePaymentAction;
+use App\Actions\PreInvoice\SyncLeadStageWithPaymentAction;
 use App\Enums\CouponBudgetStatus;
 use App\Enums\CouponStatus;
 use App\Enums\PaymentMethod;
@@ -58,6 +59,7 @@ class UseCouponAction
             );
 
             (new ConvertPreInvoiceIfEligibleAction)->execute($invoice->fresh(), auth('admin-api')->id());
+            (new SyncLeadStageWithPaymentAction)->execute($invoice->fresh());
 
             $actor = Notifier::actor();
 

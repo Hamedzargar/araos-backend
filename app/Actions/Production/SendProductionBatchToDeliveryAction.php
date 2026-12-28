@@ -2,6 +2,7 @@
 
 namespace App\Actions\Production;
 
+use App\Enums\InvoiceStatus;
 use App\Enums\ProductionBatchStatus;
 use App\Models\Admin;
 use App\Models\ProductionBatch;
@@ -20,6 +21,14 @@ class SendProductionBatchToDeliveryAction
         if ($batch->status !== ProductionBatchStatus::Completed) {
             throw ValidationException::withMessages([
                 'status' => 'فقط بچ تکمیل‌شده قابل ارسال به واحد تحویل است.',
+            ]);
+        }
+
+        $batch->loadMissing('invoiceItem.invoice');
+
+        if ($batch->invoiceItem?->invoice?->status === InvoiceStatus::Cancelled) {
+            throw ValidationException::withMessages([
+                'invoice' => 'سفارش لغو شده است.',
             ]);
         }
 

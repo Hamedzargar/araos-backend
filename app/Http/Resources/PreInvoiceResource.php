@@ -126,8 +126,10 @@ class PreInvoiceResource extends JsonResource
                 InvoiceStatus::PreInvoice,
                 InvoiceStatus::FinanceApproved,
                 InvoiceStatus::Supply,
+                InvoiceStatus::Production,
             ], true)
                 && ! $this->hasPendingPayment()
+                && ! $this->hasPaymentDecisionRequired()
                 && ! $this->hasPendingCancellationRequest(),
 
             // Detailed pipeline stages (checklist). Each row carries the derived

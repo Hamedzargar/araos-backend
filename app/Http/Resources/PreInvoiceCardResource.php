@@ -37,8 +37,10 @@ class PreInvoiceCardResource extends JsonResource
                 InvoiceStatus::PreInvoice,
                 InvoiceStatus::FinanceApproved,
                 InvoiceStatus::Supply,
+                InvoiceStatus::Production,
             ], true)
                 && ! $this->hasPendingPayment()
+                && ! $this->hasPaymentDecisionRequired()
                 && ! $this->hasPendingCancellationRequest(),
             'customer_approved' => (bool) $this->customer_approved,
             'supply_done' => (bool) $this->supply_done,

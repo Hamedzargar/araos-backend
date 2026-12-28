@@ -77,7 +77,7 @@ class NotificationSettingsTest extends TestCase
 
         $keys = collect($response->json('data.notifications'))->pluck('key');
 
-        $this->assertCount(141, $keys);
+        $this->assertCount(145, $keys);
         $this->assertContains('lead_evaluated', $keys);
         $this->assertContains('user_logged_in', $keys);
         $this->assertContains('supplier_opt_in', $keys);

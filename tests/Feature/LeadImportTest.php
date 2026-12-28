@@ -120,47 +120,7 @@ class LeadImportTest extends TestCase
 
         $lead = Lead::whereHas('customer', fn ($q) => $q->where('trade_name', 'شرکت آزمون الف'))->firstOrFail();
         $this->assertSame('lead', $lead->stage->value);
-        $this->assertFalse($lead->is_second_lead);
         $this->assertDatabaseHas('notes', ['notable_id' => $lead->id, 'body' => 'یادداشت تست']);
-    }
-
-    public function test_bulk_import_creates_second_lead_when_unit_has_negotiator(): void
-    {
-        $admin = $this->makeAdmin();
-        $this->actingAs($admin, 'admin-api');
-
-        InputSource::create(['name' => 'اینستاگرام', 'is_active' => true]);
-
-        $customer = Customer::create(['legal_name' => 'شرکت موجود', 'trade_name' => 'شرکت موجود']);
-        $user = User::create([
-            'first_name' => 'Test',
-            'last_name' => 'User',
-            'phone_number' => '09120000099',
-            'email' => 'existing@example.com',
-            'password' => bcrypt('password'),
-        ]);
-        $customer->customerUsers()->create([
-            'user_id' => $user->id,
-            'organizational_unit' => 'marketing',
-            'is_default' => true,
-        ]);
-        CustomerUnitNegotiator::create([
-            'customer_id' => $customer->id,
-            'organization_unit' => 'marketing',
-            'admin_id' => $admin->id,
-            'assigned_at' => now(),
-        ]);
-
-        $this->post('/admin/leads/import', ['file' => $this->makeXlsx([
-            $this->row([0 => 'شرکت موجود', 2 => 'علی رضایی', 3 => '09120000009']),
-        ])])
-            ->assertOk()
-            ->assertJsonPath('data.created', 1)
-            ->assertJsonPath('data.rows.0.is_second_lead', true);
-
-        $lead = Lead::firstOrFail();
-        $this->assertTrue($lead->is_second_lead);
-        $this->assertSame('lead', $lead->stage->value);
     }
 
     public function test_referrer_channel_requires_referrer_fields(): void

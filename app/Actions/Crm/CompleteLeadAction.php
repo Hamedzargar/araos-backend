@@ -53,6 +53,20 @@ class CompleteLeadAction
 
             $lead->update($attributes);
 
+            if ($binding && $lead->customerUser?->organizational_unit !== null) {
+                $negotiator = $binding->admin;
+
+                if ($negotiator) {
+                    (new ResolveLeadAssignmentAction)->assign(
+                        $lead->fresh(),
+                        $negotiator,
+                        'negotiator',
+                        LeadStage::Funnel3->value,
+                        force: true,
+                    );
+                }
+            }
+
             $this->syncShowroom($lead, $type, $data);
 
             return (new RecalculateLeadAction)->execute($lead->fresh());

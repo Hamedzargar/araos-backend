@@ -15,6 +15,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\OrderTrendRequest;
 use App\Http\Requests\PreInvoice\CancelPreInvoiceRequest;
 use App\Http\Requests\PreInvoice\PreInvoicePreviewRequest;
 use App\Http\Requests\PreInvoice\PreInvoiceResolveRequest;
@@ -47,6 +48,7 @@ use App\Support\ProductionCapacitySimulator;
 use App\Support\SaleAccess;
 use App\Support\SaleMethods;
 use App\Support\SupplierCapacityChecker;
+use App\Support\TrendSeries;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -147,6 +149,38 @@ class PreInvoiceController extends Controller
                 ['type' => $type, 'stages' => $stages],
             ),
         );
+    }
+
+    public function trend(OrderTrendRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $data = $request->validated();
+        $type = $data['type'];
+
+        if ($type === 'invoice'
+            && ! SaleAccess::canViewInvoicesAll($user)
+            && ! SaleAccess::canManageInvoicesOwn($user)) {
+            abort(403);
+        }
+
+        if ($type === 'pre_invoice'
+            && ! SaleAccess::canViewPreInvoicesAll($user)
+            && ! SaleAccess::canManagePreInvoicesOwn($user)) {
+            abort(403);
+        }
+
+        $base = match ($type) {
+            'pre_invoice' => $this->preInvoiceBaseQuery(),
+            'invoice' => $this->invoiceBaseQuery(),
+        };
+
+        $base = SaleAccess::scopeInvoiceList($base, $user, $type);
+        [$from, $to, $bucket] = TrendSeries::range($data);
+
+        return ApiResponse::success(array_merge(
+            ['type' => $type],
+            TrendSeries::build($base, 'created_at', $from, $to, $bucket),
+        ));
     }
 
     protected function authorizeView(Invoice $invoice): void

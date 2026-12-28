@@ -439,10 +439,15 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 | POST | `/admin/roles` | create role |
 | PUT | `/admin/roles/{role}` | update label/description/modules/permissions |
 | DELETE | `/admin/roles/{role}` | delete (blocked if assigned) |
+| GET | `/admin/roles/{role}/dashboard` | saved dashboard layout for the role (`admins.roles.view` or `admins.roles.assign`) |
+| PUT | `/admin/roles/{role}/dashboard` | save dashboard layout (`admins.roles.assign`) |
+| DELETE | `/admin/roles/{role}/dashboard` | reset dashboard layout to unconfigured (`admins.roles.assign`) |
 
-- `admins.roles.view` — read-only role/catalog access (`GET /admin/roles*`,
-  `GET /admin/modules`, `GET /admin/permissions`).
-- `admins.roles.assign` — create/update/delete roles and assign permissions.
+- `admins.roles.view` - read-only role/catalog access (`GET /admin/roles*`,
+  `GET /admin/modules`, `GET /admin/permissions`, `GET /admin/roles/{role}/dashboard`).
+- `admins.roles.assign` - create/update/delete roles and assign permissions,
+  including saving/resetting role dashboards. Dashboard contract and widget
+  catalog: `docs/dashboard.md`.
 
 `GET /admin/roles` and `GET /admin/roles/{role}` require `admins.roles.view` or
 `admins.roles.assign`. Writes (`POST`/`PUT`/`DELETE`) require
@@ -734,8 +739,13 @@ These are lookups/reference data and do not require a module permission:
 - `GET /admin/product-categories` — product category lookup.
   `GET /admin/product-categories/{category}` and writes remain gated by product
   settings/manage permissions.
-- `GET /admin/bundles/product-options` — variation options for the bundle
+- `GET /admin/bundles/product-options` - variation options for the bundle
   product select.
+- `GET /admin/widgets/dashboard` - dashboard widget catalog (any authenticated
+  admin; frontend owns labels/icons by key). See `docs/dashboard.md`.
+- `GET /admin/dashboard` - the acting admin's resolved dashboard layout for
+  their roles (any authenticated admin; permission-filtered). See
+  `docs/dashboard.md`.
 
 ### Domain record reads
 
@@ -822,7 +832,7 @@ controller/policy decides `view`/`manage` from the record context:
 | 403 | Missing permission |
 | 404 | Role/department not found |
 | 409 | Deleting `super-admin` or a role assigned to admins |
-| 422 | Invalid module, unknown permission, duplicate role name |
+| 422 | Invalid module, unknown permission, duplicate role name, invalid dashboard widget key/size |
 
 ## 10. Local user switcher (development only)
 

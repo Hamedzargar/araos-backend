@@ -23,6 +23,7 @@ use App\Actions\Crm\SetLeadProductsAction;
 use App\Actions\Sales\BuildSalesRequestBriefAction;
 use App\Enums\LeadStage;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\TrendRequest;
 use App\Http\Requests\Lead\AdvanceLeadRequest;
 use App\Http\Requests\Lead\AssignLeadRequest;
 use App\Http\Requests\Lead\CompleteLeadRequest;
@@ -49,6 +50,7 @@ use App\Support\LeadAccess;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use App\Support\SaleAccess;
+use App\Support\TrendSeries;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -273,6 +275,16 @@ class LeadController extends Controller
             ->count();
 
         return ApiResponse::success($data);
+    }
+
+    public function trend(TrendRequest $request): JsonResponse
+    {
+        $query = Lead::query();
+        LeadAccess::scopeLeadsForView($query, $request->user());
+
+        [$from, $to, $bucket] = TrendSeries::range($request->validated());
+
+        return ApiResponse::success(TrendSeries::build($query, 'created_at', $from, $to, $bucket));
     }
 
     public function poolStats(Request $request): JsonResponse

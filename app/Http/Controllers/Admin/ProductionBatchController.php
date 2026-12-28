@@ -11,9 +11,10 @@ use App\Actions\Production\SendProductionBatchToDeliveryAction;
 use App\Actions\Production\StartProductionBatchAction;
 use App\Enums\ProductionBatchSource;
 use App\Enums\ProductionBatchStatus;
-use App\Enums\StockReservationStatus;
 use App\Enums\ProductionUnitStatus;
+use App\Enums\StockReservationStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\TrendRequest;
 use App\Http\Requests\Production\ApproveProductionBatchItemsRequest;
 use App\Http\Requests\Production\AssignProductionLineRequest;
 use App\Http\Requests\Production\CompleteProductionBatchRequest;
@@ -34,6 +35,7 @@ use App\Support\JalaliDate;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use App\Support\ProductionBarcodePdf;
+use App\Support\TrendSeries;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -143,6 +145,15 @@ class ProductionBatchController extends Controller
         $data['warehouse_ready'] = $warehouseReady;
 
         return ApiResponse::success($data);
+    }
+
+    public function trend(TrendRequest $request): JsonResponse
+    {
+        [$from, $to, $bucket] = TrendSeries::range($request->validated());
+
+        return ApiResponse::success(
+            TrendSeries::build(ProductionBatch::query(), 'created_at', $from, $to, $bucket),
+        );
     }
 
     public function show(ProductionBatch $productionBatch): JsonResponse

@@ -24,6 +24,7 @@ use App\Http\Controllers\Admin\CustomerLeadController;
 use App\Http\Controllers\Admin\CustomerNoteController;
 use App\Http\Controllers\Admin\CustomerRejectionReasonController;
 use App\Http\Controllers\Admin\CustomerWalletController;
+use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DataEntryRequestController;
 use App\Http\Controllers\Admin\DeliveryController;
 use App\Http\Controllers\Admin\DepartmentController;
@@ -64,6 +65,7 @@ use App\Http\Controllers\Admin\ProductionSlotController;
 use App\Http\Controllers\Admin\ProductionStopController;
 use App\Http\Controllers\Admin\RejectionReasonController;
 use App\Http\Controllers\Admin\RoleController;
+use App\Http\Controllers\Admin\RoleDashboardController;
 use App\Http\Controllers\Admin\SaleCreditController;
 use App\Http\Controllers\Admin\SalePriceInquiryController;
 use App\Http\Controllers\Admin\SalePricingController;
@@ -319,6 +321,16 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     Route::put('roles/{role}', [RoleController::class, 'update'])
         ->middleware('can:admins.roles.assign');
     Route::delete('roles/{role}', [RoleController::class, 'destroy'])
+        ->middleware('can:admins.roles.assign');
+
+    // Dashboard: viewer layout, widget catalog, per-role layouts
+    Route::get('dashboard', [DashboardController::class, 'show']);
+    Route::get('widgets/dashboard', [DashboardController::class, 'catalog']);
+    Route::get('roles/{role}/dashboard', [RoleDashboardController::class, 'show'])
+        ->middleware('dept.permission:admins.roles.view|admins.roles.assign');
+    Route::put('roles/{role}/dashboard', [RoleDashboardController::class, 'update'])
+        ->middleware('can:admins.roles.assign');
+    Route::delete('roles/{role}/dashboard', [RoleDashboardController::class, 'destroy'])
         ->middleware('can:admins.roles.assign');
 
     // Departments - Global (super-admin only typically)
@@ -613,6 +625,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('/', [LeadController::class, 'index']);
         Route::get('stats', [LeadController::class, 'stats'])
             ->middleware('dept.permission:marketing.leads.view|marketing.leads.manage|marketing.leads.pools.view|marketing.leads.prospector|marketing.leads.prospector-head|marketing.leads.prospector-manager|sales.leads.super-negotiator|crm.leads.cartable.view|crm.leads.cartable.manage|crm.leads.cartable.manage.own');
+        Route::get('trend', [LeadController::class, 'trend'])
+            ->middleware('dept.permission:marketing.leads.view|marketing.leads.manage|marketing.leads.pools.view|marketing.leads.prospector|marketing.leads.prospector-head|marketing.leads.prospector-manager|sales.leads.super-negotiator|crm.leads.cartable.view|crm.leads.cartable.manage|crm.leads.cartable.manage.own');
         Route::get('pool-stats', [LeadController::class, 'poolStats'])
             ->middleware('dept.permission:marketing.leads.pools.view|marketing.leads.view|marketing.leads.manage|sales.leads.super-negotiator');
         Route::get('my', [LeadController::class, 'myLeads'])
@@ -781,6 +795,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('bank-accounts', [PreInvoiceController::class, 'bankAccounts']);
         Route::get('sale-methods', [PreInvoiceController::class, 'saleMethods']);
         Route::post('preview', [PreInvoiceController::class, 'preview']);
+        Route::get('trend', [PreInvoiceController::class, 'trend']);
         Route::get('/', [PreInvoiceController::class, 'index']);
         Route::post('/', [PreInvoiceController::class, 'store']);
         Route::post('{invoice}/status', [PreInvoiceController::class, 'transitionStatus']);
@@ -1068,6 +1083,8 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
             ->middleware('dept.permission:production.batches.view|production.batches.manage');
         // sady: آمار وضعیت‌ها برای کارت‌های صفحه (قبل از {productionBatch})
         Route::get('stats', [ProductionBatchController::class, 'stats'])
+            ->middleware('dept.permission:production.batches.view|production.batches.manage');
+        Route::get('trend', [ProductionBatchController::class, 'trend'])
             ->middleware('dept.permission:production.batches.view|production.batches.manage');
         Route::get('{productionBatch}', [ProductionBatchController::class, 'show'])
             ->middleware('dept.permission:production.batches.view|production.batches.manage');

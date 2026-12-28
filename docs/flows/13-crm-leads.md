@@ -313,13 +313,16 @@ Save / issue code in Funnel 3 (`POST /admin/leads/{lead}/advance`):
   `information_discrepancy_notes` is **required** (string, max 2000). When
   `false`, the notes are cleared to `null`.
 - `purchase_volume` / `total_budget` - required on Funnel 3 saves.
-- There is no separate issue-code endpoint: sending `purchase_volume` /
+- There is no separate issue-code endpoint: sending both `purchase_volume` and
   `total_budget` on this endpoint generates the unique 5-digit `lead_code` when
   the lead has none (`GenerateLeadCodeAction`), and the lead stays in
-  `funnel_3`.
+  `funnel_3`. No other endpoint (including `/sales/leads/{lead}/finalize`)
+  generates `lead_code` from previously stored values.
 - Stored on `leads.not_interested_reason_id` / `leads.not_interested_notes` and
   `leads.information_discrepancy` / `leads.information_discrepancy_notes`.
-- The lead stays in `funnel_3` and gets its `lead_code` (if not already set); no rejection/cold-pool stage is set and the discrepancy does **not** block the save.
+- The lead stays in `funnel_3` and gets its `lead_code` when both purchase
+  fields are sent (if not already set); no rejection/cold-pool stage is set and
+  the discrepancy does **not** block the save.
 - `LeadResource` returns `not_interested_reason { id, title } | null`,
   `not_interested_notes`, `information_discrepancy` (bool) and
   `information_discrepancy_notes` (string|null).
@@ -1126,21 +1129,18 @@ Guards:
 - at least one requested bundle
 
 Side effects:
-- runs the Funnel 3 save with no payload: because the guard already requires
-  `total_budget` + `purchase_volume`, the pre-invoice code (`lead_code`) is
-  issued when missing (the canonical client path remains
-  `POST /admin/leads/{lead}/advance` with `purchase_volume` + `total_budget`)
-- a `scheduled` sales meeting is completed (`completion_percent = 100`) and the
-  showroom slot is booked (the same completion that runs when the code is issued
-  from a Funnel 3 save)
-- the lead stays in `funnel_3` (the pre-invoice code is issued while the lead
-  remains here and editable; the stage moves to `funnel_4` only when the
-  pre-invoice is created via `POST /admin/pre-invoices`)
+- runs the Funnel 3 save with no payload; the lead stays in `funnel_3` and
+  editable (it does **not** issue `lead_code`: the pre-invoice code is generated
+  only by a Funnel 3 `POST /admin/leads/{lead}/advance` that sends both
+  `purchase_volume` and `total_budget`)
+- the latest `scheduled` sales meeting is completed (`completion_percent = 100`)
+  and the showroom slot is booked
 - notifies `sales.leads.super-negotiator` (`lead_finalized`)
 
 Alternative (lead detail): `POST /admin/leads/{lead}/invoice` - moves the lead to
 `funnel_4` (the «پیش‌فاکتور» stage) and notifies super-negotiators
-(`lead_invoiced`); `lead_code` is not changed (it is issued in Funnel 3).
+(`lead_invoiced`); `lead_code` is not changed (it is issued in Funnel 3 by an
+advance carrying `purchase_volume` + `total_budget`).
 
 ## 11. Reject / revive / return to pool
 
@@ -1383,8 +1383,9 @@ Then:
 - `LeadAssignmentSeeder` assigns them to marketing admins.
 - `LeadDeliverySeeder` delivers them to sales.
 - `SalesAssignmentSeeder` assigns sales experts.
-- `LeadFinalizeSeeder` issues `lead_code` while keeping them in `funnel_3` and
-  completes their sales meetings.
+- `LeadFinalizeSeeder` runs the Funnel 3 save (`purchase_volume` +
+  `total_budget`), issuing `lead_code` while keeping them in `funnel_3` and
+  completing their sales meetings.
 
 ## Current code gaps
 

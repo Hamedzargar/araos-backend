@@ -620,8 +620,8 @@ Rates live in `config/pricing.php` (`pre_invoice_tax_rate`, `vip_delivery_rate`,
   sellable.
 - `DemoCatalogSeeder` creates the demo bundles (مهنا، چله نشین، آراما، شب آواز،
   پکیج ساده) with `assemble_time` and BOM/branding rules.
-- `LeadSeeder` / `LeadFinalizeSeeder` create leads at `pre_invoice` with a
-  `pre_invoice_code` ready for checkout.
+- `LeadSeeder` / `LeadFinalizeSeeder` leave the demo leads in `funnel_3` with
+  a `lead_code` ready to create a pre-invoice.
 
 ## Current code gaps
 

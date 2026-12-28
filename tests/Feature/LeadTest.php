@@ -770,6 +770,28 @@ class LeadTest extends TestCase
             ->assertJsonValidationErrors(['purchase_volume', 'total_budget']);
     }
 
+    public function test_funnel_3_advance_without_purchase_fields_does_not_issue_the_code(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+        $lead = $this->makeLead('funnel_3');
+        $lead->update(['purchase_volume' => 100, 'total_budget' => 5000000]);
+
+        $reason = RejectionReason::create([
+            'context' => 'lead_not_interested',
+            'title' => 'Not interested',
+            'is_active' => true,
+        ]);
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'not_interested_reason_id' => $reason->id,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_3')
+            ->assertJsonPath('data.lead_code', null);
+
+        $this->assertNull($lead->fresh()->lead_code);
+    }
+
     public function test_issuing_code_in_funnel_3_completes_the_scheduled_meeting(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

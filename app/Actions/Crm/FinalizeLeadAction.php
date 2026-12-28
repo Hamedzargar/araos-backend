@@ -12,7 +12,9 @@ use Illuminate\Validation\ValidationException;
 class FinalizeLeadAction
 {
     /**
-     * Finalize a sale: advance the lead one funnel step.
+     * Finalize a sale: record the visit, close the scheduled meeting and save
+     * the Funnel 3 state. The pre-invoice code is issued only by a Funnel 3
+     * advance that carries purchase_volume + total_budget.
      */
     public function execute(Lead $lead): Lead
     {

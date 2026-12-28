@@ -50,7 +50,7 @@ class SalesFlowTest extends TestCase
         return Lead::latest('id')->firstOrFail();
     }
 
-    public function test_finalize_records_visit_and_advances_the_lead_one_step(): void
+    public function test_finalize_completes_the_meeting_without_issuing_the_code(): void
     {
         $this->actingAs($admin = $this->makeAdmin(), 'admin-api');
 
@@ -73,12 +73,14 @@ class SalesFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.scheduled', 1);
 
-        // funnel_3: issuing the pre-invoice code keeps the lead in funnel_3 and completes the meeting.
+        // funnel_3: finalize completes the meeting and keeps the lead in funnel_3;
+        // lead_code is issued only by an advance carrying purchase fields.
         $this->postJson("/admin/sales/leads/{$lead->id}/finalize")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_3');
+            ->assertJsonPath('data.stage', 'funnel_3')
+            ->assertJsonPath('data.lead_code', null);
 
-        $this->assertNotNull($lead->fresh()->lead_code);
+        $this->assertNull($lead->fresh()->lead_code);
 
         $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'completed']);
 
@@ -172,7 +174,7 @@ class SalesFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.stage', 'funnel_3');
 
-        $this->assertNotNull($lead->fresh()->lead_code);
+        $this->assertNull($lead->fresh()->lead_code);
 
         $this->assertDatabaseHas('sales_meetings', ['id' => $meeting->id, 'status' => 'completed']);
     }

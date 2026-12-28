@@ -184,14 +184,10 @@ class AdvanceLeadFunnelAction
                 ]);
             }
 
-            // sady: صدور کد فقط وقتی فیلدهای خرید ارسال شده باشند یا از قبل ثبت شده باشند (finalize)
-            $hasPurchaseFields = array_key_exists('purchase_volume', $data)
-                || array_key_exists('total_budget', $data);
+            // sady: صدور کد فقط وقتی هر دو فیلد خرید در بدنه ارسال شده باشند (نه صرفاً ثبت قبلی یا عدم علاقه)
+            $hasPurchaseFields = isset($data['purchase_volume'], $data['total_budget']);
 
-            $hasStoredPurchaseInfo = $lead->purchase_volume !== null
-                && $lead->total_budget !== null;
-
-            if (! $lead->lead_code && ($hasPurchaseFields || $hasStoredPurchaseInfo)) {
+            if (! $lead->lead_code && $hasPurchaseFields) {
                 $lead = (new GenerateLeadCodeAction)->execute($lead);
                 $this->completeScheduledMeetings($lead);
             }

@@ -387,8 +387,9 @@ class LeadController extends Controller
     }
 
     /**
-     * Finalize the sale: record the visit and advance the lead one step along
-     * the pipeline (the pre-invoice code is generated on reaching Invoice).
+     * Finalize the sale: record the visit, complete the scheduled meeting and
+     * save the Funnel 3 state. `lead_code` is issued only by a Funnel 3 advance
+     * carrying `purchase_volume` + `total_budget`.
      */
     public function finalizeSalesLead(Request $request, Lead $lead): JsonResponse
     {

@@ -467,7 +467,8 @@ remaining_amount       = conversion_base_amount - conversion_paid_amount
 
 - `ProductPricingSeeder` gives bundles approved inquiries with supply + sale
   prices.
-- `LeadSeeder` / `LeadFinalizeSeeder` create leads at `pre_invoice`.
+- `LeadSeeder` / `LeadFinalizeSeeder` leave the demo leads in `funnel_3` with a
+  `lead_code`.
 - `CreditTest` / `FinancePreInvoiceTest` cover the credit and finance paths.
 
 ## Current code gaps

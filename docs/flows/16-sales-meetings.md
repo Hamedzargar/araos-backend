@@ -285,8 +285,9 @@ Side effects:
 ## Seed data
 
 `LeadDeliverySeeder` creates one meeting per delivered lead (6 meetings in the demo seed).
-`LeadFinalizeSeeder` generates `lead_code` for the demo leads while keeping them in `funnel_3`
-and marks their meetings `completed` (`completion_percent = 100`). The
+`LeadFinalizeSeeder` runs the Funnel 3 save (`purchase_volume` + `total_budget`) for the demo
+leads, generating `lead_code` while keeping them in `funnel_3` and marking their meetings
+`completed` (`completion_percent = 100`). The
 `fast_track` meeting has no `date`/`time` and returns `schedule_label = فست‌ترک`.
 
 ## Current code gaps

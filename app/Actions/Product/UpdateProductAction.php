@@ -54,6 +54,13 @@ class UpdateProductAction
                 ]);
             }
 
+            // Variations inherit the parent's default (depot) warehouse.
+            if ($product->parent_id === null && array_key_exists('warehouse_id', $data)) {
+                $product->variations()->update([
+                    'warehouse_id' => $product->warehouse_id,
+                ]);
+            }
+
             // SKU is always auto-generated from the product ids.
             $product->update(['sku' => $product->generateSku()]);
 
@@ -68,6 +75,7 @@ class UpdateProductAction
                 'brand',
                 'color',
                 'unitOfMeasure',
+                'warehouse',
                 'suppliers',
                 'variations.color',
             ]);

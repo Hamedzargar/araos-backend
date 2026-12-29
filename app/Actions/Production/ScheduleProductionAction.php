@@ -122,15 +122,20 @@ class ScheduleProductionAction
      */
     protected function reserveMaterials(?Warehouse $main, Collection $components, ?int $invoiceId, ?int $createdBy): void
     {
-        if (! $main) {
-            return;
-        }
-
         foreach ($components as $component) {
             $required = (int) round((float) $component->quantity);
+            $product = Product::find($component->product_id);
+
+            // Products assigned to a depot warehouse are stored in and consumed
+            // from that depot only; everything else uses the main warehouse.
+            $warehouse = $product?->destinationWarehouse() ?? $main;
+
+            if (! $warehouse) {
+                continue;
+            }
 
             $stock = WarehouseStock::firstOrCreate(
-                ['warehouse_id' => $main->id, 'product_id' => $component->product_id],
+                ['warehouse_id' => $warehouse->id, 'product_id' => $component->product_id],
                 ['on_hand' => 0, 'reserved' => 0],
             );
 
@@ -140,7 +145,7 @@ class ScheduleProductionAction
                 $stock->increment('reserved', $reserve);
 
                 StockReservation::create([
-                    'warehouse_id' => $main->id,
+                    'warehouse_id' => $warehouse->id,
                     'product_id' => $component->product_id,
                     'invoice_id' => $invoiceId,
                     'invoice_item_component_id' => $component->id,
@@ -158,7 +163,6 @@ class ScheduleProductionAction
                 continue;
             }
 
-            $product = Product::find($component->product_id);
             $supplier = $product?->primarySupplier()->first();
 
             if (! $supplier) {
@@ -171,7 +175,7 @@ class ScheduleProductionAction
 
             $order = SupplyOrder::create([
                 'supplier_id' => $supplier->id,
-                'warehouse_id' => $main->id,
+                'warehouse_id' => $warehouse->id,
                 'invoice_id' => $invoiceId,
                 'invoice_item_component_id' => $component->id,
                 'status' => SupplyOrderStatus::Ordered->value,
@@ -183,7 +187,7 @@ class ScheduleProductionAction
             $component->update(['supply_order_id' => $order->id]);
 
             StockReservation::create([
-                'warehouse_id' => $main->id,
+                'warehouse_id' => $warehouse->id,
                 'product_id' => $component->product_id,
                 'invoice_id' => $invoiceId,
                 'invoice_item_component_id' => $component->id,

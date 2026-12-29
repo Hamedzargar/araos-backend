@@ -184,12 +184,6 @@ class CreatePreInvoiceAction
             ]);
         }
 
-        if ($lead->hasUnresolvedDiscrepancy()) {
-            throw ValidationException::withMessages([
-                'pre_invoice_code' => 'این لید مغایرت اطلاعات دارد؛ ابتدا باید توسط تیم لید مارکتینگ بررسی و تعیین تکلیف شود.',
-            ]);
-        }
-
         if ($lead->stage !== LeadStage::Funnel3) {
             throw ValidationException::withMessages([
                 'pre_invoice_code' => 'این لید در مرحلهٔ صدور پیش‌فاکتور نیست.',

@@ -172,9 +172,11 @@ Behavior:
   `sales.leads.super-negotiator`; `GET /admin/admins?negotiator_permission=negotiator`
   returns both.
 - Supernegotiator has built-in `marketing.leads.view` (derived in effective
-  permissions, not seeded) with read-only lead listing access to sale stages
-  (`funnel_3` or later) only. It can change the negotiator on sale-stage leads
-  via `PUT /admin/leads/{lead}/assignee`.
+  permissions, not seeded) and can view and manage any sale-stage lead
+  (`funnel_3` or later). It can change the negotiator on sale-stage leads via
+  `PUT /admin/leads/{lead}/assignee`, and manages cold-pool leads with
+  `cold_pool_source = sales` (including
+  `POST /admin/leads/{lead}/assign-sales-specialist`).
 
 ### Supply role additions
 
@@ -607,7 +609,8 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
 
 ## 4. Effective access
 
-`GET /admin/auth/me` and `GET /admin/auth/permissions` return:
+`GET /admin/auth/permissions` returns (and `GET /admin/auth/me` returns the same
+fields except `impersonation_enabled`):
 
 ```json
 {
@@ -616,13 +619,16 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
   "permissions": ["suppliers.view", "suppliers.edit", "supply.manager"],
   "departments": [
     { "id": 2, "key": "supply", "name": "تامین" }
-  ]
+  ],
+  "impersonation_enabled": false
 }
 ```
 
 - `modules` = union of the admin's role modules.
 - `permissions` = union of role permissions + direct permissions.
 - `departments` = the admin's departments (grouping only).
+- `impersonation_enabled` = `config('app.impersonation_enabled')` (local user
+  switcher availability; see section 10).
 - Super-admin → `is_super_admin: true`, `modules` = all modules,
   `permissions: ["*"]`.
 
@@ -683,6 +689,11 @@ Fixed seeded list:
   digits (see `docs/validation-formats.md`).
 - `roles` = global role names.
 - `departments` = department ids (grouping only).
+- `status` = `active` | `suspended` (maps to `is_active`); `is_active` is also
+  accepted. New admins default to `is_active = true`.
+- Inactive admins (`is_active = false`) are rejected with `401` on every admin
+  API request (`EnsureAdminActive`). Deactivating an admin revokes their tokens;
+  an admin cannot deactivate themselves (`403`).
 
 ## 7. Frontend gating
 
@@ -757,8 +768,8 @@ controller/policy decides `view`/`manage` from the record context:
   `marketing.input-requests.*` (all evaluation leads at `stage = lead`),
   `crm.leads.cartable.*` (referred CRM leads, `crm_referred_at`),
   `sales.leads.negotiate` (own sale-stage leads), `sales.leads.super-negotiator`
-  (sale-stage leads, read-only; can reassign the negotiator via
-  `PUT /admin/leads/{lead}/assignee`).
+  (any sale-stage lead, plus cold-pool leads with `cold_pool_source = sales`;
+  can reassign the negotiator via `PUT /admin/leads/{lead}/assignee`).
 - **Happy-call invoices** (`HappyCallAccess`): delivery staff with
   `production.deliveries.view/manage` or the assigned CRM specialist
   (`crm.happy-calls.view/evaluate` + `happy_calls.crm_specialist_id = admin`).
@@ -860,7 +871,11 @@ on every server; it is not tied to `APP_ENV`.
 or `email` (one required, must exist). Returns the same shape as
 `POST /admin/auth/login` (`message`, `access_token`, `token_type`, `admin`)
 and logs an `admin.switched` audit event. The frontend replaces its stored
-token with `access_token`; no logout is needed.
+token with `access_token`; no logout is needed. Switching to an inactive admin
+returns `403` (`حساب کاربری غیرفعال است`).
+
+`POST /admin/auth/login` also returns `403` (`حساب کاربری غیرفعال است`) for an
+inactive admin (and records a failed-login event).
 
 | HTTP | When |
 |---|---|

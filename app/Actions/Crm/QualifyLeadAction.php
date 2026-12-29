@@ -39,6 +39,9 @@ class QualifyLeadAction
                 'entered_stage_at' => now(),
             ]);
 
+            // sady: با انتقال به Funnel 1، تایمر تخصیص فعال (حتی اگر از مرحله lead مانده باشد) شروع شود
+            (new ResetLeadAssignmentSlaAction)->execute($lead->fresh(), LeadStage::Funnel11);
+
             $lead = (new RecalculateLeadAction)->execute($lead->fresh());
 
             (new RecordLeadEvaluationAction)->accepted($lead, auth('admin-api')->user(), $specialist);

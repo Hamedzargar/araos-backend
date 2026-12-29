@@ -133,7 +133,7 @@ enum LeadStage: string
 }
 ```
 
-- `label()`: `lead`=لید, `funnel_1_1`=قیف ۱-۱, `funnel_2_1`=قیف ۲-۱,
+- `label()`: `lead`=لید, `funnel_1_1`=Funnel 1, `funnel_2_1`=قیف ۲-۱,
   `funnel_2_2`=قیف ۲-۲, `funnel_3_1`=قیف ۳-۱, `funnel_3_2`=قیف ۳-۲,
   `funnel_4`=قیف ۴, `funnel_5`=قیف ۵, `invoiced`=فاکتور شده,
   `cold_pool`=استخر سرد, `death_pool`=استخر مرگ, `cancelled`=لغو شده.

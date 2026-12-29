@@ -33,6 +33,8 @@ class Admin extends Authenticatable implements HasMedia
      */
     protected $appends = ['status'];
 
+    protected $attributes = ['is_active' => true];
+
     /**
      * Get the attributes that should be cast.
      *

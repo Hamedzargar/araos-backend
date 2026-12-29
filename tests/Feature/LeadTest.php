@@ -466,8 +466,7 @@ class LeadTest extends TestCase
             'phone_extension' => '123',
             'organizational_position' => 'manager',
             'contact_email' => 'contact@example.com',
-            'industry' => 'other',
-            'other_industry' => 'it_tech',
+            'industry' => 'it_tech',
             'number_of_employees' => 50,
             'organization_email' => 'org@example.com',
             'city_id' => $city->id,
@@ -480,8 +479,8 @@ class LeadTest extends TestCase
         $customer = $lead->customer;
         $contactUser = $lead->customerUser->user;
 
-        $this->assertSame('other', $customer->industry);
-        $this->assertSame('it_tech', $customer->other_industry);
+        $this->assertSame('it_tech', $customer->industry);
+        $this->assertNull($customer->other_industry);
         $this->assertSame(50, $customer->number_of_employees);
         $this->assertSame('org@example.com', $customer->email);
 
@@ -925,7 +924,7 @@ class LeadTest extends TestCase
         $this->assertNull($lead->fresh()->admin_id);
     }
 
-    public function test_lead_stage_assignment_gets_sla_deadline_from_crm_sla_stages(): void
+    public function test_lead_stage_assignment_has_no_sla_deadline(): void
     {
         $admin = $this->makeAdmin('lead-sla@example.com');
         $lead = $this->makeLead('lead', ['admin_id' => null]);
@@ -941,8 +940,9 @@ class LeadTest extends TestCase
 
         $assignment = LeadAssignment::where('lead_id', $lead->id)->whereNull('released_at')->firstOrFail();
 
-        $this->assertNotNull($assignment->deadline);
-        $this->assertSame(24 * 60, $assignment->sla_minutes);
+        // sady: the lead stage (awaiting evaluation) has no SLA timer.
+        $this->assertNull($assignment->deadline);
+        $this->assertNull($assignment->sla_minutes);
     }
 
     public function test_reassigning_marketing_owner_resets_sla_and_clears_expired(): void
@@ -967,7 +967,7 @@ class LeadTest extends TestCase
         $target->givePermissionTo($permission);
 
         CrmSlaStage::create([
-            'name' => 'قیف ۱-۱',
+            'name' => 'Funnel 1',
             'key' => 'funnel_1_1',
             'deadline_hours' => 24,
             'warning_percent' => 75,

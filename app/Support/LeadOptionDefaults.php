@@ -56,7 +56,8 @@ class LeadOptionDefaults
     public static function types(): array
     {
         return [
-            'industry' => ['scored' => true, 'coefficient' => 2, 'allows_other' => true, 'other_score' => 0],
+            // sady: گزینه «سایر» برای صنعت حذف شد
+            'industry' => ['scored' => true, 'coefficient' => 2, 'allows_other' => false, 'other_score' => 0],
             'organizational_unit' => ['scored' => true, 'coefficient' => 1, 'allows_other' => false, 'other_score' => null],
             'organizational_position' => ['scored' => true, 'coefficient' => 2, 'allows_other' => false, 'other_score' => null],
             'order_size' => ['scored' => true, 'coefficient' => 3, 'allows_other' => false, 'other_score' => null],

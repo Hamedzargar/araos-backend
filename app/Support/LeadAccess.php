@@ -110,6 +110,15 @@ class LeadAccess
         ], true);
     }
 
+    /**
+     * sady: لید استخر سردی که از Funnel 3 به بعد آمده و در اختیار مدیر فروش است.
+     */
+    public static function isSalesColdPoolLead(Lead $lead): bool
+    {
+        return $lead->stage?->value === LeadStage::ColdPool->value
+            && $lead->cold_pool_source === 'sales';
+    }
+
     public static function isCrmLead(Lead $lead): bool
     {
         return $lead->crm_referred_at !== null;
@@ -219,6 +228,10 @@ class LeadAccess
 
     public static function canAssign(Admin $admin, ?Lead $lead = null): bool
     {
+        if ($lead !== null && self::isSalesColdPoolLead($lead)) {
+            return self::isSuperAdmin($admin) || self::hasPermission($admin, self::SUPER_NEGOTIATOR);
+        }
+
         if ($lead !== null && in_array($lead->stage?->value, LeadStage::saleStages(), true)) {
             if (self::isSuperAdmin($admin)) {
                 return true;
@@ -242,14 +255,34 @@ class LeadAccess
             return $lead->admin_id === $admin->id || self::isPoolStage($lead);
         }
 
-        if (self::hasPermission($admin, self::MANAGE)) {
-            return true;
+        $stage = $lead->stage?->value;
+
+        // sady: کولد منبع sales در اختیار مدیر فروش؛ کولد/ددلید مارکتینگ در اختیار مارکتینگ
+        if ($stage === LeadStage::ColdPool->value) {
+            if ($lead->cold_pool_source === 'sales') {
+                return self::hasPermission($admin, self::SUPER_NEGOTIATOR);
+            }
+
+            return self::hasPermission($admin, self::MANAGE)
+                || self::hasPermission($admin, self::POOLS_MANAGE);
         }
 
-        // sady: کارشناس CRM فقط لید سرد را می‌بیند و اجازه ویرایش/تعیین تکلیف آن را ندارد
-        if ($lead->stage?->value === LeadStage::ColdPool->value
-            && ! self::hasPermission($admin, self::POOLS_MANAGE)) {
-            return false;
+        if ($stage === LeadStage::DeathPool->value) {
+            return self::hasPermission($admin, self::MANAGE)
+                || self::hasPermission($admin, self::POOLS_MANAGE);
+        }
+
+        // sady: از Funnel 3 به بعد مسئولیت با مدیر فروش / کارشناس صاحب لید است
+        if (in_array($stage, LeadStage::saleStages(), true) || $stage === LeadStage::Cancelled->value) {
+            if (self::hasPermission($admin, self::SUPER_NEGOTIATOR)) {
+                return true;
+            }
+
+            return self::hasPermission($admin, self::NEGOTIATOR) && $lead->admin_id === $admin->id;
+        }
+
+        if (self::hasPermission($admin, self::MANAGE)) {
+            return true;
         }
 
         if (self::isCrmLead($lead)) {
@@ -354,7 +387,8 @@ class LeadAccess
             return true;
         }
 
-        if (SaleAccess::isSuperNegotiator($admin) && SaleAccess::isSuperNegotiatorViewableLead($lead)) {
+        if (SaleAccess::isSuperNegotiator($admin)
+            && (SaleAccess::isSuperNegotiatorViewableLead($lead) || self::isSalesColdPoolLead($lead))) {
             return true;
         }
 
@@ -419,10 +453,14 @@ class LeadAccess
         }
 
         if (SaleAccess::isSuperNegotiator($admin)) {
-            $conditions[] = fn (Builder $q) => $q->whereIn('stage', [
-                ...LeadStage::saleStages(),
-                LeadStage::Cancelled->value,
-            ]);
+            $conditions[] = fn (Builder $q) => $q->where(function (Builder $inner) {
+                $inner->whereIn('stage', [
+                    ...LeadStage::saleStages(),
+                    LeadStage::Cancelled->value,
+                ])->orWhere(fn (Builder $cold) => $cold
+                    ->where('stage', LeadStage::ColdPool->value)
+                    ->where('cold_pool_source', 'sales'));
+            });
         }
 
         if (self::hasPermission($admin, self::CRM_CARTABLE_VIEW) || self::hasPermission($admin, self::CRM_CARTABLE_MANAGE)) {

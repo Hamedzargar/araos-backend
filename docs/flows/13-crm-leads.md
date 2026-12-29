@@ -45,8 +45,9 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   `sales.leads.negotiate` is the negotiator permission and
   `sales.leads.super-negotiator` is the supernegotiator permission.
 - Supernegotiator has built-in `marketing.leads.view` (derived in effective
-  permissions, not seeded) with read-only lead listing access to sale stages
-  (`funnel_3` or later) only.
+  permissions, not seeded) and can view and manage any sale-stage lead
+  (`funnel_3` or later). It also manages cold-pool leads with
+  `cold_pool_source = sales` (see **Cold pool source** below).
 - One active admin per `(customer, organization_unit)`; reservation window
   `config('crm.lead_unit_reservation_days')` (default 7) from last release.
 - `POST /admin/leads/request` (prospector/evaluate) / `POST /admin/sales/request`
@@ -117,7 +118,8 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
 
 - `marketing.leads.pools.view` — list the three pools (`lead`, `cold_pool`,
   `death_pool`) via `GET /admin/leads` (scoped to those stages) and
-  `GET /admin/leads/pool-stats`.
+  `GET /admin/leads/pool-stats` (cold/death pool counts are scoped by
+  `LeadAccess::scopeLeadsForView`).
 - `marketing.leads.pools.manage` — pool actions:
   `POST /admin/leads/{lead}/return-to-pool`, `POST /admin/leads/{lead}/revive`,
   and `POST /admin/leads/{lead}/reject` for pool-stage leads.
@@ -127,6 +129,25 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   showroom rules (`/admin/showroom/weekly-hours`, `/admin/showroom/rules`).
 - `marketing.showroom-slots.view` / `marketing.showroom-slots.manage` —
   showroom slots and availability (`/admin/showroom-slots`).
+
+### Cold pool source
+
+`leads.cold_pool_source` (`sales` | `marketing` | null) records where a
+cold-pool lead came from:
+
+- Rejecting a lead from a sale stage (`funnel_3` or later, `cancelled`) sets
+  `cold_pool_source = sales` and notifies `sales.leads.super-negotiator`
+  (`lead_sent_to_cold_pool`).
+- Rejecting a marketing-stage lead sets `cold_pool_source = marketing`.
+- `LeadResource` exposes `cold_pool_source`.
+- A `sales`-sourced cold-pool lead is managed by `sales.leads.super-negotiator`
+  (not marketing). It cannot be sent to evaluation
+  (`POST /admin/leads/{lead}/send-to-evaluation` returns `422` on `lead`).
+- `POST /admin/leads/{lead}/assign-sales-specialist` (permission
+  `sales.leads.super-negotiator`) assigns a `sales`-sourced cold-pool lead to an
+  active negotiator (`assigned_admin_id`): moves it to `funnel_3`, clears
+  `cold_pool_source`, assigns the negotiator, records a note, and returns
+  `LeadResource`. Non-sales cold leads or non-negotiator targets return `422`.
 
 ### Unified evaluation — Lead & Customer (`input-requests`)
 
@@ -364,11 +385,12 @@ discrepancy exists (lead tables, cartables, lead detail and funnel wizard);
 clicking it opens a two-step modal on the same page: «آیا مغایرت را تأیید
 می‌کنی؟» (بله/خیر) and, on «بله», the correction form.
 
-**Unresolved discrepancy (lead lock):** `information_discrepancy = true` and
-either `information_discrepancy_status = null` or
+**Unresolved discrepancy:** `information_discrepancy = true` and either
+`information_discrepancy_status = null` or
 `information_discrepancy_status = confirmed` with
-`information_discrepancy_corrected_at = null`. The lock is cleared by «خیر»
-(tag removed) or by «بله» + saving the corrections.
+`information_discrepancy_corrected_at = null`. It is cleared by «خیر» (tag
+removed) or by «بله» + saving the corrections. An unresolved discrepancy no
+longer locks workflow actions (see below).
 
 Endpoints:
 
@@ -384,9 +406,9 @@ Rules:
   `information_discrepancy_reviewed_at/by`, keeps the discrepancy tag/notes,
   adds a lead note, and enables the edit form
   (`can_edit_discrepancy_customer = true`). The badge label becomes
-  «مغایرت تأیید شد» (red). The lead stays locked until the corrections are
-  saved. In `cold_pool`, the lead stays in `cold_pool` until the corrections
-  are saved (it is not moved on the confirmation click itself).
+  «مغایرت تأیید شد» (red). In `cold_pool`, the lead stays in `cold_pool`
+  until the corrections are saved (it is not moved on the confirmation click
+  itself).
 - `confirmed = false`: removes the tag (`information_discrepancy = false`,
   `information_discrepancy_notes = null`), records status `rejected` with
   reviewer/time, and writes a lead note preserving the original discrepancy
@@ -408,22 +430,19 @@ Rules:
   and Funnel 2-2 connection/scheduling (for sale stages: syncing
   `sales_meetings` and reserving/releasing the showroom slot),
   recalculates the lead score, and sets `information_discrepancy_corrected_at`
-  (which clears the lock).
+  (which clears the unresolved state).
 - Locked fields: `legal_name`, `trade_name` (company name) and
   `organizational_unit`; sending them returns `422` (`prohibited`).
-- After review, a Funnel 3 save (`POST /admin/leads/{lead}/advance`) cannot
-  overwrite `information_discrepancy` / `information_discrepancy_notes`.
-- **Action lock:** while a lead has an unresolved discrepancy, the
-  `EnsureLeadDiscrepancyResolved` middleware blocks all workflow mutations
-  (`PUT/DELETE /leads/{lead}`, `advance`, `information-gate`, `take`,
-  `assignee`, `items` writes, `reject`, `revive`, `send-to-evaluation`,
+- Once the information gate is completed (`information_gate_completed_at` is
+  set), a Funnel 3 save (`POST /admin/leads/{lead}/advance`) cannot overwrite
+  `information_discrepancy` / `information_discrepancy_notes`.
+- **No action lock:** an unresolved discrepancy does not block workflow
+  mutations. All lead actions (`advance`, `reject`, `send-to-evaluation`,
   `send-to-death-pool`, `return-to-cold-pool`, `return-to-pool`, `complete`,
-  `schedule`, `invoice`, `sales/leads/{lead}/*`,
-  `sales-meetings/{meeting}/*`, `input-requests/{lead}/approve|reject`) with
-  `422 lead_discrepancy_unresolved`. Only discrepancy review/correction, reads
-  and lead notes remain allowed. Random lead requests
-  (`RequestLeadAction`, `RequestSalesLeadAction`) exclude locked leads, and
-  pre-invoice creation from a locked lead's code is rejected.
+  `schedule`, `invoice`, `sales/leads/{lead}/*`, `sales-meetings/{meeting}/*`,
+  `input-requests/{lead}/approve|reject`), random lead requests
+  (`RequestLeadAction`, `RequestSalesLeadAction`), and pre-invoice creation
+  remain allowed. The discrepancy badge/review/correction flow is unchanged.
 - `LeadResource` and `SalesMeetingResource.lead` expose
   `has_unresolved_discrepancy`; `LeadResource` also exposes
   `information_discrepancy_status`, `information_discrepancy_reviewed_at`,
@@ -528,7 +547,10 @@ See `docs/validation-formats.md` for the full format table.
   if the resulting level is `stone`, the lead stays in `funnel_2_1` and the
   endpoint returns `422` on `level` (see **Funnel 2-1 → 2-2 (Stone gate)**).
 - 2-2→3-1: `connection_type`, `customer_site_suggested_date/time`,
-  `customer_site_address`, `showroom_slot_id`.
+  `customer_site_address`, `showroom_slot_id`. For `connection_type =
+  customer_site`, `customer_site_suggested_date`, `customer_site_suggested_time`
+  and `customer_site_address` are **required**; for `connection_type =
+  showroom`, `showroom_slot_id` is **required**.
 - 3-1→3-2: `not_interested_reason_id`, `not_interested_notes`,
   `information_discrepancy`, `information_discrepancy_notes` (informational;
   product/goods completion is via `/items`).
@@ -617,6 +639,8 @@ Endpoint: `POST /admin/leads/{lead}/advance`.
 
 Payload: `connection_type`, `customer_site_suggested_date`,
 `customer_site_suggested_time`, `customer_site_address`, `showroom_slot_id`.
+For `customer_site`, the suggested date/time and address are required; for
+`showroom`, `showroom_slot_id` is required.
 
 Side effects (all in the same transaction):
 
@@ -768,8 +792,8 @@ The show response includes `lead_detail` (`LeadResource`) and `notes`
 Lead detail and notes are authorized by domain access:
 `marketing.input-requests.*` for `stage = lead` leads, cartable permissions for
 referred CRM leads, and `sales.leads.negotiate` for own sale-stage leads
-(`sales.leads.super-negotiator` is read-only for sale-stage leads and can change
-the negotiator via `PUT /admin/leads/{lead}/assignee`).
+(`sales.leads.super-negotiator` can view and manage any sale-stage lead and can
+change the negotiator via `PUT /admin/leads/{lead}/assignee`).
 
 ```json
 {
@@ -857,7 +881,8 @@ A lead is a potential sale. It is linked to a **customer** and a **contact perso
 - Showroom delivery requires a `showroom_slot_id`.
 - Finalize requires `total_budget`, `purchase_volume`, and at least one requested bundle.
 - SLA deadlines come from `crm_sla_stages` and are recalculated on every stage change.
-- `lead` stage keeps its SLA (from `crm_sla_stages.lead`); `funnel_3` has no
+- `lead` stage has no SLA timer (`lead` is in `CrmSlaStage::EXCLUDED_KEYS`);
+  `funnel_3` has no
   deadline until the negotiator marks the meeting attended (`POST
   /admin/sales-meetings/{meeting}/attend`), then the timer starts from
   `crm_sla_stages.funnel_3`. Exception: **fast-track** leads
@@ -881,7 +906,7 @@ A lead is a potential sale. It is linked to a **customer** and a **contact perso
   `sla_expired_at`, and restarts the 24h marketing SLA timer for `funnel_2_2`.
 - Entering `funnel_5` (70% paid) ends the Funnel 4 timer and clears the timer:
   `deadline = null`, `sla_minutes = null` — `funnel_5` has no SLA timer.
-- `invoiced`, `funnel_5`, `cold_pool`, `death_pool`, `cancelled` have no SLA.
+- `lead`, `invoiced`, `funnel_5`, `cold_pool`, `death_pool`, `cancelled` have no SLA.
 - Sales SLA expiry does NOT auto-move the lead to `cold_pool`: `leads.sla_expired_at`
   is set, the lead keeps its sale stage/assignee, and it waits for the sales
   reaction (`sla_expired = true`, «منقضی شد» + «کولد» badges). Sales can continue
@@ -1142,6 +1167,7 @@ Optional body:
 
 Guards:
 - lead must be in a sale stage
+- the acting admin must be the lead's assignee (`admin_id`); otherwise `403`
 - `total_budget` + `purchase_volume` set
 - at least one requested bundle
 
@@ -1161,7 +1187,9 @@ advance carrying `purchase_volume` + `total_budget`).
 
 ## 11. Reject / revive / return to pool
 
-- `POST /admin/leads/{lead}/reject` → `cold_pool` (sale stages) or `death_pool`
+- `POST /admin/leads/{lead}/reject` → `cold_pool` (sale stages) or `death_pool`;
+  sets `cold_pool_source` (`sales` for sale stages/`cancelled`, `marketing`
+  otherwise)
 - `POST /admin/leads/{lead}/revive` → `base_pool`
 - `POST /admin/leads/{lead}/return-to-pool` → `base_pool`, clears `admin_id`
 
@@ -1178,7 +1206,7 @@ advance carrying `purchase_volume` + `total_budget`).
 
 - Permission: same as `GET /admin/leads/{lead}` (domain access via
   `LeadAccess::canViewLead`) — any role that can view the lead (including
-  super-admin and read-only super-negotiator for sale-stage leads).
+  super-admin and super-negotiator for sale-stage leads).
 - Includes: notes where `notable` is the lead, plus notes where `notable` is any
   `sales_meetings` row with `lead_id = lead`.
 - Excludes: `side = "crm"` notes (and `side = null` is included).

@@ -274,7 +274,8 @@ Validation:
 | `supplier_ids.*` | integer, exists `suppliers.id` |
 
 Rules:
-- only `approved` + `is_active` suppliers
+- only `approved` + `is_active` suppliers; otherwise `422` on `supplier_ids`
+- product must exist; otherwise `422` on `product`
 - adding suppliers never reopens a completed step
 - removing the chosen (primary) supplier regresses the inquiry to `pending`
 
@@ -374,7 +375,7 @@ Optional: the status is already derived automatically after each supplier answer
 
 Rules:
 - every assigned supplier must have answered (price or `can_supply = false`)
-- otherwise `500` with a validation message
+- otherwise `422` with a validation error on `status`
 
 Response `200`:
 
@@ -395,8 +396,10 @@ Payload:
 ```
 
 Rules:
-- supplier must be linked + `inquiries_enabled`
-- supplier must have `can_supply = true` and a non-null `offered_price`
+- inquiry status must be `pending` / `pricing` / `review` / `approved`; otherwise `422` on `status`
+- product must exist; otherwise `422` on `product`
+- supplier must be linked + `inquiries_enabled`; otherwise `422` on `supplier_id`
+- supplier must have `can_supply = true` and a non-null `offered_price`; otherwise `422` on `supplier_id`
 - chosen supplier becomes primary
 - changing the primary supplier sets `need_sale_review = true`
 
@@ -422,7 +425,7 @@ Payload:
 ```
 
 Rules:
-- allowed in `pending` / `review` / `approved`
+- allowed in `pending` / `review` / `approved`; otherwise `422` on `status`
 - rejection is inquiry-level and mirrored onto each supplier entry
 - when the inquiry is `approved`, the chosen (primary) supplier is cleared and bundle prices are recalculated
 

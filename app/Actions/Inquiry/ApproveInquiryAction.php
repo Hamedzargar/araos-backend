@@ -13,6 +13,7 @@ use App\Support\BundleProductUsage;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ApproveInquiryAction
 {
@@ -23,26 +24,35 @@ class ApproveInquiryAction
     public function execute(Inquiry $inquiry, int $supplierId): Inquiry
     {
         return DB::transaction(function () use ($inquiry, $supplierId) {
-            throw_if(
-                ! in_array($inquiry->status->value, [
-                    InquiryStatus::Pending->value,
-                    InquiryStatus::Pricing->value,
-                    InquiryStatus::Review->value,
-                    InquiryStatus::Approved->value,
-                ]),
-                'تأیید فقط در مرحله قیمت‌گذاری یا بازبینی مجاز است.'
-            );
+            if (! in_array($inquiry->status->value, [
+                InquiryStatus::Pending->value,
+                InquiryStatus::Pricing->value,
+                InquiryStatus::Review->value,
+                InquiryStatus::Approved->value,
+            ])) {
+                throw ValidationException::withMessages([
+                    'status' => 'تأیید فقط در مرحله قیمت‌گذاری یا بازبینی مجاز است.',
+                ]);
+            }
 
             $product = $inquiry->product;
 
-            throw_if(! $product, 'کالای این قیمت‌گذاری خرید یافت نشد.');
+            if (! $product) {
+                throw ValidationException::withMessages([
+                    'product' => 'کالای این قیمت‌گذاری خرید یافت نشد.',
+                ]);
+            }
 
             $linked = $product->suppliers()
                 ->where('suppliers.id', $supplierId)
                 ->wherePivot('inquiries_enabled', true)
                 ->exists();
 
-            throw_if(! $linked, 'تأمین‌کننده موردنظر به این تنوع متصل نیست.');
+            if (! $linked) {
+                throw ValidationException::withMessages([
+                    'supplier_id' => 'تأمین‌کننده موردنظر به این تنوع متصل نیست.',
+                ]);
+            }
 
             $hasQuote = SupplierQuote::where('product_id', $product->getKey())
                 ->where('supplier_id', $supplierId)
@@ -50,7 +60,11 @@ class ApproveInquiryAction
                 ->whereNotNull('offered_price')
                 ->exists();
 
-            throw_if(! $hasQuote, 'فقط تأمین‌کننده‌ای که قیمت ثبت کرده قابل انتخاب است.');
+            if (! $hasQuote) {
+                throw ValidationException::withMessages([
+                    'supplier_id' => 'فقط تأمین‌کننده‌ای که قیمت ثبت کرده قابل انتخاب است.',
+                ]);
+            }
 
             $previousPrimaryId = (int) DB::table('product_supplier')
                 ->where('product_id', $product->getKey())

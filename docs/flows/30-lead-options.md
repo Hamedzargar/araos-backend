@@ -100,9 +100,9 @@ count.
         "type": "industry",
         "scored": true,
         "coefficient": 2,
-        "allows_other": true,
-        "other_score": null,
-        "options_count": 7
+        "allows_other": false,
+        "other_score": 0,
+        "options_count": 6
       }
     ]
   }
@@ -166,7 +166,7 @@ count.
 {
   "settings": {
     "dropdowns": {
-      "industry": { "scored": true, "coefficient": 2, "allows_other": true, "other_score": 10 },
+      "industry": { "scored": true, "coefficient": 2, "allows_other": false, "other_score": 0 },
       "lead_type": { "scored": false, "coefficient": 0, "allows_other": false, "other_score": null }
     },
     "lead_levels": { "diamond": 90, "golden": 75, "silver": 60 }
@@ -210,8 +210,8 @@ or the lead/customer has a non-empty `other_values.{type}` — the score is:
 
 `other` is a synthetic choice when `allows_other = true`; no option row is
 required and the key `other` is reserved (the industry `other` row is no longer
-seeded). `other_score` is required when the type is scored and allows other;
-industry defaults to `0`.
+seeded and industry never allows `other`). `other_score` is required when the
+type is scored and allows other.
 
 ## 6.1 Changing options after leads are scored
 
@@ -231,13 +231,15 @@ industry defaults to `0`.
 
 ## 7. "Other" values
 
-- `allows_other` is per dropdown type (default `true` only for `industry`).
+- `allows_other` is per dropdown type and defaults to `false` for every type.
+  `industry` never allows `other` (the setting is forced to `false` even if a
+  stored marketing setting has `allows_other = true`).
 - When allowed, the frontend appends an «سایر» choice (value `other`) to the
   dropdown automatically and shows a free-text input when it is selected.
 - The lead/customer payload may include:
 
 ```json
-{ "other_values": { "industry": "کشاورزی" } }
+{ "other_values": { "order_size": "سفارشی" } }
 ```
 
 - Stored as `other_values` (jsonb) on `leads` and `customers`, returned by

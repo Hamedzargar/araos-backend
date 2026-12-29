@@ -105,7 +105,7 @@ class LeadOptionTest extends TestCase
                 'type' => 'industry',
                 'scored' => true,
                 'coefficient' => 2,
-                'allows_other' => true,
+                'allows_other' => false,
             ])
             ->assertJsonFragment([
                 'type' => 'lead_type',
@@ -223,13 +223,32 @@ class LeadOptionTest extends TestCase
 
         $lead = $this->makeLead();
 
+        // sady: industry no longer allows "other".
         $this->putJson("/admin/leads/{$lead->id}", [
             'other_values' => ['industry' => 'کشاورزی'],
+        ])->assertStatus(422)->assertJsonValidationErrors('other_values');
+
+        // A type configured to allow "other" accepts it.
+        $this->putJson('/admin/settings/marketing', [
+            'settings' => [
+                'dropdowns' => [
+                    'order_size' => [
+                        'scored' => true,
+                        'coefficient' => 3,
+                        'allows_other' => true,
+                        'other_score' => 5,
+                    ],
+                ],
+            ],
+        ])->assertOk();
+
+        $this->putJson("/admin/leads/{$lead->id}", [
+            'other_values' => ['order_size' => 'کشاورزی'],
         ])
             ->assertOk()
-            ->assertJsonPath('data.other_values.industry', 'کشاورزی');
+            ->assertJsonPath('data.other_values.order_size', 'کشاورزی');
 
-        $this->assertSame(['industry' => 'کشاورزی'], $lead->fresh()->other_values);
+        $this->assertSame(['order_size' => 'کشاورزی'], $lead->fresh()->other_values);
 
         $this->putJson("/admin/leads/{$lead->id}", [
             'other_values' => ['lead_type' => 'something'],
@@ -355,16 +374,15 @@ class LeadOptionTest extends TestCase
         $this->assertSame(92 - 30 + 15, (new LeadScoreCalculator)->score($lead));
     }
 
-    public function test_other_is_accepted_without_an_option_row(): void
+    public function test_other_is_rejected_for_industry(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
 
         $lead = $this->makeLead();
 
         $this->putJson("/admin/customers/{$lead->customer_id}", ['industry' => 'other'])
-            ->assertOk()
-            ->assertJsonPath('data.industry', 'other')
-            ->assertJsonPath('data.industry_label', 'سایر');
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('industry');
 
         $this->assertDatabaseMissing('lead_options', ['type' => 'industry', 'key' => 'other']);
 

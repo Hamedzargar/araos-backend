@@ -26,10 +26,14 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => RoleMiddleware::class,
         ]);
         // Ensure department permission middleware runs before SubstituteBindings
-        // so team context is set before route model binding and authorization
-        $middleware->priority([
-            DepartmentPermissionMiddleware::class => SubstituteBindings::class,
-        ]);
+        // so team context is set before route model binding and authorization.
+        // Use prependToPriorityList (not priority()) so Laravel's default
+        // priority list is preserved: Authenticate must still run before
+        // SubstituteBindings, otherwise model binding 404s before auth 401s.
+        $middleware->prependToPriorityList(
+            SubstituteBindings::class,
+            DepartmentPermissionMiddleware::class,
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

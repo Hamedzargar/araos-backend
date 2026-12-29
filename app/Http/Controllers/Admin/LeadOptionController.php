@@ -11,6 +11,7 @@ use App\Models\CustomerUser;
 use App\Models\Lead;
 use App\Models\LeadOption;
 use App\Models\SalesMeeting;
+use App\Rules\BooleanInput;
 use App\Support\ApiResponse;
 use App\Support\LeadOptionDefaults;
 use App\Support\LeadOptions;
@@ -24,13 +25,13 @@ class LeadOptionController extends Controller
     {
         $data = $request->validate([
             'type' => ['nullable', 'string', 'in:'.implode(',', LeadOptionDefaults::TYPES)],
-            'is_active' => ['nullable', 'boolean'],
+            'is_active' => ['nullable', new BooleanInput],
             'search' => ['nullable', 'string', 'max:255'],
         ]);
 
         $options = LeadOption::query()
             ->when(isset($data['type']), fn ($q) => $q->where('type', $data['type']))
-            ->when(isset($data['is_active']), fn ($q) => $q->where('is_active', (bool) $data['is_active']))
+            ->when(isset($data['is_active']), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
             ->when(isset($data['search']), fn ($q) => $q->where(function ($q) use ($data) {
                 $q->where('label', 'like', "%{$data['search']}%")
                     ->orWhere('key', 'like', "%{$data['search']}%");

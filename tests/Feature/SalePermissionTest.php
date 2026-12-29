@@ -289,7 +289,7 @@ class SalePermissionTest extends TestCase
         $this->assertTrue($ids->contains($superNegotiator->id));
     }
 
-    public function test_supernegotiator_readonly_lead_listing_and_cold_leads(): void
+    public function test_supernegotiator_lead_listing_and_cold_leads(): void
     {
         $superNegotiator = $this->makeAdmin('super-leads@example.com', ['sales.leads.super-negotiator']);
 
@@ -314,7 +314,8 @@ class SalePermissionTest extends TestCase
         $this->getJson("/admin/leads/{$funnel31->id}")->assertOk();
         $this->getJson("/admin/leads/{$cold->id}")->assertForbidden();
         $this->getJson("/admin/leads/{$funnel22->id}")->assertForbidden();
-        $this->putJson("/admin/leads/{$funnel31->id}", ['request_title' => 'Blocked'])->assertForbidden();
+        // sady: super-negotiator can manage any sale-stage lead.
+        $this->putJson("/admin/leads/{$funnel31->id}", ['request_title' => 'Updated'])->assertOk();
         $this->getJson('/admin/leads/stats')->assertOk();
         $this->getJson('/admin/leads/pool-stats?pool=cold_pool')->assertOk();
         $this->getJson("/admin/leads/{$funnel31->id}/notes")->assertOk();

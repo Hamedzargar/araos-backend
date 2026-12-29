@@ -16,6 +16,7 @@ use App\Http\Resources\SystematicSupplierResource;
 use App\Models\Bundle;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Models\Warehouse;
 use App\Support\ApiResponse;
 use App\Support\BundleProductUsage;
 use Illuminate\Http\JsonResponse;
@@ -115,7 +116,8 @@ class ProductController extends Controller
                 ->orWhereRaw("CAST({$salePriceMinSql} AS TEXT) LIKE ?", [$like])
                 ->orWhereRaw("CAST({$salePriceMaxSql} AS TEXT) LIKE ?", [$like]);
 
-            if (str_contains($search, 'غیرچاپی')) {
+            // sady: نگاشت عبارت جدید «کالای عمومی» و عبارت قدیمی «غیرچاپی» به نوع general
+            if (str_contains($search, 'کالای عمومی') || str_contains($search, 'غیرچاپی')) {
                 $q->orWhere('product_type', 'general');
             } elseif (str_contains($search, 'چاپی')) {
                 $q->orWhere('product_type', 'printed');
@@ -136,6 +138,25 @@ class ProductController extends Controller
     /**
      * Systematic suppliers for the operation-decision supplier picker.
      */
+    /**
+     * sady: گزینه‌های سبک انبار دپو برای فرم کالا، بدون نیاز به دسترسی ماژول انبار.
+     */
+    public function warehouseOptions(): JsonResponse
+    {
+        $warehouses = Warehouse::query()
+            ->where('is_depot', true)
+            ->orderByDesc('is_main')
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (Warehouse $warehouse) => [
+                'id' => $warehouse->id,
+                'name' => $warehouse->name,
+            ])
+            ->values();
+
+        return ApiResponse::success($warehouses);
+    }
+
     public function systematicSuppliers(Request $request, Product $product): AnonymousResourceCollection
     {
         $this->authorize('view', $product);

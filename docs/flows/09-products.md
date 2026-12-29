@@ -96,7 +96,7 @@ Response `200`:
     {
       "id": 1,
       "product_type": "general",
-      "product_type_label": "غیرچاپی",
+      "product_type_label": "کالای عمومی",
       "name": "پلاک",
       "display_name": "پلاک",
       "sku": "ap-1-1",
@@ -140,7 +140,7 @@ Response `200`:
   "data": {
     "id": 1,
     "product_type": "general",
-    "product_type_label": "غیرچاپی",
+    "product_type_label": "کالای عمومی",
     "name": "پلاک",
     "display_name": "پلاک",
     "sku": "ap-1-1",
@@ -198,6 +198,24 @@ Response `200`:
       }
     ]
   }
+}
+```
+
+## 2.1 Warehouse options
+
+`GET /admin/products/warehouse-options`
+
+Permission: `products.manage` or `products.manage.own` (same as product
+create/update; does not require the warehouses module).
+
+Returns the depot warehouses (`warehouses.is_depot = true`) for the product
+form's default-warehouse dropdown, ordered by main-first then name:
+
+```json
+{
+  "data": [
+    { "id": 3, "name": "انبار دپو" }
+  ]
 }
 ```
 
@@ -521,7 +539,7 @@ Fixed:
 10. Archived products are excluded from all flow queries (product options,
     BOM/branding validation, sale price inquiry, pre-invoice creation).
 11. `product_sepidar_code` is a nullable unique product field.
-12. `product_type_label` for `general` is `غیرچاپی` (not `عمومی`); `printed` is `چاپی`.
+12. `product_type_label` for `general` is `کالای عمومی`; `printed` is `چاپی`.
 13. The product resource exposes the inquiry sale price (`sale_price` rial,
     `sale_price_dollar`, `has_sale_price`) so the listing shows the real sale
     price instead of `lowest_valid_price`.

@@ -52,6 +52,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'rejection_reason_id',
     'rejection_reason_title',
     'rejection_notes',
+    'cold_pool_source',
     'not_interested_reason_id',
     'not_interested_reason_title',
     'not_interested_notes',

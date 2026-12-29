@@ -159,7 +159,10 @@ class DomainAccessTest extends TestCase
 
         $this->actingAs($superNegotiator, 'admin-api');
         $this->getJson("/admin/leads/{$otherLead->id}")->assertOk();
-        $this->putJson("/admin/leads/{$otherLead->id}", ['request_title' => 'Blocked'])->assertForbidden();
+        // sady: super-negotiator can manage any sale-stage lead.
+        $this->putJson("/admin/leads/{$otherLead->id}", ['request_title' => 'Super Updated'])
+            ->assertOk()
+            ->assertJsonPath('data.request_title', 'Super Updated');
     }
 
     public function test_finance_and_credit_permissions_can_view_related_records(): void

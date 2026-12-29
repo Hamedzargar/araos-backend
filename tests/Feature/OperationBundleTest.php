@@ -103,7 +103,7 @@ class OperationBundleTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.id', $bundle->id)
             ->assertJsonPath('data.0.bundle_type', 'odm')
-            ->assertJsonMissingPath('data.0.status');
+            ->assertJsonPath('data.0.status', 'pending');
 
         // Show.
         $this->getJson("/admin/operation/bundles/{$bundle->id}")
@@ -145,6 +145,23 @@ class OperationBundleTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $active->id);
+    }
+
+    public function test_operation_bundle_stats_counts_pending_and_completed(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $this->makeBundle([]);
+        $completed = $this->makeBundle([]);
+        $completed->update(['assemble_time' => 10, 'extra_fees' => 5]);
+        $archived = $this->makeBundle([]);
+        $archived->update(['is_archived' => true]);
+
+        $this->getJson('/admin/operation/bundles/stats')
+            ->assertOk()
+            ->assertJsonPath('data.total', 2)
+            ->assertJsonPath('data.pending', 1)
+            ->assertJsonPath('data.completed', 1);
     }
 
     public function test_operation_bundle_lead_time_uses_chosen_supplier(): void

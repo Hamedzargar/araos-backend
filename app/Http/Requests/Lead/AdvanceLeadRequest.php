@@ -27,6 +27,7 @@ class AdvanceLeadRequest extends FormRequest
         $stage = $lead instanceof Lead ? $lead->stage : null;
         $isFunnel11 = $stage === LeadStage::Funnel11;
         $isFunnel21 = $stage === LeadStage::Funnel21;
+        $isFunnel22 = $stage === LeadStage::Funnel22;
         $isFunnel3 = $stage === LeadStage::Funnel3;
         $isNotInterested = $isFunnel3 && $this->filled('not_interested_reason_id');
         $customerLocked = $lead instanceof Lead && $lead->customer_locked;
@@ -68,10 +69,29 @@ class AdvanceLeadRequest extends FormRequest
             // 2-2 -> Funnel 3
             'connection_type' => ['nullable', new ValidLeadOption('connection_type')],
             'other_values' => ['nullable', 'array', new ValidOtherValues],
-            'customer_site_suggested_date' => ['nullable', new JalaliDate],
-            'customer_site_suggested_time' => ['nullable', 'string', 'max:10'],
-            'customer_site_address' => ['nullable', 'string'],
-            'showroom_slot_id' => ['nullable', 'integer', 'exists:showroom_slots,id'],
+            // sady: برای تحویل به فروش، زمان شوروم یا اطلاعات مراجعه حضوری الزامی است
+            'customer_site_suggested_date' => [
+                Rule::requiredIf(fn () => $isFunnel22 && $this->input('connection_type') === 'customer_site'),
+                'nullable',
+                new JalaliDate,
+            ],
+            'customer_site_suggested_time' => [
+                Rule::requiredIf(fn () => $isFunnel22 && $this->input('connection_type') === 'customer_site'),
+                'nullable',
+                'string',
+                'max:10',
+            ],
+            'customer_site_address' => [
+                Rule::requiredIf(fn () => $isFunnel22 && $this->input('connection_type') === 'customer_site'),
+                'nullable',
+                'string',
+            ],
+            'showroom_slot_id' => [
+                Rule::requiredIf(fn () => $isFunnel22 && $this->input('connection_type') === 'showroom'),
+                'nullable',
+                'integer',
+                'exists:showroom_slots,id',
+            ],
 
             // Funnel 3 (gate + items)
             'not_interested_reason_id' => [

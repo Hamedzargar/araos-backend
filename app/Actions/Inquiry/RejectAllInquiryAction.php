@@ -11,6 +11,7 @@ use App\Support\BundleProductUsage;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class RejectAllInquiryAction
 {
@@ -23,14 +24,15 @@ class RejectAllInquiryAction
     public function execute(Inquiry $inquiry, ?int $rejectionReasonId, ?string $rejectionNotes): Inquiry
     {
         return DB::transaction(function () use ($inquiry, $rejectionReasonId, $rejectionNotes) {
-            throw_if(
-                ! in_array($inquiry->status->value, [
-                    InquiryStatus::Pending->value,
-                    InquiryStatus::Review->value,
-                    InquiryStatus::Approved->value,
-                ]),
-                'رد کردن فقط در مرحله بازبینی (review) یا تأیید شده (approved) مجاز است.'
-            );
+            if (! in_array($inquiry->status->value, [
+                InquiryStatus::Pending->value,
+                InquiryStatus::Review->value,
+                InquiryStatus::Approved->value,
+            ])) {
+                throw ValidationException::withMessages([
+                    'status' => 'رد کردن فقط در مرحله بازبینی (review) یا تأیید شده (approved) مجاز است.',
+                ]);
+            }
 
             $reasonTitle = $rejectionReasonId
                 ? RejectionReason::find($rejectionReasonId)?->title

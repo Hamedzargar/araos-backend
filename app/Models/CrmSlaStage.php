@@ -15,6 +15,8 @@ class CrmSlaStage extends Model
      * sady: مراحلی که چرخه زمانی/SLA ندارند و نباید تایمر داشته باشند.
      */
     public const EXCLUDED_KEYS = [
+        // sady: مرحله lead (در انتظار ارزیابی) تایمر/SLA ندارد
+        'lead',
         'cold_pool',
         'death_pool',
         'cancelled',

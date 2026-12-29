@@ -13,6 +13,7 @@ use App\Models\SupplierQuote;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class AssignInquirySuppliersAction
 {
@@ -31,14 +32,19 @@ class AssignInquirySuppliersAction
                 ->pluck('id')
                 ->all();
 
-            throw_if(
-                count($validIds) !== count(array_unique($supplierIds)),
-                'یک یا چند تأمین‌کننده نامعتبر، تأییدنشده یا غیرفعال است.'
-            );
+            if (count($validIds) !== count(array_unique($supplierIds))) {
+                throw ValidationException::withMessages([
+                    'supplier_ids' => 'یک یا چند تأمین‌کننده نامعتبر، تأییدنشده یا غیرفعال است.',
+                ]);
+            }
 
             $product = $inquiry->product;
 
-            throw_if(! $product, 'کالای این قیمت‌گذاری خرید یافت نشد.');
+            if (! $product) {
+                throw ValidationException::withMessages([
+                    'product' => 'کالای این قیمت‌گذاری خرید یافت نشد.',
+                ]);
+            }
 
             $existingIds = $product->suppliers()->pluck('suppliers.id')->all();
             $primaryIds = $product->suppliers()->wherePivot('is_primary', true)->pluck('suppliers.id')->all();

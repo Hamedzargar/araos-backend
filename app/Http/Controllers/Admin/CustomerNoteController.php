@@ -52,25 +52,14 @@ class CustomerNoteController extends Controller
 
     public function update(UpdateCustomerNoteRequest $request, Customer $customer, Note $note): JsonResponse
     {
-        $this->authorize('update', $customer);
-
-        $this->ensureOwned($customer, $note);
-
-        $note->update(['body' => $request->validated('body')]);
-        $note->load('author');
-
-        return ApiResponse::success(new CustomerNoteResource($note));
+        // sady: ویرایش یادداشت برای همه سطوح غیرفعال است
+        abort(403, 'ویرایش یادداشت‌ها غیرفعال است.');
     }
 
     public function destroy(Customer $customer, Note $note): Response
     {
-        $this->authorize('update', $customer);
-
-        $this->ensureOwned($customer, $note);
-
-        $note->delete();
-
-        return response()->noContent();
+        // sady: حذف یادداشت برای همه سطوح غیرفعال است
+        abort(403, 'حذف یادداشت‌ها غیرفعال است.');
     }
 
     protected function ensureOwned(Customer $customer, Note $note): void

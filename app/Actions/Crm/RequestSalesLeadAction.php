@@ -20,7 +20,6 @@ class RequestSalesLeadAction
     {
         return Lead::whereIn('stage', LeadStage::saleStages())
             ->whereNull('admin_id')
-            ->whereDiscrepancyResolved()
             ->inRandomOrder()
             ->first();
     }
@@ -33,8 +32,7 @@ class RequestSalesLeadAction
     {
         return DB::transaction(function () use ($admin, $leadId) {
             $query = Lead::whereIn('stage', LeadStage::saleStages())
-                ->whereNull('admin_id')
-                ->whereDiscrepancyResolved();
+                ->whereNull('admin_id');
 
             if ($leadId !== null) {
                 $query->whereKey($leadId);

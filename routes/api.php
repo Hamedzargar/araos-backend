@@ -87,7 +87,7 @@ use App\Http\Controllers\Admin\WarehouseController;
 use App\Http\Controllers\Admin\WarehouseStockController;
 use App\Http\Controllers\Admin\WarehouseUserController;
 use App\Http\Controllers\AdminAuthController;
-use App\Http\Middleware\EnsureLeadDiscrepancyResolved;
+use App\Http\Middleware\EnsureAdminActive;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('admin/auth')->group(function () {
@@ -95,8 +95,10 @@ Route::prefix('admin/auth')->group(function () {
 
     // Protect using Sanctum auth bound to the 'admins' provider
     Route::middleware('auth:admin-api')->group(function () {
-        Route::get('/me', [AdminAuthController::class, 'me']);
-        Route::get('/permissions', [AdminAuthController::class, 'permissions']);
+        Route::get('/me', [AdminAuthController::class, 'me'])
+            ->middleware(EnsureAdminActive::class);
+        Route::get('/permissions', [AdminAuthController::class, 'permissions'])
+            ->middleware(EnsureAdminActive::class);
         Route::post('/logout', [AdminAuthController::class, 'logout']);
     });
 });
@@ -114,7 +116,7 @@ Route::prefix('admin/auth')
 // Admin Catalog API (Dashboard only — no public part yet)
 // All routes are protected by the 'admin-api' Sanctum guard.
 // =====================================================================
-Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
+Route::prefix('admin')->middleware(['auth:admin-api', EnsureAdminActive::class])->group(function () {
 
     // Reference data - Global permissions (no department context needed)
     Route::get('product-categories', [CategoryController::class, 'index']);
@@ -348,6 +350,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('/', [ProductController::class, 'index']);
         Route::post('/', [ProductController::class, 'store'])
             ->middleware('dept.permission:products.manage|products.manage.own');
+        // sady: گزینه‌های انبار پیش‌فرض کالا برای کاربران دارای دسترسی مدیریت کالا
+        Route::get('warehouse-options', [ProductController::class, 'warehouseOptions'])
+            ->middleware('dept.permission:products.manage|products.manage.own');
         Route::get('{product}', [ProductController::class, 'show']);
         Route::get('{product}/systematic-suppliers', [ProductController::class, 'systematicSuppliers']);
         Route::put('{product}', [ProductController::class, 'update'])
@@ -392,6 +397,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
     // Operation / completion — bundle assembly time & extra fees
     Route::prefix('operation/bundles')->group(function () {
         Route::get('/', [OperationBundleController::class, 'index'])
+            ->middleware('dept.permission:operation-bundles.view');
+        // sady: آمار وضعیت‌ها برای کارت‌های صفحه عملیات محصولات (قبل از {bundle})
+        Route::get('stats', [OperationBundleController::class, 'stats'])
             ->middleware('dept.permission:operation-bundles.view');
         Route::get('{bundle}', [OperationBundleController::class, 'show'])
             ->middleware('dept.permission:operation-bundles.view');
@@ -501,9 +509,12 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('/', [NotificationController::class, 'index']);
         Route::get('/unread-count', [NotificationController::class, 'unreadCount']);
         Route::post('/read-all', [NotificationController::class, 'readAll']);
-        Route::post('{notification}/seen', [NotificationController::class, 'markSeen']);
-        Route::post('{notification}/read', [NotificationController::class, 'markRead']);
-        Route::delete('{notification}', [NotificationController::class, 'destroy']);
+        Route::post('{notification}/seen', [NotificationController::class, 'markSeen'])
+            ->whereUuid('notification');
+        Route::post('{notification}/read', [NotificationController::class, 'markRead'])
+            ->whereUuid('notification');
+        Route::delete('{notification}', [NotificationController::class, 'destroy'])
+            ->whereUuid('notification');
     });
 
     // Notification settings - per-type on/off and audience (roles or all users)
@@ -564,10 +575,7 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('{customer}/notes', [CustomerNoteController::class, 'index']);
         Route::post('{customer}/notes', [CustomerNoteController::class, 'store'])
             ->middleware('dept.permission:crm.customers.manage');
-        Route::put('{customer}/notes/{note}', [CustomerNoteController::class, 'update'])
-            ->middleware('dept.permission:crm.customers.manage');
-        Route::delete('{customer}/notes/{note}', [CustomerNoteController::class, 'destroy'])
-            ->middleware('dept.permission:crm.customers.manage');
+        // sady: ویرایش/حذف یادداشت مشتری غیرفعال شد
         Route::post('/', [CustomerController::class, 'store'])
             ->middleware('dept.permission:crm.customers.manage');
         Route::put('{customer}', [CustomerController::class, 'update'])
@@ -640,54 +648,44 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('{lead}', [LeadController::class, 'show']);
         Route::post('/', [LeadController::class, 'store'])
             ->middleware('dept.permission:marketing.leads.manage|marketing.leads.prospector|marketing.leads.prospector-head|marketing.leads.prospector-manager');
-        Route::put('{lead}', [LeadController::class, 'update'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
-        Route::post('{lead}/advance', [LeadController::class, 'advance'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
-        Route::post('{lead}/information-gate', [LeadController::class, 'saveInformationGate'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
+        Route::put('{lead}', [LeadController::class, 'update']);
+        Route::post('{lead}/advance', [LeadController::class, 'advance']);
+        Route::post('{lead}/information-gate', [LeadController::class, 'saveInformationGate']);
         Route::post('{lead}/discrepancy-review', [LeadDiscrepancyController::class, 'review']);
         Route::put('{lead}/discrepancy-customer', [LeadDiscrepancyController::class, 'updateCustomer']);
         Route::post('{lead}/take', [LeadController::class, 'take'])
-            ->middleware(['dept.permission:marketing.leads.prospector-head', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:marketing.leads.prospector-head']);
         Route::put('{lead}/assignee', [LeadController::class, 'assign'])
-            ->middleware(['dept.permission:marketing.leads.prospector-head|marketing.leads.prospector-manager|sales.leads.super-negotiator', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:marketing.leads.prospector-head|marketing.leads.prospector-manager|sales.leads.super-negotiator']);
         Route::get('{lead}/items', [LeadItemController::class, 'index'])
             ->middleware('dept.permission:sales.leads.negotiate');
         Route::get('{lead}/items/{item}', [LeadItemController::class, 'show'])
             ->middleware('dept.permission:sales.leads.negotiate');
         Route::post('{lead}/items', [LeadItemController::class, 'store'])
-            ->middleware(['dept.permission:sales.leads.negotiate', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:sales.leads.negotiate']);
         Route::put('{lead}/items/{item}', [LeadItemController::class, 'update'])
-            ->middleware(['dept.permission:sales.leads.negotiate', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:sales.leads.negotiate']);
         Route::delete('{lead}/items/{item}', [LeadItemController::class, 'destroy'])
-            ->middleware(['dept.permission:sales.leads.negotiate', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:sales.leads.negotiate']);
         Route::post('{lead}/items/proceed', [LeadItemController::class, 'proceed'])
-            ->middleware(['dept.permission:sales.leads.negotiate', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:sales.leads.negotiate']);
         Route::post('{lead}/items/{item}/sync-price-inquiries', [LeadItemController::class, 'sync'])
-            ->middleware(['dept.permission:sales.leads.negotiate', EnsureLeadDiscrepancyResolved::class]);
-        Route::delete('{lead}', [LeadController::class, 'destroy'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
-        Route::post('{lead}/reject', [LeadController::class, 'reject'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
-        Route::post('{lead}/revive', [LeadController::class, 'revive'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
-        Route::post('{lead}/send-to-evaluation', [LeadController::class, 'sendToEvaluation'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
-        Route::post('{lead}/send-to-death-pool', [LeadController::class, 'sendToDeathPool'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
-        Route::post('{lead}/return-to-cold-pool', [LeadController::class, 'returnToColdPool'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
-        Route::post('{lead}/return-to-pool', [LeadController::class, 'returnToPool'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
-        Route::post('{lead}/complete', [LeadController::class, 'complete'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
+            ->middleware(['dept.permission:sales.leads.negotiate']);
+        Route::delete('{lead}', [LeadController::class, 'destroy']);
+        Route::post('{lead}/reject', [LeadController::class, 'reject']);
+        Route::post('{lead}/revive', [LeadController::class, 'revive']);
+        Route::post('{lead}/send-to-evaluation', [LeadController::class, 'sendToEvaluation']);
+        // sady: ارجاع کولد Funnel 3 به کارشناس فروش دیگر توسط مدیر فروش
+        Route::post('{lead}/assign-sales-specialist', [LeadController::class, 'assignColdLeadToSalesSpecialist'])
+            ->middleware('dept.permission:sales.leads.super-negotiator');
+        Route::post('{lead}/send-to-death-pool', [LeadController::class, 'sendToDeathPool']);
+        Route::post('{lead}/return-to-cold-pool', [LeadController::class, 'returnToColdPool']);
+        Route::post('{lead}/return-to-pool', [LeadController::class, 'returnToPool']);
+        Route::post('{lead}/complete', [LeadController::class, 'complete']);
         Route::get('{lead}/final-info', [LeadController::class, 'finalInfo']);
-        Route::post('{lead}/schedule', [LeadController::class, 'scheduleLead'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
+        Route::post('{lead}/schedule', [LeadController::class, 'scheduleLead']);
         Route::get('{lead}/schedule', [LeadController::class, 'schedule']);
-        Route::post('{lead}/invoice', [LeadController::class, 'invoice'])
-            ->middleware(EnsureLeadDiscrepancyResolved::class);
+        Route::post('{lead}/invoice', [LeadController::class, 'invoice']);
         Route::get('{lead}/notes', [LeadController::class, 'notesIndex']);
         Route::get('{lead}/notes-feed', [LeadController::class, 'notesFeed']);
         Route::post('{lead}/notes', [LeadController::class, 'notesStore']);
@@ -765,16 +763,16 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         ->middleware('dept.permission:sales.leads.negotiate|sales.leads.super-negotiator');
 
     Route::post('sales/leads/{lead}/final-info', [LeadController::class, 'updateSalesFinalInfo'])
-        ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator', EnsureLeadDiscrepancyResolved::class]);
+        ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator']);
 
     Route::post('sales/leads/{lead}/products', [LeadController::class, 'updateSalesProducts'])
-        ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator', EnsureLeadDiscrepancyResolved::class]);
+        ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator']);
 
     Route::post('sales/leads/{lead}/finalize', [LeadController::class, 'finalizeSalesLead'])
-        ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator', EnsureLeadDiscrepancyResolved::class]);
+        ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator']);
 
     Route::post('sales/leads/{lead}/reject', [LeadController::class, 'rejectSalesLead'])
-        ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator', EnsureLeadDiscrepancyResolved::class]);
+        ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator']);
 
     Route::prefix('input-requests')->group(function () {
         Route::get('/', [InputRequestController::class, 'index'])
@@ -782,9 +780,9 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('{lead}', [InputRequestController::class, 'show'])
             ->middleware('dept.permission:marketing.input-requests.view|marketing.input-requests.manage');
         Route::post('{lead}/approve', [InputRequestController::class, 'approve'])
-            ->middleware(['dept.permission:marketing.input-requests.manage', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:marketing.input-requests.manage']);
         Route::post('{lead}/reject', [InputRequestController::class, 'reject'])
-            ->middleware(['dept.permission:marketing.input-requests.manage', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:marketing.input-requests.manage']);
     });
 
     // Pre-invoices (sales department) — admin builds the cart and enters the
@@ -1161,13 +1159,13 @@ Route::prefix('admin')->middleware('auth:admin-api')->group(function () {
         Route::get('my', [SalesMeetingController::class, 'myMeetings'])
             ->middleware('dept.permission:sales.leads.negotiate|sales.leads.super-negotiator');
         Route::post('{salesMeeting}/take', [SalesMeetingController::class, 'take'])
-            ->middleware(['dept.permission:sales.leads.super-negotiator', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:sales.leads.super-negotiator']);
         Route::put('{salesMeeting}/assignee', [SalesMeetingController::class, 'assign'])
-            ->middleware(['dept.permission:sales.leads.super-negotiator', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:sales.leads.super-negotiator']);
         // sady: ثبت حضور یافت و فعال‌سازی تایمر SLA
         Route::post('{salesMeeting}/attend', [SalesMeetingController::class, 'attend'])
-            ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator']);
         Route::post('{salesMeeting}/no-show', [SalesMeetingController::class, 'noShow'])
-            ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator', EnsureLeadDiscrepancyResolved::class]);
+            ->middleware(['dept.permission:sales.leads.negotiate|sales.leads.super-negotiator']);
     });
 });

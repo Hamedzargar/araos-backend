@@ -39,7 +39,7 @@ class SupplyAdminMatchesPrinted implements ValidationRule
 
         if (! $permissions->contains(SupplyAccess::OFFICER)
             || $permissions->contains(SupplyAccess::PRINTED_OFFICER)) {
-            $fail('برای تامین‌کننده غیرچاپی، فقط کارشناس تامین (بدون دسترسی چاپ) قابل انتخاب است.');
+            $fail('برای تامین‌کننده کالای عمومی، فقط کارشناس تامین (بدون دسترسی چاپ) قابل انتخاب است.');
         }
     }
 }

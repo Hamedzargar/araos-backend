@@ -110,7 +110,7 @@ class ProductListingTest extends TestCase
             ->assertJsonPath('data.product_sepidar_code', 'PRD-9001')
             ->assertJsonPath('data.has_expiration', true)
             ->assertJsonPath('data.expiration_date', '1405/12/29')
-            ->assertJsonPath('data.product_type_label', 'غیرچاپی');
+            ->assertJsonPath('data.product_type_label', 'کالای عمومی');
 
         $id = $response->json('data.id');
 
@@ -372,6 +372,11 @@ class ProductListingTest extends TestCase
             ->assertJsonPath('data.0.id', $p2->id);
 
         $this->getJson('/admin/products?search=غیرچاپی')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $p1->id);
+
+        $this->getJson('/admin/products?search=کالای عمومی')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $p1->id);

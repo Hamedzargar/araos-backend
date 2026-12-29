@@ -226,7 +226,8 @@ class InquiryFlowTest extends TestCase
 
         $this->postJson("/admin/inquiries/{$inquiry->id}/suppliers", [
             'supplier_ids' => [$pending->id],
-        ])->assertStatus(500);
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['supplier_ids']);
     }
 
     public function test_save_pricing_resolves_single_supplier_and_moves_to_review(): void

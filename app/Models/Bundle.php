@@ -130,7 +130,10 @@ class Bundle extends Model implements HasMedia
 
     public function priceHistory(): HasMany
     {
-        return $this->hasMany(BundlePriceHistory::class);
+        // sady: جدیدترین ردیف‌های تاریخچه قیمت اول برگردند
+        return $this->hasMany(BundlePriceHistory::class)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
     }
 
     public function scopeActive($query)

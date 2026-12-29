@@ -36,6 +36,17 @@ class AdminAuthController extends Controller
             ], 401);
         }
 
+        if (! $admin->is_active) {
+            event(new UserLoginFailed($admin, 'admin.login_failed', array_merge(
+                AuditContext::metadata(),
+                ['email' => $request->email, 'reason' => 'inactive'],
+            )));
+
+            return response()->json([
+                'message' => 'حساب کاربری غیرفعال است',
+            ], 403);
+        }
+
         // Generate Sanctum token for Admin
         $token = $admin->createToken('admin_auth_token')->plainTextToken;
 
@@ -79,6 +90,7 @@ class AdminAuthController extends Controller
             'modules' => $resource['modules'],
             'permissions' => $resource['permissions'],
             'departments' => $resource['departments'],
+            'impersonation_enabled' => (bool) config('app.impersonation_enabled'),
         ]);
     }
 
@@ -110,6 +122,12 @@ class AdminAuthController extends Controller
         $admin = isset($validated['admin_id'])
             ? Admin::findOrFail($validated['admin_id'])
             : Admin::where('email', $validated['email'])->firstOrFail();
+
+        if (! $admin->is_active) {
+            return response()->json([
+                'message' => 'حساب کاربری غیرفعال است',
+            ], 403);
+        }
 
         $token = $admin->createToken('admin_auth_token')->plainTextToken;
 

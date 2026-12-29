@@ -25,6 +25,8 @@ class OperationBundleResource extends JsonResource
                 'dollar' => $this->bundle_price_dollar !== null ? (float) $this->bundle_price_dollar : null,
                 'rial' => ExchangeRate::dollarToRialValue($this->bundle_price_dollar),
             ],
+            // sady: وضعیت عملیات محصول برای ستون وضعیت در لیست
+            'status' => $this->operationStatus(),
             'lead_time_normal' => $leadTimes['normal'],
             'lead_time_vip' => $leadTimes['vip'],
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),

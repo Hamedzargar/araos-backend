@@ -33,6 +33,6 @@ class RejectSalesLeadAction
             ]);
         }
 
-        return (new RejectLeadAction)->execute($lead, $rejectionReasonId, $notes);
+        return (new RejectLeadAction)->execute($lead, $rejectionReasonId, $notes, 'sales');
     }
 }

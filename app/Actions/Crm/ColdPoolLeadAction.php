@@ -4,8 +4,10 @@ namespace App\Actions\Crm;
 
 use App\Enums\LeadPool;
 use App\Enums\LeadStage;
+use App\Models\Admin;
 use App\Models\Lead;
 use Illuminate\Support\Facades\DB;
+use App\Support\SaleAccess;
 use Illuminate\Validation\ValidationException;
 
 class ColdPoolLeadAction
@@ -20,6 +22,13 @@ class ColdPoolLeadAction
         if ($lead->stage !== LeadStage::ColdPool) {
             throw ValidationException::withMessages([
                 'lead' => 'فقط لید موجود در استخر سرد قابل ارسال به ارزیاب است.',
+            ]);
+        }
+
+        // sady: کولد ناشی از Funnel 3 در اختیار مدیر فروش است و مسیر ارزیاب ندارد
+        if ($lead->cold_pool_source === 'sales') {
+            throw ValidationException::withMessages([
+                'lead' => 'این لید سرد از Funnel 3 آمده و در اختیار مدیر فروش است.',
             ]);
         }
 
@@ -57,6 +66,51 @@ class ColdPoolLeadAction
                 'side' => 'marketing',
                 'stage' => 'evaluation',
                 'noted_by' => $adminId,
+            ]);
+
+            return (new RecalculateLeadAction)->execute($lead->fresh());
+        });
+    }
+
+    /**
+     * sady: ارجاع لید سرد Funnel 3 به کارشناس فروش دیگر و بازگشت به Funnel 3
+     * بدون تغییر سایر اطلاعات لید.
+     */
+    public function assignToSalesSpecialist(Lead $lead, Admin $negotiator, ?int $actorId = null): Lead
+    {
+        if ($lead->stage !== LeadStage::ColdPool || $lead->cold_pool_source !== 'sales') {
+            throw ValidationException::withMessages([
+                'lead' => 'فقط لید سرد آمده از Funnel 3 قابل ارجاع به کارشناس فروش است.',
+            ]);
+        }
+
+        if (! $negotiator->is_active || ! SaleAccess::isNegotiator($negotiator)) {
+            throw ValidationException::withMessages([
+                'assigned_admin_id' => 'کارشناس فروش انتخاب‌شده فعال یا مجاز نیست.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($lead, $negotiator, $actorId) {
+            $lead->update([
+                'stage' => LeadStage::Funnel3->value,
+                'cold_pool_source' => null,
+                'entered_stage_at' => now(),
+            ]);
+
+            $lead = (new AssignLeadNegotiatorAction)->execute($lead->fresh(), $negotiator, $actorId);
+
+            $actor = $actorId ? Admin::find($actorId) : null;
+            $actorName = $actor
+                ? (trim($actor->first_name.' '.$actor->last_name) ?: $actor->email)
+                : 'مدیر فروش';
+            $negotiatorName = trim($negotiator->first_name.' '.$negotiator->last_name) ?: $negotiator->email;
+
+            $lead->notes()->create([
+                'body' => "لید سرد توسط {$actorName} به کارشناس فروش {$negotiatorName} ارجاع شد و به Funnel 3 بازگشت.",
+                'context' => LeadStage::Funnel3->value,
+                'side' => 'sale',
+                'stage' => LeadStage::Funnel3->value,
+                'noted_by' => $actorId,
             ]);
 
             return (new RecalculateLeadAction)->execute($lead->fresh());

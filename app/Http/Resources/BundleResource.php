@@ -62,13 +62,17 @@ class BundleResource extends JsonResource
                 'id' => $m->getKey(),
                 'url' => $m->getUrl(),
             ]),
-            'price_history' => $this->whenLoaded('priceHistory', fn () => $this->priceHistory->map(fn ($h) => [
-                'id' => $h->id,
-                'price' => $h->price,
-                'currency' => $h->currency,
-                'reason' => $h->reason,
-                'created_at' => JalaliDate::toJalaliDateTime($h->created_at),
-            ])),
+            // sady: حذف ردیف‌های بدون قیمت نهایی از تاریخچه
+            'price_history' => $this->whenLoaded('priceHistory', fn () => $this->priceHistory
+                ->filter(fn ($h) => $h->price !== null)
+                ->values()
+                ->map(fn ($h) => [
+                    'id' => $h->id,
+                    'price' => $h->price,
+                    'currency' => $h->currency,
+                    'reason' => $h->reason,
+                    'created_at' => JalaliDate::toJalaliDateTime($h->created_at),
+                ])),
             'created_by' => $this->created_by,
             'creator' => $this->whenLoaded('creator', fn () => $this->creator ? [
                 'id' => $this->creator->id,

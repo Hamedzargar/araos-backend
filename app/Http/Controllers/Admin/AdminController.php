@@ -178,6 +178,11 @@ class AdminController extends Controller
 
         $roles = $data['roles'] ?? [];
         $departments = $data['departments'] ?? [];
+
+        if (array_key_exists('status', $data) && ! array_key_exists('is_active', $data)) {
+            $data['is_active'] = $data['status'] === 'active';
+        }
+
         unset($data['roles'], $data['departments'], $data['status']);
 
         $admin = Admin::create($data);
@@ -220,6 +225,11 @@ class AdminController extends Controller
 
         $roles = $data['roles'] ?? null;
         $departments = $data['departments'] ?? null;
+
+        if (array_key_exists('status', $data) && ! array_key_exists('is_active', $data)) {
+            $data['is_active'] = $data['status'] === 'active';
+        }
+
         unset($data['roles'], $data['departments'], $data['status']);
 
         $actor = auth('admin-api')->user();
@@ -228,6 +238,12 @@ class AdminController extends Controller
         $oldDepartmentIds = $admin->departments()->pluck('departments.id')->all();
         $passwordChanged = isset($data['password']);
 
+        if ($wasActive && array_key_exists('is_active', $data) && ! $data['is_active'] && $admin->id === auth('admin-api')->id()) {
+            return response()->json([
+                'message' => 'نمی‌توانید وضعیت خودتان را تغییر دهید.',
+            ], 403);
+        }
+
         $admin->update($data);
 
         if ($passwordChanged) {
@@ -235,6 +251,7 @@ class AdminController extends Controller
         }
 
         if ($wasActive && ! $admin->is_active) {
+            $admin->tokens()->delete();
             Notifier::toAdmin($admin, NotificationCatalog::accountDeactivated($admin), $actor);
         }
 
@@ -289,6 +306,7 @@ class AdminController extends Controller
         $admin->update(['is_active' => ! $admin->is_active]);
 
         if (! $admin->is_active) {
+            $admin->tokens()->delete();
             Notifier::toAdmin($admin, NotificationCatalog::accountDeactivated($admin), auth('admin-api')->user());
         }
 

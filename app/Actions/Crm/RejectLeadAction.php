@@ -11,9 +11,9 @@ use Illuminate\Support\Facades\DB;
 
 class RejectLeadAction
 {
-    public function execute(Lead $lead, int $rejectionReasonId, ?string $notes): Lead
+    public function execute(Lead $lead, int $rejectionReasonId, ?string $notes, ?string $source = null): Lead
     {
-        return DB::transaction(function () use ($lead, $rejectionReasonId, $notes) {
+        return DB::transaction(function () use ($lead, $rejectionReasonId, $notes, $source) {
             $reason = RejectionReason::find($rejectionReasonId);
             $previousAdmin = $lead->admin;
             $previousStage = $lead->stage?->value;
@@ -22,8 +22,14 @@ class RejectLeadAction
 
             (new ResolveLeadAssignmentAction)->release($lead, 'manual');
 
+            $resolvedSource = $source ?? (in_array($previousStage, [
+                ...LeadStage::saleStages(),
+                LeadStage::Cancelled->value,
+            ], true) ? 'sales' : 'marketing');
+
             $lead->update([
                 'stage' => LeadStage::ColdPool->value,
+                'cold_pool_source' => $resolvedSource,
                 'rejection_reason_id' => $rejectionReasonId,
                 'rejection_reason_title' => $reason?->title,
                 'rejection_notes' => $notes,
@@ -63,6 +69,15 @@ class RejectLeadAction
                 NotificationCatalog::leadRejected($lead, $reason?->title, $actor),
                 $actor,
             );
+
+            // sady: کولد ناشی از Funnel 3 به مدیر فروش اطلاع داده شود
+            if ($resolvedSource === 'sales') {
+                Notifier::toAdmins(
+                    Notifier::withPermission('sales.leads.super-negotiator'),
+                    NotificationCatalog::leadSentToColdPool($lead, $reason?->title, $actor),
+                    $actor,
+                );
+            }
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });

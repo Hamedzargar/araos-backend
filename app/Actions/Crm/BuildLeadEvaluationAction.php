@@ -48,6 +48,8 @@ class BuildLeadEvaluationAction
             : null;
 
         return [
+            // sady: لید ثبت‌شده از سمت CRM است (بخش مارکتینگ در ارزیابی نمایش داده نمی‌شود)
+            'crm_originated' => $crmOriginated,
             'marketing_specialist' => $marketingSpecialist ? [
                 'id' => $marketingSpecialist->id,
                 'full_name' => trim($marketingSpecialist->first_name.' '.$marketingSpecialist->last_name),
@@ -120,7 +122,12 @@ class BuildLeadEvaluationAction
                     $q->orWhereHas('customerUsers.user', fn ($u) => $u->where('email', $email));
                 }
             })
-            ->with(['customerUsers.user'])
+            ->with([
+                'customerUsers.user',
+                'assignments' => fn ($q) => $q->whereNull('released_at')->with('admin'),
+                'unitNegotiators.admin',
+                'unitCrmSpecialists.admin',
+            ])
             ->limit(20)
             ->get();
 
@@ -157,6 +164,16 @@ class BuildLeadEvaluationAction
                 ->values()
                 ->all();
 
+            $activeLead = $customer->leads()
+                ->whereNotIn('stage', [
+                    \App\Enums\LeadStage::ColdPool->value,
+                    \App\Enums\LeadStage::DeathPool->value,
+                    \App\Enums\LeadStage::Cancelled->value,
+                    \App\Enums\LeadStage::Invoiced->value,
+                ])
+                ->latest('id')
+                ->first();
+
             return [
                 'customer' => [
                     'id' => $customer->id,
@@ -167,10 +184,71 @@ class BuildLeadEvaluationAction
                 ],
                 'match' => array_values(array_unique($match)),
                 'units' => $units,
+                'active_staff' => $this->activeStaffFor($customer),
+                'active_lead' => $activeLead ? [
+                    'id' => $activeLead->id,
+                    'stage' => $activeLead->stage?->value,
+                    'stage_label' => $activeLead->stage?->label(),
+                ] : null,
                 'leads_count' => $customer->leads()->count(),
                 'last_lead_at' => optional($customer->leads()->latest('id')->first()?->created_at)->toDateTimeString(),
             ];
         })->values()->all();
+    }
+
+    /**
+     * sady: افراد فعال روی مشتری در سه نقش مارکتینگ/فروش/CRM برای هشدار لید مشابه.
+     *
+     * @return array<int, array{role: string, role_label: string, full_name: string}>
+     */
+    protected function activeStaffFor(Customer $customer): array
+    {
+        $roleLabels = [
+            'prospector' => 'کارشناس مارکتینگ',
+            'negotiator' => 'کارشناس فروش',
+            'crm_specialist' => 'کارشناس CRM',
+        ];
+
+        $staff = [];
+
+        $push = function (?object $admin, string $role) use (&$staff, $roleLabels) {
+            if (! $admin) {
+                return;
+            }
+
+            $name = trim(($admin->first_name ?? '').' '.($admin->last_name ?? ''));
+
+            if ($name === '') {
+                $name = $admin->email ?? '';
+            }
+
+            if ($name === '') {
+                return;
+            }
+
+            $key = $role.'|'.$name;
+            $staff[$key] = [
+                'role' => $role,
+                'role_label' => $roleLabels[$role] ?? $role,
+                'full_name' => $name,
+            ];
+        };
+
+        foreach ($customer->assignments as $assignment) {
+            if (in_array($assignment->role, ['prospector', 'negotiator', 'crm_specialist'], true)) {
+                $push($assignment->admin, $assignment->role);
+            }
+        }
+
+        foreach ($customer->unitNegotiators as $binding) {
+            $push($binding->admin, 'negotiator');
+        }
+
+        foreach ($customer->unitCrmSpecialists as $binding) {
+            $push($binding->admin, 'crm_specialist');
+        }
+
+        return array_values($staff);
     }
 
     /**
@@ -270,6 +348,35 @@ class BuildLeadEvaluationAction
             'code' => 'similar_found',
             'message' => 'مشتری مشابه یافت شد؛ می‌توانید مشتری موجود را انتخاب کنید یا مشتری جدید را نگه دارید.',
         ];
+
+        // sady: هشدار اطلاع‌رسانی برای شرکت‌های مشابه دارای کارشناس فعال یا لید در جریان
+        foreach ($similar as $row) {
+            $staff = $row['active_staff'] ?? [];
+            $activeLead = $row['active_lead'] ?? null;
+
+            if ($staff === [] && ! $activeLead) {
+                continue;
+            }
+
+            $name = $row['customer']['trade_name'] ?? $row['customer']['legal_name'] ?? '—';
+
+            if ($staff !== []) {
+                $staffText = collect($staff)
+                    ->map(fn ($person) => "«{$person['full_name']}» ({$person['role_label']})")
+                    ->implode(' و ');
+
+                $message = "لید/شرکت مشابه «{$name}» وجود دارد و {$staffText} روی آن کار می‌کند.";
+            } else {
+                $stageLabel = $activeLead['stage_label'] ?? $activeLead['stage'] ?? '—';
+                $message = "لید/شرکت مشابه «{$name}» وجود دارد؛ لید آن در مرحله «{$stageLabel}» است و هنوز کارشناس تخصیص نیافته است.";
+            }
+
+            $messages[] = [
+                'code' => 'similar_lead_active',
+                'message' => $message,
+                'customer_id' => $row['customer']['id'] ?? null,
+            ];
+        }
 
         foreach ($similar as $row) {
             foreach ($row['units'] as $unit) {

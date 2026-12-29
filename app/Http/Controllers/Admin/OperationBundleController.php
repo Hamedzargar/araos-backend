@@ -8,6 +8,7 @@ use App\Http\Requests\Bundle\UpdateOperationBundleRequest;
 use App\Http\Resources\OperationBundleDetailResource;
 use App\Http\Resources\OperationBundleResource;
 use App\Models\Bundle;
+use App\Support\ApiResponse;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -48,6 +49,26 @@ class OperationBundleController extends Controller
         return response()->json([
             'message' => 'اطلاعات عملیات محصول ذخیره شد',
             'bundle' => new OperationBundleDetailResource($bundle),
+        ]);
+    }
+
+    /**
+     * sady: شمارش محصولات عملیات به تفکیک وضعیت برای کارت‌های بالای صفحه.
+     */
+    public function stats(): JsonResponse
+    {
+        $base = Bundle::query()->where('is_archived', false);
+
+        $total = (clone $base)->count();
+        $completed = (clone $base)
+            ->whereNotNull('assemble_time')
+            ->whereNotNull('extra_fees')
+            ->count();
+
+        return ApiResponse::success([
+            'total' => $total,
+            'pending' => $total - $completed,
+            'completed' => $completed,
         ]);
     }
 

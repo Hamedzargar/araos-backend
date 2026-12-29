@@ -7,6 +7,7 @@ use App\Models\Inquiry;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class FinalizeInquiryPricingAction
 {
@@ -20,18 +21,23 @@ class FinalizeInquiryPricingAction
         return DB::transaction(function () use ($inquiry) {
             $product = $inquiry->product;
 
-            throw_if(! $product, 'کالای این قیمت‌گذاری خرید یافت نشد.');
+            if (! $product) {
+                throw ValidationException::withMessages([
+                    'product' => 'کالای این قیمت‌گذاری خرید یافت نشد.',
+                ]);
+            }
 
             $sync = new SyncInquiryStatusAction;
             $derived = $sync->derive($product);
 
-            throw_if(
-                in_array($derived->value, [
-                    InquiryStatus::SupplierAssignment->value,
-                    InquiryStatus::Pricing->value,
-                ]),
-                'پیش از نهایی‌سازی باید همه تأمین‌کنندگان قیمت یا عدم امکان تأمین ثبت کنند.'
-            );
+            if (in_array($derived->value, [
+                InquiryStatus::SupplierAssignment->value,
+                InquiryStatus::Pricing->value,
+            ])) {
+                throw ValidationException::withMessages([
+                    'status' => 'پیش از نهایی‌سازی باید همه تأمین‌کنندگان قیمت یا عدم امکان تأمین ثبت کنند.',
+                ]);
+            }
 
             $sync->execute($product);
 

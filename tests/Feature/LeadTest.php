@@ -967,7 +967,7 @@ class LeadTest extends TestCase
         $target->givePermissionTo($permission);
 
         CrmSlaStage::create([
-            'name' => 'قیف ۱-۱',
+            'name' => 'Funnel 1',
             'key' => 'funnel_1_1',
             'deadline_hours' => 24,
             'warning_percent' => 75,

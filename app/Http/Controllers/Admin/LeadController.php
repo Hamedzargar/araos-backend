@@ -302,17 +302,22 @@ class LeadController extends Controller
         ];
 
         if ($pool === 'cold_pool') {
-            $stats['total'] = Lead::where('stage', LeadStage::ColdPool->value)->count();
+            // sady: آمار استخر سرد با محدوده دید نقش (مدیر فروش فقط کولدهای Funnel 3)
+            $base = Lead::query()->where('stage', LeadStage::ColdPool->value);
+            LeadAccess::scopeLeadsForView($base, $request->user());
+            $stats['total'] = (clone $base)->count();
             $stats['revivable'] = $stats['total'];
-            $stats['follow_up_this_week'] = Lead::where('stage', LeadStage::ColdPool->value)
+            $stats['follow_up_this_week'] = (clone $base)
                 ->whereNotNull('follow_up_at')
                 ->where('follow_up_at', '<=', now()->addDays(7))
                 ->count();
         } elseif ($pool === 'death_pool') {
-            $stats['total'] = Lead::where('stage', LeadStage::DeathPool->value)->count();
-            $stats['correctable'] = Lead::where('stage', LeadStage::DeathPool->value)->where('is_correctable', true)->count();
+            $base = Lead::query()->where('stage', LeadStage::DeathPool->value);
+            LeadAccess::scopeLeadsForView($base, $request->user());
+            $stats['total'] = (clone $base)->count();
+            $stats['correctable'] = (clone $base)->where('is_correctable', true)->count();
             $stats['refollowable'] = $stats['correctable'];
-            $stats['duplicate'] = Lead::where('stage', LeadStage::DeathPool->value)->where('is_duplicate', true)->count();
+            $stats['duplicate'] = (clone $base)->where('is_duplicate', true)->count();
         } else {
             $scope = fn ($q) => $q
                 ->where('stage', LeadStage::Funnel11->value)
@@ -541,6 +546,27 @@ class LeadController extends Controller
         $lead = (new ColdPoolLeadAction)->sendToEvaluation(
             $lead,
             $request->validated(),
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+    }
+
+    /**
+     * sady: ارجاع لید سرد Funnel 3 به کارشناس فروش دیگر (مدیر فروش).
+     */
+    public function assignColdLeadToSalesSpecialist(Request $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
+        $data = $request->validate([
+            'assigned_admin_id' => ['required', 'integer', 'exists:admins,id'],
+        ]);
+
+        $negotiator = Admin::findOrFail($data['assigned_admin_id']);
+        $lead = (new ColdPoolLeadAction)->assignToSalesSpecialist(
+            $lead,
+            $negotiator,
             auth('admin-api')->id(),
         );
 

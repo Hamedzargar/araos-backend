@@ -64,6 +64,8 @@ class LeadResource extends JsonResource
             'sla_expired' => $this->sla_expired_at !== null,
             'pool' => $this->pool?->value,
             'pool_label' => $this->pool?->label(),
+            // sady: منبع استخر سرد (sales / marketing)
+            'cold_pool_source' => $this->cold_pool_source,
             'score' => $this->score,
             'level' => $this->level()->value,
             'level_label' => $this->level()->label(),

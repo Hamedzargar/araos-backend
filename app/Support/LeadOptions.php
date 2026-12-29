@@ -125,7 +125,10 @@ class LeadOptions
         return [
             'scored' => (bool) ($configured['scored'] ?? $default['scored']),
             'coefficient' => (int) ($configured['coefficient'] ?? $default['coefficient']),
-            'allows_other' => (bool) ($configured['allows_other'] ?? $default['allows_other']),
+            // sady: گزینه «سایر» برای صنعت در هیچ فرمی مجاز نیست
+            'allows_other' => $type === 'industry'
+                ? false
+                : (bool) ($configured['allows_other'] ?? $default['allows_other']),
             'other_score' => $otherScore !== null ? (int) $otherScore : null,
         ];
     }

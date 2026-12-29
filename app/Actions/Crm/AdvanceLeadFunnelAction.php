@@ -145,8 +145,8 @@ class AdvanceLeadFunnelAction
         return DB::transaction(function () use ($lead, $data) {
             $attributes = $this->applyData(LeadStage::Funnel3, $data);
 
-            // sady: بعد از بررسی مغایرت توسط تیم لید، وضعیت از مسیر Funnel 3 بازنویسی نشود
-            if ($lead->information_discrepancy_status !== null) {
+            // sady: بعد از ثبت گیت اطلاعات، تگ مغایرت فقط از گیت اولیه یا پاسخ تیم لید تغییر کند
+            if ($lead->information_gate_completed_at !== null) {
                 unset($attributes['information_discrepancy'], $attributes['information_discrepancy_notes']);
             }
 

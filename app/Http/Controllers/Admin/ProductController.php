@@ -32,7 +32,7 @@ class ProductController extends Controller
         $includeVariations = $request->boolean('include_variations') || $request->filled('parent_id');
 
         $products = $this->scopeFor(Product::query(), Product::class)
-            ->with(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers', 'latestInquiry', 'salePriceVariations.latestInquiry', 'creator'])
+            ->with(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'warehouse', 'suppliers', 'latestInquiry', 'salePriceVariations.latestInquiry', 'creator'])
             ->when($includeVariations, fn ($q) => $q->with('variations.color'))
             ->withCount(['variations' => fn ($q) => $q->whereNull('deleted_at')])
             ->when($request->filled('id'), fn ($q) => $q->where('id', $request->integer('id')))
@@ -127,7 +127,7 @@ class ProductController extends Controller
     {
         $this->authorize('view', $product);
 
-        $product->load(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'suppliers', 'latestInquiry', 'salePriceVariations.latestInquiry', 'variations.color', 'creator']);
+        $product->load(['parent', 'category', 'brand', 'color', 'unitOfMeasure', 'warehouse', 'suppliers', 'latestInquiry', 'salePriceVariations.latestInquiry', 'variations.color', 'creator']);
         $product->loadCount(['variations' => fn ($q) => $q->whereNull('deleted_at')]);
 
         return new ProductResource($product);

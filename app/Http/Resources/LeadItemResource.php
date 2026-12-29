@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Product;
 use App\Support\JalaliDate;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -11,8 +12,14 @@ class LeadItemResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        // sady: قیمت تاییدشده و تاریخ اعتبار آن برای آیتم‌های priced
-        $approved = $this->status === 'priced' ? $this->approvedPrices() : null;
+        // sady: قیمت تامین و قیمت فروش برای آیتم‌های استعلام‌شده/در انتظار تامین
+        $priceStatuses = ['priced', 'pending_price', 'awaiting_supply_price'];
+        $approved = in_array($this->status, $priceStatuses, true)
+            ? $this->approvedPrices()
+            : null;
+        $sale = in_array($this->status, $priceStatuses, true)
+            ? $this->salePrices()
+            : null;
 
         return [
             'id' => $this->id,
@@ -36,11 +43,46 @@ class LeadItemResource extends JsonResource
             'approved_unit_price' => $approved['unit'] ?? null,
             'approved_total_price' => $approved['total'] ?? null,
             'approved_price_expires_at' => $approved['expires'] ?? null,
+            // sady: قیمت فروش (در صورت وجود) برای نمایش در Funnel 3
+            'sale_unit_price' => $sale['unit'] ?? null,
+            'sale_total_price' => $sale['total'] ?? null,
             'components' => LeadItemComponentResource::collection($this->whenLoaded('components')),
             'data_entry_request' => $this->whenLoaded('dataEntryRequest', fn () => $this->dataEntryRequest
                 ? new DataEntryRequestResource($this->dataEntryRequest)
                 : null),
         ];
+    }
+
+    /**
+     * sady: قیمت فروش آیتم (کالا از salePriceRial، باندل از sale_price).
+     *
+     * @return array{unit: float, total: float}|null
+     */
+    protected function salePrices(): ?array
+    {
+        $product = $this->resolvedProduct();
+        if (in_array($this->type, ['product', 'custom_product'], true) && $product) {
+            $unit = $product->salePriceRial();
+            if ($unit === null) {
+                return null;
+            }
+
+            return [
+                'unit' => (float) $unit,
+                'total' => (float) $unit * (float) $this->quantity,
+            ];
+        }
+
+        if ($this->type === 'bundle' && $this->bundle && $this->bundle->sale_price !== null) {
+            $unit = (float) $this->bundle->sale_price;
+
+            return [
+                'unit' => $unit,
+                'total' => $unit * (float) $this->quantity,
+            ];
+        }
+
+        return null;
     }
 
     /**
@@ -51,8 +93,9 @@ class LeadItemResource extends JsonResource
      */
     protected function approvedPrices(): ?array
     {
-        if ($this->type === 'product' && $this->product) {
-            $price = $this->productPrice($this->product);
+        $product = $this->resolvedProduct();
+        if (in_array($this->type, ['product', 'custom_product'], true) && $product) {
+            $price = $this->productPrice($product);
             if ($price['price'] === null) {
                 return null;
             }
@@ -101,7 +144,27 @@ class LeadItemResource extends JsonResource
     }
 
     /**
-     * @return array{price: float|null, expires: \Carbon\Carbon|null}
+     * sady: محصول نهایی آیتم؛ برای کالای جدید از محصول درخواست ورود اطلاعات خوانده می‌شود.
+     */
+    protected function resolvedProduct(): ?Product
+    {
+        if ($this->type === 'product') {
+            return $this->product;
+        }
+
+        if ($this->type === 'custom_product') {
+            $dataEntry = $this->relationLoaded('dataEntryRequest')
+                ? $this->dataEntryRequest
+                : $this->dataEntryRequest()->with('product')->first();
+
+            return $dataEntry?->product;
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{price: float|null, expires: Carbon|null}
      */
     protected function productPrice(Product $product): array
     {

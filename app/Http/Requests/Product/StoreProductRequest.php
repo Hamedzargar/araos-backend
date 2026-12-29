@@ -38,6 +38,7 @@ class StoreProductRequest extends FormRequest
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
             'unit_of_measure_id' => ['nullable', 'integer', 'exists:unit_of_measures,id'],
+            'warehouse_id' => ['nullable', 'integer', Rule::exists('warehouses', 'id')->where(fn ($query) => $query->where('is_depot', true))],
             'material' => ['nullable', 'string'],
             'has_fixed_size' => ['nullable', 'boolean'],
             'size_type' => ['nullable', Rule::in(['boxed', 'unboxed'])],

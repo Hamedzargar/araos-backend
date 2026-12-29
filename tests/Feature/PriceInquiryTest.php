@@ -658,6 +658,75 @@ class PriceInquiryTest extends TestCase
             ->assertJsonPath('data.0.featured_image', '');
     }
 
+    public function test_saving_supply_quote_syncs_linked_lead_item_and_component_status(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $lead = $this->makeLead();
+        $variation = $this->makeVariation('QuoteStatus');
+        $supplier = $this->makeSupplier();
+
+        $variation->suppliers()->attach($supplier->id, [
+            'is_primary' => false,
+            'inquiries_enabled' => true,
+        ]);
+
+        $bundleItem = $lead->items()->create([
+            'type' => 'bundle',
+            'quantity' => 5,
+            'status' => 'pending_price',
+        ]);
+        $component = $bundleItem->components()->create([
+            'product_id' => $variation->id,
+            'quantity' => 10,
+            'status' => 'pending_price',
+        ]);
+        $customItem = $lead->items()->create([
+            'type' => 'custom_product',
+            'custom_name' => 'Custom',
+            'quantity' => 10,
+            'status' => 'awaiting_supply_price',
+        ]);
+
+        $componentRequest = PriceInquiryRequest::create([
+            'product_id' => $variation->id,
+            'quantity' => 10,
+            'description' => 'Bundle part inquiry',
+            'status' => 'pending',
+            'expires_at' => now()->addHours(24),
+            'lead_item_id' => $bundleItem->id,
+            'lead_item_component_id' => $component->id,
+        ]);
+        $customRequest = PriceInquiryRequest::create([
+            'product_id' => $variation->id,
+            'quantity' => 10,
+            'description' => 'Custom product inquiry',
+            'status' => 'pending',
+            'expires_at' => now()->addHours(24),
+            'lead_item_id' => $customItem->id,
+        ]);
+
+        foreach ([$componentRequest, $customRequest] as $inquiry) {
+            $this->putJson("/admin/supply/price-inquiries/{$inquiry->id}/suppliers/{$supplier->id}", [
+                'price' => 90000,
+                'lead_time_days' => 7,
+            ])->assertOk();
+        }
+
+        $this->assertDatabaseHas('lead_item_components', [
+            'id' => $component->id,
+            'status' => 'priced',
+        ]);
+        $this->assertDatabaseHas('lead_items', [
+            'id' => $customItem->id,
+            'status' => 'pending_price',
+        ]);
+        $this->assertDatabaseHas('lead_items', [
+            'id' => $bundleItem->id,
+            'status' => 'pending_price',
+        ]);
+    }
+
     public function test_lead_item_resource_includes_product_bundle_and_custom_images(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

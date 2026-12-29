@@ -7,17 +7,23 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'address', 'is_main', 'is_active'])]
+#[Fillable(['name', 'address', 'is_main', 'is_depot', 'is_active'])]
 class Warehouse extends Model
 {
     protected $casts = [
         'is_main' => 'boolean',
+        'is_depot' => 'boolean',
         'is_active' => 'boolean',
     ];
 
     public function stock(): HasMany
     {
         return $this->hasMany(WarehouseStock::class);
+    }
+
+    public function products(): HasMany
+    {
+        return $this->hasMany(Product::class);
     }
 
     public function supplyOrders(): HasMany
@@ -33,6 +39,11 @@ class Warehouse extends Model
     public function scopeMain($query)
     {
         return $query->where('is_main', true);
+    }
+
+    public function scopeDepot($query)
+    {
+        return $query->where('is_depot', true);
     }
 
     public static function main(): ?self

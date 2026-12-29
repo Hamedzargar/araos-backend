@@ -58,6 +58,12 @@ class ProductResource extends JsonResource
             'brand' => new BrandResource($this->whenLoaded('brand')),
             'unit_of_measure_id' => $this->unit_of_measure_id,
             'unit_of_measure' => new UnitOfMeasureResource($this->whenLoaded('unitOfMeasure')),
+            'warehouse_id' => $this->warehouse_id,
+            'warehouse' => $this->whenLoaded('warehouse', fn () => $this->warehouse ? [
+                'id' => $this->warehouse->id,
+                'name' => $this->warehouse->name,
+                'is_depot' => (bool) $this->warehouse->is_depot,
+            ] : null),
             'variations' => $this->whenLoaded('variations', function () {
                 $parent = $this->resource;
 

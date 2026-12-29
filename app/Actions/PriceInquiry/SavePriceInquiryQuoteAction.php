@@ -63,6 +63,9 @@ class SavePriceInquiryQuoteAction
                 $request->update(['status' => PriceInquiryStatus::Quoted->value]);
             }
 
+            // sady: با ثبت قیمت تامین‌کننده، وضعیت آیتم/جزء مرتبط هم priced می‌شود
+            $this->syncLeadItemStatus($request);
+
             $actor = Notifier::actor();
 
             Notifier::toAdmins(
@@ -87,5 +90,29 @@ class SavePriceInquiryQuoteAction
 
             return $quote->fresh(['supplier.assignedAdmin']);
         });
+    }
+
+    /**
+     * sady: کالای جدید بعد از ورود اطلاعات و ثبت قیمت تامین، از انتظار قیمت تامین خارج می‌شود.
+     */
+    protected function syncLeadItemStatus(PriceInquiryRequest $request): void
+    {
+        if ($request->lead_item_component_id) {
+            $component = $request->leadItemComponent()->first();
+
+            if ($component && $component->status === 'pending_price') {
+                $component->update(['status' => 'priced']);
+            }
+        }
+
+        if (! $request->lead_item_id) {
+            return;
+        }
+
+        $item = $request->leadItem()->first();
+
+        if ($item && $item->status === 'awaiting_supply_price') {
+            $item->update(['status' => 'pending_price']);
+        }
     }
 }

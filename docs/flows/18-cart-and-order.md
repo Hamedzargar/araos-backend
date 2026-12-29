@@ -187,7 +187,7 @@ Response `200`:
 | `capacity_shortfalls[]` | `{ product_id, product_name, required, available }` per short product. |
 | `missing_lead_time` | No supplier tier supports the quantity. |
 | `missing_process_time` | The bundle has no `assemble_time`. |
-| `material_ready_date` | `today + supply lead time` (today when the main warehouse covers it); `null` when `exceeds_capacity`. |
+| `material_ready_date` | `today + supply lead time` (today when the product's destination warehouse covers it); `null` when `exceeds_capacity`. |
 | `production_ready_date` | When production capacity is available; `null` when unschedulable. |
 | `earliest_date` | `production_ready_date`; `null` when unschedulable. |
 | `over_horizon` | Production cannot finish within `production.horizon_days`. |

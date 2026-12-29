@@ -16,6 +16,7 @@ class UpdateWarehouseRequest extends FormRequest
         return [
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'address' => ['nullable', 'string', 'max:255'],
+            'is_depot' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
         ];
     }

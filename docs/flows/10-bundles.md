@@ -459,11 +459,17 @@ Query: `search`, `bundle_category_id`, `status` (`completed` | `pending`),
 
 List items (`OperationBundleResource`): `id`, `name`, `bundle_sepidar_code`,
 `bundle_type`, `bundle_type_label`, `bundle_category`, `bundle_price { dollar, rial }`,
-`lead_time_normal`, `lead_time_vip`, `created_at`, `updated_at`. `bundle_price` is
-the calculated final price (dollar source, rial derived at the current rate); both
-values are `null` when the bundle has no price yet. `lead_time_normal` /
-`lead_time_vip` are the chosen supplier's max normal/vip days (render as
-`normal(vip)`, e.g. `8(2)`). The listing has no `status` field.
+`lead_time_normal`, `lead_time_vip`, `status`, `created_at`, `updated_at`.
+`bundle_price` is the calculated final price (dollar source, rial derived at the
+current rate); both values are `null` when the bundle has no price yet.
+`lead_time_normal` / `lead_time_vip` are the chosen supplier's max normal/vip
+days (render as `normal(vip)`, e.g. `8(2)`). `status` is `completed` when both
+`assemble_time` and `extra_fees` are set, otherwise `pending`.
+
+`GET /admin/operation/bundles/stats` — `operation-bundles.view`
+
+Returns `{ "data": { "total": 10, "pending": 4, "completed": 6 } }` for
+non-archived bundles (counts match the `status` filter).
 
 `GET /admin/operation/bundles/{bundle}` — `operation-bundles.view`
 
@@ -593,7 +599,9 @@ Fixed:
     `lead_time_vip` (max chosen-supplier normal/vip days across the default BOM
     lines; render as `normal(vip)`, e.g. `8(2)`). `price` is the calculated
     supply cost (rial) and `bundle_price` is the calculated final price (rial).
-14. The listing has no `status` field; the status column is removed from the UI.
+14. The operation listing (`GET /admin/operation/bundles`) exposes `status`
+    (`completed` | `pending`) and `GET /admin/operation/bundles/stats` returns
+    the status counts.
 15. `created_by` is auto-recorded on creation and exposed with `creator` in the
     bundle resource. `bundles.manage.own` scopes management to own bundles.
 16. Ownership can be changed only via `PUT /admin/bundles/{bundle}/owner`,

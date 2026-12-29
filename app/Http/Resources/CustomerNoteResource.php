@@ -24,7 +24,8 @@ class CustomerNoteResource extends JsonResource
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
             'source' => 'customer_note',
             'source_label' => 'یادداشت مشتری',
-            'editable' => true,
+            // sady: editing/deleting customer notes is disabled for all levels.
+            'editable' => false,
         ];
     }
 }

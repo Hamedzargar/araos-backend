@@ -201,6 +201,24 @@ Response `200`:
 }
 ```
 
+## 2.1 Warehouse options
+
+`GET /admin/products/warehouse-options`
+
+Permission: `products.manage` or `products.manage.own` (same as product
+create/update; does not require the warehouses module).
+
+Returns the depot warehouses (`warehouses.is_depot = true`) for the product
+form's default-warehouse dropdown, ordered by main-first then name:
+
+```json
+{
+  "data": [
+    { "id": 3, "name": "انبار دپو" }
+  ]
+}
+```
+
 ## 3. Create a product with variations
 
 `POST /admin/products`

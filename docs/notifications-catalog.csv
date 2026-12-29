@@ -46,6 +46,7 @@
 "CRM leads","Implemented","DomainNotification","Lead returned to pool","لید «{customer}» به استخر {pool} بازگشت.","Previous prospector / pool managers","/leads/{lead_id}","lead_id",""
 "CRM leads","Implemented","DomainNotification","Lead revived","لید «{customer}» احیا شد.","Assigned prospector","/leads/{lead_id}","lead_id",""
 "CRM leads","Implemented","DomainNotification","Lead rejected (marketing)","لید «{customer}» رد شد. دلیل: {reason}.","Prospector","/leads/{lead_id}","lead_id",""
+"CRM leads","Implemented","DomainNotification","Lead sent to cold pool from Funnel 3 (cold_pool_source = sales)","لید «{customer}» از Funnel 3 به استخر سرد منتقل شد و منتظر تصمیم مدیر فروش است. دلیل: {reason}.","Super-negotiators","/leads/{lead_id}","lead_id",""
 "CRM leads","Implemented","DomainNotification","Lead stage advanced","لید «{customer}» به مرحله «{stage}» رفت.","Next owner (prospector/negotiator)","/leads/{lead_id}","lead_id","sales:/sales/leads/{lead_id}"
 "CRM leads","Implemented","DomainNotification","Lead handed off to sales (2-2 → 3-1)","لید «{customer}» آماده تخصیص به مذاکره‌کننده است.","Super-negotiators / negotiators","/leads/{lead_id}","lead_id","sales:/sales/leads/{lead_id}"
 "CRM leads","Implemented","DomainNotification","Lead claimed by negotiator (POST /admin/sales/request)","لید «{customer}» توسط {negotiator} برداشته شد.","Super-negotiators / prospector","/leads/{lead_id}","lead_id,negotiator_id","sales:/sales/leads/{lead_id}"

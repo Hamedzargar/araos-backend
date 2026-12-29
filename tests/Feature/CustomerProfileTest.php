@@ -240,29 +240,23 @@ class CustomerProfileTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.body', 'Customer wants a follow-up.')
             ->assertJsonPath('data.source', 'customer_note')
-            ->assertJsonPath('data.editable', true)
+            ->assertJsonPath('data.editable', false)
             ->assertJsonPath('data.lead_id', null)
             ->assertJsonPath('data.author', 'Sales Expert');
 
         $noteId = $created->json('data.id');
 
+        // sady: editing/deleting customer notes is disabled for all levels.
         $this->putJson("/admin/customers/{$customer->id}/notes/{$noteId}", [
             'body' => 'Updated note.',
-        ])
-            ->assertOk()
-            ->assertJsonPath('data.body', 'Updated note.');
+        ])->assertNotFound();
+
+        $this->deleteJson("/admin/customers/{$customer->id}/notes/{$noteId}")
+            ->assertNotFound();
 
         $this->getJson("/admin/customers/{$customer->id}/notes")
             ->assertOk()
             ->assertJsonCount(2, 'data');
-
-        $this->deleteJson("/admin/customers/{$customer->id}/notes/{$noteId}")
-            ->assertNoContent();
-
-        $this->getJson("/admin/customers/{$customer->id}/notes")
-            ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.source', 'lead_note');
     }
 
     public function test_note_cannot_be_updated_through_another_customer(): void

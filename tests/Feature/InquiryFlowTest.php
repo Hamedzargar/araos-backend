@@ -330,7 +330,9 @@ class InquiryFlowTest extends TestCase
         $inquiry = $this->makeInquiry($product, [$supplier->id]);
 
         // No quote yet -> finalize rejected
-        $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertStatus(500);
+        $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('status');
 
         $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom))->assertOk();
 
@@ -351,7 +353,7 @@ class InquiryFlowTest extends TestCase
         // No quote -> rejected
         $this->postJson("/admin/inquiries/{$inquiry->id}/approve", [
             'supplier_id' => $supplier->id,
-        ])->assertStatus(500);
+        ])->assertStatus(422)->assertJsonValidationErrors('status');
 
         $this->putJson($this->pricingUrl($inquiry, $supplier), $this->pricingPayload($uom))->assertOk();
         $this->postJson("/admin/inquiries/{$inquiry->id}/finalize-pricing")->assertOk();

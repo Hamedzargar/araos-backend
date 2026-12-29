@@ -358,6 +358,12 @@ return [
         'enabled' => false,
         'roles' => null,
     ],
+    'lead_sent_to_cold_pool' => [
+        'label' => 'انتقال لید به استخر سرد',
+        'class' => DomainNotification::class,
+        'enabled' => false,
+        'roles' => null,
+    ],
     'lead_handed_off_to_sales' => [
         'label' => 'تحویل لید به فروش',
         'class' => DomainNotification::class,

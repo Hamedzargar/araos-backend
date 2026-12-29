@@ -2,6 +2,7 @@
 
 namespace App\Actions\Crm;
 
+use App\Enums\LeadStage;
 use App\Models\Customer;
 use App\Models\CustomerUnitNegotiator;
 use App\Models\Lead;
@@ -166,10 +167,10 @@ class BuildLeadEvaluationAction
 
             $activeLead = $customer->leads()
                 ->whereNotIn('stage', [
-                    \App\Enums\LeadStage::ColdPool->value,
-                    \App\Enums\LeadStage::DeathPool->value,
-                    \App\Enums\LeadStage::Cancelled->value,
-                    \App\Enums\LeadStage::Invoiced->value,
+                    LeadStage::ColdPool->value,
+                    LeadStage::DeathPool->value,
+                    LeadStage::Cancelled->value,
+                    LeadStage::Invoiced->value,
                 ])
                 ->latest('id')
                 ->first();

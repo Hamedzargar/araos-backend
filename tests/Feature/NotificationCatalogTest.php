@@ -306,7 +306,7 @@ class NotificationCatalogTest extends TestCase
         }
         fclose($handle);
 
-        $this->assertSame(143, $rows);
+        $this->assertSame(144, $rows);
     }
 
     public function test_catalog_csv_role_routes_cover_feedback_cases(): void

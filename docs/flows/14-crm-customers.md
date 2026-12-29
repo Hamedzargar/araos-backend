@@ -444,7 +444,7 @@ customer notes and the customer's lead notes (call results), newest first.
       "created_at": "1405/12/07 12:24",
       "source": "customer_note",
       "source_label": "??????? ?????",
-      "editable": true
+      "editable": false
     }
   ],
   "meta": { "current_page": 1, "last_page": 1, "per_page": 15, "total": 4, "from": 1, "to": 4 }
@@ -460,11 +460,11 @@ customer notes and the customer's lead notes (call results), newest first.
   for customer notes.
 - `lead_code` is the lead's pre-invoice code (`leads.lead_code`, کد پیش‌فاکتور) for
   lead notes; `null` for customer notes.
-- `editable` is `true` only for `customer_note`.
+- `editable` is always `false` (editing/deleting customer notes is disabled).
 - `key` is unique across both sources (`{source}:{id}`); use it as the list key.
-- Lead notes are read-only in this feed and are written through the lead notes
-  endpoint.
-- Notes mutations (`POST` / `PUT` / `DELETE`) require `crm.customers.manage`.
+- All notes in this feed are read-only; lead notes are written through the lead
+  notes endpoint.
+- Creating a note (`POST`) requires `crm.customers.manage`.
 
 ### 13.1 Create a note
 
@@ -476,22 +476,11 @@ customer notes and the customer's lead notes (call results), newest first.
 
 Response `201`: a `customer_note` row.
 
-### 13.2 Update a note
+### 13.2 Update / delete a note (removed)
 
-`PUT /admin/customers/{customer}/notes/{note}`
-
-```json
-{ "body": "????? ????? ????? ??? ?????." }
-```
-
-Only notes that belong to the customer can be updated; otherwise `404`.
-
-### 13.3 Delete a note
-
-`DELETE /admin/customers/{customer}/notes/{note}`
-
-Success: `204 No Content`. Only notes that belong to the customer can be
-deleted; otherwise `404`.
+`PUT /admin/customers/{customer}/notes/{note}` and
+`DELETE /admin/customers/{customer}/notes/{note}` are removed and return `404`.
+Customer notes are immutable once created.
 
 ## Seed data
 

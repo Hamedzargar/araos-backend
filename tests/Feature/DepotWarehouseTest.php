@@ -414,4 +414,41 @@ class DepotWarehouseTest extends TestCase
 
         $this->deleteJson("/admin/warehouses/{$depot->id}")->assertOk();
     }
+
+    public function test_product_warehouse_options_lists_only_depot_warehouses_for_product_editors(): void
+    {
+        $main = Warehouse::create(['name' => 'Main', 'is_main' => true]);
+        $depot = Warehouse::create(['name' => 'Depot', 'is_depot' => true]);
+        $secondDepot = Warehouse::create(['name' => 'Second Depot', 'is_depot' => true]);
+
+        $editor = Admin::create([
+            'first_name' => 'Product',
+            'last_name' => 'Editor',
+            'email' => 'product-editor@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $editor->givePermissionTo(Permission::firstOrCreate([
+            'name' => 'products.manage',
+            'guard_name' => 'admin-api',
+        ]));
+
+        $this->actingAs($editor, 'admin-api')
+            ->getJson('/admin/products/warehouse-options')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonFragment(['id' => $depot->id, 'name' => 'Depot'])
+            ->assertJsonFragment(['id' => $secondDepot->id, 'name' => 'Second Depot'])
+            ->assertJsonMissing(['id' => $main->id]);
+
+        $other = Admin::create([
+            'first_name' => 'No',
+            'last_name' => 'Access',
+            'email' => 'no-access@example.com',
+            'password' => bcrypt('password'),
+        ]);
+
+        $this->actingAs($other, 'admin-api')
+            ->getJson('/admin/products/warehouse-options')
+            ->assertForbidden();
+    }
 }

@@ -56,6 +56,23 @@ class LeadDiscrepancyTest extends TestCase
         return $admin;
     }
 
+    protected function makeNegotiator(): Admin
+    {
+        Permission::firstOrCreate(['name' => 'sales.leads.negotiate', 'guard_name' => 'admin-api']);
+
+        $admin = Admin::create([
+            'first_name' => 'Sales',
+            'last_name' => 'Negotiator',
+            'email' => 'negotiator'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+            'is_active' => true,
+        ]);
+
+        $admin->givePermissionTo('sales.leads.negotiate');
+
+        return $admin;
+    }
+
     /**
      * @return array{0: Lead, 1: City}
      */
@@ -309,9 +326,12 @@ class LeadDiscrepancyTest extends TestCase
 
     public function test_funnel_3_save_cannot_overwrite_reviewed_discrepancy(): void
     {
-        $teamLead = $this->makeTeamLead();
+        $negotiator = $this->makeNegotiator();
         [$lead] = $this->makeDiscrepantLead();
-        $lead->update(['information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED]);
+        $lead->update([
+            'admin_id' => $negotiator->id,
+            'information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED,
+        ]);
 
         $payload = [
             'information_discrepancy' => false,
@@ -321,14 +341,7 @@ class LeadDiscrepancyTest extends TestCase
         ];
 
         // sady: تأیید بدون ذخیره اصلاحات هنوز قفل است
-        $this->actingAs($teamLead, 'admin-api')
-            ->postJson("/admin/leads/{$lead->id}/advance", $payload)
-            ->assertStatus(422)
-            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
-
-        $lead->update(['information_discrepancy_corrected_at' => now()]);
-
-        $this->actingAs($teamLead, 'admin-api')
+        $this->actingAs($negotiator, 'admin-api')
             ->postJson("/admin/leads/{$lead->id}/advance", $payload)
             ->assertOk();
 
@@ -355,25 +368,25 @@ class LeadDiscrepancyTest extends TestCase
         return $admin;
     }
 
-    public function test_cold_pool_lead_with_unresolved_discrepancy_is_locked_until_reviewed_and_corrected(): void
+    public function test_cold_pool_lead_with_unresolved_discrepancy_is_not_locked(): void
     {
         $teamLead = $this->makeTeamLead();
         [$lead, $city] = $this->makeDiscrepantLead('cold_pool');
 
+        // sady: unresolved discrepancy no longer locks workflow actions.
         $this->actingAs($teamLead, 'admin-api')
             ->postJson("/admin/leads/{$lead->id}/send-to-death-pool")
-            ->assertStatus(422)
-            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'death_pool');
 
         $this->actingAs($teamLead, 'admin-api')
-            ->postJson("/admin/leads/{$lead->id}/return-to-pool")
-            ->assertStatus(422)
-            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
+            ->postJson("/admin/leads/{$lead->id}/return-to-cold-pool")
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'cold_pool');
 
         $this->actingAs($teamLead, 'admin-api')
             ->postJson("/admin/leads/{$lead->id}/advance", [])
-            ->assertStatus(422)
-            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
+            ->assertOk();
 
         // sady: ثبت یادداشت آزاد است
         $this->actingAs($teamLead, 'admin-api')
@@ -389,11 +402,6 @@ class LeadDiscrepancyTest extends TestCase
             ->assertJsonPath('data.death_pool_permanent', false);
 
         // sady: تأیید بدون ذخیره اصلاحات هنوز قفل است
-        $this->actingAs($teamLead, 'admin-api')
-            ->postJson("/admin/leads/{$lead->id}/send-to-death-pool")
-            ->assertStatus(422)
-            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
-
         // sady: ذخیره اصلاحات در استخر سرد، لید را به استخر مرگ دائمی منتقل می‌کند
         $this->actingAs($teamLead, 'admin-api')
             ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
@@ -435,27 +443,21 @@ class LeadDiscrepancyTest extends TestCase
             ->assertJsonPath('data.death_pool_permanent', false);
     }
 
-    public function test_locked_leads_are_excluded_from_random_sales_requests(): void
+    public function test_leads_with_unresolved_discrepancy_are_eligible_for_random_sales_requests(): void
     {
         $superAdmin = $this->makeSuperAdmin();
-        [$locked] = $this->makeDiscrepantLead();
-        [$normal] = $this->makeDiscrepantLead();
-        $locked->update(['admin_id' => null, 'stage' => 'funnel_3']);
-        $normal->update([
-            'admin_id' => null,
-            'stage' => 'funnel_3',
-            'information_discrepancy' => false,
-            'information_discrepancy_notes' => null,
-        ]);
+        [$discrepant] = $this->makeDiscrepantLead();
+        $discrepant->update(['admin_id' => null, 'stage' => 'funnel_3']);
 
         $this->actingAs($superAdmin, 'admin-api')
             ->getJson('/admin/sales/request/brief')
             ->assertOk()
-            ->assertJsonPath('data.lead_id', $normal->id);
+            ->assertJsonPath('data.lead_id', $discrepant->id);
 
         $this->actingAs($superAdmin, 'admin-api')
-            ->postJson("/admin/sales/leads/{$locked->id}/finalize")
-            ->assertStatus(422)
-            ->assertJsonPath('error.code', 'lead_discrepancy_unresolved');
+            ->postJson('/admin/sales/request', ['lead_id' => $discrepant->id])
+            ->assertOk()
+            ->assertJsonPath('data.id', $discrepant->id)
+            ->assertJsonPath('data.admin_id', $superAdmin->id);
     }
 }

@@ -6,8 +6,8 @@ use App\Enums\LeadPool;
 use App\Enums\LeadStage;
 use App\Models\Admin;
 use App\Models\Lead;
-use Illuminate\Support\Facades\DB;
 use App\Support\SaleAccess;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ColdPoolLeadAction

@@ -107,7 +107,7 @@ Semantics:
 }
 ```
 
-- `notifications[]` is the full catalog (141 types).
+- `notifications[]` is the full catalog (146 types).
 - `type` matches `notification.type` in the notification payload.
 - `roles[]` is the global-role list for the audience picker.
 
@@ -329,6 +329,7 @@ The following keys are catalogued and dispatched:
 - CRM leads: `lead_created`, `lead_assigned`, `lead_taken_by_head`,
   `lead_reassigned`, `lead_returned_to_pool`, `lead_revived`, `lead_rejected`,
   `lead_stage_advanced`, `lead_handed_off_to_sales`,
+  `lead_sent_to_cold_pool`,
   `lead_claimed_by_negotiator`, `lead_finalized`, `lead_invoiced`,
   `lead_sla_breached`, `lead_awaiting_evaluation`, `lead_evaluated`,
   `lead_sent_to_team_lead`, `lead_sent_to_random_pool`, `lead_referred_to_crm`,

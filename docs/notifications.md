@@ -81,6 +81,11 @@ Semantics:
 - The actor who performed the action is not notified about their own action
   (rule 6), except for the login notifications where the actor is the account
   owner.
+- Seeding: `database/seeders/NotificationSettingSeeder.php` (called by
+  `DatabaseSeeder`) writes the 106 overrides mirrored from the dev server's
+  `notification_settings` table via `updateOrCreate` and flushes the settings
+  cache. The remaining catalog keys fall back to the `config/notifications.php`
+  defaults (all disabled).
 
 ### 1. List notification settings
 
@@ -107,7 +112,7 @@ Semantics:
 }
 ```
 
-- `notifications[]` is the full catalog (141 types).
+- `notifications[]` is the full catalog (145 types).
 - `type` matches `notification.type` in the notification payload.
 - `roles[]` is the global-role list for the audience picker.
 

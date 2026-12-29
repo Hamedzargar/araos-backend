@@ -28,6 +28,7 @@ class DatabaseSeeder extends Seeder
             AdminSeeder::class,
             RoleTestUsersSeeder::class,
             AppSettingSeeder::class,
+            NotificationSettingSeeder::class,
             UnitOfMeasureSeeder::class,
             CategorySeeder::class,
             BundleCategorySeeder::class,

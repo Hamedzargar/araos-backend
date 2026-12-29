@@ -13,6 +13,7 @@ use App\Notifications\SupplierOptInNotification;
 use App\Notifications\SupplierOptOutNotification;
 use App\Notifications\UserLoggedInNotification;
 use App\Support\NotificationSettings;
+use Database\Seeders\NotificationSettingSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
@@ -177,6 +178,30 @@ class NotificationSettingsTest extends TestCase
         $admin->notify(new UserLoggedInNotification($admin));
 
         $this->assertSame(0, $admin->notifications()->count());
+    }
+
+    public function test_seeder_mirrors_server_overrides(): void
+    {
+        $this->seed(NotificationSettingSeeder::class);
+
+        $this->assertDatabaseCount('notification_settings', 106);
+        $this->assertDatabaseHas('notification_settings', [
+            'key' => 'user_logged_in',
+            'enabled' => true,
+        ]);
+        $this->assertDatabaseHas('notification_settings', [
+            'key' => 'account_deactivated',
+            'enabled' => false,
+        ]);
+
+        $settings = app(NotificationSettings::class);
+
+        $this->assertTrue($settings->get('user_logged_in')['enabled']);
+        $this->assertNull($settings->get('user_logged_in')['roles']);
+        $this->assertSame(['print-specialist', 'supply-specialist'], $settings->get('supplier_opt_in')['roles']);
+        $this->assertFalse($settings->get('account_deactivated')['enabled']);
+        // Keys without an override still fall back to the catalog default (off).
+        $this->assertFalse($settings->get('role_assigned')['enabled']);
     }
 
     public function test_notifications_are_disabled_by_default(): void

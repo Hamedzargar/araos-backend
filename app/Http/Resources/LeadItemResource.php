@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Product;
 use App\Support\JalaliDate;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -163,7 +164,7 @@ class LeadItemResource extends JsonResource
     }
 
     /**
-     * @return array{price: float|null, expires: \Carbon\Carbon|null}
+     * @return array{price: float|null, expires: Carbon|null}
      */
     protected function productPrice(Product $product): array
     {

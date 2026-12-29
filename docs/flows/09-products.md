@@ -33,8 +33,11 @@ Products are **components**. They are not sellable on their own. A bundle combin
   - bundle BOM
   - bundle brandings
   - production / warehouse
-- Variations inherit from the root: category, brand, unit of measure, descriptions, dimensions, material, size, storage, expiration, serial, `is_brandable`, and product files.
+- Variations inherit from the root: category, brand, unit of measure, descriptions, dimensions, material, size, storage, expiration, serial, `is_brandable`, default warehouse (`warehouse_id`), and product files.
 - A variation only owns `name`, `color_id`, `is_active`, and `sku`; everything else is inherited.
+- `warehouse_id` is optional and must reference a depot warehouse
+  (`warehouses.is_depot = true`); the main warehouse is rejected. Updating a
+  root product's `warehouse_id` propagates it to all its variations.
 - Write uses the **raw variation name** (e.g. `طلایی`).
 - Read returns:
   - `name` = raw name (`طلایی`)
@@ -108,6 +111,8 @@ Response `200`:
       "sale_price_max": 500000,
       "sale_price_dollar": 0.5,
       "has_sale_price": true,
+      "warehouse_id": 3,
+      "warehouse": { "id": 3, "name": "انبار دپو", "is_depot": true },
       "variations_count": 1,
       "created_by": 3,
       "creator": { "id": 3, "full_name": "Prod Admin" }
@@ -149,6 +154,8 @@ Response `200`:
     "brand": { "id": 1, "name": "آرا", "slug": "ara" },
     "unit_of_measure_id": 1,
     "unit_of_measure": { "id": 1, "name": "تعداد", "symbol": "عدد" },
+    "warehouse_id": 3,
+    "warehouse": { "id": 3, "name": "انبار دپو", "is_depot": true },
     "short_description": "پلاک فلزی تبلیغاتی",
     "long_description": "پلاک فلزی با قابلیت چاپ لوگو",
     "weight": 0.05,
@@ -209,6 +216,7 @@ Payload:
   "category_id": 5,
   "brand_id": 1,
   "unit_of_measure_id": 1,
+  "warehouse_id": 3,
   "short_description": "پلاک فلزی تبلیغاتی",
   "long_description": "پلاک فلزی با قابلیت چاپ لوگو",
   "weight": 0.05,
@@ -250,6 +258,7 @@ Validation:
 | `brand_id` | nullable, exists `brands.id` |
 | `product_sepidar_code` | nullable, string, max 255, unique |
 | `unit_of_measure_id` | nullable, exists `unit_of_measures.id` |
+| `warehouse_id` | nullable, exists `warehouses.id` where `is_depot = true` (depot warehouses only; main warehouse rejected). Variations inherit the parent's value on create. |
 | `short_description` | nullable, string |
 | `long_description` | nullable, string |
 | `weight`, `length`, `width`, `height` | nullable, numeric, min 0 |
@@ -288,6 +297,10 @@ Response `201`:
 `PUT /admin/products/{product}`
 
 Payload: same fields as create, all optional. `variations` is optional; when present, it replaces the variation set.
+
+`warehouse_id` on update follows create validation (depot warehouses only;
+`null` clears it). Updating a root product's `warehouse_id` propagates the new
+value to all of its variations.
 
 Response `200`:
 
@@ -422,6 +435,8 @@ Schema::create('products', function (Blueprint $table) {
     $table->foreignId('category_id')->nullable()->constrained('categories')->nullOnDelete();
     $table->foreignId('brand_id')->nullable()->constrained('brands')->nullOnDelete();
     $table->foreignId('unit_of_measure_id')->nullable()->constrained('unit_of_measures')->nullOnDelete();
+    // Added in 2026_12_29_000001_add_depot_warehouse_support.
+    $table->foreignId('warehouse_id')->nullable()->constrained('warehouses')->nullOnDelete();
     $table->string('material')->nullable();
     $table->boolean('has_fixed_size')->default(false);
     $table->enum('size_type', ['boxed', 'unboxed'])->nullable();
@@ -529,3 +544,8 @@ Fixed:
     product resource. `products.manage.own` scopes management to own products.
 18. Ownership can be changed only via `PUT /admin/products/{product}/owner`,
     super-admin only.
+19. Products can be assigned to an active depot warehouse (`warehouse_id`,
+    depot warehouses only; `null` means the main warehouse). Variations inherit
+    and the root update cascades `warehouse_id` to all variations. Exposed on
+    the resource as `warehouse_id` and `warehouse { id, name, is_depot }`
+    (nullable).

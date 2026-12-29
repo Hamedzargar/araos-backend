@@ -268,8 +268,16 @@ Removed: `is_outbound`, `interaction_status`, `lead_goal`, `occasion`,
   the item to `pending_price` when an inquiry was created, else `priced`;
   `custom_product` creates a data-entry request and sets `awaiting_data_entry`.
 - `LeadItemResource` adds `approved_unit_price`, `approved_total_price`,
-  `approved_price_expires_at` (Jalali date) for `priced` items (bundle = sum of
-  component prices; expiry = latest component expiry).
+  `approved_price_expires_at` (Jalali date) for `priced`, `pending_price`, and
+  `awaiting_supply_price` items (bundle = sum of component prices; expiry =
+  latest component expiry; `custom_product` resolves the product assigned by its
+  data-entry request).
+- `LeadItemResource` also adds `sale_unit_price` and `sale_total_price` for the
+  same statuses (product `salePriceRial()`; bundle `sale_price`).
+- Saving a supply quote for a lead-item-linked price inquiry syncs status:
+  an `awaiting_supply_price` item becomes `pending_price`; a bundle component
+  inquiry (`lead_item_component_id`) moves that component from `pending_price`
+  to `priced`.
 - `GET /admin/sales/bundles` — bundle select.
 - `GET /admin/sales/price-inquiries?lead_id=&lead_item_id=&product_id=&status=` — results.
 - Data entry: `GET /admin/data-entry-requests`, `POST .../{id}/assign`,
@@ -673,7 +681,7 @@ endpoints wrap the resource under a **keyed** object.
 | `PUT /admin/leads/{lead}/assignee` | 200 | `{ "data": LeadResource }` |
 | `POST /admin/input-requests/{lead}/approve` | 200 | `{ "data": LeadResource }` |
 | `POST /admin/leads/{lead}/items` | 201 | `{ "data": { "item": LeadItemResource } }` |
-| `GET /admin/leads/{lead}/items?type=` | 200 | `{ "data": { "items": [LeadItemResource], "summary": { "products", "bundles", "custom_products", "pending_price", "awaiting_data_entry" } } }` |
+| `GET /admin/leads/{lead}/items?type=` | 200 | `{ "data": { "items": [LeadItemResource], "summary": { "products", "bundles", "custom_products", "pending_price", "priced", "awaiting_data_entry" } } }` |
 | `GET /admin/leads/{lead}/items/{item}` | 200 | `{ "data": { "item": LeadItemResource } }` |
 | `PUT /admin/leads/{lead}/items/{item}` | 200 | `{ "data": { "item": LeadItemResource } }` |
 | `DELETE /admin/leads/{lead}/items/{item}` | 200 | `{ "data": { "message": "حذف شد" } }` |
@@ -716,13 +724,22 @@ permissions** above.
 
 `LeadItemResource`: `id, type, product{id,name,featured_image}|null,
 bundle{id,name,featured_image}|null, custom_name, custom_photo_media_id,
-custom_photo_url, quantity, status, price_status, components[],
-data_entry_request|null`.
+custom_photo_url, quantity, status, price_status, approved_unit_price,
+approved_total_price, approved_price_expires_at, sale_unit_price,
+sale_total_price, components[], data_entry_request|null`.
 `LeadItemComponentResource`: `id, product{id,name,featured_image}|null, quantity, status, price_status`.
 `DataEntryRequestResource`: `id, name, photo_media_id, photo_url, quantity, status,
 product{id,name}|null, assigned_to`.
 `LeadCategoryResource`: `id, name, slug, is_active`.
 
+- `approved_*` is populated only when `status` is `priced`, `pending_price`, or
+  `awaiting_supply_price` (`null` otherwise or when no valid price exists).
+  `custom_product` resolves the product assigned by its data-entry request.
+- `sale_unit_price` / `sale_total_price` are the sale price (product
+  `salePriceRial()`, bundle `sale_price`) for those same statuses.
+- Saving a supply quote updates linked statuses: an `awaiting_supply_price` item
+  becomes `pending_price`, and a linked bundle component moves `pending_price`
+  to `priced`.
 - `product.featured_image` / `bundle.featured_image` are the row image URLs
   (`null` / `""` when none).
 - `custom_photo_url` is the uploaded custom-product photo URL (`null` when none).

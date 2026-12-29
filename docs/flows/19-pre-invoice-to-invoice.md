@@ -370,9 +370,10 @@ conversionPaidAmount / conversionBaseAmount >= invoice_conversion_threshold (0.7
 
 On conversion (`finance_approved`):
 
-1. `ScheduleProductionAction` reserves main-warehouse stock for the invoice,
-   creates supply orders **only for the stock shortfall**, and schedules
-   production batches. Received supply orders stay reserved for that invoice.
+1. `ScheduleProductionAction` reserves each product's destination-warehouse
+   stock for the invoice (active depot if assigned, otherwise main), creates
+   supply orders **only for the stock shortfall** (into that same warehouse),
+   and schedules production batches. Received supply orders stay reserved for that invoice.
 2. `CreateDesignProjectsAction` creates design projects.
 3. The lead stage becomes `invoiced`.
 

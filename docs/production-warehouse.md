@@ -5,6 +5,11 @@ Reference spec for the production scheduling + warehouse/stock module.
 ## 1. Concept
 
 - **Warehouses** hold **products (variations)** — never bundles.
+- **Depot warehouses** (`is_depot = true`) are product-specific storage. A
+  product can be assigned to one depot (`products.warehouse_id`); its stock is
+  received into and consumed from that depot (when the depot is active),
+  otherwise the main warehouse. Production reservations, pre-invoice stock
+  checks, and supply orders all route by the product's destination warehouse.
 - **Production** lives inside the **main** warehouse: materials delivered to the main
   warehouse are available to production.
 - **Supply orders** (minimal) bring products from a supplier into a warehouse.
@@ -34,7 +39,13 @@ Reference spec for the production scheduling + warehouse/stock module.
 ## 4. Warehouses & stock
 
 ### `warehouses`
-`id`, `name`, `is_main` (exactly one true), `is_active`, timestamps.
+`id`, `name`, `is_main` (exactly one true), `is_depot` (default false),
+`is_active`, timestamps. Main and depot cannot both be true
+(`422 warehouse_type_conflict`).
+
+### `products.warehouse_id`
+Nullable FK to `warehouses` (`nullOnDelete`); only depot warehouses are valid.
+`null` means the main warehouse. Variations inherit the root's value.
 
 ### `warehouse_stock`
 `id`, `warehouse_id`, `product_id`, `on_hand`, `reserved`, timestamps ·
@@ -54,7 +65,8 @@ them. `warehouse_stock.reserved` is the aggregate.
 ## 5. Supply orders (minimal)
 
 ### `supply_orders`
-`id`, `supplier_id` (nullable — blank until re-sourced), `warehouse_id` (main),
+`id`, `supplier_id` (nullable — blank until re-sourced), `warehouse_id`
+(destination warehouse: the product's active depot, otherwise main),
 `invoice_id` (nullable), `invoice_item_component_id`, `status`
 (`draft`|`ordered`|`delivered`|`cancelled`), `ordered_at`, `delivered_at`,
 `supplier_accepted_at`, `expected_date`, `is_overdue`, `warehouse_status`,
@@ -67,7 +79,7 @@ supply order line (`supply_order_id`, `ordered_quantity`, `delivered_quantity`) 
 the design workspace row.
 
 One supply order **per product**. On warehouse approval → `receipt` movement →
-main warehouse `on_hand +=` (§16.11).
+that order's warehouse `on_hand +=` (§16.11).
 
 ## 6. Production
 
@@ -103,11 +115,12 @@ Fixed shift hours come from **config**. Admin **manually opens** each shift and 
 1. **Order placed (`finance_approved`):**
    - explode each `invoice_item`'s BOM **selection-aware** → products;
    - **supplier capacity check** per product (`required ≤ available`) else reject;
-   - **material:** reserve main-warehouse stock; shortfall → **one supply order per
-     product (component)**;
+   - **material:** reserve each product's destination-warehouse stock (active
+     depot if assigned, otherwise main); shortfall → **one supply order per
+     product (component)** for that destination warehouse;
    - **production:** sort items by **lead time ascending**; simulate capacity (auto ≤70%);
      create batches + units (barcodes).
-2. **Supply order delivered → warehouse approval** → main warehouse stock → materials
+2. **Supply order delivered → warehouse approval** → destination warehouse stock → materials
    available to production (§16.11).
 3. **Production:** units `queued → assembled → qc_passed`. Missing/scrap reported →
    `scraps` → re-request (warehouse → supplier) + manual re-assign.
@@ -125,11 +138,11 @@ Three timings combine: **supply → process/buffer → production**.
 
 Per item:
 - supplier capacity check → `exceeds_capacity` + `capacity_shortfalls`;
-- `material_ready_date = today + supply_lead_time` (**0 if the main warehouse covers it**);
+- `material_ready_date = today + supply_lead_time` (**0 if the product's destination warehouse covers it**);
   it is **`null` when `exceeds_capacity`** (the supplier can't cover the item, so
   there is no meaningful material-ready date);
 - production starts at `material_ready_date + buffer_days` (the process/buffer gap,
-  **always applied**, even when the main warehouse covers the materials) and consumes
+  **always applied**, even when the destination warehouse covers the materials) and consumes
   `assemble_time × quantity` employee-minutes across open slots (auto ≤70%), spilling
   into later slots when a slot fills;
 - `earliest_date = production_ready_date` (requires `assemble_time` non-null, else no date).
@@ -214,7 +227,7 @@ Rules:
 ## 10. Deferred (later)
 
 Transfers between warehouses · full warehouse management · actually *sending* supply
-orders to suppliers · material-delivery gating beyond main-warehouse stock.
+orders to suppliers · material-delivery gating beyond destination-warehouse stock.
 
 ## 11. Routes
 
@@ -906,12 +919,13 @@ Base: `/admin/warehouses` · `auth:admin-api` · permission `warehouses.view` /
 
 ### 15.1 CRUD
 
-`GET /admin/warehouses?per_page=15` → paginated `WarehouseResource`:
+`GET /admin/warehouses?per_page=15&is_depot=` → paginated `WarehouseResource`
+(optional `is_depot` boolean filter):
 
 ```json
 {
   "data": [
-    { "id": 1, "name": "انبار مرکزی", "address": "تهران", "is_main": true, "is_active": true,
+    { "id": 1, "name": "انبار مرکزی", "address": "تهران", "is_main": true, "is_depot": false, "is_active": true,
       "stock_count": 12, "users_count": 3, "created_at": "...", "updated_at": "..." }
   ],
   "links": { "...": "..." },
@@ -921,15 +935,20 @@ Base: `/admin/warehouses` · `auth:admin-api` · permission `warehouses.view` /
 
 `GET /admin/warehouses/{warehouse}` → `{ "data": { "warehouse": { ... } } }`
 
-`POST /admin/warehouses` · `{ "name", "address", "is_main", "is_active" }` → `{ "data": { "warehouse": { ... } } }`
-- `address` is optional; `is_main`/`is_active` default to `false`/`true`.
+`POST /admin/warehouses` · `{ "name", "address", "is_main", "is_depot", "is_active" }` → `{ "data": { "warehouse": { ... } } }`
+- `address` is optional; `is_main`/`is_depot`/`is_active` default to `false`/`false`/`true`.
 - Setting `is_main = true` clears the flag on any other warehouse.
+- `is_main = true` and `is_depot = true` together are rejected with
+  `422 warehouse_type_conflict`.
 
-`PUT /admin/warehouses/{warehouse}` · `{ "name", "address", "is_active" }` → `{ "data": { "warehouse": { ... } } }`
+`PUT /admin/warehouses/{warehouse}` · `{ "name", "address", "is_depot", "is_active" }` → `{ "data": { "warehouse": { ... } } }`
+- Setting `is_depot = true` on the main warehouse is rejected with
+  `422 warehouse_type_conflict`.
 
 `DELETE /admin/warehouses/{warehouse}` → `{ "data": { "message": "..." } }`
 - `409 main_warehouse` — the main warehouse cannot be deleted.
-- `409 warehouse_in_use` — the warehouse has stock or supply orders.
+- `409 warehouse_in_use` — the warehouse has stock, supply orders, or products
+  assigned to it.
 
 ### 15.2 Warehouse users (assigned admins)
 
@@ -1002,10 +1021,12 @@ Base: `/admin/supply-orders` · `auth:admin-api` · supply roles:
 ### 16.1 Automatic vs manual
 
 - **Automatic:** when an invoice reaches `finance_approved`, `ScheduleProductionAction`
-  reserves main-warehouse stock and creates **one supply order per component (product)
-  for the stock shortfall only**. A component fully covered by stock gets no supply
-  order; its stock is reserved for the invoice. A shortfall order gets a `pending`
-  reservation that becomes `reserved` on warehouse receipt.
+  reserves each component's destination-warehouse stock (the product's active
+  depot warehouse, otherwise the main warehouse) and creates **one supply order
+  per component (product) for the stock shortfall only**. A component fully
+  covered by stock gets no supply order; its stock is reserved for the invoice.
+  A shortfall order gets a `pending` reservation that becomes `reserved` on
+  warehouse receipt. The supply order uses the same destination warehouse.
   Components come from the invoice item (materialized when the pre-invoice was created).
 - **Manual:** `POST /admin/supply-orders` creates one order per item in the payload
   (each order is one product). Manual orders are warehouse replenishment: stock is
@@ -1026,8 +1047,9 @@ Base: `/admin/supply-orders` · `auth:admin-api` · supply roles:
 ```
 
 - `supplier_id` — required.
-- `warehouse_id` — **optional**; defaults to the **main** warehouse. (Only the main
-  warehouse exists for now, so it is effectively always main.)
+- `warehouse_id` — **optional**; when omitted each item routes to the product's
+  destination warehouse (its active depot warehouse, otherwise the main
+  warehouse). When provided it overrides the destination for every item.
 - `items[]` — `product_id` + `quantity` (≥ 1).
 
 On create, each item's supplier `used_capacity += quantity`.

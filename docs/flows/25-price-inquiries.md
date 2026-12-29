@@ -130,7 +130,7 @@ Each row is a variation:
 
 - `id`, `name`, `sku`, `product_type`, `product_type_label`
 - `featured_image`, `category`, `color`
-- `stock_quantity` — main warehouse `available` (`on_hand − reserved`)
+- `stock_quantity` — total `available` (`on_hand − reserved`) across all active warehouses
 - `minimum_lead_time`
 - `last_inquiry_at` — max of systematic price update and latest manual request
 - `systematic_price`, `systematic_price_ttl`
@@ -269,6 +269,9 @@ Supply-role access:
 - Sets the quote `expires_at = now + 24h`.
 - Records `product_price_history` with `source = manual`.
 - Moves the request to `quoted`.
+- Syncs linked lead status: a linked `awaiting_supply_price` item becomes
+  `pending_price`, and a linked bundle component (`lead_item_component_id`)
+  moves from `pending_price` to `priced`.
 
 ## Guards
 

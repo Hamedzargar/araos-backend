@@ -97,6 +97,14 @@ class SavePriceInquiryQuoteAction
      */
     protected function syncLeadItemStatus(PriceInquiryRequest $request): void
     {
+        if ($request->lead_item_component_id) {
+            $component = $request->leadItemComponent()->first();
+
+            if ($component && $component->status === 'pending_price') {
+                $component->update(['status' => 'priced']);
+            }
+        }
+
         if (! $request->lead_item_id) {
             return;
         }

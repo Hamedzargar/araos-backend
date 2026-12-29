@@ -46,9 +46,11 @@ checks the current stage, so the frontend cannot skip steps.
 ## 1. Create
 
 **Automatic:** when an invoice reaches `finance_approved`,
-`ScheduleProductionAction` reserves the main-warehouse stock and creates one
-supply order per component **only for the stock shortfall**. A component fully
-covered by stock gets no supply order.
+`ScheduleProductionAction` reserves each component's destination-warehouse stock
+(the product's active depot warehouse, otherwise the main warehouse) and creates
+one supply order per component **only for the stock shortfall**. A component
+fully covered by stock gets no supply order; any created supply order uses the
+same destination warehouse.
 
 **Manual:** `POST /admin/supply-orders`
 
@@ -57,7 +59,9 @@ covered by stock gets no supply order.
 ```
 
 - `supplier_id` required.
-- `warehouse_id` optional; defaults to the main warehouse.
+- `warehouse_id` optional; when omitted each item routes to its product's
+  destination warehouse (active depot, otherwise main). When provided it
+  overrides the destination for every item.
 - `items[]` — `product_id` + `quantity` (≥ 1).
 
 On create, the supplier's `used_capacity += quantity`.

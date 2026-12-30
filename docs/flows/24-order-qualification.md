@@ -29,6 +29,11 @@ the same qualification endpoints.
 - The order must have an assigned CRM specialist (a `happy_calls` row with
   `crm_specialist_id` not null); otherwise the qualification endpoints return
   `422` and the order is excluded from the evaluation list (`only_assigned=1`).
+- The happy call must be available: `happy_calls.available_at` is null or
+  `<= now()` (delivery + `crm.happy_call_delay_days`, default 7 days). Before
+  that the order is excluded from the evaluation list/stats and the assigned
+  specialist gets `403` from the qualification endpoints; super-admin can view
+  but not evaluate.
 - Questions are the **active** rows from
   `/admin/crm/settings/qualification-questions`.
 - Answers are **order-scoped**: one row per invoice + question.
@@ -56,9 +61,10 @@ the same qualification endpoints.
   with `422` until a CRM specialist is assigned.
 - A CRM specialist with `crm.happy-calls.view` / `crm.happy-calls.evaluate` can
   access only invoices whose happy-call record is assigned to them
-  (`happy_calls.crm_specialist_id = current admin`). This also scopes
+  (`happy_calls.crm_specialist_id = current admin`) and available
+  (`available_at` null or `<= now()`). This also scopes
   `GET /admin/deliveries` and `GET /admin/deliveries/qualification-stats` to
-  their assigned delivered orders.
+  their assigned, available delivered orders.
 - CRM managers do not evaluate unless they are the assigned specialist.
 - `GET /admin/deliveries/qualification-stats` returns `pending`, `completed` and
   `total` counts for delivered orders with an assigned CRM specialist (scoped

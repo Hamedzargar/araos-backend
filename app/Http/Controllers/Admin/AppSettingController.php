@@ -8,8 +8,8 @@ use App\Http\Requests\Settings\UpdateAppSettingsRequest;
 use App\Support\ApiResponse;
 use App\Support\AppSettings;
 use App\Support\NotificationCatalog;
-use App\Support\ShowroomScheduleGenerator;
 use App\Support\Notifier;
+use App\Support\ShowroomScheduleGenerator;
 use Illuminate\Http\JsonResponse;
 
 class AppSettingController extends Controller

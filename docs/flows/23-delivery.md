@@ -56,7 +56,10 @@ permissions).
 The list includes invoices that have at least one completed batch handed to
 delivery, or a customer delivery. Delivery staff see all invoices; a CRM user
 without delivery permissions sees only invoices whose happy call is assigned to
-them (`happy_calls.crm_specialist_id = current admin`).
+them (`happy_calls.crm_specialist_id = current admin`) and whose
+`happy_calls.available_at` is null or `<= now()`. The `only_assigned` and
+`qualification_status` filters and `qualification-stats` apply the same
+availability filter.
 
 Row fields:
 

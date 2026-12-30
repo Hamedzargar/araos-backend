@@ -5,7 +5,7 @@
 - Audience: Admin frontend
 - Base path: `/admin/leads`
 - Auth: `auth:admin-api`
-- Permissions: `marketing.leads.view/manage`, `marketing.leads.pools.view/manage`, `marketing.leads.prospector`, `marketing.leads.prospector-head`, `marketing.leads.prospector-manager`, `marketing.settings.view/manage`, `marketing.input-requests.view/manage`, `crm.customers.view/manage`, `crm.leads.cartable.view/manage/manage.own`, `crm.happy-calls.view/manage/evaluate`, `sales.leads.negotiate`, `sales.leads.super-negotiator`
+- Permissions: `marketing.leads.view/manage`, `marketing.leads.pools.view/manage`, `marketing.leads.death-pool.view/manage`, `marketing.leads.prospector`, `marketing.leads.prospector-head`, `marketing.leads.prospector-manager`, `marketing.settings.view/manage`, `marketing.input-requests.view/manage`, `crm.customers.view/manage`, `crm.leads.cartable.view/manage/manage.own`, `crm.leads.pools.view/manage`, `crm.happy-calls.view/manage/evaluate`, `sales.leads.negotiate`, `sales.leads.super-negotiator`
 
 ## v2 — Marketing funnel redesign (implemented)
 
@@ -34,6 +34,21 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   accepts `existing_customer_id` and `negotiator_id`.
 - `POST /admin/input-requests/{lead}/reject` — reject to `cold_pool` or
   `death_pool` (`destination`, default `death_pool`).
+- `POST /admin/leads/{lead}/reject` — manual reject to the cold pool is allowed
+  only from sale stages (`funnel_3` or later) or `cancelled`; other stages
+  return `422 manual_cold_not_allowed`. CRM-origin leads go to `cold_pool` with
+  `cold_pool_source = crm`; non-CRM leads with a confirmed discrepancy go to
+  `death_pool` with `death_pool_permanent = false`; otherwise `cold_pool` with
+  `cold_pool_source = sales` (sale stages/`cancelled`) or `marketing`.
+- `POST /admin/leads/{lead}/revive` — not allowed from `death_pool`
+  (`422 lead_death_pool_not_revivable`); locked death-pool leads return
+  `422 lead_death_pool_permanent`.
+- `POST /admin/leads/{lead}/return-to-cold-pool` — only for non-permanent,
+  non-CRM death-pool leads (`422 lead_death_pool_permanent` /
+  `422 lead_death_pool_crm`); moves to `cold_pool` with
+  `cold_pool_source = marketing`.
+- `POST /admin/leads/{lead}/send-to-death-pool` — moves to `death_pool`; CRM-origin
+  leads are always locked (`death_pool_permanent = true`).
 - `POST /admin/pre-invoices` — consume the pre-invoice code (lead must be in `funnel_3`); the lead moves to `funnel_4` (or `funnel_5`/`invoiced` if the invoice is already converted and paid share qualifies).
 - At 70% paid: the pre-invoice converts to `finance_approved` (financial behavior unchanged) and the lead moves to `funnel_5`.
 - Full payment/settlement (on a converted invoice) → `invoiced`.
@@ -48,6 +63,14 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   permissions, not seeded) and can view and manage any sale-stage lead
   (`funnel_3` or later). It also manages cold-pool leads with
   `cold_pool_source = sales` (see **Cold pool source** below).
+- Negotiator pickers and assignment targets (`SaleAccess::isAssignableNegotiator`)
+  accept active admins with a direct `sales.leads.negotiate` /
+  `sales.leads.super-negotiator` permission or a non-wildcard global role that
+  carries one of them; the wildcard roles `super-admin` and `system-manager` are
+  excluded.
+- Reassigning a negotiator at lead level (lead `assignee`,
+  `POST /admin/sales/request`, `assign-sales-specialist`) updates `expert_id`
+  only on `scheduled` sales meetings.
 - One active admin per `(customer, organization_unit)`; reservation window
   `config('crm.lead_unit_reservation_days')` (default 7) from last release.
 - `POST /admin/leads/request` (prospector/evaluate) / `POST /admin/sales/request`
@@ -109,20 +132,35 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   - Sale stage: target must be active and have `sales.leads.negotiate` or
     `sales.leads.super-negotiator`; otherwise `422` on `assigned_admin_id`.
     Reassigns the lead negotiator, upserts the customer-unit negotiator binding,
-    and updates the lead's sales meetings `expert_id`.
+    and updates `expert_id` on the lead's `scheduled` sales meetings.
 - **Assignee picker** — `GET /admin/admins?lead_permission=prospector` returns
   active admins with `marketing.leads.prospector` or
   `marketing.leads.prospector-head`, excluding managers.
 
 ### Pools & marketing settings
 
-- `marketing.leads.pools.view` — list the three pools (`lead`, `cold_pool`,
-  `death_pool`) via `GET /admin/leads` (scoped to those stages) and
-  `GET /admin/leads/pool-stats` (cold/death pool counts are scoped by
-  `LeadAccess::scopeLeadsForView`).
-- `marketing.leads.pools.manage` — pool actions:
-  `POST /admin/leads/{lead}/return-to-pool`, `POST /admin/leads/{lead}/revive`,
-  and `POST /admin/leads/{lead}/reject` for pool-stage leads.
+- `marketing.leads.pools.view` — list the lead and marketing cold pools via
+  `GET /admin/leads` (scoped to those stages) and `GET /admin/leads/pool-stats`
+  (counts are scoped by `LeadAccess::scopeLeadsForView`).
+- `marketing.leads.pools.manage` — pool actions on lead/marketing cold-pool
+  leads: `POST /admin/leads/{lead}/return-to-pool`,
+  `POST /admin/leads/{lead}/assign-marketing-specialist`,
+  `POST /admin/leads/{lead}/correct-cold-lead`, and
+  `POST /admin/leads/{lead}/reject` for sale-stage/cancelled leads.
+- `marketing.leads.death-pool.view` / `marketing.leads.death-pool.manage` —
+  the death pool. Death-pool leads are visible only to admins with
+  `marketing.leads.death-pool.view`/`manage` (seeded to `marketing-team-lead`;
+  super-admin and `system-manager` have them via wildcard permissions); other
+  admins do not see `death_pool` rows in `GET /admin/leads` or pool stats.
+  `manage` covers `POST /admin/leads/{lead}/return-to-cold-pool`
+  (non-permanent, non-CRM leads only) and `POST /admin/leads/{lead}/reject` on
+  death-pool leads. `revive` is not allowed from the death pool.
+- `crm.leads.pools.view` / `crm.leads.pools.manage` — the CRM cold pool
+  (`cold_pool_source = crm`). `view` lists CRM cold-pool leads; `manage` covers
+  `POST /admin/leads/{lead}/assign-crm-specialist` and
+  `POST /admin/leads/{lead}/correct-crm-cold-lead` (seeded to `crm-manager`).
+  A CRM specialist who owns the lead (`crm.leads.cartable.manage.own`) can view
+  it read-only.
 - `marketing.settings.view` / `marketing.settings.manage` — input sources and
   lead categories (`/admin/input-sources`, `/admin/lead-categories`).
 - `marketing.showroom.view` / `marketing.showroom.manage` — weekly hours and
@@ -132,22 +170,70 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
 
 ### Cold pool source
 
-`leads.cold_pool_source` (`sales` | `marketing` | null) records where a
+`leads.cold_pool_source` (`sales` | `marketing` | `crm` | null) records where a
 cold-pool lead came from:
 
 - Rejecting a lead from a sale stage (`funnel_3` or later, `cancelled`) sets
   `cold_pool_source = sales` and notifies `sales.leads.super-negotiator`
   (`lead_sent_to_cold_pool`).
 - Rejecting a marketing-stage lead sets `cold_pool_source = marketing`.
-- `LeadResource` exposes `cold_pool_source`.
+- Rejecting a CRM-origin lead sets `cold_pool_source = crm` and notifies
+  `crm.leads.pools.manage` (`lead_sent_to_cold_pool`). A lead is CRM-origin when
+  `cold_pool_source = crm`, `crm_referred_at` is set, or `crm_specialist_id` is
+  set (`Lead::isCrmOrigin()`, exposed as `LeadResource.is_crm_origin`).
+- `LeadResource` exposes `cold_pool_source` and `is_crm_origin`.
+- `GET /admin/leads?cold_pool_source=marketing|sales|crm` filters by source
+  (`marketing` also matches `null`).
 - A `sales`-sourced cold-pool lead is managed by `sales.leads.super-negotiator`
-  (not marketing). It cannot be sent to evaluation
+  (not marketing). A `crm`-sourced cold-pool lead is managed by
+  `crm.leads.pools.manage` (not marketing). Neither can be sent to evaluation
   (`POST /admin/leads/{lead}/send-to-evaluation` returns `422` on `lead`).
 - `POST /admin/leads/{lead}/assign-sales-specialist` (permission
   `sales.leads.super-negotiator`) assigns a `sales`-sourced cold-pool lead to an
-  active negotiator (`assigned_admin_id`): moves it to `funnel_3`, clears
-  `cold_pool_source`, assigns the negotiator, records a note, and returns
+  active assignable negotiator (`assigned_admin_id`): moves it to `funnel_3`,
+  clears `cold_pool_source`, assigns the negotiator, records a note, and returns
   `LeadResource`. Non-sales cold leads or non-negotiator targets return `422`.
+- `POST /admin/leads/{lead}/assign-marketing-specialist` (marketing cold pool;
+  `marketing.leads.pools.manage` or `marketing.leads.manage`) body
+  `{ "assigned_admin_id": id }`: target must be an active assignable prospector;
+  moves the lead back to its previous marketing stage (latest
+  `prospector`/`team_lead` assignment stage, default `funnel_1_1`), clears
+  `cold_pool_source`, assigns the prospector, records a note, notifies the
+  specialist (`lead_assigned`), and returns `LeadResource`.
+- `POST /admin/leads/{lead}/assign-crm-specialist` (CRM cold pool;
+  `crm.leads.pools.manage`) body `{ "assigned_admin_id": id }`: target must be
+  an active `crm-specialist`; moves the lead back to its previous CRM stage
+  (latest `crm_specialist` assignment stage, default `funnel_2_2`), clears
+  `cold_pool_source`, sets `crm_specialist_id` and `crm_referred_at` (if null),
+  assigns the specialist, records a note, notifies the specialist
+  (`lead_assigned`), and returns `LeadResource`.
+- `POST /admin/leads/{lead}/correct-cold-lead` (marketing cold pool, or a
+  non-CRM cold lead with a confirmed discrepancy) creates a new customer,
+  contact and lead at `lead` / `first_pool` with `previous_lead_id = old lead`,
+  moves the old lead to `death_pool` permanently, records notes on both, and
+  returns the new `LeadResource`. Body: required `trade_name`,
+  `organizational_unit`, `full_name`, `lead_type`, `interaction_type`,
+  `input_source_id`, `notes`; conditional referrer/other-channel fields;
+  optional Funnel 1-1/2-1 fields and contact phone fields (same rules as lead
+  create). CRM-origin leads return `422` on `lead`.
+- `POST /admin/leads/{lead}/correct-crm-cold-lead` (CRM cold pool;
+  `crm.leads.pools.manage`) creates a new lead for the same customer/contact at
+  `lead` / `first_pool` with `previous_lead_id = old lead`, updates the
+  customer-unit negotiator and CRM specialist bindings, moves the old lead to
+  `death_pool` permanently, records notes, and returns the new `LeadResource`.
+  Body: optional `order_size`, `purchase_intent`, `request_category_id`,
+  `request_title`; required `crm_specialist_id`, `negotiator_id`, `notes`.
+- `GET /admin/leads/{lead}/previous-lead` returns the `LeadResource` of
+  `previous_lead_id` (`404 no_previous_lead` when none/missing).
+- `GET /admin/leads/{lead}/previous-leads` returns the chain of previous leads
+  (up to 20, newest first) as
+  `[{ lead: LeadResource, notes: LeadNoteResource[], meetings: [{ id, route,
+  route_label, date, time, status, status_label, expert, no_show_reason,
+  result }] }]`.
+- `LeadResource` exposes `previous_lead_id`, `previous_lead` (when loaded:
+  `{ id, full_name, lead_code, stage, stage_label }`) and `can_return_to_cold`
+  (true only for a non-permanent, non-CRM death-pool lead when the actor has
+  `marketing.leads.death-pool.manage`).
 
 ### Unified evaluation — Lead & Customer (`input-requests`)
 
@@ -406,20 +492,24 @@ Rules:
   `information_discrepancy_reviewed_at/by`, keeps the discrepancy tag/notes,
   adds a lead note, and enables the edit form
   (`can_edit_discrepancy_customer = true`). The badge label becomes
-  «مغایرت تأیید شد» (red). In `cold_pool`, the lead stays in `cold_pool`
-  until the corrections are saved (it is not moved on the confirmation click
-  itself).
+  «مغایرت تأیید شد» (red). In `cold_pool`:
+  - a non-CRM lead is moved to `death_pool` with `death_pool_permanent = false`
+    (returnable by `marketing.leads.death-pool.manage`), active assignment
+    released, `admin_id = null`;
+  - a CRM-origin lead stays in `cold_pool` with `cold_pool_source = crm` so the
+    CRM manager can correct it (`correct-crm-cold-lead`).
 - `confirmed = false`: removes the tag (`information_discrepancy = false`,
   `information_discrepancy_notes = null`), records status `rejected` with
   reviewer/time, and writes a lead note preserving the original discrepancy
   text. The lead is unlocked immediately and stays in its current stage
   (`cold_pool` stays `cold_pool`, never moved to death pool).
-- **After saving corrections for a `cold_pool` lead** (confirmed discrepancy):
-  the lead is moved to `death_pool` permanently (`death_pool_permanent = true`,
-  active assignment released, `admin_id = null`) and cannot be returned:
-  `return-to-cold-pool` and `revive` return `422 lead_death_pool_permanent`,
-  and the UI shows a red «غیر قابل بازگشت» badge instead of the return button.
-  Leads in other stages (e.g. `funnel_3`) are not moved to death pool.
+- **After saving corrections for a `cold_pool` / `death_pool` lead** (confirmed
+  discrepancy): the lead is moved to `death_pool` permanently
+  (`death_pool_permanent = true`, active assignment released, `admin_id = null`)
+  and cannot be returned: `return-to-cold-pool` and `revive` return
+  `422 lead_death_pool_permanent`, and the UI shows a red «غیر قابل بازگشت»
+  badge instead of the return button. Leads in other stages (e.g. `funnel_3`)
+  are not moved to death pool.
 - `PUT discrepancy-customer` is allowed only once, when the discrepancy is
   `confirmed` and `information_discrepancy_corrected_at` is still `null`
   (`can_edit_discrepancy_customer = true`). After the first successful save,
@@ -639,8 +729,9 @@ Endpoint: `POST /admin/leads/{lead}/advance`.
 
 Payload: `connection_type`, `customer_site_suggested_date`,
 `customer_site_suggested_time`, `customer_site_address`, `showroom_slot_id`.
-For `customer_site`, the suggested date/time and address are required; for
-`showroom`, `showroom_slot_id` is required.
+`connection_type` is required for this step (`422` on `connection_type` when
+missing). For `customer_site`, the suggested date/time and address are required;
+for `showroom`, `showroom_slot_id` is required.
 
 Side effects (all in the same transaction):
 
@@ -653,9 +744,16 @@ Side effects (all in the same transaction):
   [`16-sales-meetings.md`](16-sales-meetings.md).
 - If a unit negotiator binding exists, the new meeting's `expert_id` is set to
   that negotiator and they are notified (`SalesMeetingCreatedNotification`).
+  Exception: a marketing lead that previously returned from sales after a
+  no-show (no CRM specialist on the lead) enters the sales pool with no
+  negotiator (`expert_id = null`, no unit-negotiator assignment) so any
+  negotiator can claim it. Leads with a CRM specialist keep the unit negotiator.
 - A no-show on the meeting reopens the lead to `funnel_2_2`, reassigns the
-  latest prospector, records the reason in the lead notes, and removes the old
-  meeting and sales access to the lead from the sales cartable (flow 16 §4).
+  last active marketing/CRM owner (latest active `prospector`/`team_lead`
+  assignment for marketing leads; latest active `crm_specialist` assignment,
+  `leads.crm_specialist_id` or the customer-unit CRM binding for CRM leads),
+  records the reason in the lead notes, and removes the old meeting and sales
+  access to the lead from the sales cartable (flow 16 §4).
 
 After the handoff, marketing has no further action. The lead leaves the
 marketing cartable and appears in the sales queue.
@@ -667,7 +765,8 @@ marketing cartable and appears in the sales queue.
 
 - creates a `lead_assignments` row with role `negotiator` and sets
   `leads.admin_id` to the claiming admin;
-- sets `expert_id` on the lead's sales meeting(s) to the claiming admin.
+- sets `expert_id` on the lead's `scheduled` sales meeting(s) to the claiming
+  admin (completed/no-show meetings are left untouched).
 
 The «درخواست لید» button on `/dashboard/sales/meetings` calls this endpoint.
 See [`16-sales-meetings.md`](16-sales-meetings.md).
@@ -741,6 +840,15 @@ phone convenience fields.
 `not_interested_notes`, `information_discrepancy` (bool) and
 `information_discrepancy_notes` (string|null) (the 3-1 informational reason and
 discrepancy).
+
+Lead correction / chain fields:
+
+| Field | Meaning |
+|---|---|
+| `is_crm_origin` | bool — lead came from the CRM channel (`cold_pool_source = crm`, `crm_referred_at` set, or `crm_specialist_id` set). |
+| `previous_lead_id` | id of the lead this lead was corrected from, or `null`. |
+| `previous_lead` | when loaded (lead show): `{ id, full_name, lead_code, stage, stage_label }` or `null`. |
+| `can_return_to_cold` | bool — true only for a non-permanent, non-CRM `death_pool` lead when the actor has `marketing.leads.death-pool.manage`. |
 
 Cartable/lead cards also include `can_take`, `can_assign`, and `can_manage`
 (booleans) for the acting admin; see **Lead creation, cartable & assignment
@@ -984,7 +1092,9 @@ Response `201`:
 
 `GET /admin/leads`
 
-Query: `stage`, `exclude_stage`, `pool`, `admin_id`, `search`, `page`, `per_page`.
+Query: `stage`, `exclude_stage`, `pool`, `cold_pool_source`
+(`marketing` | `sales` | `crm`; `marketing` also matches `null`), `admin_id`,
+`search`, `page`, `per_page`.
 
 Scope: marketing specialists (`marketing.leads.prospector`) see all leads whose
 latest `prospector` assignment is theirs across every stage, excluding leads
@@ -1188,10 +1298,15 @@ advance carrying `purchase_volume` + `total_budget`).
 ## 11. Reject / revive / return to pool
 
 - `POST /admin/leads/{lead}/reject` → `cold_pool` (sale stages) or `death_pool`;
-  sets `cold_pool_source` (`sales` for sale stages/`cancelled`, `marketing`
-  otherwise)
-- `POST /admin/leads/{lead}/revive` → `base_pool`
-- `POST /admin/leads/{lead}/return-to-pool` → `base_pool`, clears `admin_id`
+  sets `cold_pool_source` (`sales` for sale stages/`cancelled`, `crm` for
+  CRM-origin leads, `marketing` otherwise). Manual reject is allowed only from
+  sale stages or `cancelled` (`422 manual_cold_not_allowed` otherwise).
+- `POST /admin/leads/{lead}/revive` → `base_pool`; not allowed from `death_pool`
+  (`422 lead_death_pool_not_revivable`).
+- `POST /admin/leads/{lead}/return-to-pool` → `base_pool`, clears `admin_id`.
+- `POST /admin/leads/{lead}/return-to-cold-pool` → `cold_pool` with
+  `cold_pool_source = marketing`; only for non-permanent, non-CRM death-pool
+  leads (`422 lead_death_pool_permanent` / `422 lead_death_pool_crm`).
 
 ## 12. Notes
 
@@ -1446,3 +1561,26 @@ Fixed:
   writes the contact (phone/position/email), customer (industry/other industry/
   employees/email) and the default address in one transaction.
   `order_size` moved to 2-1 → 2-2.
+- Cold lead correction & previous-lead chain: `correct-cold-lead`,
+  `correct-crm-cold-lead`, `previous-lead`, `previous-leads`,
+  `assign-marketing-specialist`, `assign-crm-specialist`; `leads.previous_lead_id`
+  and `LeadResource` fields `is_crm_origin`, `previous_lead_id`,
+  `previous_lead`, `can_return_to_cold`.
+- Death pool locked to `marketing.leads.death-pool.view/manage` (seeded to
+  `marketing-team-lead`); death-pool leads are hidden from other admins and
+  cannot be revived; `return-to-cold-pool` is blocked for CRM-origin leads.
+- CRM cold pool (`cold_pool_source = crm`) managed by `crm.leads.pools.view/manage`
+  (seeded to `crm-manager`); CRM-origin leads stay in the CRM cold pool on
+  reject/discrepancy confirmation and cannot be sent to evaluation or corrected
+  via the marketing path.
+- Manual reject (`POST /admin/leads/{lead}/reject`) is limited to sale stages
+  and `cancelled` (`422 manual_cold_not_allowed`).
+- Funnel 2-2 → 3 requires `connection_type`; marketing leads returned from sales
+  after a no-show re-enter the sales pool without a negotiator; no-show returns
+  the lead to the last active marketing/CRM owner.
+- SLA expiry moves expired `prospector`/`team_lead` leads to the marketing cold
+  pool, `crm_specialist` leads to the CRM cold pool, and non-CRM leads with a
+  confirmed discrepancy to the returnable death pool.
+- Negotiator assignment updates `expert_id` only on `scheduled` meetings;
+  `SaleAccess::isAssignableNegotiator` excludes the wildcard roles `super-admin`
+  and `system-manager`.

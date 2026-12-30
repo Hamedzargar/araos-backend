@@ -59,6 +59,16 @@ sudo bash deploy/docker/deploy.sh
 
 It pulls both repos, rebuilds, recreates the containers, and the API entrypoint runs migrations.
 
+After an update that adds permissions or roles, re-run the minimal seeder:
+
+```bash
+docker compose -f deploy/docker/docker-compose.yml --env-file deploy/docker/.env \
+  exec -T --user www-data api php artisan db:seed --class=MinimalSeeder --force
+```
+
+The `scheduler` service runs `php artisan schedule:work` (required for
+`leads:sla` and `happy-calls:activate-due`).
+
 ## Useful commands
 
 ```bash

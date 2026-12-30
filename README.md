@@ -97,9 +97,29 @@ cp deploy/nginx.conf /etc/nginx/sites-available/araos-api
 ln -s /etc/nginx/sites-available/araos-api /etc/nginx/sites-enabled/
 nginx -t && systemctl reload nginx
 
-# 7. Queue worker (database driver) — run via systemd or supervisor
+# 7. Queue worker (database driver) - run via systemd or supervisor
 # see deploy/araos-api-worker.service
 ```
+
+### Deploy notes
+
+- **Scheduler:** run `php artisan schedule:work` (or cron `php artisan schedule:run`
+  every minute). Besides `leads:sla`, the scheduler runs
+  `happy-calls:activate-due` every minute to release delivered orders into the
+  CRM evaluation queue after `crm.happy_call_delay_days` and send the
+  happy-call notifications. Without the scheduler those notifications are not
+  sent until the next run.
+- **Seeders after deploy:** run `php artisan db:seed --class=MinimalSeeder --force`
+  (or `PermissionSeeder` + `RoleSeeder`) so the new permissions
+  `marketing.leads.death-pool.view/manage` and `crm.leads.pools.view/manage`
+  exist and are granted to `marketing-team-lead` / `crm-manager`. RoleSeeder is
+  idempotent (`syncPermissions`).
+- **Migrations:** `2026_12_30_000001_add_previous_lead_id_to_leads_table`,
+  `2026_12_30_000002_lock_previous_leads_in_death_pool`,
+  `2026_12_30_000003_add_schedule_columns_to_happy_calls_table` (backfills
+  existing happy calls as immediately available).
+- **Tests:** `phpunit.xml` forces `DB_DATABASE=araos_api_test` and
+  `tests/TestCase.php` refuses to run unless the database name ends with `_test`.
 
 ### Environment variables (production)
 

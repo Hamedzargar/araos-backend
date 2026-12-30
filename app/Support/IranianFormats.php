@@ -21,8 +21,6 @@ class IranianFormats
 
     public const NATIONAL_CODE = '/^\d{10}$/';
 
-    public const NATIONAL_ID_OR_CODE = '/^\d{10,11}$/';
-
     public const ECONOMIC_CODE = '/^\d{1,14}$/';
 
     public const POSTAL_CODE = '/^\d{10}$/';

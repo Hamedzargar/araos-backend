@@ -24,7 +24,13 @@ class LeadDiscrepancyTest extends TestCase
         $role = Role::firstOrCreate(['name' => 'marketing-team-lead', 'guard_name' => 'admin-api']);
 
         Permission::firstOrCreate(['name' => 'marketing.leads.manage', 'guard_name' => 'admin-api']);
-        $role->givePermissionTo('marketing.leads.manage');
+        Permission::firstOrCreate(['name' => 'marketing.leads.death-pool.view', 'guard_name' => 'admin-api']);
+        Permission::firstOrCreate(['name' => 'marketing.leads.death-pool.manage', 'guard_name' => 'admin-api']);
+        $role->givePermissionTo([
+            'marketing.leads.manage',
+            'marketing.leads.death-pool.view',
+            'marketing.leads.death-pool.manage',
+        ]);
 
         $admin = Admin::create([
             'first_name' => 'Team',
@@ -393,16 +399,15 @@ class LeadDiscrepancyTest extends TestCase
             ->postJson("/admin/leads/{$lead->id}/notes", ['body' => 'یادداشت تست قفل'])
             ->assertOk();
 
-        // sady: بررسی مغایرت در استخر سرد مجاز است؛ «بله» هنوز لید را منتقل نمی‌کند
+        // sady: تأیید مغایرت روی لید استخر سرد، لید را به استخر مرگ با قابلیت برگشت منتقل می‌کند
         $this->actingAs($teamLead, 'admin-api')
             ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => true])
             ->assertOk()
             ->assertJsonPath('data.information_discrepancy_status', 'confirmed')
-            ->assertJsonPath('data.stage', 'cold_pool')
+            ->assertJsonPath('data.stage', 'death_pool')
             ->assertJsonPath('data.death_pool_permanent', false);
 
-        // sady: تأیید بدون ذخیره اصلاحات هنوز قفل است
-        // sady: ذخیره اصلاحات در استخر سرد، لید را به استخر مرگ دائمی منتقل می‌کند
+        // sady: ذخیره اصلاحات در استخر مرگ، لید را به استخر مرگ دائمی منتقل می‌کند
         $this->actingAs($teamLead, 'admin-api')
             ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
             ->assertOk()

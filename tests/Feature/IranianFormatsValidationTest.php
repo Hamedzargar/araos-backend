@@ -238,6 +238,10 @@ class IranianFormatsValidationTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('check_national_id');
 
+        $this->putJson("/admin/supply-orders/{$order->id}", ['check_national_id' => '123456789012'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('check_national_id');
+
         $this->putJson("/admin/supply-orders/{$order->id}", ['check_national_id' => '1234567890'])
             ->assertOk();
     }

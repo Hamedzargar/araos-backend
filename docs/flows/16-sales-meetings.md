@@ -240,7 +240,10 @@ supernegotiators get `403` (change the negotiator via
 
 - Target must be active and have `sales.leads.negotiate` or
   `sales.leads.super-negotiator`; otherwise `422` on `assigned_admin_id`.
-- Reassigns the meeting `expert_id` and the lead's active negotiator assignment.
+  The wildcard roles `super-admin` and `system-manager` are not assignable
+  negotiators.
+- Reassigns the meeting `expert_id` and the lead's active negotiator assignment
+  (lead-level reassignment updates `expert_id` only on `scheduled` meetings).
 
 ## 4. No-show
 
@@ -266,21 +269,29 @@ Side effects:
 - A lead note is created with the status label and the written `reason`
   (`side = sale`, `stage` = the lead stage before reopening), so it appears in
   the lead notes timeline.
-- Active assignments released with `released_reason = 'no_show'`; the latest
-  prospector assignment (`lead_assignments` role `prospector`, by id desc) is
-  reassigned and `leads.admin_id` is set to that prospector.
+- Active assignments released with `released_reason = 'no_show'`; the lead is
+  reassigned to its last active marketing/CRM owner and `leads.admin_id` is set
+  to that admin:
+  - marketing leads: latest active `prospector` / `team_lead` assignment (by id
+    desc), role kept;
+  - CRM leads (`leads.crm_specialist_id` set or a `crm_specialist` assignment
+    exists): latest active `crm_specialist` assignment, falling back to
+    `leads.crm_specialist_id`, then the customer-unit CRM specialist binding.
 - Lead reopened to `funnel_2_2`; `final_info_submitted_at`, `showroom_slot_id`,
   `customer_site_suggested_date`, `customer_site_suggested_time`, and
   `customer_site_address` are cleared. The showroom slot is released back to
   `available` when it was `reserved`.
-- The prospector is notified (`LeadReopenedNotification`).
+- The assignee is notified (`LeadReopenedNotification`).
 - The old meeting keeps its no-show status but is removed from sales lists,
   stats and action endpoints; sales loses access to it and to the lead. The
-  prospector re-submits the
+  assignee re-submits the
   handoff (`POST /admin/leads/{lead}/advance` with `connection_type` =
   `showroom` / `customer_site` / `fast_track`) to create a new meeting. If a
   unit negotiator binding exists, the new meeting is assigned to that negotiator
-  and they are notified (`SalesMeetingCreatedNotification`).
+  and they are notified (`SalesMeetingCreatedNotification`). Exception: a
+  marketing lead returned from sales after a no-show (no CRM specialist on the
+  lead) enters the sales pool with no negotiator (`expert_id = null`) so any
+  negotiator can claim it.
 
 ## Seed data
 

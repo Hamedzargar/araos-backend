@@ -33,6 +33,20 @@ class HappyCallAccess
             ->exists();
     }
 
+    /**
+     * sady: آیا زمان ورود این سفارش به صف ارزیابی CRM رسیده است؟
+     */
+    public static function isAvailable(Invoice $invoice): bool
+    {
+        $happyCall = HappyCall::query()->where('invoice_id', $invoice->id)->first();
+
+        if (! $happyCall || $happyCall->available_at === null) {
+            return true;
+        }
+
+        return $happyCall->available_at->lte(now());
+    }
+
     public static function canAccessInvoice(Admin $admin, Invoice $invoice): bool
     {
         if ($admin->hasRole('super-admin')) {
@@ -48,11 +62,18 @@ class HappyCallAccess
         return $permissions->intersect([
             CrmAccess::HAPPY_CALLS_VIEW,
             CrmAccess::HAPPY_CALLS_EVALUATE,
-        ])->isNotEmpty() && self::isAssignedSpecialist($admin, $invoice);
+        ])->isNotEmpty()
+            && self::isAssignedSpecialist($admin, $invoice)
+            && self::isAvailable($invoice);
     }
 
     public static function canEvaluateInvoice(Admin $admin, Invoice $invoice): bool
     {
+        // sady: ارزیابی سفارش فقط بعد از رسیدن زمان ورود به CRM مجاز است
+        if (! self::isAvailable($invoice)) {
+            return false;
+        }
+
         if ($admin->hasRole('super-admin')) {
             return true;
         }

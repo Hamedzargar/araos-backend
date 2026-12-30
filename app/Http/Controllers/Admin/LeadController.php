@@ -6,6 +6,8 @@ use App\Actions\Crm\AdvanceLeadFunnelAction;
 use App\Actions\Crm\AssignLeadNegotiatorAction;
 use App\Actions\Crm\ColdPoolLeadAction;
 use App\Actions\Crm\CompleteLeadAction;
+use App\Actions\Crm\CorrectColdLeadAction;
+use App\Actions\Crm\CorrectCrmColdLeadAction;
 use App\Actions\Crm\CreateLeadAction;
 use App\Actions\Crm\FinalizeLeadAction;
 use App\Actions\Crm\InvoiceLeadAction;
@@ -27,6 +29,8 @@ use App\Http\Requests\Admin\TrendRequest;
 use App\Http\Requests\Lead\AdvanceLeadRequest;
 use App\Http\Requests\Lead\AssignLeadRequest;
 use App\Http\Requests\Lead\CompleteLeadRequest;
+use App\Http\Requests\Lead\CorrectColdLeadRequest;
+use App\Http\Requests\Lead\CorrectCrmColdLeadRequest;
 use App\Http\Requests\Lead\RejectLeadRequest;
 use App\Http\Requests\Lead\ReviveLeadRequest;
 use App\Http\Requests\Lead\SaveInformationGateRequest;
@@ -47,6 +51,7 @@ use App\Models\SalesMeeting;
 use App\Support\ApiResponse;
 use App\Support\JalaliDate;
 use App\Support\LeadAccess;
+use App\Support\LeadOptions;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use App\Support\SaleAccess;
@@ -96,6 +101,18 @@ class LeadController extends Controller
                 ->where('information_discrepancy', true)
                 ->whereNull('information_discrepancy_status'))
             ->when($request->filled('exclude_stage'), fn ($q) => $q->where('stage', '!=', $request->input('exclude_stage')))
+            // sady: فیلتر منبع استخر سرد (marketing / sales / crm)
+            ->when($request->filled('cold_pool_source'), function ($q) use ($request) {
+                $source = $request->input('cold_pool_source');
+
+                if ($source === 'marketing') {
+                    $q->where(fn ($inner) => $inner
+                        ->where('cold_pool_source', 'marketing')
+                        ->orWhereNull('cold_pool_source'));
+                } else {
+                    $q->where('cold_pool_source', $source);
+                }
+            })
             ->when($request->filled('pool'), fn ($q) => $q->where('pool', $request->input('pool')))
             ->when($request->filled('input_source_id'), fn ($q) => $q->where('input_source_id', $request->integer('input_source_id')));
 
@@ -127,6 +144,7 @@ class LeadController extends Controller
         $lead->load([
             'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle', 'invoice', 'notes.author',
             'salesMeetings.expert', 'showroomSlot', 'customerSiteAddress',
+            'previousLead.customerUser.user',
             'assignments' => fn ($q) => $q->orderByDesc('id'),
         ]);
 
@@ -523,9 +541,22 @@ class LeadController extends Controller
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }
 
-    public function reject(RejectLeadRequest $request, Lead $lead): Response
+    public function reject(RejectLeadRequest $request, Lead $lead): Response|JsonResponse
     {
         abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
+        // sady: ارسال دستی به استخر سرد فقط برای مراحل فروش یا لید لغوشده مجاز است
+        if (! in_array($lead->stage?->value, [
+            ...LeadStage::saleStages(),
+            LeadStage::Cancelled->value,
+        ], true)) {
+            return ApiResponse::error(
+                'manual_cold_not_allowed',
+                'ارسال دستی به استخر سرد فقط برای مراحل فروش امکان‌پذیر است.',
+                [],
+                422
+            );
+        }
 
         (new RejectLeadAction)->execute(
             $lead,
@@ -574,6 +605,165 @@ class LeadController extends Controller
     }
 
     /**
+     * sady: اصلاح لید سرد مارکتینگ → ساخت مشتری و لید جدید در صف ارزیابی + انتقال لید قبلی به استخر مرگ.
+     */
+    public function correctColdLead(CorrectColdLeadRequest $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
+        $newLead = (new CorrectColdLeadAction)->execute(
+            $lead,
+            $request->validated(),
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success(new LeadResource($newLead->load([
+            'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason',
+        ])));
+    }
+
+    /**
+     * sady: اصلاح لید سرد CRM توسط مدیر CRM → لید جدید در صف ارزیابی + لید قبلی در استخر مرگ دائمی.
+     */
+    public function correctCrmColdLead(CorrectCrmColdLeadRequest $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canManageCrmColdPool($request->user()), 403);
+
+        $newLead = (new CorrectCrmColdLeadAction)->execute(
+            $lead,
+            $request->validated(),
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success(new LeadResource($newLead->load([
+            'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason',
+        ])));
+    }
+
+    /**
+     * sady: دریافت اطلاعات لید قبلی برای نمایش در مودال «لید گذاشته» (از طریق لید جدید).
+     */
+    public function previousLead(Request $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canViewLead($request->user(), $lead), 403);
+
+        if ($lead->previous_lead_id === null) {
+            return ApiResponse::error('no_previous_lead', 'برای این لید لید قبلی ثبت نشده است.', [], 404);
+        }
+
+        $previous = Lead::query()->find($lead->previous_lead_id);
+
+        if (! $previous) {
+            return ApiResponse::error('no_previous_lead', 'لید قبلی یافت نشد.', [], 404);
+        }
+
+        $previous->load([
+            'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason',
+            'items.bundle', 'invoice', 'notes.author', 'salesMeetings.expert', 'showroomSlot', 'customerSiteAddress',
+            'assignments' => fn ($q) => $q->orderByDesc('id'),
+        ]);
+
+        return ApiResponse::success(new LeadResource($previous));
+    }
+
+    /**
+     * sady: دریافت کل زنجیره لیدهای گذشته با تمام جزییات (اطلاعات، کالاها، جلسات، تخصیص‌ها، یادداشت‌ها).
+     */
+    public function previousLeads(Request $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canViewLead($request->user(), $lead), 403);
+
+        $entries = [];
+        $visited = [$lead->id];
+        $nextId = $lead->previous_lead_id;
+
+        while ($nextId !== null && ! in_array($nextId, $visited, true) && count($visited) < 20) {
+            $visited[] = $nextId;
+            $previous = Lead::query()->find($nextId);
+
+            if (! $previous) {
+                break;
+            }
+
+            $previous->load([
+                'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones',
+                'notInterestedReason', 'crmSpecialist', 'items.bundle', 'items.product', 'items.components',
+                'invoice', 'notes.author', 'salesMeetings.expert', 'showroomSlot', 'customerSiteAddress',
+                'assignments.admin',
+            ]);
+
+            $entries[] = [
+                'lead' => new LeadResource($previous),
+                'notes' => LeadNoteResource::collection(
+                    $previous->notes()->with('author')->orderByDesc('created_at')->orderByDesc('id')->get()
+                ),
+                'meetings' => $previous->salesMeetings->map(fn ($meeting) => [
+                    'id' => $meeting->id,
+                    'route' => $meeting->route,
+                    'route_label' => $meeting->route
+                        ? LeadOptions::label('connection_type', $meeting->route)
+                        : null,
+                    'date' => $meeting->date,
+                    'time' => $meeting->time,
+                    'status' => $meeting->status?->value,
+                    'status_label' => $meeting->status?->label(),
+                    'expert' => $meeting->expert
+                        ? trim($meeting->expert->first_name.' '.$meeting->expert->last_name)
+                        : null,
+                    'no_show_reason' => $meeting->no_show_reason,
+                    'result' => $meeting->result,
+                ])->values()->all(),
+            ];
+
+            $nextId = $previous->previous_lead_id;
+        }
+
+        return ApiResponse::success($entries);
+    }
+
+    /**
+     * sady: ارجاع لید سرد مارکتینگ به کارشناس مارکتینگ و بازگشت به مرحله قبلی.
+     */
+    public function assignColdLeadToMarketingSpecialist(Request $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
+        $data = $request->validate([
+            'assigned_admin_id' => ['required', 'integer', 'exists:admins,id'],
+        ]);
+
+        $specialist = Admin::findOrFail($data['assigned_admin_id']);
+        $lead = (new ColdPoolLeadAction)->assignToMarketingSpecialist(
+            $lead,
+            $specialist,
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+    }
+
+    /**
+     * sady: اتصال لید سرد CRM به کارشناس CRM (مدیر CRM) و بازگشت به مرحله قبلی.
+     */
+    public function assignColdLeadToCrmSpecialist(Request $request, Lead $lead): JsonResponse
+    {
+        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
+
+        $data = $request->validate([
+            'assigned_admin_id' => ['required', 'integer', 'exists:admins,id'],
+        ]);
+
+        $specialist = Admin::findOrFail($data['assigned_admin_id']);
+        $lead = (new ColdPoolLeadAction)->assignCrmSpecialist(
+            $lead,
+            $specialist,
+            auth('admin-api')->id(),
+        );
+
+        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+    }
+
+    /**
      * sady: انتقال لید سرد به استخر مرگ.
      */
     public function sendToDeathPool(Request $request, Lead $lead): JsonResponse
@@ -601,6 +791,16 @@ class LeadController extends Controller
             );
         }
 
+        // sady: لیدهای CRM در استخر مرگ هرگز قابل بازگشت به استخر سرد نیستند
+        if ($lead->isCrmOrigin()) {
+            return ApiResponse::error(
+                'lead_death_pool_crm',
+                'لیدهای CRM در استخر مرگ قابل بازگشت به استخر سرد نیستند.',
+                [],
+                422
+            );
+        }
+
         $lead = (new ColdPoolLeadAction)->returnToColdPool($lead);
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
@@ -614,6 +814,16 @@ class LeadController extends Controller
             return ApiResponse::error(
                 'lead_death_pool_permanent',
                 'این لید به دلیل تأیید مغایرت در استخر مرگ قفل شده و قابل بازگشت نیست.',
+                [],
+                422
+            );
+        }
+
+        // sady: لید استخر مرگ قابل احیا به قیف نیست
+        if ($lead->stage === LeadStage::DeathPool) {
+            return ApiResponse::error(
+                'lead_death_pool_not_revivable',
+                'لید در استخر مرگ قابل احیا به قیف نیست؛ فقط بازگشت به کولد توسط سرپرست تیم مارکتینگ امکان‌پذیر است.',
                 [],
                 422
             );

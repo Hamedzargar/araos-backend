@@ -31,7 +31,7 @@ uses the settings without changing call sites.
 |---|---|---|
 | `pricing` | قیمت‌گذاری | dollar rate, tax/VIP rates, sale methods (key/label/rate), conversion threshold, validity hours, min margin |
 | `production` | تولید | auto/critical rates, horizon, buffer days, warehouse buffer, shifts |
-| `crm` | CRM | reservation days, SLA hours, loyalty tiers |
+| `crm` | CRM | reservation days, happy-call delay days (`happy_call_delay_days`, default `7`), SLA hours, loyalty tiers |
 | `showroom` | شوروم | slot minutes, horizon days |
 | `supply_order` | سفارش تامین | mismatch types |
 | `marketing` | بازاریابی | dropdown scoring/other flags (`dropdowns`), lead level thresholds (`lead_levels`) |
@@ -104,6 +104,9 @@ Unknown group → `404`.
 - Unknown keys are ignored by validation (they are not in the catalog).
 - Invalid type/range → `422` on `settings.{key}`.
 - Response: the refreshed group payload.
+- Saving a `showroom` setting (group update, single key, or reset) immediately
+  regenerates showroom slots (`ShowroomScheduleGenerator`) so the new slot
+  minutes/horizon are reflected in slot availability.
 
 ## 4. Update a single setting
 
@@ -115,6 +118,8 @@ Unknown group → `404`.
 
 - Response: `{ "data": { "key", "label", "type", "value", "default" } }`.
 - Unknown group/key → `404`.
+- Saving a `showroom` key regenerates showroom slots immediately (same as group
+  update).
 
 ## 5. Reset a group
 
@@ -122,6 +127,7 @@ Unknown group → `404`.
 
 - Restores every setting in the group to its catalog default.
 - Response: the refreshed group payload.
+- Resetting `showroom` regenerates showroom slots immediately.
 - The frontend must show a **double confirmation** before calling this.
 
 ## 6. Array settings

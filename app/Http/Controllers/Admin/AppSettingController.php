@@ -9,6 +9,7 @@ use App\Support\ApiResponse;
 use App\Support\AppSettings;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
+use App\Support\ShowroomScheduleGenerator;
 use Illuminate\Http\JsonResponse;
 
 class AppSettingController extends Controller
@@ -40,6 +41,7 @@ class AppSettingController extends Controller
         }
 
         app(AppSettings::class)->setMany($group, $request->validated()['settings'] ?? []);
+        $this->regenerateShowroomSlots($group);
 
         $this->notifySettingsChanged($group);
 
@@ -56,6 +58,7 @@ class AppSettingController extends Controller
 
         $settings = app(AppSettings::class);
         $settings->set("{$group}.{$key}", $request->validated()['value']);
+        $this->regenerateShowroomSlots($group);
 
         $this->notifySettingsChanged($group);
 
@@ -75,6 +78,7 @@ class AppSettingController extends Controller
         }
 
         app(AppSettings::class)->reset($group);
+        $this->regenerateShowroomSlots($group);
 
         $actor = Notifier::actor();
         Notifier::toAdmins(
@@ -84,6 +88,17 @@ class AppSettingController extends Controller
         );
 
         return ApiResponse::success($this->groupPayload($group));
+    }
+
+    /**
+     * sady: تغییر تنظیمات شوروم (مدت اسلات / افق تولید) باید اسلات‌های
+     * ساخته‌شده را فوراً بازتولید کند تا مقدار جدید در دسترس‌بودن دیده شود.
+     */
+    private function regenerateShowroomSlots(string $group): void
+    {
+        if ($group === 'showroom') {
+            (new ShowroomScheduleGenerator)->generate();
+        }
     }
 
     private function notifySettingsChanged(string $group): void

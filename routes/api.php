@@ -678,6 +678,18 @@ Route::prefix('admin')->middleware(['auth:admin-api', EnsureAdminActive::class])
         // sady: ارجاع کولد Funnel 3 به کارشناس فروش دیگر توسط مدیر فروش
         Route::post('{lead}/assign-sales-specialist', [LeadController::class, 'assignColdLeadToSalesSpecialist'])
             ->middleware('dept.permission:sales.leads.super-negotiator');
+        // sady: اتصال کولد CRM به کارشناس CRM توسط مدیر CRM
+        Route::post('{lead}/assign-crm-specialist', [LeadController::class, 'assignColdLeadToCrmSpecialist']);
+        // sady: ارجاع کولد مارکتینگ به کارشناس مارکتینگ توسط سرپرست/مدیر مارکتینگ
+        Route::post('{lead}/assign-marketing-specialist', [LeadController::class, 'assignColdLeadToMarketingSpecialist']);
+        // sady: اصلاح لید سرد مارکتینگ (ساخت لید جدید در صف ارزیابی و انتقال لید قبلی به استخر مرگ)
+        Route::post('{lead}/correct-cold-lead', [LeadController::class, 'correctColdLead']);
+        // sady: اصلاح لید سرد CRM توسط مدیر CRM
+        Route::post('{lead}/correct-crm-cold-lead', [LeadController::class, 'correctCrmColdLead']);
+        // sady: دریافت اطلاعات لید قبلی برای مودال «لید گذاشته»
+        Route::get('{lead}/previous-lead', [LeadController::class, 'previousLead']);
+        // sady: دریافت کل زنجیره لیدهای گذشته با تمام جزییات
+        Route::get('{lead}/previous-leads', [LeadController::class, 'previousLeads']);
         Route::post('{lead}/send-to-death-pool', [LeadController::class, 'sendToDeathPool']);
         Route::post('{lead}/return-to-cold-pool', [LeadController::class, 'returnToColdPool']);
         Route::post('{lead}/return-to-pool', [LeadController::class, 'returnToPool']);

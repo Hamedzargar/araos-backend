@@ -20,6 +20,8 @@ Showroom slots are the bookable visit times for leads. Slots are generated from 
   - `holiday` — mark the day as holiday
   - `closed` — mark the day as closed
 - Slots are materialized for the next `config('showroom.horizon_days')` days.
+- Saving or resetting the `showroom` app-settings group (slot minutes / horizon
+  days) regenerates slots immediately (see flow 29).
 - Slot statuses: `available`, `blocked`, `booked`, `reserved`, `holiday`, `closed`.
 - `ShowroomScheduleGenerator` is idempotent and never overwrites `booked` / `reserved` slots.
 - A lead reserves a slot on delivery; the slot becomes `booked` when the meeting completes.

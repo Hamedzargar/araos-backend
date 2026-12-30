@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Bundle\RecalculateBundlePriceAction;
+use App\Actions\Crm\ActivateDueHappyCallsAction;
 use App\Actions\Crm\SlaLeadAction;
 use App\Enums\SupplyOrderStatus;
 use App\Models\Bundle;
@@ -20,6 +21,13 @@ Artisan::command('leads:sla', function () {
 })->purpose('Apply lead stage SLA rules (auto-move overdue leads).');
 
 Schedule::command('leads:sla')->everyMinute()->withoutOverlapping();
+
+Artisan::command('happy-calls:activate-due', function () {
+    $count = (new ActivateDueHappyCallsAction)->execute();
+    $this->info("Activated {$count} happy call(s).");
+})->purpose('Activate delivered orders that reached their CRM evaluation delay');
+
+Schedule::command('happy-calls:activate-due')->everyMinute()->withoutOverlapping();
 
 Artisan::command('showroom:generate-slots', function () {
     $count = (new ShowroomScheduleGenerator)->generate();

@@ -424,7 +424,8 @@ permission).
   scoped by `SupplyAccess::scopeSupplyOrders`. Paginated
   `SupplyOrderResource` rows + pagination meta + `meta.metrics`: `new`,
   `in_progress`, `awaiting_supplier`, `awaiting_warehouse_approval`,
-  `completed`. Ordered `id desc`. Row fields for the compact table: `id`,
+  `completed`, `all`, `pending`, `awaiting_design`,
+  `awaiting_warehouse_receipt`, `cancelled`. Ordered `id desc`. Row fields for the compact table: `id`,
   `label`, `label_label` (order code), `supplier {id, name, legal_name}`,
   `status`, `status_label`, `overall_status`, `overall_status_label`,
   `current_stage`, `current_stage_label`, `current_stage_state`,
@@ -432,8 +433,10 @@ permission).
   `finance_status`, `finance_status_label`, `promised_delivery_date`,
   `expected_date`, `ordered_at`, `supplier_accepted_at`, `delivered_at`,
   `is_delayed`, `is_overdue`, `created_at` (dates Jalali). Allowed filters:
-  `status`, `supplier_id`, `warehouse_id`, `invoice_id`, `label`, `stage`,
-  `stage_status`, `awaiting_warehouse_approval`.
+  `status`, `supplier_id`, `warehouse_id`, `invoice_id`, `label`, `search`,
+  `stage`, `stage_status`, `warehouse_status`, `finance_status`,
+  `request_status`, `payment_order_status`, `awaiting_warehouse_approval`,
+  `overall_status` (comma-separated derived statuses).
 - `GET /admin/operation-decisions?per_page=5`: paginated
   `OperationDecisionResource` rows (ordered `id desc`; `per_page` default 20,
   no max clamp). Filters: `invoice_id`, `delay_cause`,

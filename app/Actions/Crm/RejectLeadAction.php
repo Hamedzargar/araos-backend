@@ -22,20 +22,37 @@ class RejectLeadAction
 
             (new ResolveLeadAssignmentAction)->release($lead, 'manual');
 
-            $resolvedSource = $source ?? (in_array($previousStage, [
-                ...LeadStage::saleStages(),
-                LeadStage::Cancelled->value,
-            ], true) ? 'sales' : 'marketing');
+            // sady: لید CRM همیشه وارد کولد CRM می‌شود و به مارکتینگ نمی‌رود
+            $isCrmLead = $lead->isCrmOrigin();
+            $resolvedSource = $isCrmLead
+                ? 'crm'
+                : ($source ?? (in_array($previousStage, [
+                    ...LeadStage::saleStages(),
+                    LeadStage::Cancelled->value,
+                ], true) ? 'sales' : 'marketing'));
 
-            $lead->update([
-                'stage' => LeadStage::ColdPool->value,
+            // sady: لید غیر CRM دارای مغایرت تأییدشده مستقیم به استخر مرگ با قابلیت برگشت می‌رود؛
+            // لید CRM در کولد CRM می‌ماند تا مدیر CRM اصلاحش کند
+            $goesToDeath = ! $isCrmLead && $lead->hasConfirmedDiscrepancy();
+            $destinationStage = $goesToDeath
+                ? LeadStage::DeathPool->value
+                : LeadStage::ColdPool->value;
+
+            $attributes = [
+                'stage' => $destinationStage,
                 'cold_pool_source' => $resolvedSource,
                 'rejection_reason_id' => $rejectionReasonId,
                 'rejection_reason_title' => $reason?->title,
                 'rejection_notes' => $notes,
                 'entered_stage_at' => now(),
                 'sla_expired_at' => null,
-            ]);
+            ];
+
+            if ($goesToDeath) {
+                $attributes['death_pool_permanent'] = false;
+            }
+
+            $lead->update($attributes);
 
             $actor = Notifier::actor();
             $actorName = $actor
@@ -43,7 +60,10 @@ class RejectLeadAction
                 : 'سیستم';
 
             // sady: ثبت دلیل و توضیحات در تاریخچه یادداشت‌های لید
-            $body = "لید توسط {$actorName} به استخر سرد منتقل شد.";
+            $destinationLabel = $goesToDeath
+                ? 'استخر مرگ'
+                : 'استخر سرد';
+            $body = "لید توسط {$actorName} به {$destinationLabel} منتقل شد.";
             if ($reason?->title) {
                 $body .= " دلیل: {$reason->title}.";
             }
@@ -51,10 +71,9 @@ class RejectLeadAction
                 $body .= " توضیحات: {$notes}";
             }
 
-            $side = (in_array($previousStage, LeadStage::saleStages(), true)
-                || $previousStage === LeadStage::Cancelled->value)
+            $side = $resolvedSource === 'sales'
                 ? 'sale'
-                : 'marketing';
+                : ($resolvedSource === 'crm' ? 'crm' : 'marketing');
 
             $lead->notes()->create([
                 'body' => $body,
@@ -74,6 +93,12 @@ class RejectLeadAction
             if ($resolvedSource === 'sales') {
                 Notifier::toAdmins(
                     Notifier::withPermission('sales.leads.super-negotiator'),
+                    NotificationCatalog::leadSentToColdPool($lead, $reason?->title, $actor),
+                    $actor,
+                );
+            } elseif ($resolvedSource === 'crm') {
+                Notifier::toAdmins(
+                    Notifier::withPermission('crm.leads.pools.manage'),
                     NotificationCatalog::leadSentToColdPool($lead, $reason?->title, $actor),
                     $actor,
                 );

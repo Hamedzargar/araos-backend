@@ -15,11 +15,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'crm_specialist_id',
     'assigned_by',
     'assigned_at',
+    'available_at',
+    'notified_at',
 ])]
 class HappyCall extends Model
 {
     protected $casts = [
         'assigned_at' => JalaliDateTime::class,
+        'available_at' => JalaliDateTime::class,
+        'notified_at' => JalaliDateTime::class,
     ];
 
     public function invoice(): BelongsTo

@@ -20,6 +20,10 @@
   `organization_work_area`, `rejection_*`, `organization_size`.
 - `trade_name` is the display name; search `trade_name` then `legal_name`.
 - Assignment history: `GET /admin/customers/{customer}/assignments?role=&organization_unit=&released_reason=`.
+- Cold-lead correction: `POST /admin/leads/{lead}/correct-cold-lead` creates a
+  new customer from the corrected data (the old customer is left untouched);
+  `POST /admin/leads/{lead}/correct-crm-cold-lead` reuses the customer and
+  updates the customer-unit negotiator and CRM specialist bindings (see flow 13).
 
 > **Legacy sections below are superseded by v2.** `POST /customers/{customer}/reject`,
 > `is_verified`, and the old create payload are removed.

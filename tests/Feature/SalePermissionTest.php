@@ -13,6 +13,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class SalePermissionTest extends TestCase
@@ -287,6 +288,53 @@ class SalePermissionTest extends TestCase
         $ids = collect($this->getJson('/admin/admins?negotiator_permission=negotiator&per_page=100')->assertOk()->json('data'))->pluck('id');
         $this->assertTrue($ids->contains($negotiatorA->id));
         $this->assertTrue($ids->contains($superNegotiator->id));
+    }
+
+    public function test_negotiator_picker_excludes_wildcard_system_roles_and_includes_sales_roles(): void
+    {
+        $makeRole = function (string $name, array $permissions): void {
+            foreach ($permissions as $permission) {
+                Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'admin-api']);
+            }
+
+            $role = Role::firstOrCreate(['name' => $name, 'guard_name' => 'admin-api']);
+            $role->givePermissionTo($permissions);
+        };
+
+        $makeRole('sales-specialist', ['sales.leads.negotiate']);
+        $makeRole('sales-manager', ['sales.leads.super-negotiator']);
+        $makeRole('system-manager', ['sales.leads.negotiate', 'sales.leads.super-negotiator']);
+        $makeRole('super-admin', ['sales.leads.negotiate', 'sales.leads.super-negotiator']);
+
+        $salesSpecialist = $this->makeAdmin('sales-specialist-role@example.com');
+        $salesSpecialist->assignRole('sales-specialist');
+        $salesManager = $this->makeAdmin('sales-manager-role@example.com');
+        $salesManager->assignRole('sales-manager');
+        $systemManager = $this->makeAdmin('system-manager-role@example.com');
+        $systemManager->assignRole('system-manager');
+        $superAdmin = $this->makeAdmin('super-admin-role@example.com');
+        $superAdmin->assignRole('super-admin');
+
+        $actor = $this->makeAdmin('picker-actor@example.com', ['admins.view']);
+        $this->actingAs($actor, 'admin-api');
+
+        $ids = collect($this->getJson('/admin/admins?negotiator_permission=negotiator&per_page=100')
+            ->assertOk()
+            ->json('data'))->pluck('id');
+
+        $this->assertTrue($ids->contains($salesSpecialist->id));
+        $this->assertTrue($ids->contains($salesManager->id));
+        $this->assertFalse($ids->contains($systemManager->id));
+        $this->assertFalse($ids->contains($superAdmin->id));
+
+        // sady: حتی با ارسال مستقیم هم نمی‌توان کاربر مدیر سیستم را به‌عنوان کارشناس فروش تخصیص داد
+        $lead = $this->makeLead('cold_pool', ['cold_pool_source' => 'sales']);
+        $this->actingAs($salesManager, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/assign-sales-specialist", [
+                'assigned_admin_id' => $systemManager->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('assigned_admin_id');
     }
 
     public function test_supernegotiator_lead_listing_and_cold_leads(): void

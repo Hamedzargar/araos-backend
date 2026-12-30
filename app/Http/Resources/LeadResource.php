@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\LeadStage;
 use App\Enums\SalesMeetingStatus;
 use App\Models\Admin;
 use App\Support\JalaliDate;
@@ -19,6 +20,17 @@ class LeadResource extends JsonResource
 
         return [
             'id' => $this->id,
+            // sady: لید از کانال CRM است (منبع کولد CRM یا ارجاع/کارشناس CRM)
+            'is_crm_origin' => $this->resource->isCrmOrigin(),
+            // sady: لید قبلی (گذاشته) که این لید از اصلاح آن ساخته شده است
+            'previous_lead_id' => $this->previous_lead_id,
+            'previous_lead' => $this->whenLoaded('previousLead', fn () => $this->previousLead ? [
+                'id' => $this->previousLead->id,
+                'full_name' => $this->previousLead->contactName(),
+                'lead_code' => $this->previousLead->lead_code,
+                'stage' => $this->previousLead->stage?->value,
+                'stage_label' => $this->previousLead->stage?->label(),
+            ] : null),
             'full_name' => $this->contactName(),
             'organization_name' => $this->customer?->trade_name ?? $this->customer?->legal_name,
             'customer_id' => $this->customer_id,
@@ -126,6 +138,8 @@ class LeadResource extends JsonResource
             'information_discrepancy_notes' => $this->information_discrepancy_notes,
             'has_unresolved_discrepancy' => $this->resource->hasUnresolvedDiscrepancy(),
             'death_pool_permanent' => (bool) $this->death_pool_permanent,
+            // sady: امکان بازگشت از استخر مرگ به کولد فقط برای سرپرست تیم مارکتینگ و دد غیرقفل
+            'can_return_to_cold' => $this->canReturnToCold($request),
             // sady: بررسی مغایرت توسط تیم لید مارکتینگ (تأیید/رد + زمان اصلاح)
             'information_discrepancy_status' => $this->information_discrepancy_status,
             'information_discrepancy_reviewed_at' => $this->information_discrepancy_reviewed_at
@@ -191,6 +205,21 @@ class LeadResource extends JsonResource
         $actor = $this->actor($request);
 
         return $actor !== null && LeadAccess::canEditDiscrepancyCustomer($actor, $this->resource);
+    }
+
+    protected function canReturnToCold(Request $request): bool
+    {
+        if ($this->stage?->value !== LeadStage::DeathPool->value) {
+            return false;
+        }
+
+        if ($this->death_pool_permanent || $this->resource->isCrmOrigin()) {
+            return false;
+        }
+
+        $actor = $this->actor($request);
+
+        return $actor !== null && LeadAccess::canManageDeathPool($actor);
     }
 
     /**

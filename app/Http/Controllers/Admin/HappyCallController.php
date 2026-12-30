@@ -26,6 +26,8 @@ class HappyCallController extends Controller
 
         $query = HappyCall::query()
             ->whereNull('crm_specialist_id')
+            // sady: فقط هپی‌کال‌هایی که زمان ورودشان به CRM رسیده در لیست مدیر نمایش داده شوند
+            ->where(fn ($q) => $q->whereNull('available_at')->orWhere('available_at', '<=', now()))
             ->whereHas('invoice', fn ($q) => $q->whereNull('qualification_completed_at'))
             ->when($request->filled('search'), function ($q) use ($request) {
                 $search = $request->input('search');
@@ -63,6 +65,13 @@ class HappyCallController extends Controller
             ]);
         }
 
+        // sady: قبل از رسیدن زمان ورود به CRM امکان تخصیص وجود ندارد
+        if ($happyCall->available_at !== null && $happyCall->available_at->isFuture()) {
+            throw ValidationException::withMessages([
+                'happy_call' => 'هنوز زمان ورود این سفارش به صف ارزیابی CRM نرسیده است.',
+            ]);
+        }
+
         $specialist = Admin::findOrFail($data['crm_specialist_id']);
 
         if (! CrmAccess::isCrmSpecialist($specialist)) {
@@ -75,6 +84,7 @@ class HappyCallController extends Controller
             'crm_specialist_id' => $specialist->id,
             'assigned_by' => $request->user()->id,
             'assigned_at' => now(),
+            'notified_at' => now(),
         ]);
 
         if ($happyCall->customer_id !== null && $happyCall->organization_unit !== null) {

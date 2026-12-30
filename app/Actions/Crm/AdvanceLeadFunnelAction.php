@@ -75,11 +75,20 @@ class AdvanceLeadFunnelAction
             $negotiator = null;
 
             if ($from === LeadStage::Funnel22 && $to === LeadStage::Funnel3) {
+                // sady: بدون انتخاب روش جلسه (شوروم/حضور در محل مشتری/فست‌ترک) تحویل به فروش مجاز نیست
+                if (blank($data['connection_type'] ?? $lead->connection_type)) {
+                    throw ValidationException::withMessages([
+                        'connection_type' => 'انتخاب نوع ارتباط الزامی است.',
+                    ]);
+                }
+
                 (new ResolveLeadAssignmentAction)->release($lead, 'handoff');
                 $attributes['admin_id'] = null;
                 $attributes['final_info_submitted_at'] = now();
-                $this->createMeeting($lead, $data);
-                $negotiator = $this->assignUnitNegotiator($lead, $attributes);
+                // sady: لید برگشتی از فروش در مسیر مارکتینگ بدون کارشناس فروش به استخر رندم می‌رود
+                $entersSalesPool = $this->shouldEnterSalesPool($lead);
+                $this->createMeeting($lead, $data, $entersSalesPool);
+                $negotiator = $entersSalesPool ? null : $this->assignUnitNegotiator($lead, $attributes);
             }
 
             $lead->update($attributes);
@@ -369,9 +378,43 @@ class AdvanceLeadFunnelAction
         return $attributes;
     }
 
-    protected function createMeeting(Lead $lead, array $data): void
+    /**
+     * sady: لید مارکتینگی که قبلاً از فروش (عدم حضور) برگشته، هنگام تحویل مجدد
+     * باید بدون کارشناس فروش وارد استخر رندم فروش شود؛ لیدهای CRM کارشناس
+     * فروش مشخص‌شده خود را حفظ می‌کنند.
+     */
+    protected function shouldEnterSalesPool(Lead $lead): bool
     {
-        $binding = $lead->unitNegotiator();
+        $hasReturnedFromSales = $lead->salesMeetings()
+            ->whereIn('status', [
+                SalesMeetingStatus::CustomerNoShow->value,
+                SalesMeetingStatus::ExpertNoShow->value,
+            ])
+            ->exists();
+
+        if (! $hasReturnedFromSales) {
+            $hasReturnedFromSales = $lead->assignments()
+                ->where('role', 'negotiator')
+                ->where('released_reason', 'no_show')
+                ->exists();
+        }
+
+        if (! $hasReturnedFromSales) {
+            return false;
+        }
+
+        if ($lead->crm_specialist_id !== null) {
+            return false;
+        }
+
+        return ! $lead->assignments()
+            ->where('role', 'crm_specialist')
+            ->exists();
+    }
+
+    protected function createMeeting(Lead $lead, array $data, bool $withoutNegotiator = false): void
+    {
+        $binding = $withoutNegotiator ? null : $lead->unitNegotiator();
         $route = $data['connection_type'] ?? $lead->connection_type;
 
         // sady: برای شوروم، تاریخ/ساعت جلسه از بازه شوروم انتخاب‌شده خوانده می‌شود

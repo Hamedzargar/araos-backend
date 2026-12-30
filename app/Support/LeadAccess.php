@@ -20,6 +20,14 @@ class LeadAccess
 
     public const POOLS_MANAGE = 'marketing.leads.pools.manage';
 
+    public const DEATH_POOL_VIEW = 'marketing.leads.death-pool.view';
+
+    public const DEATH_POOL_MANAGE = 'marketing.leads.death-pool.manage';
+
+    public const CRM_POOLS_VIEW = 'crm.leads.pools.view';
+
+    public const CRM_POOLS_MANAGE = 'crm.leads.pools.manage';
+
     public const PROSPECTOR = 'marketing.leads.prospector';
 
     public const PROSPECTOR_HEAD = 'marketing.leads.prospector-head';
@@ -117,6 +125,41 @@ class LeadAccess
     {
         return $lead->stage?->value === LeadStage::ColdPool->value
             && $lead->cold_pool_source === 'sales';
+    }
+
+    /**
+     * sady: لید استخر سرد کانال CRM.
+     */
+    public static function isCrmColdPoolLead(Lead $lead): bool
+    {
+        return $lead->stage?->value === LeadStage::ColdPool->value
+            && $lead->cold_pool_source === 'crm';
+    }
+
+    public static function canViewDeathPool(Admin $admin): bool
+    {
+        return self::isSuperAdmin($admin)
+            || self::hasPermission($admin, self::DEATH_POOL_VIEW)
+            || self::hasPermission($admin, self::DEATH_POOL_MANAGE);
+    }
+
+    public static function canManageDeathPool(Admin $admin): bool
+    {
+        return self::isSuperAdmin($admin)
+            || self::hasPermission($admin, self::DEATH_POOL_MANAGE);
+    }
+
+    public static function canViewCrmColdPool(Admin $admin): bool
+    {
+        return self::isSuperAdmin($admin)
+            || self::hasPermission($admin, self::CRM_POOLS_VIEW)
+            || self::hasPermission($admin, self::CRM_POOLS_MANAGE);
+    }
+
+    public static function canManageCrmColdPool(Admin $admin): bool
+    {
+        return self::isSuperAdmin($admin)
+            || self::hasPermission($admin, self::CRM_POOLS_MANAGE);
     }
 
     public static function isCrmLead(Lead $lead): bool
@@ -228,10 +271,7 @@ class LeadAccess
 
     public static function canAssign(Admin $admin, ?Lead $lead = null): bool
     {
-        if ($lead !== null && self::isSalesColdPoolLead($lead)) {
-            return self::isSuperAdmin($admin) || self::hasPermission($admin, self::SUPER_NEGOTIATOR);
-        }
-
+        // sady: تخصیص لید استخر سرد فروش از مسیر assign-sales-specialist انجام می‌شود، نه تخصیص عمومی
         if ($lead !== null && in_array($lead->stage?->value, LeadStage::saleStages(), true)) {
             if (self::isSuperAdmin($admin)) {
                 return true;
@@ -257,19 +297,28 @@ class LeadAccess
 
         $stage = $lead->stage?->value;
 
-        // sady: کولد منبع sales در اختیار مدیر فروش؛ کولد/ددلید مارکتینگ در اختیار مارکتینگ
+        // sady: کولد منبع sales در اختیار مدیر فروش، کولد CRM در اختیار مدیر CRM، کولد مارکتینگ در اختیار مارکتینگ
         if ($stage === LeadStage::ColdPool->value) {
+            // sady: سرپرست تیم مارکتینگ روی کولد غیر CRM دارای مغایرت تأییدشده اختیار اقدام دارد
+            if (! $lead->isCrmOrigin() && $lead->hasConfirmedDiscrepancy() && self::canManageDeathPool($admin)) {
+                return true;
+            }
+
             if ($lead->cold_pool_source === 'sales') {
                 return self::hasPermission($admin, self::SUPER_NEGOTIATOR);
+            }
+
+            if ($lead->cold_pool_source === 'crm') {
+                return self::hasPermission($admin, self::CRM_POOLS_MANAGE);
             }
 
             return self::hasPermission($admin, self::MANAGE)
                 || self::hasPermission($admin, self::POOLS_MANAGE);
         }
 
+        // sady: استخر مرگ فقط در اختیار سرپرست تیم مارکتینگ (و superadmin)
         if ($stage === LeadStage::DeathPool->value) {
-            return self::hasPermission($admin, self::MANAGE)
-                || self::hasPermission($admin, self::POOLS_MANAGE);
+            return self::canManageDeathPool($admin);
         }
 
         // sady: از Funnel 3 به بعد مسئولیت با مدیر فروش / کارشناس صاحب لید است
@@ -319,6 +368,19 @@ class LeadAccess
 
     public static function canViewLead(Admin $admin, Lead $lead): bool
     {
+        $stage = $lead->stage?->value;
+
+        // sady: استخر مرگ فقط در اختیار سرپرست تیم مارکتینگ (و superadmin)
+        if ($stage === LeadStage::DeathPool->value) {
+            return self::canViewDeathPool($admin);
+        }
+
+        // sady: کولد CRM در اختیار مدیر CRM (و مشاهده read-only برای کارشناس CRM صاحب لید)
+        if ($stage === LeadStage::ColdPool->value && $lead->cold_pool_source === 'crm') {
+            return self::canViewCrmColdPool($admin)
+                || (self::hasPermission($admin, self::CRM_CARTABLE_MANAGE_OWN) && self::isCrmSpecialistOwner($admin, $lead));
+        }
+
         if (self::canViewAll($admin)) {
             return true;
         }
@@ -398,6 +460,11 @@ class LeadAccess
     public static function scopeLeadsForView(Builder $query, Admin $admin): Builder
     {
         if (self::canViewAll($admin)) {
+            // sady: استخر مرگ برای کسانی که دسترسی آن را ندارند از دید خارج می‌شود
+            if (! self::canViewDeathPool($admin)) {
+                $query->where('stage', '!=', LeadStage::DeathPool->value);
+            }
+
             return $query;
         }
 
@@ -448,8 +515,17 @@ class LeadAccess
             $conditions[] = fn (Builder $q) => $q->whereIn('stage', [
                 LeadStage::Lead->value,
                 LeadStage::ColdPool->value,
-                LeadStage::DeathPool->value,
             ]);
+        }
+
+        if (self::canViewDeathPool($admin)) {
+            $conditions[] = fn (Builder $q) => $q->where('stage', LeadStage::DeathPool->value);
+        }
+
+        if (self::hasPermission($admin, self::CRM_POOLS_VIEW) || self::hasPermission($admin, self::CRM_POOLS_MANAGE)) {
+            $conditions[] = fn (Builder $q) => $q
+                ->where('stage', LeadStage::ColdPool->value)
+                ->where('cold_pool_source', 'crm');
         }
 
         if (SaleAccess::isSuperNegotiator($admin)) {

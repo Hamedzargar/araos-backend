@@ -386,6 +386,20 @@ The following keys are catalogued and dispatched:
 Catalogued but not yet dispatched (no trigger in code yet):
 `login_new_device`, `sales_meeting_reminder`, `delivery_scheduled`.
 
+Notes on CRM lead / happy-call notifications:
+
+- `lead_sent_to_cold_pool` body is «لید «{customer}» به استخر سرد منتقل شد.»
+  (no longer mentions Funnel 3). Receivers depend on the source:
+  `sales.leads.super-negotiator` for `cold_pool_source = sales`,
+  `crm.leads.pools.manage` for `cold_pool_source = crm`.
+- `happy_call_assigned` / `happy_call_unassigned` are sent when the happy call
+  becomes available (`available_at <= now()`): immediately when
+  `crm.happy_call_delay_days` is `0`, otherwise by the scheduled
+  `happy-calls:activate-due` command (every minute), which also sets
+  `notified_at`.
+- `lead_reopened` (no-show) goes to the last active marketing/CRM owner of the
+  lead (prospector/team_lead or crm_specialist), not only the latest prospector.
+
 ## Action URLs and role-specific routing
 
 Every notification payload carries `data.action_url` (a frontend route) and

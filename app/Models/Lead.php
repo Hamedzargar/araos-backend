@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
+    'previous_lead_id',
     'customer_id',
     'customer_user_id',
     'input_source_id',
@@ -144,6 +145,14 @@ class Lead extends Model
         return $this->belongsTo(InputSource::class);
     }
 
+    /**
+     * sady: لید قبلی که این لید از اصلاح آن ساخته شده است.
+     */
+    public function previousLead(): BelongsTo
+    {
+        return $this->belongsTo(Lead::class, 'previous_lead_id');
+    }
+
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
@@ -202,6 +211,25 @@ class Lead extends Model
     public function crmSpecialist(): BelongsTo
     {
         return $this->belongsTo(Admin::class, 'crm_specialist_id');
+    }
+
+    /**
+     * sady: لید دارای مغایرت تأییدشده است.
+     */
+    public function hasConfirmedDiscrepancy(): bool
+    {
+        return (bool) $this->information_discrepancy
+            && $this->information_discrepancy_status === self::DISCREPANCY_STATUS_CONFIRMED;
+    }
+
+    /**
+     * sady: لید از کانال CRM است (منبع کولد CRM یا ارجاع/کارشناس CRM).
+     */
+    public function isCrmOrigin(): bool
+    {
+        return $this->cold_pool_source === 'crm'
+            || $this->crm_referred_at !== null
+            || $this->crm_specialist_id !== null;
     }
 
     /**

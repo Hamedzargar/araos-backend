@@ -13,12 +13,13 @@ use Illuminate\Validation\ValidationException;
 
 class ResolveLeadAssignmentAction
 {
-    public function assign(Lead $lead, Admin $admin, string $role, ?string $stage = null, bool $force = false): LeadAssignment
+    public function assign(Lead $lead, Admin $admin, string $role, ?string $stage = null, bool $force = false, bool $allowMissingUnit = false): LeadAssignment
     {
-        return DB::transaction(function () use ($lead, $admin, $role, $stage, $force) {
+        return DB::transaction(function () use ($lead, $admin, $role, $stage, $force, $allowMissingUnit) {
             $unit = $lead->customerUser?->organizational_unit;
 
-            if ($unit === null) {
+            // sady: در برگشت از فروش، لید بدون واحد سازمانی هم باید به آخرین مسئول برگردد
+            if ($unit === null && ! $allowMissingUnit) {
                 throw ValidationException::withMessages([
                     'organization_unit' => 'واحد سازمانی مشتری مشخص نیست.',
                 ]);

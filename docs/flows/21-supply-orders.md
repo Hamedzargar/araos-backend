@@ -844,7 +844,54 @@ The listing/show payload also carries a derived workflow status:
   `awaiting_invoice_upload`; after upload the stage is `done` and the summary is
   the final-settlement state (usually `awaiting_payment_order`). There is no
   `ready_to_complete_invoice_upload` state anymore. There is no invoice-level
-  supplier approval — supplier approval is per payment order (same as cash).
+  supplier approval - supplier approval is per payment order (same as cash).
+
+### Listing endpoint
+
+`GET /admin/supply-orders` returns paginated `SupplyOrderResource` rows ordered
+`id desc`, plus pagination meta and `meta.metrics`.
+
+Query params:
+
+| Param | Notes |
+|---|---|
+| `status` | Order lifecycle: `draft` \| `ordered` \| `delivered` \| `cancelled` |
+| `supplier_id` | Filter by supplier |
+| `warehouse_id` | Filter by warehouse |
+| `invoice_id` | Filter by parent invoice |
+| `label` | `normal` \| `delayed` \| `complementary` |
+| `search` | Supplier name/legal name, product name, warehouse name, or numeric order id |
+| `stage` | Stage key (`buying`, `warehouse_delivery`, `warehouse_approval`, `invoice_upload`, `final_settlement`) |
+| `stage_status` | Stage status; with `stage` it filters that stage row, without `stage` it matches any stage row with that status |
+| `warehouse_status` | `accepted` \| `accepted_with_issues` \| `rejected` |
+| `finance_status` | Finance status value |
+| `request_status` | Latest payment request status (`pending`, `approved`, `rejected`, `not_required`) |
+| `payment_order_status` | Any payment order status (`pending`, `paid`, `rejected`, `cancelled`) |
+| `awaiting_warehouse_approval` | Boolean; `promised_delivery_date` set and `warehouse_status` null |
+| `overall_status` | Comma-separated derived statuses (e.g. `pending,cancelled`); matches the row's `overall_status` |
+| `per_page` | Default `15` |
+
+`meta.metrics` (computed on the actor's scoped orders, independent of list
+filters):
+
+| Key | Meaning |
+|---|---|
+| `new` | Buying stage `pending` |
+| `in_progress` | Buying stage `in_progress` |
+| `awaiting_supplier` | Buying stage `done` and final settlement not `done` |
+| `awaiting_warehouse_approval` | `promised_delivery_date` set and `warehouse_status` null |
+| `completed` | Final settlement stage `done` |
+| `all` | All scoped orders |
+| `pending` | Derived `overall_status = pending` |
+| `awaiting_design` | Derived `awaiting_design` + `awaiting_supplier_design` |
+| `awaiting_warehouse_receipt` | Derived `awaiting_warehouse_receipt` |
+| `cancelled` | Derived `cancelled` |
+
+The `overall_status` filter and the derived metric counts are evaluated in SQL
+by `App\Support\SupplyOrderOverallStatus` (same rules as
+`SupplyOrderStageState` / `SupplyOrderWorkflow`), so no full order set is loaded
+into memory. `ProductionWarehouseTest::test_supply_order_overall_status_filter_and_metrics_match_derived_status`
+guards parity between the SQL filter and the resource's derived status.
 
 ### Stage state & next action
 

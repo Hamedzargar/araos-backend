@@ -85,6 +85,7 @@ Query:
 | `product_id` | int | Filter by variation. |
 | `bundle_id` | int | Filter by bundle BOM products. |
 | `supplier_id` | int | Filter by assigned supplier. |
+| `search` | string | Matches `request_code`, product name, parent product name, supplier name, or the inquiry `id` (when numeric). |
 | `page` | int | Page number. |
 | `per_page` | int | Page size, default `15`, max `100`. |
 

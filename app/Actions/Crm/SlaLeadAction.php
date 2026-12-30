@@ -2,7 +2,9 @@
 
 namespace App\Actions\Crm;
 
+use App\Enums\LeadStage;
 use App\Models\Admin;
+use App\Models\Lead;
 use App\Models\LeadAssignment;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
@@ -11,7 +13,8 @@ class SlaLeadAction
 {
     /**
      * sady: تخصیص‌های منقضی‌شده:
-     * - مارکتینگ (prospector): آزادسازی و برگشت به استخر (مثل قبل)
+     * - مارکتینگ (prospector/team_lead): آزادسازی و انتقال مستقیم به استخر سرد با منبع marketing
+     * - CRM (crm_specialist): آزادسازی و انتقال مستقیم به استخر سرد با منبع crm
      * - فروش (negotiator): لید به cold_pool منتقل نمی‌شود؛ فقط sla_expired_at ثبت می‌شود
      *   و لید با همان کارشناس/مرحله منتظر واکنش فروش می‌ماند.
      */
@@ -33,9 +36,12 @@ class SlaLeadAction
                 continue;
             }
 
-            if ($assignment->role === 'prospector') {
-                $assignment->update(['released_at' => $now, 'released_reason' => 'sla']);
-                $lead->update(['admin_id' => null]);
+            $role = $assignment->role;
+
+            if (in_array($role, ['prospector', 'team_lead'], true)) {
+                $this->moveToColdPool($lead, $assignment, 'marketing', $now);
+            } elseif ($role === 'crm_specialist') {
+                $this->moveToColdPool($lead, $assignment, 'crm', $now);
             } else {
                 // sady: فروش؛ جلوگیری از پردازش مکرر و عدم انتقال خودکار به استخر سرد
                 if ($lead->sla_expired_at !== null) {
@@ -45,10 +51,12 @@ class SlaLeadAction
                 $lead->update(['sla_expired_at' => $now]);
             }
 
-            $recipients = Notifier::withPermission(
-                'marketing.leads.prospector-head',
-                'marketing.leads.prospector-manager',
-            );
+            $recipients = $role === 'crm_specialist'
+                ? Notifier::withPermission('crm.leads.pools.manage')
+                : Notifier::withPermission(
+                    'marketing.leads.prospector-head',
+                    'marketing.leads.prospector-manager',
+                );
 
             if ($assignment->admin_id) {
                 $recipients->push(Admin::find($assignment->admin_id));
@@ -64,5 +72,38 @@ class SlaLeadAction
         }
 
         return $count;
+    }
+
+    /**
+     * sady: انتقال لید به استخر سرد (یا استخر مرگ دائمی در صورت مغایرت تأییدشده).
+     */
+    protected function moveToColdPool(Lead $lead, LeadAssignment $assignment, string $source, $now): void
+    {
+        $assignment->update([
+            'released_at' => $now,
+            'released_reason' => 'sla',
+        ]);
+
+        (new ReleaseShowroomSlotAction)->execute($lead);
+
+        $attributes = [
+            'cold_pool_source' => $source,
+            'admin_id' => null,
+            'entered_stage_at' => $now,
+            'sla_expired_at' => null,
+        ];
+
+        // sady: لید CRM همیشه وارد کولد CRM می‌شود؛ لید غیر CRM دارای مغایرت تأییدشده مستقیم به استخر مرگ (قابل برگشت) می‌رود
+        if ($lead->isCrmOrigin()) {
+            $attributes['cold_pool_source'] = 'crm';
+            $attributes['stage'] = LeadStage::ColdPool->value;
+        } elseif ($lead->hasConfirmedDiscrepancy()) {
+            $attributes['stage'] = LeadStage::DeathPool->value;
+            $attributes['death_pool_permanent'] = false;
+        } else {
+            $attributes['stage'] = LeadStage::ColdPool->value;
+        }
+
+        $lead->update($attributes);
     }
 }

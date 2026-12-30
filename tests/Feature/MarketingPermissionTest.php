@@ -183,7 +183,7 @@ class MarketingPermissionTest extends TestCase
 
         $ids = collect($this->getJson('/admin/leads?per_page=100')->assertOk()->json('data'))->pluck('id');
         $this->assertTrue($ids->contains($cold->id));
-        $this->assertTrue($ids->contains($death->id));
+        $this->assertFalse($ids->contains($death->id));
         $this->assertTrue($ids->contains($lead->id));
         $this->assertFalse($ids->contains($funnel->id));
 
@@ -197,9 +197,23 @@ class MarketingPermissionTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.stage', 'funnel_1_1');
 
+        // sady: مدیر مارکتینگ به استخر مرگ دسترسی ندارد
+        $this->getJson("/admin/leads/{$death->id}")->assertForbidden();
+        $this->postJson("/admin/leads/{$death->id}/return-to-cold-pool")->assertForbidden();
+        $this->postJson("/admin/leads/{$death->id}/revive", [])->assertForbidden();
+
+        $deathManager = $this->makeAdmin('death-manager@example.com', ['marketing.leads.death-pool.manage']);
+        $this->actingAs($deathManager, 'admin-api');
+
+        // sady: لید استخر مرگ قابل احیا به قیف نیست
         $this->postJson("/admin/leads/{$death->id}/revive", [])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'lead_death_pool_not_revivable');
+
+        $this->postJson("/admin/leads/{$death->id}/return-to-cold-pool")
             ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_1_1');
+            ->assertJsonPath('data.stage', 'cold_pool')
+            ->assertJsonPath('data.cold_pool_source', 'marketing');
     }
 
     public function test_prospector_form_create_assigns_self_and_head_manager_create_unassigned(): void

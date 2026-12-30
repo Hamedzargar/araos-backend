@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Crm\ActivateDueHappyCallsAction;
 use App\Actions\Crm\CheckCrmReferralEligibilityAction;
 use App\Actions\Crm\EnsureHappyCallAction;
 use App\Models\Admin;
@@ -12,6 +13,7 @@ use App\Models\CustomerUnitCrmSpecialist;
 use App\Models\Invoice;
 use App\Models\Lead;
 use App\Models\User;
+use App\Support\AppSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
@@ -21,6 +23,14 @@ use Tests\TestCase;
 class HappyCallTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // sady: تست‌های قبلی رفتار فوری را بررسی می‌کنند؛ تاخیر را صفر می‌گذاریم
+        app(AppSettings::class)->set('crm.happy_call_delay_days', 0);
+    }
 
     protected function makeAdmin(string $email, array $permissions = [], ?string $role = null): Admin
     {
@@ -323,6 +333,87 @@ class HappyCallTest extends TestCase
         $this->actingAs($deliverySpecialist, 'admin-api');
         $this->getJson("/admin/deliveries/{$invoice->id}")->assertOk();
         $this->getJson("/admin/deliveries/{$invoice->id}/qualification")->assertOk();
+    }
+
+    public function test_happy_call_is_hidden_until_delay_days_and_activated_when_due(): void
+    {
+        app(AppSettings::class)->set('crm.happy_call_delay_days', 7);
+
+        $manager = $this->makeAdmin('crm-manager@example.com', [
+            'crm.happy-calls.view',
+            'crm.happy-calls.manage',
+        ], 'crm-manager');
+        $specialist = $this->makeAdmin('crm-specialist@example.com', [
+            'crm.happy-calls.view',
+            'crm.happy-calls.evaluate',
+        ], 'crm-specialist');
+
+        $customer = $this->makeCustomerWithUnit('marketing');
+        CustomerUnitCrmSpecialist::create([
+            'customer_id' => $customer->id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $specialist->id,
+            'assigned_at' => now(),
+        ]);
+
+        $invoice = $this->makeDeliveredInvoice($customer);
+        $happyCall = (new EnsureHappyCallAction)->execute($invoice);
+
+        $this->assertSame($specialist->id, $happyCall->crm_specialist_id);
+        $this->assertNotNull($happyCall->available_at);
+        $this->assertTrue($happyCall->available_at->greaterThan(now()->addDays(6)));
+        $this->assertNull($happyCall->notified_at);
+        $this->assertSame(0, $specialist->notifications()->count());
+
+        // sady: قبل از رسیدن زمان، در لیست‌ها و دسترسی CRM نمایش داده نمی‌شود
+        $this->actingAs($specialist, 'admin-api');
+        $ids = collect($this->getJson('/admin/deliveries?status=delivered&only_assigned=1&per_page=100')
+            ->assertOk()
+            ->json('data'))->pluck('id');
+        $this->assertFalse($ids->contains($invoice->id));
+        $this->getJson("/admin/deliveries/{$invoice->id}")->assertForbidden();
+        $this->getJson("/admin/deliveries/{$invoice->id}/qualification")->assertForbidden();
+
+        // sady: هپی‌کال بدون کارشناس هم در لیست مدیر تا موعد نمایش داده نمی‌شود
+        $otherCustomer = $this->makeCustomerWithUnit('marketing');
+        $otherInvoice = $this->makeDeliveredInvoice($otherCustomer);
+        $otherCall = (new EnsureHappyCallAction)->execute($otherInvoice);
+
+        $this->actingAs($manager, 'admin-api');
+        $managerIds = collect($this->getJson('/admin/happy-calls/manager?per_page=100')
+            ->assertOk()
+            ->json('data'))->pluck('id');
+        $this->assertFalse($managerIds->contains($otherCall->id));
+
+        // sady: در موعد، هر دو فعال و نوتیف می‌شوند
+        $happyCall->update(['available_at' => now()->subMinute()]);
+        $otherCall->update(['available_at' => now()->subMinute()]);
+
+        $this->assertSame(2, (new ActivateDueHappyCallsAction)->execute());
+        $this->assertSame(0, (new ActivateDueHappyCallsAction)->execute());
+
+        $this->assertNotNull($happyCall->fresh()->notified_at);
+        $this->assertNotNull($otherCall->fresh()->notified_at);
+
+        $this->assertTrue($specialist->notifications()->get()
+            ->contains(fn ($n) => ($n->data['context']['happy_call_id'] ?? null) === $happyCall->id));
+        $this->assertTrue($manager->notifications()->get()
+            ->contains(fn ($n) => ($n->data['context']['happy_call_id'] ?? null) === $otherCall->id));
+
+        $this->actingAs($specialist, 'admin-api');
+        $ids = collect($this->getJson('/admin/deliveries?status=delivered&only_assigned=1&per_page=100')
+            ->assertOk()
+            ->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($invoice->id));
+        $this->getJson("/admin/deliveries/{$invoice->id}/qualification")
+            ->assertOk()
+            ->assertJsonPath('data.qualification.completed', false);
+
+        $this->actingAs($manager, 'admin-api');
+        $managerIds = collect($this->getJson('/admin/happy-calls/manager?per_page=100')
+            ->assertOk()
+            ->json('data'))->pluck('id');
+        $this->assertTrue($managerIds->contains($otherCall->id));
     }
 
     public function test_picker_filters_by_crm_specialist_role(): void

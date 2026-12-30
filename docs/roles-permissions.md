@@ -66,8 +66,17 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
 - `marketing.leads.view` / `marketing.leads.manage` — general lead operations.
   `manage` covers create, update, delete, advance, reject/revive, schedule,
   invoice, notes and import.
-- `marketing.leads.pools.view` / `marketing.leads.pools.manage` — the three
-  lead pools (`lead`, `cold_pool`, `death_pool`).
+- `marketing.leads.pools.view` / `marketing.leads.pools.manage` — the lead and
+  marketing cold pools (`lead`, `cold_pool`). `manage` covers pool actions on
+  marketing cold-pool leads (`return-to-pool`, `assign-marketing-specialist`,
+  `correct-cold-lead`) and manual reject on sale-stage/cancelled leads.
+- `marketing.leads.death-pool.view` / `marketing.leads.death-pool.manage` — the
+  death pool. Death-pool leads are visible only to admins with these permissions
+  (seeded to `marketing-team-lead`; super-admin and system-manager have them via
+  wildcard permissions) and are hidden from other admins in lead lists and pool
+  stats. `manage` covers `return-to-cold-pool` (non-permanent, non-CRM leads
+  only) and `reject` on death-pool leads; `revive` is not allowed from the
+  death pool.
 - `marketing.leads.prospector` — regular prospector.
 - `marketing.leads.prospector-head` — prospector team head.
 - `marketing.leads.prospector-manager` — prospecting manager; not assignable to
@@ -319,8 +328,13 @@ Picker: `GET /admin/admins?design_permission=manage` returns admins with either 
   specialist sees their own leads (including assigned customer units'
   cold-pool leads) read-only in the leads control center (`GET /admin/leads`
   and `/admin/leads/stats`, scoped by `LeadAccess::scopeLeadsForView`). Editing
-  a cold-pool lead still requires `marketing.leads.manage` or
+  a marketing cold-pool lead still requires `marketing.leads.manage` or
   `marketing.leads.pools.manage`.
+- `crm.leads.pools.view` / `crm.leads.pools.manage` — the CRM cold pool
+  (`cold_pool_source = crm`). `view` lists CRM cold-pool leads; `manage` covers
+  `assign-crm-specialist` and `correct-crm-cold-lead` (seeded to `crm-manager`).
+  A CRM specialist who owns the lead (`crm.leads.cartable.manage.own`) can view
+  it read-only.
 - `crm.happy-calls.view` / `crm.happy-calls.manage` / `crm.happy-calls.evaluate`
   — post-delivery happy-call flow (see `docs/flows/32-happy-calls.md`):
   - `view`: read access to the assigned invoice's delivery/qualification
@@ -561,13 +575,14 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
     (No `marketing.*` or `crm.settings.*` permissions, so the Marketing and
     CRM settings menu sections stay hidden; cold-pool leads are view-only.)
   - `crm-manager`: `crm.customers.view/manage`, `crm.leads.cartable.manage.own`,
-    `crm.happy-calls.view/manage`, `crm.settings.view/manage`,
-    `sales.shop.view`, `products.view`. Like the specialist, the manager's CRM
-    cartable and leads control center are personal (own leads only), and the
-    Marketing menu section is hidden.
+    `crm.leads.pools.view/manage`, `crm.happy-calls.view/manage`,
+    `crm.settings.view/manage`, `sales.shop.view`, `products.view`. Like the
+    specialist, the manager's CRM cartable and leads control center are personal
+    (own leads only), and the Marketing menu section is hidden.
   - `marketing-team-lead`: `marketing.leads.manage`, `marketing.leads.pools.view/manage`,
-    `marketing.leads.prospector-head`, `marketing.input-requests.view`,
-    `marketing.settings.view`, `crm.customers.view`, `sales.shop.view`, `products.view`.
+    `marketing.leads.death-pool.view/manage`, `marketing.leads.prospector-head`,
+    `marketing.input-requests.view`, `marketing.settings.view`,
+    `crm.customers.view`, `sales.shop.view`, `products.view`.
     This role (and super-admin) is also the only reviewer of Funnel 3 information
     discrepancies (`LeadAccess::isDiscrepancyReviewer`) — see flow 13.
   - `marketing-specialist`: `marketing.leads.prospector`, `sales.shop.view`, `products.view`.
@@ -770,6 +785,10 @@ controller/policy decides `view`/`manage` from the record context:
   `sales.leads.negotiate` (own sale-stage leads), `sales.leads.super-negotiator`
   (any sale-stage lead, plus cold-pool leads with `cold_pool_source = sales`;
   can reassign the negotiator via `PUT /admin/leads/{lead}/assignee`).
+  Death-pool leads are visible/managed only with
+  `marketing.leads.death-pool.view/manage` (or super-admin); CRM cold-pool leads
+  (`cold_pool_source = crm`) are visible/managed with `crm.leads.pools.view/manage`
+  (or read-only for the owning CRM specialist).
 - **Happy-call invoices** (`HappyCallAccess`): delivery staff with
   `production.deliveries.view/manage` or the assigned CRM specialist
   (`crm.happy-calls.view/evaluate` + `happy_calls.crm_specialist_id = admin`).

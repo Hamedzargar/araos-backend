@@ -762,7 +762,7 @@ class NotificationCatalog
         return new DomainNotification(
             key: 'lead_sent_to_cold_pool',
             title: "لید «{$customer}» به استخر سرد منتقل شد",
-            body: "لید «{$customer}» از Funnel 3 به استخر سرد منتقل شد و منتظر تصمیم مدیر فروش است.{$suffix}",
+            body: "لید «{$customer}» به استخر سرد منتقل شد.{$suffix}",
             actionUrl: "/leads/{$lead->id}",
             severity: 'warning',
             context: ['lead_id' => $lead->id, 'reason' => $reason, 'actor_id' => $actor?->id],

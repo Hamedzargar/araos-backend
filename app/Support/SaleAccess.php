@@ -393,15 +393,33 @@ class SaleAccess
         return self::excludeNoShowMeetings($query)->where('expert_id', $admin->id);
     }
 
+    /**
+     * sady: نقش‌های wildcard که همه permissionها را دارند ولی کارشناس/مدیر فروش نیستند
+     */
+    protected const NON_SALES_WILDCARD_ROLES = ['super-admin', 'system-manager'];
+
     public static function isAssignableNegotiator(Admin $admin): bool
     {
         if (! $admin->is_active) {
             return false;
         }
 
-        $names = self::permissionNames($admin);
+        $hasDirect = $admin->directPermissions()
+            ->whereIn('name', [self::NEGOTIATOR, self::SUPER_NEGOTIATOR])
+            ->exists();
 
-        return $names->contains(self::NEGOTIATOR) || $names->contains(self::SUPER_NEGOTIATOR);
+        if ($hasDirect) {
+            return true;
+        }
+
+        // sady: فقط نقش‌های sales (یا نقش‌های غیر wildcard با این دسترسی) قابل تخصیص به‌عنوان کارشناس فروش هستند
+        return $admin->globalRoles()
+            ->whereNotIn('name', self::NON_SALES_WILDCARD_ROLES)
+            ->whereHas('permissions', fn (Builder $p) => $p->whereIn('name', [
+                self::NEGOTIATOR,
+                self::SUPER_NEGOTIATOR,
+            ]))
+            ->exists();
     }
 
     public static function scopeAssignableNegotiators(Builder $query): Builder
@@ -411,10 +429,12 @@ class SaleAccess
                 $q->whereHas('directPermissions', fn (Builder $p) => $p->whereIn('name', [
                     self::NEGOTIATOR,
                     self::SUPER_NEGOTIATOR,
-                ]))->orWhereHas('globalRoles.permissions', fn (Builder $p) => $p->whereIn('name', [
-                    self::NEGOTIATOR,
-                    self::SUPER_NEGOTIATOR,
-                ]));
+                ]))->orWhereHas('globalRoles', fn (Builder $r) => $r
+                    ->whereNotIn('name', self::NON_SALES_WILDCARD_ROLES)
+                    ->whereHas('permissions', fn (Builder $p) => $p->whereIn('name', [
+                        self::NEGOTIATOR,
+                        self::SUPER_NEGOTIATOR,
+                    ])));
             });
     }
 

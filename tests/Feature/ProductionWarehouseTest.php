@@ -46,6 +46,7 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Notifications\SupplyOrderDeliveryDateChangedNotification;
+use App\Support\AppSettings;
 use App\Support\JalaliDate;
 use App\Support\NotificationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -58,6 +59,13 @@ use Tests\TestCase;
 class ProductionWarehouseTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app(AppSettings::class)->set('crm.happy_call_delay_days', 0);
+    }
 
     protected function makeAdmin(): Admin
     {
@@ -4196,6 +4204,229 @@ class ProductionWarehouseTest extends TestCase
             ->assertJsonPath('data.supply_order.overall_status', 'awaiting_delivery_date')
             ->assertJsonPath('data.supply_order.current_stage', 'warehouse_delivery')
             ->assertJsonPath('data.supply_order.stages.1.state', 'awaiting_delivery_date');
+    }
+
+    public function test_supply_order_overall_status_filter_and_metrics_match_derived_status(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $makeOrder = function (array $attributes = [], array $componentAttributes = []): SupplyOrder {
+            $warehouse = Warehouse::firstOrCreate(['is_main' => true], ['name' => 'Main']);
+            $product = $this->makeVariation('Status '.Str::random(4), 1.0);
+            $supplier = $product->primarySupplier()->firstOrFail();
+
+            $order = SupplyOrder::create(array_merge([
+                'supplier_id' => $supplier->id,
+                'warehouse_id' => $warehouse->id,
+                'status' => SupplyOrderStatus::Ordered->value,
+                'ordered_at' => now(),
+                'net_total' => 1000,
+                'tax_amount' => 0,
+                'final_amount' => 1000,
+                'document_amount' => 1000,
+                'requested_amount' => 1000,
+            ], $attributes));
+
+            $component = $this->attachComponent($order, $product, 10);
+
+            if ($componentAttributes !== []) {
+                $component->update($componentAttributes);
+            }
+
+            return $order->fresh(['stages', 'component']);
+        };
+
+        $makeRequest = fn (SupplyOrder $order, string $status) => $order->requests()->create([
+            'status' => $status,
+            'document_amount' => 1000,
+            'requested_amount' => 1000,
+            'system_amount' => 1000,
+        ]);
+
+        $makePaymentOrder = fn (SupplyOrder $order, SupplyOrderRequest $request, array $attributes = []) => $order->paymentOrders()->create(array_merge([
+            'supply_order_request_id' => $request->id,
+            'amount' => 1000,
+            'status' => 'pending',
+        ], $attributes));
+
+        $makePostWarehouseOrder = function (array $attributes = []) use ($makeOrder): SupplyOrder {
+            $order = $makeOrder($attributes);
+            $this->completeBuying($order);
+            $order->update([
+                'promised_delivery_date' => now(),
+                'warehouse_status' => 'accepted',
+            ]);
+            $order->stages()
+                ->whereIn('key', ['warehouse_delivery', 'warehouse_approval'])
+                ->update(['status' => 'done']);
+
+            return $order->fresh(['stages', 'component']);
+        };
+
+        $orders = [];
+        $expected = [];
+
+        $orders['pending'] = $makeOrder();
+        $expected['pending'] = 'pending';
+
+        $orders['awaiting_finance_requirement'] = $makeOrder();
+        $orders['awaiting_finance_requirement']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $expected['awaiting_finance_requirement'] = 'awaiting_finance_requirement';
+
+        $orders['awaiting_design'] = $makeOrder([], ['is_branding' => true, 'approved_at' => null]);
+        $orders['awaiting_design']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $expected['awaiting_design'] = 'awaiting_design';
+
+        $orders['awaiting_supplier_design'] = $makeOrder([], [
+            'is_branding' => true,
+            'approved_at' => now(),
+            'supplier_design_approved' => false,
+        ]);
+        $orders['awaiting_supplier_design']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $expected['awaiting_supplier_design'] = 'awaiting_supplier_design';
+
+        $orders['awaiting_feasibility'] = $makeOrder([], ['supplier_approved' => false]);
+        $orders['awaiting_feasibility']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $expected['awaiting_feasibility'] = 'awaiting_feasibility';
+
+        $orders['awaiting_payment_request'] = $makeOrder(['requires_finance_approval' => true]);
+        $orders['awaiting_payment_request']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $expected['awaiting_payment_request'] = 'awaiting_payment_request';
+
+        $orders['payment_request_rejected'] = $makeOrder(['requires_finance_approval' => true]);
+        $orders['payment_request_rejected']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $makeRequest($orders['payment_request_rejected'], 'rejected');
+        $expected['payment_request_rejected'] = 'payment_request_rejected';
+
+        $orders['awaiting_finance_approval'] = $makeOrder(['requires_finance_approval' => true]);
+        $orders['awaiting_finance_approval']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $makeRequest($orders['awaiting_finance_approval'], 'pending');
+        $expected['awaiting_finance_approval'] = 'awaiting_finance_approval';
+
+        $orders['awaiting_payment_order'] = $makeOrder(['requires_finance_approval' => true]);
+        $orders['awaiting_payment_order']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $makeRequest($orders['awaiting_payment_order'], 'approved');
+        $expected['awaiting_payment_order'] = 'awaiting_payment_order';
+
+        $orders['awaiting_payment'] = $makeOrder(['requires_finance_approval' => true]);
+        $orders['awaiting_payment']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $request = $makeRequest($orders['awaiting_payment'], 'approved');
+        $makePaymentOrder($orders['awaiting_payment'], $request);
+        $expected['awaiting_payment'] = 'awaiting_payment';
+
+        $orders['awaiting_supplier_approval'] = $makeOrder(['requires_finance_approval' => true]);
+        $orders['awaiting_supplier_approval']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $request = $makeRequest($orders['awaiting_supplier_approval'], 'approved');
+        $makePaymentOrder($orders['awaiting_supplier_approval'], $request, ['status' => 'paid']);
+        $expected['awaiting_supplier_approval'] = 'awaiting_supplier_approval';
+
+        $orders['ready_to_complete'] = $makeOrder(['requires_finance_approval' => true]);
+        $orders['ready_to_complete']->stages()->where('key', 'buying')->update(['status' => 'in_progress']);
+        $request = $makeRequest($orders['ready_to_complete'], 'approved');
+        $makePaymentOrder($orders['ready_to_complete'], $request, ['status' => 'paid', 'supplier_approved_at' => now()]);
+        $expected['ready_to_complete'] = 'ready_to_complete';
+
+        $orders['awaiting_delivery_date'] = $makeOrder();
+        $this->completeBuying($orders['awaiting_delivery_date']);
+        $expected['awaiting_delivery_date'] = 'awaiting_delivery_date';
+
+        $orders['awaiting_warehouse_receipt'] = $makeOrder();
+        $this->completeBuying($orders['awaiting_warehouse_receipt']);
+        $orders['awaiting_warehouse_receipt']->update(['promised_delivery_date' => now()]);
+        $expected['awaiting_warehouse_receipt'] = 'awaiting_warehouse_receipt';
+
+        $orders['ready_to_complete_warehouse'] = $makeOrder();
+        $this->completeBuying($orders['ready_to_complete_warehouse']);
+        $orders['ready_to_complete_warehouse']->update([
+            'promised_delivery_date' => now(),
+            'warehouse_status' => 'accepted',
+        ]);
+        $orders['ready_to_complete_warehouse']->stages()->where('key', 'warehouse_delivery')->update(['status' => 'done']);
+        $expected['ready_to_complete_warehouse'] = 'ready_to_complete';
+
+        $orders['awaiting_warehouse_receipt_wa'] = $makeOrder();
+        $this->completeBuying($orders['awaiting_warehouse_receipt_wa']);
+        $orders['awaiting_warehouse_receipt_wa']->update(['promised_delivery_date' => now()]);
+        $orders['awaiting_warehouse_receipt_wa']->stages()->where('key', 'warehouse_delivery')->update(['status' => 'done']);
+        $expected['awaiting_warehouse_receipt_wa'] = 'awaiting_warehouse_receipt';
+
+        $orders['done_warehouse_discrepancy'] = $makeOrder();
+        $this->completeBuying($orders['done_warehouse_discrepancy']);
+        $orders['done_warehouse_discrepancy']->update([
+            'promised_delivery_date' => now(),
+            'warehouse_status' => 'accepted_with_issues',
+        ]);
+        $orders['done_warehouse_discrepancy']->stages()->where('key', 'warehouse_delivery')->update(['status' => 'done']);
+        $expected['done_warehouse_discrepancy'] = 'done';
+
+        $orders['awaiting_invoice_upload'] = $makePostWarehouseOrder(['settlement_method' => 'credit']);
+        $expected['awaiting_invoice_upload'] = 'awaiting_invoice_upload';
+
+        $orders['awaiting_payment_order_fs'] = $makePostWarehouseOrder(['settlement_method' => 'cash']);
+        $makeRequest($orders['awaiting_payment_order_fs'], 'approved');
+        $expected['awaiting_payment_order_fs'] = 'awaiting_payment_order';
+
+        $orders['awaiting_payment_fs'] = $makePostWarehouseOrder(['settlement_method' => 'cash']);
+        $request = $makeRequest($orders['awaiting_payment_fs'], 'approved');
+        $makePaymentOrder($orders['awaiting_payment_fs'], $request);
+        $expected['awaiting_payment_fs'] = 'awaiting_payment';
+
+        $orders['awaiting_supplier_approval_fs'] = $makePostWarehouseOrder(['settlement_method' => 'cash']);
+        $request = $makeRequest($orders['awaiting_supplier_approval_fs'], 'approved');
+        $makePaymentOrder($orders['awaiting_supplier_approval_fs'], $request, ['status' => 'paid']);
+        $expected['awaiting_supplier_approval_fs'] = 'awaiting_supplier_approval';
+
+        $orders['done_fs'] = $makePostWarehouseOrder(['settlement_method' => 'cash']);
+        $request = $makeRequest($orders['done_fs'], 'approved');
+        $makePaymentOrder($orders['done_fs'], $request, ['status' => 'paid', 'supplier_approved_at' => now()]);
+        $expected['done_fs'] = 'done';
+
+        $orders['completed'] = $makePostWarehouseOrder(['settlement_method' => 'cash']);
+        $orders['completed']->stages()->where('key', 'final_settlement')->update(['status' => 'done']);
+        $expected['completed'] = 'completed';
+
+        $orders['cancelled'] = $makeOrder(['status' => SupplyOrderStatus::Cancelled->value]);
+        $expected['cancelled'] = 'cancelled';
+
+        $orders['rejected'] = $makeOrder();
+        $orders['rejected']->stages()->where('key', 'buying')->update(['status' => 'rejected']);
+        $expected['rejected'] = 'rejected';
+
+        $list = $this->getJson('/admin/supply-orders?per_page=100')->assertOk();
+        $statusById = collect($list->json('data'))->pluck('overall_status', 'id');
+
+        foreach ($orders as $key => $order) {
+            $this->assertSame($expected[$key], $statusById[$order->id], "Unexpected derived overall_status for fixture [{$key}].");
+        }
+
+        $expectedIdsByStatus = [];
+        foreach ($orders as $key => $order) {
+            $expectedIdsByStatus[$expected[$key]][] = $order->id;
+        }
+
+        foreach ($expectedIdsByStatus as $status => $ids) {
+            $filtered = $this->getJson('/admin/supply-orders?per_page=100&overall_status='.urlencode($status))->assertOk();
+            $filteredIds = collect($filtered->json('data'))->pluck('id')->sort()->values()->all();
+            sort($ids);
+
+            $this->assertSame($ids, $filteredIds, "SQL overall_status filter drifted from derived status [{$status}].");
+        }
+
+        $multi = $this->getJson('/admin/supply-orders?per_page=100&overall_status=pending,cancelled')->assertOk();
+        $multiIds = collect($multi->json('data'))->pluck('id')->sort()->values()->all();
+        $expectedMultiIds = array_merge($expectedIdsByStatus['pending'], $expectedIdsByStatus['cancelled']);
+        sort($expectedMultiIds);
+        $this->assertSame($expectedMultiIds, $multiIds);
+
+        $metrics = $list->json('meta.metrics');
+        $this->assertSame(count($orders), $metrics['all']);
+        $this->assertSame(count($expectedIdsByStatus['pending'] ?? []), $metrics['pending']);
+        $this->assertSame(
+            count($expectedIdsByStatus['awaiting_design'] ?? []) + count($expectedIdsByStatus['awaiting_supplier_design'] ?? []),
+            $metrics['awaiting_design'],
+        );
+        $this->assertSame(count($expectedIdsByStatus['awaiting_warehouse_receipt'] ?? []), $metrics['awaiting_warehouse_receipt']);
+        $this->assertSame(count($expectedIdsByStatus['cancelled'] ?? []), $metrics['cancelled']);
     }
 
     public function test_warehouse_approval_is_not_actionable_before_delivery_date(): void

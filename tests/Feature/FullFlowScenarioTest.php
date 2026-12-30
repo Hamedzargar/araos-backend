@@ -14,6 +14,7 @@ use App\Models\InputSource;
 use App\Models\Invoice;
 use App\Models\Lead;
 use App\Models\User;
+use App\Support\AppSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
@@ -23,6 +24,13 @@ use Tests\TestCase;
 class FullFlowScenarioTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app(AppSettings::class)->set('crm.happy_call_delay_days', 0);
+    }
 
     protected function makeAdmin(string $email, array $permissions = [], ?string $role = null): Admin
     {

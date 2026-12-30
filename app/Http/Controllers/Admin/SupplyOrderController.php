@@ -60,7 +60,7 @@ use App\Support\ApiResponse;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
 use App\Support\SupplyAccess;
-use App\Support\SupplyOrderStageState;
+use App\Support\SupplyOrderOverallStatus;
 use App\Support\SupplyOrderWorkflow;
 use App\Support\WarehouseAccess;
 use Illuminate\Http\JsonResponse;
@@ -129,16 +129,7 @@ class SupplyOrderController extends Controller
             ->when($request->boolean('awaiting_warehouse_approval'), fn ($q) => $q
                 ->whereNotNull('promised_delivery_date')
                 ->whereNull('warehouse_status'))
-            ->when($overallStatuses !== [], function ($q) use ($overallStatuses) {
-                $matchingIds = (clone $q)
-                    ->with(['stages', 'component', 'latestRequest.paymentOrders', 'requests', 'paymentOrders'])
-                    ->get()
-                    ->filter(fn (SupplyOrder $order) => in_array($this->overallStatusOf($order), $overallStatuses, true))
-                    ->pluck('id')
-                    ->all();
-
-                $q->whereIn('id', $matchingIds === [] ? [0] : $matchingIds);
-            })
+            ->when($overallStatuses !== [], fn ($q) => SupplyOrderOverallStatus::apply($q, $overallStatuses))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 
@@ -217,10 +208,7 @@ class SupplyOrderController extends Controller
         $buying = fn ($status) => fn ($q) => $q->where('key', SupplyOrderStageKey::Buying->value)->where('status', $status);
         $settled = fn ($q) => $q->where('key', SupplyOrderStageKey::FinalSettlement->value)->where('status', SupplyOrderStageStatus::Done->value);
 
-        $overallStatuses = SupplyAccess::scopeSupplyOrders(SupplyOrder::query(), $actor)
-            ->with(['stages', 'component', 'latestRequest.paymentOrders', 'requests', 'paymentOrders'])
-            ->get()
-            ->map(fn (SupplyOrder $order) => $this->overallStatusOf($order));
+        $overallCounts = SupplyOrderOverallStatus::counts($base);
 
         return [
             'new' => (clone $base)->whereHas('stages', $buying(SupplyOrderStageStatus::Pending->value))->count(),
@@ -234,31 +222,12 @@ class SupplyOrderController extends Controller
                 ->count(),
             'completed' => (clone $base)->whereHas('stages', $settled)->count(),
             // sady: شمارش کارت‌های وضعیت بالای لیست سفارش‌های تامین
-            'all' => $overallStatuses->count(),
-            'pending' => $overallStatuses->filter(fn ($status) => $status === 'pending')->count(),
-            'awaiting_design' => $overallStatuses->filter(fn ($status) => in_array($status, ['awaiting_design', 'awaiting_supplier_design'], true))->count(),
-            'awaiting_warehouse_receipt' => $overallStatuses->filter(fn ($status) => $status === 'awaiting_warehouse_receipt')->count(),
-            'cancelled' => $overallStatuses->filter(fn ($status) => $status === 'cancelled')->count(),
+            'all' => $overallCounts['all'],
+            'pending' => $overallCounts['pending'],
+            'awaiting_design' => $overallCounts['awaiting_design'],
+            'awaiting_warehouse_receipt' => $overallCounts['awaiting_warehouse_receipt'],
+            'cancelled' => $overallCounts['cancelled'],
         ];
-    }
-
-    /**
-     * sady: وضعیت کلی مشتق‌شده با همان منطق SupplyOrderResource تا فیلتر و
-     * بج لیست هیچ‌وقت از هم جدا نشوند.
-     */
-    protected function overallStatusOf(SupplyOrder $order): string
-    {
-        if ($order->status === SupplyOrderStatus::Cancelled) {
-            return 'cancelled';
-        }
-
-        $stage = (new SupplyOrderWorkflow)->current($order);
-
-        if ($stage === null) {
-            return 'completed';
-        }
-
-        return SupplyOrderStageState::for($order, $stage)['state'];
     }
 
     public function show(SupplyOrder $supplyOrder): JsonResponse

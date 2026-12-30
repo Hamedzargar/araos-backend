@@ -5,13 +5,11 @@ namespace App\Http\Resources;
 use App\Enums\InvoiceStatus;
 use App\Enums\SupplyOrderPaymentOrderStatus;
 use App\Enums\SupplyOrderRequestStatus;
-use App\Enums\SupplyOrderStageKey;
 use App\Enums\SupplyOrderStageStatus;
-use App\Enums\SupplyOrderStatus;
 use App\Enums\SupplyOrderWarehouseStatus;
 use App\Support\JalaliDate;
+use App\Support\SupplyOrderOverallStatus;
 use App\Support\SupplyOrderStageState;
-use App\Support\SupplyOrderWorkflow;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -19,11 +17,11 @@ class SupplyOrderResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        $currentStage = $this->currentStage();
+        $currentStage = SupplyOrderOverallStatus::currentStage($this->resource);
         $currentState = $currentStage !== null
             ? SupplyOrderStageState::for($this->resource, $currentStage)
             : null;
-        [$overallStatus, $overallStatusLabel] = $this->overallStatus($currentStage, $currentState);
+        [$overallStatus, $overallStatusLabel] = SupplyOrderOverallStatus::for($this->resource, $currentStage, $currentState);
 
         $requestedTotal = $this->relationLoaded('requests')
             ? (float) $this->requests
@@ -207,51 +205,5 @@ class SupplyOrderResource extends JsonResource
 
             'created_at' => JalaliDate::toJalaliDateTime($this->created_at),
         ];
-    }
-
-    /**
-     * The first stage that is not done. The list and the detail use the same
-     * source so `overall_status` always matches the current stage's `state`.
-     */
-    protected function currentStage(): ?SupplyOrderStageKey
-    {
-        if (! $this->relationLoaded('stages')) {
-            return null;
-        }
-
-        $workflow = new SupplyOrderWorkflow;
-
-        foreach (SupplyOrderWorkflow::ORDER as $key) {
-            if (! $workflow->isDone($this->resource, $key)) {
-                return $key;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Human-readable workflow status. This is the current stage's derived state,
-     * not a separate mapping, so the list badge and the detail stage row cannot
-     * drift. `current_stage` / `current_stage_label` provide the stage context.
-     *
-     * @param  array{state: string, state_label: string, next_action: string|null, next_action_label: string|null, can_act: bool, blocked_reason: string|null, badge: string|null}|null  $currentState
-     * @return array{0: string, 1: string}
-     */
-    protected function overallStatus(?SupplyOrderStageKey $currentStage, ?array $currentState): array
-    {
-        if ($this->status === SupplyOrderStatus::Cancelled) {
-            return ['cancelled', 'لغو شده'];
-        }
-
-        if (! $this->relationLoaded('stages')) {
-            return [$this->status?->value ?? 'unknown', $this->status?->label() ?? 'نامشخص'];
-        }
-
-        if ($currentStage === null || $currentState === null) {
-            return ['completed', 'تکمیل شده'];
-        }
-
-        return [$currentState['state'], $currentState['state_label']];
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Actions\Crm;
 
 use App\Enums\LeadStage;
+use App\Enums\SalesMeetingStatus;
 use App\Models\Admin;
 use App\Models\Lead;
 use App\Models\LeadAssignment;
@@ -65,7 +66,10 @@ class RequestSalesLeadAction
                 );
             }
 
-            $lead->salesMeetings()->update(['expert_id' => $admin->id]);
+            // sady: فقط جلسه‌های زمان‌بندی‌شده به کارشناس جدید نسبت داده شوند
+            $lead->salesMeetings()
+                ->where('status', SalesMeetingStatus::Scheduled->value)
+                ->update(['expert_id' => $admin->id]);
 
             $recipients = Notifier::withPermission('sales.leads.super-negotiator');
             $prospector = LeadAssignment::query()

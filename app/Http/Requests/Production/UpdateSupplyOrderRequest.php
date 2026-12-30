@@ -32,7 +32,7 @@ class UpdateSupplyOrderRequest extends FormRequest
             'payment_execution' => ['nullable', Rule::in(['bank_transfer', 'check'])],
             'bank_account' => ['nullable', 'string', 'max:255'],
             'check_beneficiary' => ['nullable', 'string', 'max:255'],
-            'check_national_id' => ['nullable', 'string', 'regex:'.IranianFormats::NATIONAL_CODE],
+            'check_national_id' => ['nullable', 'string', 'regex:'.IranianFormats::NATIONAL_ID_OR_CODE],
             'check_due_date' => ['nullable', 'string'],
             'check_description' => ['nullable', 'string'],
 

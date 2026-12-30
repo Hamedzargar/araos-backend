@@ -55,6 +55,23 @@ class InquiryController extends Controller
                 'product.suppliers',
                 fn ($s) => $s->where('suppliers.id', $request->integer('supplier_id'))
             ))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $search = trim((string) $request->input('search'));
+                if ($search === '') {
+                    return;
+                }
+                $like = "%{$search}%";
+                $q->where(function ($q) use ($search, $like) {
+                    $q->where('request_code', 'like', $like)
+                        ->orWhereHas('product', fn ($p) => $p
+                            ->where('name', 'like', $like)
+                            ->orWhereHas('parent', fn ($parent) => $parent->where('name', 'like', $like))
+                            ->orWhereHas('suppliers', fn ($s) => $s->where('name', 'like', $like)));
+                    if (ctype_digit($search)) {
+                        $q->orWhere('id', (int) $search);
+                    }
+                });
+            })
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
 

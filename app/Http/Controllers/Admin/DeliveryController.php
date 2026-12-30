@@ -41,13 +41,24 @@ class DeliveryController extends Controller
                     ->whereNotNull('delivered_to_delivery_at'))
                     ->orWhereHas('customerDelivery');
             })
+            // sady: کاربران CRM فقط هپی‌کال‌های رسیده به زمان ورود را می‌بینند
             ->when(! $canViewAllDeliveries, fn ($q) => $q->whereHas(
                 'happyCall',
-                fn ($happyCall) => $happyCall->where('crm_specialist_id', $user->id),
+                fn ($happyCall) => $happyCall
+                    ->where('crm_specialist_id', $user->id)
+                    ->where(fn ($w) => $w->whereNull('available_at')->orWhere('available_at', '<=', now())),
             ))
             ->when($request->boolean('only_assigned'), fn ($q) => $q->whereHas(
                 'happyCall',
-                fn ($happyCall) => $happyCall->whereNotNull('crm_specialist_id'),
+                fn ($happyCall) => $happyCall
+                    ->whereNotNull('crm_specialist_id')
+                    ->where(fn ($w) => $w->whereNull('available_at')->orWhere('available_at', '<=', now())),
+            ))
+            // sady: لیست ارزیابی سفارش‌ها فقط سفارش‌های رسیده به زمان ورود را نشان می‌دهد
+            ->when($request->filled('qualification_status'), fn ($q) => $q->whereHas(
+                'happyCall',
+                fn ($happyCall) => $happyCall
+                    ->where(fn ($w) => $w->whereNull('available_at')->orWhere('available_at', '<=', now())),
             ))
             ->with(['customer', 'items', 'productionBatches', 'customerDelivery.creator', 'happyCall.crmSpecialist'])
             ->when(($data['status'] ?? null) === 'pending', fn ($q) => $q
@@ -85,7 +96,9 @@ class DeliveryController extends Controller
 
         $base = Invoice::query()
             ->where('status', InvoiceStatus::Completed->value)
-            ->whereHas('happyCall', fn ($happyCall) => $happyCall->whereNotNull('crm_specialist_id'))
+            ->whereHas('happyCall', fn ($happyCall) => $happyCall
+                ->whereNotNull('crm_specialist_id')
+                ->where(fn ($w) => $w->whereNull('available_at')->orWhere('available_at', '<=', now())))
             ->when(! $canViewAllDeliveries, fn ($q) => $q->whereHas(
                 'happyCall',
                 fn ($happyCall) => $happyCall->where('crm_specialist_id', $user->id),

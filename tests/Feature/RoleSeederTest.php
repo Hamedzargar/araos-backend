@@ -37,10 +37,22 @@ class RoleSeederTest extends TestCase
         $this->assertTrue($crmManagerPermissions->contains('crm.happy-calls.view'));
         $this->assertTrue($crmManagerPermissions->contains('crm.happy-calls.manage'));
         $this->assertTrue($crmManagerPermissions->contains('crm.leads.cartable.manage.own'));
+        $this->assertTrue($crmManagerPermissions->contains('crm.leads.pools.view'));
+        $this->assertTrue($crmManagerPermissions->contains('crm.leads.pools.manage'));
         $this->assertFalse($crmManagerPermissions->contains('crm.leads.cartable.view'));
         $this->assertFalse($crmManagerPermissions->contains('crm.leads.cartable.manage'));
         $this->assertFalse($crmManagerPermissions->contains('marketing.leads.pools.view'));
         $this->assertSame(['crm', 'sales', 'products'], $crmManager->modules);
+
+        $marketingTeamLead = Role::where('name', 'marketing-team-lead')->firstOrFail();
+        $marketingTeamLeadPermissions = $marketingTeamLead->permissions->pluck('name');
+        $this->assertTrue($marketingTeamLeadPermissions->contains('marketing.leads.death-pool.view'));
+        $this->assertTrue($marketingTeamLeadPermissions->contains('marketing.leads.death-pool.manage'));
+
+        $marketingManager = Role::where('name', 'marketing-manager')->firstOrFail();
+        $marketingManagerPermissions = $marketingManager->permissions->pluck('name');
+        $this->assertFalse($marketingManagerPermissions->contains('marketing.leads.death-pool.manage'));
+        $this->assertFalse($marketingManagerPermissions->contains('marketing.leads.death-pool.view'));
 
         $crmSpecialist = Role::where('name', 'crm-specialist')->firstOrFail();
         $crmSpecialistPermissions = $crmSpecialist->permissions->pluck('name');

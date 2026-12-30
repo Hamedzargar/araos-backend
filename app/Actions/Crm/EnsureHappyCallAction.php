@@ -43,6 +43,10 @@ class EnsureHappyCallAction
             }
         }
 
+        // sady: ورود به صف ارزیابی CRM بعد از تحویل، با تاخیر قابل تنظیم (روز)
+        $delayDays = max(0, (int) config('crm.happy_call_delay_days', 7));
+        $availableAt = now()->addDays($delayDays);
+
         $happyCall = HappyCall::create([
             'invoice_id' => $invoice->id,
             'customer_id' => $invoice->customer_id,
@@ -51,14 +55,21 @@ class EnsureHappyCallAction
             'crm_specialist_id' => $specialist?->id,
             'assigned_by' => $assignedBy,
             'assigned_at' => $assignedAt,
+            'available_at' => $availableAt,
+            'notified_at' => null,
         ]);
 
-        $recorder = new RecordHappyCallAssignmentAction;
+        // sady: اگر تاخیر صفر است، همان لحظه تخصیص/نوتیف انجام شود؛ در غیر این صورت command زمان‌بندی‌شده در موعد انجام می‌دهد
+        if ($availableAt->lte(now())) {
+            $recorder = new RecordHappyCallAssignmentAction;
 
-        if ($specialist) {
-            $recorder->assigned($happyCall, $specialist, null, true);
-        } else {
-            $recorder->unassigned($happyCall);
+            if ($specialist) {
+                $recorder->assigned($happyCall, $specialist, null, true);
+            } else {
+                $recorder->unassigned($happyCall);
+            }
+
+            $happyCall->update(['notified_at' => now()]);
         }
 
         return $happyCall;

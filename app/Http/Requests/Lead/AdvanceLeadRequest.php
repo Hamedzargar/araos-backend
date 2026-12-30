@@ -67,7 +67,8 @@ class AdvanceLeadRequest extends FormRequest
             'request_title' => [Rule::requiredIf($isFunnel21), 'nullable', 'string'],
 
             // 2-2 -> Funnel 3
-            'connection_type' => ['nullable', new ValidLeadOption('connection_type')],
+            // sady: انتخاب روش جلسه (شوروم/حضور در محل مشتری/فست‌ترک) برای تحویل به فروش الزامی است
+            'connection_type' => ['nullable', Rule::requiredIf($isFunnel22), new ValidLeadOption('connection_type')],
             'other_values' => ['nullable', 'array', new ValidOtherValues],
             // sady: برای تحویل به فروش، زمان شوروم یا اطلاعات مراجعه حضوری الزامی است
             'customer_site_suggested_date' => [

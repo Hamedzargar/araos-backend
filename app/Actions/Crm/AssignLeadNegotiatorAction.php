@@ -2,6 +2,7 @@
 
 namespace App\Actions\Crm;
 
+use App\Enums\SalesMeetingStatus;
 use App\Models\Admin;
 use App\Models\Lead;
 use Illuminate\Support\Facades\DB;
@@ -29,7 +30,10 @@ class AssignLeadNegotiatorAction
                 );
             }
 
-            $lead->salesMeetings()->update(['expert_id' => $admin->id]);
+            // sady: فقط جلسه‌های زمان‌بندی‌شده به کارشناس جدید نسبت داده شوند
+            $lead->salesMeetings()
+                ->where('status', SalesMeetingStatus::Scheduled->value)
+                ->update(['expert_id' => $admin->id]);
 
             return $lead->fresh();
         });

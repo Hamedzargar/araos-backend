@@ -169,6 +169,12 @@ return [
                 'default' => 7,
                 'rules' => ['required', 'integer', 'min:0'],
             ],
+            'happy_call_delay_days' => [
+                'type' => 'int',
+                'label' => 'فاصله ورود به CRM بعد از تحویل (روز)',
+                'default' => 7,
+                'rules' => ['required', 'integer', 'min:0'],
+            ],
             'sla' => [
                 'type' => 'array',
                 'label' => 'SLA',

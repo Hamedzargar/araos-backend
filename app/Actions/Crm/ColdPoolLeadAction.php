@@ -6,6 +6,11 @@ use App\Enums\LeadPool;
 use App\Enums\LeadStage;
 use App\Models\Admin;
 use App\Models\Lead;
+use App\Models\LeadAssignment;
+use App\Support\CrmAccess;
+use App\Support\LeadAccess;
+use App\Support\NotificationCatalog;
+use App\Support\Notifier;
 use App\Support\SaleAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -25,10 +30,12 @@ class ColdPoolLeadAction
             ]);
         }
 
-        // sady: کولد ناشی از Funnel 3 در اختیار مدیر فروش است و مسیر ارزیاب ندارد
-        if ($lead->cold_pool_source === 'sales') {
+        // sady: کولد ناشی از Funnel 3 یا CRM در اختیار مدیر همان بخش است و مسیر ارزیاب ندارد
+        if (in_array($lead->cold_pool_source, ['sales', 'crm'], true)) {
             throw ValidationException::withMessages([
-                'lead' => 'این لید سرد از Funnel 3 آمده و در اختیار مدیر فروش است.',
+                'lead' => $lead->cold_pool_source === 'crm'
+                    ? 'این لید سرد از کانال CRM آمده و در اختیار مدیر CRM است.'
+                    : 'این لید سرد از Funnel 3 آمده و در اختیار مدیر فروش است.',
             ]);
         }
 
@@ -84,7 +91,7 @@ class ColdPoolLeadAction
             ]);
         }
 
-        if (! $negotiator->is_active || ! SaleAccess::isNegotiator($negotiator)) {
+        if (! SaleAccess::isAssignableNegotiator($negotiator)) {
             throw ValidationException::withMessages([
                 'assigned_admin_id' => 'کارشناس فروش انتخاب‌شده فعال یا مجاز نیست.',
             ]);
@@ -118,7 +125,144 @@ class ColdPoolLeadAction
     }
 
     /**
-     * sady: انتقال لید سرد به استخر مرگ.
+     * sady: ارجاع لید سرد مارکتینگ به کارشناس مارکتینگ و بازگشت به همان مرحله قبل از سرد شدن.
+     */
+    public function assignToMarketingSpecialist(Lead $lead, Admin $specialist, ?int $actorId = null): Lead
+    {
+        if ($lead->stage !== LeadStage::ColdPool || in_array($lead->cold_pool_source, ['sales', 'crm'], true)) {
+            throw ValidationException::withMessages([
+                'lead' => 'فقط لید سرد مارکتینگ قابل ارجاع به کارشناس مارکتینگ است.',
+            ]);
+        }
+
+        if (! LeadAccess::isAssignableProspector($specialist)) {
+            throw ValidationException::withMessages([
+                'assigned_admin_id' => 'کارشناس مارکتینگ انتخاب‌شده فعال یا مجاز نیست.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($lead, $specialist, $actorId) {
+            $previousStage = LeadAssignment::query()
+                ->where('lead_id', $lead->id)
+                ->whereIn('role', ['prospector', 'team_lead'])
+                ->whereIn('stage', LeadStage::marketingStages())
+                ->orderByDesc('id')
+                ->value('stage') ?? LeadStage::Funnel11->value;
+
+            (new ResolveLeadAssignmentAction)->release($lead, 'manual');
+
+            $lead->update([
+                'stage' => $previousStage,
+                'cold_pool_source' => null,
+                'entered_stage_at' => now(),
+                'admin_id' => null,
+                'sla_expired_at' => null,
+            ]);
+
+            (new ResolveLeadAssignmentAction)->assign(
+                $lead->fresh(),
+                $specialist,
+                'prospector',
+                $previousStage,
+                force: true,
+                allowMissingUnit: true,
+            );
+
+            $actor = $actorId ? Admin::find($actorId) : null;
+            $actorName = $actor
+                ? (trim($actor->first_name.' '.$actor->last_name) ?: $actor->email)
+                : 'سرپرست مارکتینگ';
+            $specialistName = trim($specialist->first_name.' '.$specialist->last_name) ?: $specialist->email;
+
+            $lead->notes()->create([
+                'body' => "لید سرد مارکتینگ توسط {$actorName} به کارشناس مارکتینگ {$specialistName} ارجاع شد و به مرحله قبل از سرد شدن بازگشت.",
+                'context' => LeadStage::ColdPool->value,
+                'side' => 'marketing',
+                'stage' => $previousStage,
+                'noted_by' => $actorId,
+            ]);
+
+            Notifier::toAdmin(
+                $specialist,
+                NotificationCatalog::leadAssigned($lead, $specialist, $actor),
+                $actor,
+            );
+
+            return (new RecalculateLeadAction)->execute($lead->fresh());
+        });
+    }
+
+    /**
+     * sady: اتصال لید سرد CRM به کارشناس CRM و بازگشت به همان مرحله قبل از سرد شدن.
+     */
+    public function assignCrmSpecialist(Lead $lead, Admin $specialist, ?int $actorId = null): Lead
+    {
+        if ($lead->stage !== LeadStage::ColdPool || $lead->cold_pool_source !== 'crm') {
+            throw ValidationException::withMessages([
+                'lead' => 'فقط لید سرد کانال CRM قابل اتصال به کارشناس CRM است.',
+            ]);
+        }
+
+        if (! CrmAccess::isCrmSpecialist($specialist)) {
+            throw ValidationException::withMessages([
+                'assigned_admin_id' => 'کاربر انتخاب‌شده کارشناس CRM فعال یا مجاز نیست.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($lead, $specialist, $actorId) {
+            $previousStage = LeadAssignment::query()
+                ->where('lead_id', $lead->id)
+                ->where('role', 'crm_specialist')
+                ->whereIn('stage', [LeadStage::Funnel21->value, LeadStage::Funnel22->value])
+                ->orderByDesc('id')
+                ->value('stage') ?? LeadStage::Funnel22->value;
+
+            (new ResolveLeadAssignmentAction)->release($lead, 'manual');
+
+            $lead->update([
+                'stage' => $previousStage,
+                'cold_pool_source' => null,
+                'entered_stage_at' => now(),
+                'admin_id' => null,
+                'crm_specialist_id' => $specialist->id,
+                'crm_referred_at' => $lead->crm_referred_at ?? now(),
+            ]);
+
+            (new ResolveLeadAssignmentAction)->assign(
+                $lead->fresh(),
+                $specialist,
+                'crm_specialist',
+                $previousStage,
+                force: true,
+                allowMissingUnit: true,
+            );
+
+            $actor = $actorId ? Admin::find($actorId) : null;
+            $actorName = $actor
+                ? (trim($actor->first_name.' '.$actor->last_name) ?: $actor->email)
+                : 'مدیر CRM';
+            $specialistName = trim($specialist->first_name.' '.$specialist->last_name) ?: $specialist->email;
+
+            $lead->notes()->create([
+                'body' => "لید سرد CRM توسط {$actorName} به کارشناس CRM {$specialistName} ارجاع شد و به مرحله قبل از سرد شدن بازگشت.",
+                'context' => LeadStage::ColdPool->value,
+                'side' => 'crm',
+                'stage' => $previousStage,
+                'noted_by' => $actorId,
+            ]);
+
+            Notifier::toAdmin(
+                $specialist,
+                NotificationCatalog::leadAssigned($lead, $specialist, $actor),
+                $actor,
+            );
+
+            return (new RecalculateLeadAction)->execute($lead->fresh());
+        });
+    }
+
+    /**
+     * sady: انتقال لید سرد به استخر مرگ (با قطع تخصیص و قفل دائمی برای CRM یا مغایرت تأییدشده).
      */
     public function sendToDeathPool(Lead $lead): Lead
     {
@@ -131,9 +275,13 @@ class ColdPoolLeadAction
         return DB::transaction(function () use ($lead) {
             (new ResolveLeadAssignmentAction)->release($lead, 'manual');
 
+            // sady: هر لید CRM در استخر مرگ همیشه دائمی و غیرقابل بازگشت است (با یا بدون مغایرت تأییدشده)
+            $permanent = (bool) $lead->death_pool_permanent || $lead->isCrmOrigin();
+
             $lead->update([
                 'stage' => LeadStage::DeathPool->value,
                 'admin_id' => null,
+                'death_pool_permanent' => $permanent,
                 'entered_stage_at' => now(),
             ]);
 
@@ -142,13 +290,19 @@ class ColdPoolLeadAction
     }
 
     /**
-     * sady: بازگشت لید از استخر مرگ به استخر سرد.
+     * sady: بازگشت لید از استخر مرگ به استخر سرد (فقط برای دد غیرقفل؛ مقصد همیشه کولد مارکتینگ).
      */
     public function returnToColdPool(Lead $lead): Lead
     {
         if ($lead->death_pool_permanent) {
             throw ValidationException::withMessages([
-                'lead' => 'این لید به دلیل تأیید مغایرت در استخر مرگ قفل شده و قابل بازگشت نیست.',
+                'lead' => 'این لید در استخر مرگ قفل شده و قابل بازگشت نیست.',
+            ]);
+        }
+
+        if ($lead->isCrmOrigin()) {
+            throw ValidationException::withMessages([
+                'lead' => 'لیدهای CRM در استخر مرگ قابل بازگشت به استخر سرد نیستند.',
             ]);
         }
 
@@ -161,7 +315,10 @@ class ColdPoolLeadAction
         return DB::transaction(function () use ($lead) {
             $lead->update([
                 'stage' => LeadStage::ColdPool->value,
+                'cold_pool_source' => 'marketing',
+                'admin_id' => null,
                 'entered_stage_at' => now(),
+                'sla_expired_at' => null,
             ]);
 
             return (new RecalculateLeadAction)->execute($lead->fresh());

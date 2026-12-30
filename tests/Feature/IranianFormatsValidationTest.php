@@ -221,7 +221,7 @@ class IranianFormatsValidationTest extends TestCase
         ])->assertOk();
     }
 
-    public function test_supply_order_check_national_id_must_be_ten_digits(): void
+    public function test_supply_order_check_national_id_must_be_ten_or_eleven_digits(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');
         $warehouse = Warehouse::create(['name' => 'Main', 'is_main' => true]);
@@ -234,11 +234,14 @@ class IranianFormatsValidationTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('check_national_id');
 
-        $this->putJson("/admin/supply-orders/{$order->id}", ['check_national_id' => '12345678901'])
+        $this->putJson("/admin/supply-orders/{$order->id}", ['check_national_id' => '123456789012'])
             ->assertStatus(422)
             ->assertJsonValidationErrors('check_national_id');
 
         $this->putJson("/admin/supply-orders/{$order->id}", ['check_national_id' => '1234567890'])
+            ->assertOk();
+
+        $this->putJson("/admin/supply-orders/{$order->id}", ['check_national_id' => '12345678901'])
             ->assertOk();
     }
 }

@@ -20,6 +20,13 @@ class ReviveLeadAction
             ]);
         }
 
+        // sady: لید استخر مرگ قابل احیا به قیف نیست؛ فقط بازگشت به کولد توسط سرپرست تیم مارکتینگ
+        if ($lead->stage === LeadStage::DeathPool) {
+            throw ValidationException::withMessages([
+                'lead' => 'لید در استخر مرگ قابل احیا به قیف نیست.',
+            ]);
+        }
+
         return DB::transaction(function () use ($lead, $contactResult, $notes) {
             $stage = $lead->stage?->value;
             $previousAdmin = $lead->admin;

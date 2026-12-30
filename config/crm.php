@@ -14,6 +14,9 @@ return [
 
     'lead_unit_reservation_days' => 7,
 
+    // sady: تعداد روز تاخیر ورود سفارش تحویل‌شده به صف ارزیابی CRM
+    'happy_call_delay_days' => 7,
+
     'sla' => [
         'prospector_hours' => 24,
         'negotiator_hours' => 24,

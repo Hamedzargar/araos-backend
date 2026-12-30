@@ -46,6 +46,7 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Notifications\SupplyOrderDeliveryDateChangedNotification;
+use App\Support\AppSettings;
 use App\Support\JalaliDate;
 use App\Support\NotificationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -58,6 +59,13 @@ use Tests\TestCase;
 class ProductionWarehouseTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app(AppSettings::class)->set('crm.happy_call_delay_days', 0);
+    }
 
     protected function makeAdmin(): Admin
     {

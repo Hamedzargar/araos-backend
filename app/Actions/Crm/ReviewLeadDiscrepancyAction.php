@@ -13,12 +13,14 @@ class ReviewLeadDiscrepancyAction
      * sady: تأیید یا رد مغایرت اطلاعات Funnel 3 توسط تیم لید مارکتینگ.
      * «بله» وضعیت را confirmed می‌کند و امکان ویرایش اطلاعات مشتری را باز می‌کند؛
      * «خیر» تگ مغایرت را حذف می‌کند و سابقه را در تاریخچه یادداشت‌ها نگه می‌دارد.
+     * تأیید مغایرت روی لید استخر سرد/مرگ، لید را به استخر مرگ دائمی منتقل می‌کند.
      */
     public function execute(Lead $lead, Admin $actor, bool $confirmed): Lead
     {
         return DB::transaction(function () use ($lead, $actor, $confirmed) {
             $actorName = trim($actor->first_name.' '.$actor->last_name) ?: $actor->email;
             $previousNotes = trim((string) ($lead->information_discrepancy_notes ?? ''));
+            $previousStage = $lead->stage?->value;
 
             if ($confirmed) {
                 $attributes = [
@@ -44,17 +46,35 @@ class ReviewLeadDiscrepancyAction
 
             $lead->update($attributes);
 
+            // sady: تأیید مغایرت روی لید CRM در استخر سرد → در کولد CRM می‌ماند تا مدیر CRM اصلاحش کند
+            // لید غیر CRM دارای مغایرت تأییدشده در استخر سرد → مستقیم به استخر مرگ با قابلیت برگشت
+            if ($confirmed && $lead->stage?->value === LeadStage::ColdPool->value) {
+                if ($lead->isCrmOrigin()) {
+                    $lead->update(['cold_pool_source' => 'crm']);
+                } else {
+                    (new ResolveLeadAssignmentAction)->release($lead, 'manual');
+                    $lead->update([
+                        'stage' => LeadStage::DeathPool->value,
+                        'admin_id' => null,
+                        'death_pool_permanent' => false,
+                        'entered_stage_at' => now(),
+                    ]);
+                    $body .= ' لید به استخر مرگ منتقل شد.';
+                }
+            }
+
+            $lead = $lead->fresh();
             $stage = $lead->stage?->value ?? LeadStage::Funnel3->value;
 
             $lead->notes()->create([
                 'body' => $body,
-                'context' => $stage,
+                'context' => $previousStage ?? $stage,
                 'side' => 'marketing',
                 'stage' => $stage,
                 'noted_by' => $actor->id,
             ]);
 
-            return $lead->fresh();
+            return $lead;
         });
     }
 }

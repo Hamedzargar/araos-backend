@@ -334,7 +334,7 @@ class LeadTest extends TestCase
             ->assertJsonPath('data.stage', 'funnel_4');
 
         $reason = $this->makeReason();
-        $rejectable = $this->makeLead('funnel_1_1');
+        $rejectable = $this->makeLead('funnel_3');
         $this->postJson("/admin/leads/{$rejectable->id}/reject", ['rejection_reason_id' => $reason->id])->assertNoContent();
         $this->assertDatabaseHas('leads', ['id' => $rejectable->id, 'stage' => 'cold_pool']);
 

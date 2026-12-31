@@ -31,7 +31,7 @@ class RejectLeadAction
                     LeadStage::Cancelled->value,
                 ], true) ? 'sales' : 'marketing'));
 
-            // sady: لید غیر CRM دارای مغایرت تأییدشده مستقیم به استخر مرگ با قابلیت برگشت می‌رود؛
+            // sady: لید غیر CRM دارای مغایرت تأییدشده مستقیم به استخر خاموش با قابلیت برگشت می‌رود؛
             // لید CRM در کولد CRM می‌ماند تا مدیر CRM اصلاحش کند
             $goesToDeath = ! $isCrmLead && $lead->hasConfirmedDiscrepancy();
             $destinationStage = $goesToDeath
@@ -61,7 +61,7 @@ class RejectLeadAction
 
             // sady: ثبت دلیل و توضیحات در تاریخچه یادداشت‌های لید
             $destinationLabel = $goesToDeath
-                ? 'استخر مرگ'
+                ? 'استخر خاموش'
                 : 'استخر سرد';
             $body = "لید توسط {$actorName} به {$destinationLabel} منتقل شد.";
             if ($reason?->title) {

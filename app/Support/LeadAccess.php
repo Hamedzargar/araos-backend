@@ -316,7 +316,7 @@ class LeadAccess
                 || self::hasPermission($admin, self::POOLS_MANAGE);
         }
 
-        // sady: استخر مرگ فقط در اختیار سرپرست تیم مارکتینگ (و superadmin)
+        // sady: استخر خاموش فقط در اختیار سرپرست تیم مارکتینگ (و superadmin)
         if ($stage === LeadStage::DeathPool->value) {
             return self::canManageDeathPool($admin);
         }
@@ -370,8 +370,23 @@ class LeadAccess
     {
         $stage = $lead->stage?->value;
 
-        // sady: استخر مرگ فقط در اختیار سرپرست تیم مارکتینگ (و superadmin)
+        // sady: استخر خاموش CRM برای مدیر CRM، کارشناس CRM صاحب لید و مارکتینگ (فقط مشاهده) قابل مشاهده است
         if ($stage === LeadStage::DeathPool->value) {
+            if ($lead->cold_pool_source === 'crm') {
+                if (self::canViewDeathPool($admin) || self::canViewCrmColdPool($admin)) {
+                    return true;
+                }
+
+                if (self::hasPermission($admin, self::VIEW)
+                    || self::hasPermission($admin, self::MANAGE)
+                    || self::hasPermission($admin, self::POOLS_VIEW)) {
+                    return true;
+                }
+
+                return self::hasPermission($admin, self::CRM_CARTABLE_MANAGE_OWN)
+                    && self::isCrmSpecialistOwner($admin, $lead);
+            }
+
             return self::canViewDeathPool($admin);
         }
 
@@ -460,9 +475,21 @@ class LeadAccess
     public static function scopeLeadsForView(Builder $query, Admin $admin): Builder
     {
         if (self::canViewAll($admin)) {
-            // sady: استخر مرگ برای کسانی که دسترسی آن را ندارند از دید خارج می‌شود
+            if (self::isSuperAdmin($admin)) {
+                return $query;
+            }
+
+            // sady: کولد CRM از محدوده دید مارکتینگ خارج است
+            $query->where(fn (Builder $q) => $q
+                ->where('stage', '!=', LeadStage::ColdPool->value)
+                ->orWhereNull('cold_pool_source')
+                ->orWhere('cold_pool_source', '!=', 'crm'));
+
+            // sady: استخر خاموش CRM برای مارکتینگ قابل مشاهده است؛ بقیه استخر خاموش نیاز به مجوز death-pool دارد
             if (! self::canViewDeathPool($admin)) {
-                $query->where('stage', '!=', LeadStage::DeathPool->value);
+                $query->where(fn (Builder $q) => $q
+                    ->where('stage', '!=', LeadStage::DeathPool->value)
+                    ->orWhere('cold_pool_source', 'crm'));
             }
 
             return $query;
@@ -515,16 +542,28 @@ class LeadAccess
             $conditions[] = fn (Builder $q) => $q->whereIn('stage', [
                 LeadStage::Lead->value,
                 LeadStage::ColdPool->value,
-            ]);
+            ])->where(fn (Builder $inner) => $inner
+                ->where('stage', '!=', LeadStage::ColdPool->value)
+                ->orWhereNull('cold_pool_source')
+                ->orWhere('cold_pool_source', '!=', 'crm'));
         }
 
         if (self::canViewDeathPool($admin)) {
             $conditions[] = fn (Builder $q) => $q->where('stage', LeadStage::DeathPool->value);
         }
 
+        // sady: استخر خاموش CRM برای کاربران مارکتینگ قابل مشاهده است
+        if (self::hasPermission($admin, self::VIEW)
+            || self::hasPermission($admin, self::MANAGE)
+            || self::hasPermission($admin, self::POOLS_VIEW)) {
+            $conditions[] = fn (Builder $q) => $q
+                ->where('stage', LeadStage::DeathPool->value)
+                ->where('cold_pool_source', 'crm');
+        }
+
         if (self::hasPermission($admin, self::CRM_POOLS_VIEW) || self::hasPermission($admin, self::CRM_POOLS_MANAGE)) {
             $conditions[] = fn (Builder $q) => $q
-                ->where('stage', LeadStage::ColdPool->value)
+                ->whereIn('stage', [LeadStage::ColdPool->value, LeadStage::DeathPool->value])
                 ->where('cold_pool_source', 'crm');
         }
 

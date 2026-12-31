@@ -138,7 +138,7 @@ class LeadResource extends JsonResource
             'information_discrepancy_notes' => $this->information_discrepancy_notes,
             'has_unresolved_discrepancy' => $this->resource->hasUnresolvedDiscrepancy(),
             'death_pool_permanent' => (bool) $this->death_pool_permanent,
-            // sady: امکان بازگشت از استخر مرگ به کولد فقط برای سرپرست تیم مارکتینگ و دد غیرقفل
+            // sady: امکان بازگشت از استخر خاموش به کولد فقط برای سرپرست تیم مارکتینگ و دد غیرقفل
             'can_return_to_cold' => $this->canReturnToCold($request),
             // sady: بررسی مغایرت توسط تیم لید مارکتینگ (تأیید/رد + زمان اصلاح)
             'information_discrepancy_status' => $this->information_discrepancy_status,

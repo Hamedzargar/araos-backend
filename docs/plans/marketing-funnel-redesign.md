@@ -136,7 +136,7 @@ enum LeadStage: string
 - `label()`: `lead`=لید, `funnel_1_1`=Funnel 1, `funnel_2_1`=قیف ۲-۱,
   `funnel_2_2`=قیف ۲-۲, `funnel_3_1`=قیف ۳-۱, `funnel_3_2`=قیف ۳-۲,
   `funnel_4`=قیف ۴, `funnel_5`=قیف ۵, `invoiced`=فاکتور شده,
-  `cold_pool`=استخر سرد, `death_pool`=استخر مرگ, `cancelled`=لغو شده.
+  `cold_pool`=استخر سرد, `death_pool`=استخر خاموش, `cancelled`=لغو شده.
 - `completionPercent()`: lead 0, 1-1 10, 2-1 20, 2-2 30, 3-1 45, 3-2 55,
   4 75, 5 90, invoiced 100, terminals 0.
 - `next()`: lead→1-1→2-1→2-2→3-1→3-2→4→5→invoiced; terminals null.

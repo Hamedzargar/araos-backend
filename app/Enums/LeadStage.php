@@ -28,7 +28,7 @@ enum LeadStage: string
             self::Funnel5 => 'پیش‌فاکتور رسمی',
             self::Invoiced => 'فاکتور رسمی',
             self::ColdPool => 'استخر سرد',
-            self::DeathPool => 'استخر مرگ',
+            self::DeathPool => 'استخر خاموش',
             self::Cancelled => 'لغو شده',
         };
     }

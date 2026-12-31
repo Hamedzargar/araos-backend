@@ -1167,7 +1167,7 @@ Evaluation record & notification:
   - rejected: «لید توسط {evaluator} در {date} رد شد. دلیل: {reason}. توضیحات: {description}. منتقل شد به {pool}.»
   - The evaluator is not notified when they are the prospector.
 - `{date}` is the Jalali datetime (`Y/m/d H:i`). `{pool}` is the stage label
-  (`استخر مرگ` for rejection). `{reason}` is `rejection_reason_title`;
+  (`استخر خاموش` for rejection). `{reason}` is `rejection_reason_title`;
   `{description}` is `rejection_notes`.
 
 ## 6. Request a lead (marketing assignment)
@@ -1566,13 +1566,18 @@ Fixed:
   `assign-marketing-specialist`, `assign-crm-specialist`; `leads.previous_lead_id`
   and `LeadResource` fields `is_crm_origin`, `previous_lead_id`,
   `previous_lead`, `can_return_to_cold`.
-- Death pool locked to `marketing.leads.death-pool.view/manage` (seeded to
-  `marketing-team-lead`); death-pool leads are hidden from other admins and
-  cannot be revived; `return-to-cold-pool` is blocked for CRM-origin leads.
+- استخر خاموش locked to `marketing.leads.death-pool.view/manage` (seeded to
+  `marketing-team-lead`); non-CRM death-pool leads are hidden from other admins
+  and cannot be revived; `return-to-cold-pool` is blocked for CRM-origin leads.
+  CRM-origin death-pool leads are additionally viewable (read-only) by marketing
+  users with `marketing.leads.view` / `marketing.leads.manage` /
+  `marketing.leads.pools.view` and by the CRM manager (`crm.leads.pools.*`).
 - CRM cold pool (`cold_pool_source = crm`) managed by `crm.leads.pools.view/manage`
   (seeded to `crm-manager`); CRM-origin leads stay in the CRM cold pool on
   reject/discrepancy confirmation and cannot be sent to evaluation or corrected
-  via the marketing path.
+  via the marketing path. CRM cold-pool leads are excluded from marketing lists
+  and the marketing cold-pool page (which filters `cold_pool_source=marketing`;
+  sales managers see `sales`).
 - Manual reject (`POST /admin/leads/{lead}/reject`) is limited to sale stages
   and `cancelled` (`422 manual_cold_not_allowed`).
 - Funnel 2-2 → 3 requires `connection_type`; marketing leads returned from sales
@@ -1580,7 +1585,8 @@ Fixed:
   the lead to the last active marketing/CRM owner.
 - SLA expiry moves expired `prospector`/`team_lead` leads to the marketing cold
   pool, `crm_specialist` leads to the CRM cold pool, and non-CRM leads with a
-  confirmed discrepancy to the returnable death pool.
+  confirmed discrepancy to the returnable death pool; an automatic lead note is
+  recorded for each SLA-expiry move.
 - Negotiator assignment updates `expert_id` only on `scheduled` meetings;
   `SaleAccess::isAssignableNegotiator` excludes the wildcard roles `super-admin`
   and `system-manager`.

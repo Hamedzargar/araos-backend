@@ -17,7 +17,7 @@ class CorrectCrmColdLeadAction
 {
     /**
      * sady: اصلاح لید سرد CRM توسط مدیر CRM → ساخت لید جدید برای همان مشتری در صف ارزیابی،
-     * به‌روزرسانی کارشناس فروش/CRM واحد، انتقال لید قبلی به استخر مرگ دائمی و ثبت لینک لید قبلی.
+     * به‌روزرسانی کارشناس فروش/CRM واحد، انتقال لید قبلی به استخر خاموش دائمی و ثبت لینک لید قبلی.
      *
      * @param  array<string, mixed>  $data
      */
@@ -98,7 +98,7 @@ class CorrectCrmColdLeadAction
                 'noted_by' => $actorId,
             ]);
 
-            // sady: انتقال لید قبلی به استخر مرگ دائمی
+            // sady: انتقال لید قبلی به استخر خاموش دائمی
             (new ResolveLeadAssignmentAction)->release($oldLead, 'manual');
             $oldLead->update([
                 'stage' => LeadStage::DeathPool->value,
@@ -108,7 +108,7 @@ class CorrectCrmColdLeadAction
             ]);
 
             $oldLead->notes()->create([
-                'body' => "لید CRM اصلاح و لید جدید #{$newLead->id} ایجاد شد؛ این لید به استخر مرگ منتقل شد.",
+                'body' => "لید CRM اصلاح و لید جدید #{$newLead->id} ایجاد شد؛ این لید به استخر خاموش منتقل شد.",
                 'context' => LeadStage::ColdPool->value,
                 'side' => 'crm',
                 'stage' => LeadStage::DeathPool->value,

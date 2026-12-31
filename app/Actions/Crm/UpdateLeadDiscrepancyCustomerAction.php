@@ -106,7 +106,7 @@ class UpdateLeadDiscrepancyCustomerAction
 
             $body = 'اطلاعات مشتری در پی تأیید مغایرت توسط تیم لید مارکتینگ اصلاح شد.';
 
-            // sady: لید استخر سرد پس از ذخیره اصلاحات به استخر مرگ دائمی (غیرقابل بازگشت) منتقل می‌شود
+            // sady: لید استخر سرد پس از ذخیره اصلاحات به استخر خاموش دائمی (غیرقابل بازگشت) منتقل می‌شود
             if (in_array($lead->stage?->value, [LeadStage::ColdPool->value, LeadStage::DeathPool->value], true)) {
                 (new ResolveLeadAssignmentAction)->release($lead, 'manual');
                 $lead->update([
@@ -116,7 +116,7 @@ class UpdateLeadDiscrepancyCustomerAction
                     'death_pool_permanent' => true,
                 ]);
                 $lead = $lead->fresh();
-                $body .= ' لید به استخر مرگ منتقل شد و غیرقابل بازگشت است.';
+                $body .= ' لید به استخر خاموش منتقل شد و غیرقابل بازگشت است.';
             }
 
             $stage = $lead->stage?->value ?? LeadStage::Funnel3->value;

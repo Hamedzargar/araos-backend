@@ -17,7 +17,7 @@ class CorrectColdLeadAction
 {
     /**
      * sady: اصلاح لید سرد مارکتینگ → ساخت مشتری و لید جدید در صف ارزیابی،
-     * انتقال لید قبلی به استخر مرگ و ثبت لینک لید قبلی روی لید جدید.
+     * انتقال لید قبلی به استخر خاموش و ثبت لینک لید قبلی روی لید جدید.
      *
      * @param  array<string, mixed>  $data
      */
@@ -123,7 +123,7 @@ class CorrectColdLeadAction
                 'noted_by' => $actorId,
             ]);
 
-            // sady: انتقال لید قبلی به استخر مرگ به‌صورت دائمی و غیرقابل بازگشت
+            // sady: انتقال لید قبلی به استخر خاموش به‌صورت دائمی و غیرقابل بازگشت
             (new ResolveLeadAssignmentAction)->release($oldLead, 'manual');
             $oldLead->update([
                 'stage' => LeadStage::DeathPool->value,
@@ -133,7 +133,7 @@ class CorrectColdLeadAction
             ]);
 
             $oldLead->notes()->create([
-                'body' => "لید اصلاح و لید جدید #{$newLead->id} ایجاد شد؛ این لید به استخر مرگ منتقل شد.",
+                'body' => "لید اصلاح و لید جدید #{$newLead->id} ایجاد شد؛ این لید به استخر خاموش منتقل شد.",
                 'context' => LeadStage::ColdPool->value,
                 'side' => 'marketing',
                 'stage' => LeadStage::DeathPool->value,

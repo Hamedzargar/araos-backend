@@ -13,7 +13,7 @@ class ReviewLeadDiscrepancyAction
      * sady: تأیید یا رد مغایرت اطلاعات Funnel 3 توسط تیم لید مارکتینگ.
      * «بله» وضعیت را confirmed می‌کند و امکان ویرایش اطلاعات مشتری را باز می‌کند؛
      * «خیر» تگ مغایرت را حذف می‌کند و سابقه را در تاریخچه یادداشت‌ها نگه می‌دارد.
-     * تأیید مغایرت روی لید استخر سرد/مرگ، لید را به استخر مرگ دائمی منتقل می‌کند.
+     * تأیید مغایرت روی لید استخر سرد/مرگ، لید را به استخر خاموش دائمی منتقل می‌کند.
      */
     public function execute(Lead $lead, Admin $actor, bool $confirmed): Lead
     {
@@ -49,7 +49,7 @@ class ReviewLeadDiscrepancyAction
             $lead->update($attributes);
 
             // sady: تأیید مغایرت روی لید CRM در استخر سرد → در کولد CRM می‌ماند تا مدیر CRM اصلاحش کند
-            // لید غیر CRM دارای مغایرت تأییدشده در استخر سرد → مستقیم به استخر مرگ با قابلیت برگشت
+            // لید غیر CRM دارای مغایرت تأییدشده در استخر سرد → مستقیم به استخر خاموش با قابلیت برگشت
             if ($confirmed && $lead->stage?->value === LeadStage::ColdPool->value) {
                 if ($lead->isCrmOrigin()) {
                     $lead->update(['cold_pool_source' => 'crm']);
@@ -61,7 +61,7 @@ class ReviewLeadDiscrepancyAction
                         'death_pool_permanent' => false,
                         'entered_stage_at' => now(),
                     ]);
-                    $body .= ' لید به استخر مرگ منتقل شد.';
+                    $body .= ' لید به استخر خاموش منتقل شد.';
                 }
             }
 

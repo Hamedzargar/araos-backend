@@ -443,7 +443,7 @@ class LeadController extends Controller
     }
 
     /**
-     * Sales rejects the lead: it is sent to the Cold Pool with a reason.
+     * Sales rejects the lead: it is sent to the استخر سرد with a reason.
      */
     public function rejectSalesLead(RejectLeadRequest $request, Lead $lead): Response
     {
@@ -466,7 +466,7 @@ class LeadController extends Controller
     }
 
     /**
-     * Return a lead to the Base Pool (from Assigned to Admin or Cold Pool).
+     * Return a lead to the Base Pool (from Assigned to Admin or استخر سرد).
      */
     public function returnToPool(Lead $lead): JsonResponse
     {
@@ -612,7 +612,7 @@ class LeadController extends Controller
     }
 
     /**
-     * sady: اصلاح لید سرد مارکتینگ → ساخت مشتری و لید جدید در صف ارزیابی + انتقال لید قبلی به استخر مرگ.
+     * sady: اصلاح لید سرد مارکتینگ → ساخت مشتری و لید جدید در صف ارزیابی + انتقال لید قبلی به استخر خاموش.
      */
     public function correctColdLead(CorrectColdLeadRequest $request, Lead $lead): JsonResponse
     {
@@ -630,7 +630,7 @@ class LeadController extends Controller
     }
 
     /**
-     * sady: اصلاح لید سرد CRM توسط مدیر CRM → لید جدید در صف ارزیابی + لید قبلی در استخر مرگ دائمی.
+     * sady: اصلاح لید سرد CRM توسط مدیر CRM → لید جدید در صف ارزیابی + لید قبلی در استخر خاموش دائمی.
      */
     public function correctCrmColdLead(CorrectCrmColdLeadRequest $request, Lead $lead): JsonResponse
     {
@@ -771,7 +771,7 @@ class LeadController extends Controller
     }
 
     /**
-     * sady: انتقال لید سرد به استخر مرگ.
+     * sady: انتقال لید سرد به استخر خاموش.
      */
     public function sendToDeathPool(Request $request, Lead $lead): JsonResponse
     {
@@ -783,7 +783,7 @@ class LeadController extends Controller
     }
 
     /**
-     * sady: بازگشت لید از استخر مرگ به استخر سرد.
+     * sady: بازگشت لید از استخر خاموش به استخر سرد.
      */
     public function returnToColdPool(Request $request, Lead $lead): JsonResponse
     {
@@ -792,17 +792,17 @@ class LeadController extends Controller
         if ($lead->death_pool_permanent) {
             return ApiResponse::error(
                 'lead_death_pool_permanent',
-                'این لید به دلیل تأیید مغایرت در استخر مرگ قفل شده و قابل بازگشت نیست.',
+                'این لید به دلیل تأیید مغایرت در استخر خاموش قفل شده و قابل بازگشت نیست.',
                 [],
                 422
             );
         }
 
-        // sady: لیدهای CRM در استخر مرگ هرگز قابل بازگشت به استخر سرد نیستند
+        // sady: لیدهای CRM در استخر خاموش هرگز قابل بازگشت به استخر سرد نیستند
         if ($lead->isCrmOrigin()) {
             return ApiResponse::error(
                 'lead_death_pool_crm',
-                'لیدهای CRM در استخر مرگ قابل بازگشت به استخر سرد نیستند.',
+                'لیدهای CRM در استخر خاموش قابل بازگشت به استخر سرد نیستند.',
                 [],
                 422
             );
@@ -820,17 +820,17 @@ class LeadController extends Controller
         if ($lead->death_pool_permanent) {
             return ApiResponse::error(
                 'lead_death_pool_permanent',
-                'این لید به دلیل تأیید مغایرت در استخر مرگ قفل شده و قابل بازگشت نیست.',
+                'این لید به دلیل تأیید مغایرت در استخر خاموش قفل شده و قابل بازگشت نیست.',
                 [],
                 422
             );
         }
 
-        // sady: لید استخر مرگ قابل احیا به قیف نیست
+        // sady: لید استخر خاموش قابل احیا به قیف نیست
         if ($lead->stage === LeadStage::DeathPool) {
             return ApiResponse::error(
                 'lead_death_pool_not_revivable',
-                'لید در استخر مرگ قابل احیا به قیف نیست؛ فقط بازگشت به کولد توسط سرپرست تیم مارکتینگ امکان‌پذیر است.',
+                'لید در استخر خاموش قابل احیا به قیف نیست؛ فقط بازگشت به کولد توسط سرپرست تیم مارکتینگ امکان‌پذیر است.',
                 [],
                 422
             );

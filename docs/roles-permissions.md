@@ -66,17 +66,22 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
 - `marketing.leads.view` / `marketing.leads.manage` — general lead operations.
   `manage` covers create, update, delete, advance, reject/revive, schedule,
   invoice, notes and import.
-- `marketing.leads.pools.view` / `marketing.leads.pools.manage` — the lead and
-  marketing cold pools (`lead`, `cold_pool`). `manage` covers pool actions on
-  marketing cold-pool leads (`return-to-pool`, `assign-marketing-specialist`,
-  `correct-cold-lead`) and manual reject on sale-stage/cancelled leads.
-- `marketing.leads.death-pool.view` / `marketing.leads.death-pool.manage` — the
-  death pool. Death-pool leads are visible only to admins with these permissions
-  (seeded to `marketing-team-lead`; super-admin and system-manager have them via
-  wildcard permissions) and are hidden from other admins in lead lists and pool
-  stats. `manage` covers `return-to-cold-pool` (non-permanent, non-CRM leads
-  only) and `reject` on death-pool leads; `revive` is not allowed from the
-  death pool.
+- `marketing.leads.pools.view` / `marketing.leads.pools.manage` - the lead and
+  marketing cold pools (`lead`, `cold_pool`); CRM cold-pool leads
+  (`cold_pool_source = crm`) are excluded from these marketing views. `manage`
+  covers pool actions on marketing cold-pool leads (`return-to-pool`,
+  `assign-marketing-specialist`, `correct-cold-lead`) and manual reject on
+  sale-stage/cancelled leads.
+- `marketing.leads.death-pool.view` / `marketing.leads.death-pool.manage` - the
+  death pool (`استخر خاموش`). Non-CRM death-pool leads are visible only to
+  admins with these permissions (seeded to `marketing-team-lead`; super-admin
+  and system-manager have them via wildcard permissions) and are hidden from
+  other admins in lead lists and pool stats. CRM-origin death-pool leads are
+  also viewable read-only by marketing viewers (`marketing.leads.view` /
+  `marketing.leads.manage` / `marketing.leads.pools.view`), by
+  `crm.leads.pools.view`/`manage`, and by the owning CRM specialist. `manage`
+  covers `return-to-cold-pool` (non-permanent, non-CRM leads only) and `reject`
+  on death-pool leads; `revive` is not allowed from the death pool.
 - `marketing.leads.prospector` — regular prospector.
 - `marketing.leads.prospector-head` — prospector team head.
 - `marketing.leads.prospector-manager` — prospecting manager; not assignable to
@@ -786,9 +791,12 @@ controller/policy decides `view`/`manage` from the record context:
   (any sale-stage lead, plus cold-pool leads with `cold_pool_source = sales`;
   can reassign the negotiator via `PUT /admin/leads/{lead}/assignee`).
   Death-pool leads are visible/managed only with
-  `marketing.leads.death-pool.view/manage` (or super-admin); CRM cold-pool leads
-  (`cold_pool_source = crm`) are visible/managed with `crm.leads.pools.view/manage`
-  (or read-only for the owning CRM specialist).
+  `marketing.leads.death-pool.view/manage` (or super-admin), except CRM-origin
+  death-pool leads which are also viewable read-only by
+  `marketing.leads.view`/`manage`/`pools.view`, `crm.leads.pools.view`/`manage`
+  and the owning CRM specialist; CRM cold-pool leads (`cold_pool_source = crm`)
+  are visible/managed with `crm.leads.pools.view/manage` (or read-only for the
+  owning CRM specialist) and are excluded from marketing lead lists.
 - **Happy-call invoices** (`HappyCallAccess`): delivery staff with
   `production.deliveries.view/manage` or the assigned CRM specialist
   (`crm.happy-calls.view/evaluate` + `happy_calls.crm_specialist_id = admin`).

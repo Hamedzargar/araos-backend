@@ -204,7 +204,7 @@ class LeadTest extends TestCase
         $this->assertStringContainsString('رد شد', $note->body);
         $this->assertStringContainsString('دلیل تست', $note->body);
         $this->assertStringContainsString('بودجه کافی ندارد', $note->body);
-        $this->assertStringContainsString('استخر مرگ', $note->body);
+        $this->assertStringContainsString('استخر خاموش', $note->body);
 
         $notification = $prospector->notifications()->firstOrFail();
         $this->assertSame('rejected', $notification->data['context']['result']);
@@ -214,7 +214,7 @@ class LeadTest extends TestCase
         $this->assertStringContainsString('رد شد', $notification->data['body']);
         $this->assertStringContainsString('دلیل تست', $notification->data['body']);
         $this->assertStringContainsString('بودجه کافی ندارد', $notification->data['body']);
-        $this->assertStringContainsString('استخر مرگ', $notification->data['body']);
+        $this->assertStringContainsString('استخر خاموش', $notification->data['body']);
     }
 
     public function test_qualification_does_not_notify_prospector_who_is_the_evaluator(): void

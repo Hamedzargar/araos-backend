@@ -163,7 +163,7 @@ when a lead is evaluated (flow 13 §5).
 - `action_url`: `/leads/{lead_id}`
 - `severity`: `info` (accepted) / `warning` (rejected)
 - `context`: `{ lead_id, result: "accepted"|"rejected", evaluator_id, reason, description, pool }`
-  (`pool` is the stage label, e.g. `استخر مرگ`; `reason` / `description` are
+  (`pool` is the stage label, e.g. `استخر خاموش`; `reason` / `description` are
   `null` for accepted).
 
 ### Lead reopened after meeting no-show

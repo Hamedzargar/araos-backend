@@ -262,20 +262,20 @@ class ColdPoolLeadAction
     }
 
     /**
-     * sady: انتقال لید سرد به استخر مرگ (با قطع تخصیص و قفل دائمی برای CRM یا مغایرت تأییدشده).
+     * sady: انتقال لید سرد به استخر خاموش (با قطع تخصیص و قفل دائمی برای CRM یا مغایرت تأییدشده).
      */
     public function sendToDeathPool(Lead $lead): Lead
     {
         if ($lead->stage !== LeadStage::ColdPool) {
             throw ValidationException::withMessages([
-                'lead' => 'فقط لید موجود در استخر سرد قابل انتقال به استخر مرگ است.',
+                'lead' => 'فقط لید موجود در استخر سرد قابل انتقال به استخر خاموش است.',
             ]);
         }
 
         return DB::transaction(function () use ($lead) {
             (new ResolveLeadAssignmentAction)->release($lead, 'manual');
 
-            // sady: هر لید CRM در استخر مرگ همیشه دائمی و غیرقابل بازگشت است (با یا بدون مغایرت تأییدشده)
+            // sady: هر لید CRM در استخر خاموش همیشه دائمی و غیرقابل بازگشت است (با یا بدون مغایرت تأییدشده)
             $permanent = (bool) $lead->death_pool_permanent || $lead->isCrmOrigin();
 
             $lead->update([
@@ -290,25 +290,25 @@ class ColdPoolLeadAction
     }
 
     /**
-     * sady: بازگشت لید از استخر مرگ به استخر سرد (فقط برای دد غیرقفل؛ مقصد همیشه کولد مارکتینگ).
+     * sady: بازگشت لید از استخر خاموش به استخر سرد (فقط برای دد غیرقفل؛ مقصد همیشه کولد مارکتینگ).
      */
     public function returnToColdPool(Lead $lead): Lead
     {
         if ($lead->death_pool_permanent) {
             throw ValidationException::withMessages([
-                'lead' => 'این لید در استخر مرگ قفل شده و قابل بازگشت نیست.',
+                'lead' => 'این لید در استخر خاموش قفل شده و قابل بازگشت نیست.',
             ]);
         }
 
         if ($lead->isCrmOrigin()) {
             throw ValidationException::withMessages([
-                'lead' => 'لیدهای CRM در استخر مرگ قابل بازگشت به استخر سرد نیستند.',
+                'lead' => 'لیدهای CRM در استخر خاموش قابل بازگشت به استخر سرد نیستند.',
             ]);
         }
 
         if ($lead->stage !== LeadStage::DeathPool) {
             throw ValidationException::withMessages([
-                'lead' => 'فقط لید موجود در استخر مرگ قابل بازگشت به استخر سرد است.',
+                'lead' => 'فقط لید موجود در استخر خاموش قابل بازگشت به استخر سرد است.',
             ]);
         }
 

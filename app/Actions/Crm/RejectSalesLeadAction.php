@@ -9,7 +9,7 @@ use Illuminate\Validation\ValidationException;
 class RejectSalesLeadAction
 {
     /**
-     * Sales sends a lead to the Cold Pool with a reason (sale stages or a
+     * Sales sends a lead to the استخر سرد with a reason (sale stages or a
      * cancelled lead waiting for the sales reaction).
      *
      * @throws ValidationException when the lead is not eligible.

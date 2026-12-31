@@ -147,17 +147,25 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   `POST /admin/leads/{lead}/assign-marketing-specialist`,
   `POST /admin/leads/{lead}/correct-cold-lead`, and
   `POST /admin/leads/{lead}/reject` for sale-stage/cancelled leads.
-- `marketing.leads.death-pool.view` / `marketing.leads.death-pool.manage` —
-  the death pool. Death-pool leads are visible only to admins with
-  `marketing.leads.death-pool.view`/`manage` (seeded to `marketing-team-lead`;
-  super-admin and `system-manager` have them via wildcard permissions); other
-  admins do not see `death_pool` rows in `GET /admin/leads` or pool stats.
-  `manage` covers `POST /admin/leads/{lead}/return-to-cold-pool`
-  (non-permanent, non-CRM leads only) and `POST /admin/leads/{lead}/reject` on
-  death-pool leads. `revive` is not allowed from the death pool.
-- `crm.leads.pools.view` / `crm.leads.pools.manage` — the CRM cold pool
-  (`cold_pool_source = crm`). `view` lists CRM cold-pool leads; `manage` covers
-  `POST /admin/leads/{lead}/assign-crm-specialist` and
+- `marketing.leads.death-pool.view` / `marketing.leads.death-pool.manage` -
+  the death pool (`استخر خاموش`). Non-CRM death-pool leads are visible only to
+  admins with `marketing.leads.death-pool.view`/`manage` (seeded to
+  `marketing-team-lead`; super-admin and `system-manager` have them via wildcard
+  permissions); other admins do not see non-CRM `death_pool` rows in
+  `GET /admin/leads` or pool stats. CRM-origin death-pool leads
+  (`cold_pool_source = crm`) are additionally viewable read-only by admins with
+  `marketing.leads.view` / `marketing.leads.manage` / `marketing.leads.pools.view`,
+  by `crm.leads.pools.view`/`manage`, and by the owning CRM specialist
+  (`crm.leads.cartable.manage.own`). `manage` covers
+  `POST /admin/leads/{lead}/return-to-cold-pool` (non-permanent, non-CRM leads
+  only) and `POST /admin/leads/{lead}/reject` on death-pool leads; managing a
+  CRM-origin death-pool lead requires `marketing.leads.death-pool.manage`.
+  `revive` is not allowed from the death pool.
+- `crm.leads.pools.view` / `crm.leads.pools.manage` - the CRM cold pool
+  (`cold_pool_source = crm`, stage `cold_pool`) and CRM-origin death-pool leads
+  (read-only). `view` lists both; CRM cold-pool leads are excluded from
+  marketing lead lists (`marketing.leads.view`/`manage`, `marketing.leads.pools.view`).
+  `manage` covers `POST /admin/leads/{lead}/assign-crm-specialist` and
   `POST /admin/leads/{lead}/correct-crm-cold-lead` (seeded to `crm-manager`).
   A CRM specialist who owns the lead (`crm.leads.cartable.manage.own`) can view
   it read-only.
@@ -1177,7 +1185,7 @@ Evaluation record & notification:
   - rejected: «لید توسط {evaluator} در {date} رد شد. دلیل: {reason}. توضیحات: {description}. منتقل شد به {pool}.»
   - The evaluator is not notified when they are the prospector.
 - `{date}` is the Jalali datetime (`Y/m/d H:i`). `{pool}` is the stage label
-  (`استخر مرگ` for rejection). `{reason}` is `rejection_reason_title`;
+  (`استخر خاموش` for rejection). `{reason}` is `rejection_reason_title`;
   `{description}` is `rejection_notes`.
 
 ## 6. Request a lead (marketing assignment)
@@ -1576,13 +1584,18 @@ Fixed:
   `assign-marketing-specialist`, `assign-crm-specialist`; `leads.previous_lead_id`
   and `LeadResource` fields `is_crm_origin`, `previous_lead_id`,
   `previous_lead`, `can_return_to_cold`.
-- Death pool locked to `marketing.leads.death-pool.view/manage` (seeded to
-  `marketing-team-lead`); death-pool leads are hidden from other admins and
-  cannot be revived; `return-to-cold-pool` is blocked for CRM-origin leads.
+- Death pool (`استخر خاموش`) locked to `marketing.leads.death-pool.view/manage` (seeded to
+  `marketing-team-lead`); non-CRM death-pool leads are hidden from other admins
+  and cannot be revived; `return-to-cold-pool` is blocked for CRM-origin leads.
+  CRM-origin death-pool leads are additionally viewable (read-only) by marketing
+  users with `marketing.leads.view` / `marketing.leads.manage` /
+  `marketing.leads.pools.view` and by the CRM manager (`crm.leads.pools.*`).
 - CRM cold pool (`cold_pool_source = crm`) managed by `crm.leads.pools.view/manage`
   (seeded to `crm-manager`); CRM-origin leads stay in the CRM cold pool on
   reject/discrepancy confirmation and cannot be sent to evaluation or corrected
-  via the marketing path.
+  via the marketing path. CRM cold-pool leads are excluded from marketing lists
+  and the marketing cold-pool page (which filters `cold_pool_source=marketing`;
+  sales managers see `sales`).
 - Manual reject (`POST /admin/leads/{lead}/reject`) is limited to sale stages
   and `cancelled` (`422 manual_cold_not_allowed`).
 - Funnel 2-2 → 3 requires `connection_type`; marketing leads returned from sales
@@ -1590,7 +1603,9 @@ Fixed:
   the lead to the last active marketing/CRM owner.
 - SLA expiry moves expired `prospector`/`team_lead` leads to the marketing cold
   pool, `crm_specialist` leads to the CRM cold pool, and non-CRM leads with a
-  confirmed discrepancy to the returnable death pool.
+  confirmed discrepancy to the returnable death pool; an automatic lead note is
+  recorded for each SLA-expiry move (`context`/`stage` = previous stage,
+  `noted_by = null`, `side` marketing or crm, destination in the body).
 - Negotiator assignment updates `expert_id` only on `scheduled` meetings;
   `SaleAccess::isAssignableNegotiator` excludes the wildcard roles `super-admin`
   and `system-manager`.

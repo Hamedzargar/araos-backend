@@ -17,7 +17,9 @@ class ReviewLeadDiscrepancyAction
      */
     public function execute(Lead $lead, Admin $actor, bool $confirmed): Lead
     {
-        return DB::transaction(function () use ($lead, $actor, $confirmed) {
+        $salesExpert = $this->resolveSalesExpert($lead);
+
+        $lead = DB::transaction(function () use ($lead, $actor, $confirmed) {
             $actorName = trim($actor->first_name.' '.$actor->last_name) ?: $actor->email;
             $previousNotes = trim((string) ($lead->information_discrepancy_notes ?? ''));
             $previousStage = $lead->stage?->value;
@@ -76,5 +78,26 @@ class ReviewLeadDiscrepancyAction
 
             return $lead;
         });
+
+        (new NotifyLeadDiscrepancyReviewedAction)->execute($lead, $actor, $confirmed, $salesExpert);
+
+        return $lead;
+    }
+
+    /**
+     * Capture the sales expert before the review can release the assignment
+     * (for example when a cold_pool lead is moved to death_pool).
+     */
+    protected function resolveSalesExpert(Lead $lead): ?Admin
+    {
+        $assignment = $lead->assignments()
+            ->whereNull('released_at')
+            ->where('role', 'negotiator')
+            ->latest('id')
+            ->first();
+
+        $adminId = $assignment?->admin_id ?? $lead->admin_id;
+
+        return $adminId ? Admin::find($adminId) : null;
     }
 }

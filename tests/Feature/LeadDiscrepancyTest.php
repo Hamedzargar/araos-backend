@@ -9,6 +9,7 @@ use App\Models\Lead;
 use App\Models\State;
 use App\Models\User;
 use App\Support\LeadScoreCalculator;
+use App\Support\NotificationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
@@ -58,6 +59,26 @@ class LeadDiscrepancyTest extends TestCase
         ]);
 
         $admin->givePermissionTo('marketing.leads.manage');
+
+        return $admin;
+    }
+
+    protected function makeSalesManager(): Admin
+    {
+        Permission::firstOrCreate([
+            'name' => 'sales.leads.super-negotiator',
+            'guard_name' => 'admin-api',
+        ]);
+
+        $admin = Admin::create([
+            'first_name' => 'Sales',
+            'last_name' => 'Manager',
+            'email' => 'sales-manager'.Str::random(4).'@example.com',
+            'password' => bcrypt('password'),
+            'is_active' => true,
+        ]);
+
+        $admin->givePermissionTo('sales.leads.super-negotiator');
 
         return $admin;
     }
@@ -446,6 +467,122 @@ class LeadDiscrepancyTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.stage', 'death_pool')
             ->assertJsonPath('data.death_pool_permanent', false);
+    }
+
+    public function test_registering_discrepancy_notifies_marketing_team_leads_once(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        $negotiator = $this->makeNegotiator();
+        [$lead] = $this->makeDiscrepantLead();
+        $lead->update([
+            'admin_id' => $negotiator->id,
+            'information_discrepancy' => false,
+            'information_discrepancy_notes' => null,
+            'information_gate_completed_at' => null,
+            'information_discrepancy_status' => null,
+        ]);
+
+        $this->actingAs($negotiator, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/information-gate", [
+                'information_discrepancy' => true,
+                'information_discrepancy_notes' => 'نام شرکت با اطلاعات ثبت‌شده مغایرت دارد.',
+            ])
+            ->assertOk();
+
+        $notification = $teamLead->notifications()->firstOrFail();
+        $this->assertSame('lead_discrepancy_registered', $notification->data['context']['key']);
+        $this->assertSame(1, $teamLead->notifications()->count());
+        $this->assertSame(0, $negotiator->notifications()->count());
+
+        // A repeated Funnel 3 save must not notify the team lead again.
+        $this->actingAs($negotiator, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/advance", [
+                'information_discrepancy' => true,
+                'information_discrepancy_notes' => 'نام شرکت با اطلاعات ثبت‌شده مغایرت دارد.',
+                'purchase_volume' => 10,
+                'total_budget' => 1000000,
+            ])
+            ->assertOk();
+
+        $this->assertSame(1, $teamLead->notifications()->count());
+    }
+
+    public function test_discrepancy_registered_notification_follows_setting(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        $negotiator = $this->makeNegotiator();
+        [$lead] = $this->makeDiscrepantLead();
+        $lead->update([
+            'admin_id' => $negotiator->id,
+            'information_discrepancy' => false,
+            'information_discrepancy_notes' => null,
+            'information_gate_completed_at' => null,
+            'information_discrepancy_status' => null,
+        ]);
+
+        app(NotificationSettings::class)->update('lead_discrepancy_registered', false);
+
+        $this->actingAs($negotiator, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/information-gate", [
+                'information_discrepancy' => true,
+                'information_discrepancy_notes' => 'نام شرکت مغایرت دارد.',
+            ])
+            ->assertOk();
+
+        $this->assertSame(0, $teamLead->notifications()->count());
+    }
+
+    public function test_reviewing_discrepancy_notifies_sales_expert_and_sales_manager(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        $negotiator = $this->makeNegotiator();
+        $salesManager = $this->makeSalesManager();
+        [$lead] = $this->makeDiscrepantLead();
+        $lead->update(['admin_id' => $negotiator->id]);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => true])
+            ->assertOk();
+
+        $expertNotification = $negotiator->notifications()->firstOrFail();
+        $this->assertSame('lead_discrepancy_reviewed', $expertNotification->data['context']['key']);
+        $this->assertSame('accepted', $expertNotification->data['context']['result']);
+        $this->assertSame($lead->id, $expertNotification->data['context']['lead_id']);
+        $this->assertSame($teamLead->id, $expertNotification->data['context']['reviewer_id']);
+
+        $managerNotification = $salesManager->notifications()->firstOrFail();
+        $this->assertSame('lead_discrepancy_reviewed', $managerNotification->data['context']['key']);
+        $this->assertSame('accepted', $managerNotification->data['context']['result']);
+
+        $this->assertSame(0, $teamLead->notifications()->count());
+    }
+
+    public function test_rejecting_discrepancy_notifies_sales_expert_after_assignment_release_is_safe(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        $negotiator = $this->makeNegotiator();
+        $salesManager = $this->makeSalesManager();
+        [$lead] = $this->makeDiscrepantLead('cold_pool');
+        $lead->update([
+            'admin_id' => $negotiator->id,
+            'cold_pool_source' => 'sales',
+            'information_discrepancy_status' => null,
+        ]);
+        $lead->assignments()->create([
+            'customer_id' => $lead->customer_id,
+            'customer_user_id' => $lead->customer_user_id,
+            'admin_id' => $negotiator->id,
+            'role' => 'negotiator',
+            'stage' => 'cold_pool',
+            'assigned_at' => now(),
+        ]);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => false])
+            ->assertOk();
+
+        $this->assertSame('rejected', $negotiator->notifications()->firstOrFail()->data['context']['result']);
+        $this->assertSame('rejected', $salesManager->notifications()->firstOrFail()->data['context']['result']);
     }
 
     public function test_leads_with_unresolved_discrepancy_are_eligible_for_random_sales_requests(): void

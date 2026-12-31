@@ -78,8 +78,10 @@ class NotificationSettingsTest extends TestCase
 
         $keys = collect($response->json('data.notifications'))->pluck('key');
 
-        $this->assertCount(146, $keys);
+        $this->assertCount(148, $keys);
         $this->assertContains('lead_evaluated', $keys);
+        $this->assertContains('lead_discrepancy_registered', $keys);
+        $this->assertContains('lead_discrepancy_reviewed', $keys);
         $this->assertContains('user_logged_in', $keys);
         $this->assertContains('supplier_opt_in', $keys);
 
@@ -184,9 +186,17 @@ class NotificationSettingsTest extends TestCase
     {
         $this->seed(NotificationSettingSeeder::class);
 
-        $this->assertDatabaseCount('notification_settings', 106);
+        $this->assertDatabaseCount('notification_settings', 108);
         $this->assertDatabaseHas('notification_settings', [
             'key' => 'user_logged_in',
+            'enabled' => true,
+        ]);
+        $this->assertDatabaseHas('notification_settings', [
+            'key' => 'lead_discrepancy_registered',
+            'enabled' => true,
+        ]);
+        $this->assertDatabaseHas('notification_settings', [
+            'key' => 'lead_discrepancy_reviewed',
             'enabled' => true,
         ]);
         $this->assertDatabaseHas('notification_settings', [

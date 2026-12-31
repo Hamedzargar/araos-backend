@@ -151,7 +151,9 @@ class AdvanceLeadFunnelAction
      */
     protected function saveFunnel3(Lead $lead, array $data): Lead
     {
-        return DB::transaction(function () use ($lead, $data) {
+        $wasUnresolved = $lead->hasUnresolvedDiscrepancy();
+
+        $lead = DB::transaction(function () use ($lead, $data) {
             $attributes = $this->applyData(LeadStage::Funnel3, $data);
 
             // sady: بعد از ثبت گیت اطلاعات، تگ مغایرت فقط از گیت اولیه یا پاسخ تیم لید تغییر کند
@@ -203,6 +205,12 @@ class AdvanceLeadFunnelAction
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });
+
+        if (! $wasUnresolved && $lead->hasUnresolvedDiscrepancy()) {
+            (new NotifyLeadDiscrepancyRegisteredAction)->execute($lead, Notifier::actor());
+        }
+
+        return $lead;
     }
 
     /**

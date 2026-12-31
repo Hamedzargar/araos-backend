@@ -872,6 +872,49 @@ class NotificationCatalog
         );
     }
 
+    public static function leadDiscrepancyRegistered(Lead $lead, ?Admin $actor = null): DomainNotification
+    {
+        $customer = self::leadCustomer($lead);
+
+        return new DomainNotification(
+            key: 'lead_discrepancy_registered',
+            title: "اختلاف اطلاعاتی سرنخ «{$customer}» ثبت شد",
+            body: "برای سرنخ «{$customer}» اختلاف اطلاعاتی ثبت شده است و نیاز به بررسی دارد.",
+            actionUrl: "/leads/{$lead->id}",
+            severity: 'warning',
+            context: [
+                'lead_id' => $lead->id,
+                'customer_id' => $lead->customer_id,
+                'actor_id' => $actor?->id,
+            ],
+        );
+    }
+
+    public static function leadDiscrepancyReviewed(Lead $lead, bool $confirmed, Admin $reviewer): DomainNotification
+    {
+        $customer = self::leadCustomer($lead);
+        $reviewerName = self::adminName($reviewer);
+        $result = $confirmed ? 'accepted' : 'rejected';
+
+        return new DomainNotification(
+            key: 'lead_discrepancy_reviewed',
+            title: $confirmed
+                ? "اختلاف اطلاعاتی سرنخ «{$customer}» تایید شد"
+                : "اختلاف اطلاعاتی سرنخ «{$customer}» رد شد",
+            body: $confirmed
+                ? "اختلاف اطلاعاتی سرنخ «{$customer}» توسط {$reviewerName} تایید شد."
+                : "اختلاف اطلاعاتی سرنخ «{$customer}» توسط {$reviewerName} رد شد.",
+            actionUrl: "/leads/{$lead->id}",
+            severity: $confirmed ? 'info' : 'warning',
+            context: [
+                'lead_id' => $lead->id,
+                'customer_id' => $lead->customer_id,
+                'result' => $result,
+                'reviewer_id' => $reviewer->id,
+            ],
+        );
+    }
+
     public static function customerChanged(Customer $customer, string $action, ?Admin $actor = null): DomainNotification
     {
         $name = self::customerName($customer, $customer->id);

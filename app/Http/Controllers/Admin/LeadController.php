@@ -11,6 +11,7 @@ use App\Actions\Crm\CorrectCrmColdLeadAction;
 use App\Actions\Crm\CreateLeadAction;
 use App\Actions\Crm\FinalizeLeadAction;
 use App\Actions\Crm\InvoiceLeadAction;
+use App\Actions\Crm\NotifyLeadDiscrepancyRegisteredAction;
 use App\Actions\Crm\RejectLeadAction;
 use App\Actions\Crm\RejectSalesLeadAction;
 use App\Actions\Crm\RequestLeadAction;
@@ -188,6 +189,7 @@ class LeadController extends Controller
         }
 
         if ($lead->information_gate_completed_at === null) {
+            $wasUnresolved = $lead->hasUnresolvedDiscrepancy();
             $data = $request->validated();
             $discrepancy = (bool) ($data['information_discrepancy'] ?? false);
             $lead->update([
@@ -195,6 +197,11 @@ class LeadController extends Controller
                 'information_discrepancy_notes' => $discrepancy ? ($data['information_discrepancy_notes'] ?? null) : null,
                 'information_gate_completed_at' => now(),
             ]);
+            $lead->refresh();
+
+            if (! $wasUnresolved && $lead->hasUnresolvedDiscrepancy()) {
+                (new NotifyLeadDiscrepancyRegisteredAction)->execute($lead, $request->user());
+            }
         }
 
         return ApiResponse::success(new LeadResource($lead->fresh()->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));

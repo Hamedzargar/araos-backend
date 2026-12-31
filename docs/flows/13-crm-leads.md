@@ -540,6 +540,16 @@ Rules:
   `information_discrepancy_corrected_at`, `can_review_discrepancy` and
   `can_edit_discrepancy_customer`.
 
+- **Notifications:** registering a new unresolved discrepancy (`information-gate`
+  or the first Funnel 3 save) sends `lead_discrepancy_registered` once to active
+  `marketing-team-lead` admins (actor excluded). Accepting or rejecting in
+  `POST /admin/leads/{lead}/discrepancy-review` sends
+  `lead_discrepancy_reviewed` (`result = accepted|rejected`) to the lead's sales
+  expert (active negotiator assignment, fallback `lead.admin`; captured before
+  a cold-pool assignment is released) and active
+  `sales.leads.super-negotiator` admins (reviewer excluded). Both follow
+  `notification_settings` (`enabled` and `roles`).
+
 ### Request bodies (v2)
 
 `POST /admin/leads` / `PUT /admin/leads/{lead}`:

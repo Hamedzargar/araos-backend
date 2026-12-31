@@ -400,6 +400,18 @@ return [
         'enabled' => false,
         'roles' => null,
     ],
+    'lead_discrepancy_registered' => [
+        'label' => 'ثبت اختلاف اطلاعاتی سرنخ',
+        'class' => DomainNotification::class,
+        'enabled' => true,
+        'roles' => null,
+    ],
+    'lead_discrepancy_reviewed' => [
+        'label' => 'بررسی اختلاف اطلاعاتی سرنخ',
+        'class' => DomainNotification::class,
+        'enabled' => true,
+        'roles' => null,
+    ],
     'customer_changed' => [
         'label' => 'ایجاد/به‌روزرسانی مشتری',
         'class' => DomainNotification::class,

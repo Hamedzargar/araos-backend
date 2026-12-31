@@ -82,7 +82,7 @@ Semantics:
   (rule 6), except for the login notifications where the actor is the account
   owner.
 - Seeding: `database/seeders/NotificationSettingSeeder.php` (called by
-  `DatabaseSeeder`) writes the 106 overrides mirrored from the dev server's
+  `DatabaseSeeder`) writes the 108 overrides mirrored from the dev server's
   `notification_settings` table via `updateOrCreate` and flushes the settings
   cache. The remaining catalog keys fall back to the `config/notifications.php`
   defaults (all disabled).
@@ -112,7 +112,7 @@ Semantics:
 }
 ```
 
-- `notifications[]` is the full catalog (146 types).
+- `notifications[]` is the full catalog (148 types).
 - `type` matches `notification.type` in the notification payload.
 - `roles[]` is the global-role list for the audience picker.
 
@@ -338,7 +338,8 @@ The following keys are catalogued and dispatched:
   `lead_claimed_by_negotiator`, `lead_finalized`, `lead_invoiced`,
   `lead_sla_breached`, `lead_awaiting_evaluation`, `lead_evaluated`,
   `lead_sent_to_team_lead`, `lead_sent_to_random_pool`, `lead_referred_to_crm`,
-  `happy_call_assigned`, `happy_call_unassigned`, `customer_changed`
+  `happy_call_assigned`, `happy_call_unassigned`, `customer_changed`,
+  `lead_discrepancy_registered`, `lead_discrepancy_reviewed`
 - Sales meetings: `sales_meeting_assigned`, `sales_meeting_status_changed`,
   `sales_meeting_completed`, `showroom_slot_changed`
 - Pre-invoice / invoice / payments / finance: `pre_invoice_created`,
@@ -399,6 +400,13 @@ Notes on CRM lead / happy-call notifications:
   `notified_at`.
 - `lead_reopened` (no-show) goes to the last active marketing/CRM owner of the
   lead (prospector/team_lead or crm_specialist), not only the latest prospector.
+- `lead_discrepancy_registered` is sent once when a lead first gets an
+  unresolved discrepancy to active `marketing-team-lead` admins (actor
+  excluded); `lead_discrepancy_reviewed` is sent after the discrepancy is
+  accepted/rejected to the lead's sales expert (active negotiator assignment,
+  fallback `lead.admin`) and active `sales.leads.super-negotiator` admins
+  (reviewer excluded). Both follow their notification settings; seeded roles
+  are `marketing-team-lead` and `sales-specialist`/`sales-manager` respectively.
 
 ## Action URLs and role-specific routing
 
@@ -422,7 +430,7 @@ picks the route for the current admin's role using `role_routes` and the IDs in
 
 | Domain | Keys | Default `action_url` | Role route | Context IDs |
 |---|---|---|---|---|
-| Leads | `lead_stage_advanced`, `lead_handed_off_to_sales`, `lead_claimed_by_negotiator`, `lead_finalized`, `lead_invoiced`, `second_lead_created`, `showroom_slot_changed` | `/leads/{lead_id}` | sales → `/sales/leads/{lead_id}` | `lead_id` |
+| Leads | `lead_stage_advanced`, `lead_handed_off_to_sales`, `lead_claimed_by_negotiator`, `lead_finalized`, `lead_invoiced`, `second_lead_created`, `showroom_slot_changed`, `lead_discrepancy_reviewed` | `/leads/{lead_id}` | sales → `/sales/leads/{lead_id}` | `lead_id` |
 | Price inquiries | `price_inquiry_created`, `price_inquiry_supplier_changed`, `price_inquiry_quote_saved`, `price_inquiry_answered` | `/price-inquiries/{price_inquiry_id}` | sale → `/sales/products/{product_id}` | `price_inquiry_id`, `product_id` |
 | Pre-invoices | `signed_sla_uploaded`, `payment_added`, `payment_overdue`, `payment_bounced`, `invoice_finance_approved`, `pre_invoice_converted`, `invoice_status_changed`, `invoice_cancelled`, `cancellation_requested` | `/pre-invoices/{invoice_id}` | finance → `/finance/pre-invoices/{invoice_id}` | `invoice_id` |
 | Wallet refund | `wallet_refunded` | `/customers/{customer_id}` | finance → `/finance/pre-invoices/{invoice_id}` | `customer_id`, `invoice_id` |

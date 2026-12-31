@@ -125,6 +125,8 @@ class NotificationSettingSeeder extends Seeder
         'lead_rejected' => [true, ['marketing-specialist', 'marketing-team-lead', 'crm-specialist']],
         'lead_handed_off_to_sales' => [true, ['sales-specialist', 'sales-manager']],
         'lead_claimed_by_negotiator' => [true, ['marketing-specialist', 'marketing-team-lead', 'crm-specialist']],
+        'lead_discrepancy_registered' => [true, ['marketing-team-lead']],
+        'lead_discrepancy_reviewed' => [true, ['sales-specialist', 'sales-manager']],
 
         // Price inquiries
         'price_inquiry_created' => [true, ['supply-manager', 'product-manager', 'print-specialist', 'supply-specialist']],

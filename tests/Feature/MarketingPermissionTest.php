@@ -426,4 +426,79 @@ class MarketingPermissionTest extends TestCase
         $this->assertFalse($ids->contains($manager->id));
         $this->assertFalse($ids->contains($inactive->id));
     }
+
+    public function test_crm_origin_death_pool_is_read_only_viewable_for_marketing_and_crm(): void
+    {
+        $crmOwner = $this->makeAdmin('crm-death-owner@example.com', ['crm.leads.cartable.manage.own']);
+        $crmManager = $this->makeAdmin('crm-death-manager@example.com', ['crm.leads.pools.view', 'crm.leads.pools.manage']);
+        $marketingViewer = $this->makeAdmin('marketing-death-viewer@example.com', ['marketing.leads.view']);
+        $marketingPoolViewer = $this->makeAdmin('marketing-death-pool-viewer@example.com', ['marketing.leads.pools.view']);
+        $marketingTeamLead = $this->makeAdmin('marketing-death-teamlead@example.com', ['marketing.leads.death-pool.view', 'marketing.leads.death-pool.manage']);
+
+        $crmDeath = $this->makeLead('death_pool', null, [
+            'cold_pool_source' => 'crm',
+            'crm_referred_at' => now(),
+            'death_pool_permanent' => true,
+            'admin_id' => $crmOwner->id,
+            'crm_specialist_id' => $crmOwner->id,
+        ]);
+        $marketingDeath = $this->makeLead('death_pool', null, ['cold_pool_source' => 'marketing']);
+        $crmCold = $this->makeLead('cold_pool', null, [
+            'cold_pool_source' => 'crm',
+            'crm_referred_at' => now(),
+            'admin_id' => $crmOwner->id,
+            'crm_specialist_id' => $crmOwner->id,
+        ]);
+
+        $this->actingAs($marketingViewer, 'admin-api');
+        $ids = collect($this->getJson('/admin/leads?per_page=100')->assertOk()->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($crmDeath->id));
+        $this->assertFalse($ids->contains($marketingDeath->id));
+        $this->assertFalse($ids->contains($crmCold->id));
+        $this->getJson("/admin/leads/{$crmDeath->id}")->assertOk();
+        $this->getJson("/admin/leads/{$marketingDeath->id}")->assertForbidden();
+        $this->getJson("/admin/leads/{$crmCold->id}")->assertForbidden();
+        $this->postJson("/admin/leads/{$crmDeath->id}/return-to-cold-pool")->assertForbidden();
+
+        $this->actingAs($marketingPoolViewer, 'admin-api');
+        $ids = collect($this->getJson('/admin/leads?per_page=100')->assertOk()->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($crmDeath->id));
+        $this->assertFalse($ids->contains($marketingDeath->id));
+        $this->assertFalse($ids->contains($crmCold->id));
+        $this->getJson("/admin/leads/{$crmDeath->id}")->assertOk();
+
+        $this->actingAs($crmManager, 'admin-api');
+        $ids = collect($this->getJson('/admin/leads?per_page=100')->assertOk()->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($crmDeath->id));
+        $this->assertTrue($ids->contains($crmCold->id));
+        $this->assertFalse($ids->contains($marketingDeath->id));
+        $this->getJson("/admin/leads/{$crmDeath->id}")->assertOk();
+        $this->postJson("/admin/leads/{$crmDeath->id}/return-to-cold-pool")->assertForbidden();
+
+        $this->actingAs($crmOwner, 'admin-api');
+        $this->getJson("/admin/leads/{$crmDeath->id}")->assertOk();
+        $this->getJson("/admin/leads/{$crmCold->id}")->assertOk();
+
+        $otherSpecialist = $this->makeAdmin('crm-death-other@example.com', ['crm.leads.cartable.manage.own']);
+        $this->actingAs($otherSpecialist, 'admin-api');
+        $this->getJson("/admin/leads/{$crmDeath->id}")->assertForbidden();
+
+        $this->actingAs($marketingTeamLead, 'admin-api');
+        $this->getJson("/admin/leads/{$marketingDeath->id}")->assertOk();
+        $this->getJson("/admin/leads/{$crmDeath->id}")->assertOk();
+        $ids = collect($this->getJson('/admin/leads?per_page=100')->assertOk()->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($marketingDeath->id));
+        $this->assertTrue($ids->contains($crmDeath->id));
+
+        $systemManager = $this->makeAdmin('system-death-viewer@example.com', [
+            'marketing.leads.view',
+            'marketing.leads.death-pool.view',
+            'crm.leads.pools.view',
+        ]);
+        $this->actingAs($systemManager, 'admin-api');
+        $ids = collect($this->getJson('/admin/leads?per_page=100')->assertOk()->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($crmCold->id));
+        $this->assertTrue($ids->contains($crmDeath->id));
+        $this->assertTrue($ids->contains($marketingDeath->id));
+    }
 }

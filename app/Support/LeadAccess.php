@@ -479,11 +479,13 @@ class LeadAccess
                 return $query;
             }
 
-            // sady: کولد CRM از محدوده دید مارکتینگ خارج است
-            $query->where(fn (Builder $q) => $q
-                ->where('stage', '!=', LeadStage::ColdPool->value)
-                ->orWhereNull('cold_pool_source')
-                ->orWhere('cold_pool_source', '!=', 'crm'));
+            // sady: کولد CRM از محدوده دید مارکتینگ خارج است؛ کاربری که به کولد CRM دسترسی دارد (مثل system-manager) مستثناست
+            if (! self::canViewCrmColdPool($admin)) {
+                $query->where(fn (Builder $q) => $q
+                    ->where('stage', '!=', LeadStage::ColdPool->value)
+                    ->orWhereNull('cold_pool_source')
+                    ->orWhere('cold_pool_source', '!=', 'crm'));
+            }
 
             // sady: استخر خاموش CRM برای مارکتینگ قابل مشاهده است؛ بقیه استخر خاموش نیاز به مجوز death-pool دارد
             if (! self::canViewDeathPool($admin)) {

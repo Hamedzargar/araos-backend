@@ -862,4 +862,76 @@ class ColdPoolSourceTest extends TestCase
             'assigned_admin_id' => $negotiator->id,
         ])->assertForbidden();
     }
+
+    public function test_sla_expiry_records_automatic_note_for_each_destination(): void
+    {
+        $prospector = $this->makeAdminWith('marketing.leads.prospector');
+        $marketingLead = $this->makeLead('funnel_1_1', ['admin_id' => $prospector->id]);
+        LeadAssignment::create([
+            'lead_id' => $marketingLead->id,
+            'customer_id' => $marketingLead->customer_id,
+            'customer_user_id' => $marketingLead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $prospector->id,
+            'role' => 'prospector',
+            'stage' => 'funnel_1_1',
+            'assigned_at' => now()->subDays(2),
+            'deadline' => now()->subHour(),
+        ]);
+
+        $deathLead = $this->makeLead('funnel_2_1', [
+            'admin_id' => $prospector->id,
+            'information_discrepancy' => true,
+            'information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED,
+        ]);
+        LeadAssignment::create([
+            'lead_id' => $deathLead->id,
+            'customer_id' => $deathLead->customer_id,
+            'customer_user_id' => $deathLead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $prospector->id,
+            'role' => 'prospector',
+            'stage' => 'funnel_2_1',
+            'assigned_at' => now()->subDays(2),
+            'deadline' => now()->subHour(),
+        ]);
+
+        $crmSpecialist = $this->makeAdminWithRole('crm-specialist', ['crm.leads.cartable.manage.own']);
+        $crmLead = $this->makeLead('funnel_2_1', [
+            'admin_id' => $crmSpecialist->id,
+            'crm_specialist_id' => $crmSpecialist->id,
+            'crm_referred_at' => now(),
+        ]);
+        LeadAssignment::create([
+            'lead_id' => $crmLead->id,
+            'customer_id' => $crmLead->customer_id,
+            'customer_user_id' => $crmLead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $crmSpecialist->id,
+            'role' => 'crm_specialist',
+            'stage' => 'funnel_2_1',
+            'assigned_at' => now()->subDays(2),
+            'deadline' => now()->subHour(),
+        ]);
+
+        $this->assertSame(3, (new SlaLeadAction)->execute());
+
+        $marketingNote = $marketingLead->notes()->latest('id')->firstOrFail();
+        $this->assertSame('funnel_1_1', $marketingNote->context);
+        $this->assertSame('funnel_1_1', $marketingNote->stage);
+        $this->assertSame('marketing', $marketingNote->side);
+        $this->assertNull($marketingNote->noted_by);
+        $this->assertStringContainsString('استخر سرد مارکتینگ', $marketingNote->body);
+
+        $deathNote = $deathLead->notes()->latest('id')->firstOrFail();
+        $this->assertSame('marketing', $deathNote->side);
+        $this->assertNull($deathNote->noted_by);
+        $this->assertStringContainsString('استخر خاموش', $deathNote->body);
+
+        $crmNote = $crmLead->notes()->latest('id')->firstOrFail();
+        $this->assertSame('funnel_2_1', $crmNote->context);
+        $this->assertSame('crm', $crmNote->side);
+        $this->assertNull($crmNote->noted_by);
+        $this->assertStringContainsString('استخر سرد CRM', $crmNote->body);
+    }
 }

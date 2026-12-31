@@ -30,6 +30,7 @@ The seeder creates a super-admin (credentials from `ADMIN_SEED_EMAIL` / `ADMIN_S
 - Auth: `POST /admin/auth/login` → returns `access_token` + sets `admin_auth_token` cookie.
 - Responses use API Resources (`app/Http/Resources`) for consistent JSON shapes.
 - Validation lives in Form Requests (`app/Http/Requests`), business logic in Actions (`app/Actions`).
+- New feature playbook: [`docs/adding-a-new-api-feature.md`](docs/adding-a-new-api-feature.md).
 
 ### Key resources
 
@@ -114,6 +115,14 @@ nginx -t && systemctl reload nginx
   `marketing.leads.death-pool.view/manage` and `crm.leads.pools.view/manage`
   exist and are granted to `marketing-team-lead` / `crm-manager`. RoleSeeder is
   idempotent (`syncPermissions`).
+- **Notification settings after deploy:** `NotificationSettingSeeder` now holds
+  108 overrides (adds `lead_discrepancy_registered` and
+  `lead_discrepancy_reviewed`). Run
+  `php artisan db:seed --class=NotificationSettingSeeder --force` so the role
+  filters for the two new discrepancy notifications are applied. Without the
+  seeded rows they fall back to the config defaults (`enabled: true`,
+  `roles: null`) and still deliver to the resolved recipients, but ignore the
+  role filter.
 - **Migrations:** `2026_12_30_000001_add_previous_lead_id_to_leads_table`,
   `2026_12_30_000002_lock_previous_leads_in_death_pool`,
   `2026_12_30_000003_add_schedule_columns_to_happy_calls_table` (backfills

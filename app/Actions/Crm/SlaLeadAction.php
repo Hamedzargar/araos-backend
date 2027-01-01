@@ -31,7 +31,7 @@ class SlaLeadAction
         $assignments = LeadAssignment::query()
             ->whereNull('released_at')
             ->whereNotNull('deadline')
-            ->where('deadline', '<', $now)
+            ->where('deadline', '<', $this->deadlineCutoff())
             ->get();
 
         foreach ($assignments as $assignment) {
@@ -55,7 +55,7 @@ class SlaLeadAction
             ->where('lead_id', $lead->id)
             ->whereNull('released_at')
             ->whereNotNull('deadline')
-            ->where('deadline', '<', $now)
+            ->where('deadline', '<', $this->deadlineCutoff())
             ->latest('id')
             ->first();
 
@@ -64,6 +64,16 @@ class SlaLeadAction
         }
 
         return $this->expireAssignment($assignment, $now);
+    }
+
+    /**
+     * sady: ستون deadline به‌صورت UTC ذخیره می‌شود (کست JalaliDateTime) در حالی که
+     * now() در منطقهٔ زمانی اپ (Asia/Tehran) است؛ مقایسهٔ SQL باید با UTC انجام شود
+     * وگرنه مهلت‌های کوتاه (کمتر از اختلاف ساعت) بلافاصله منقضی دیده می‌شوند.
+     */
+    protected function deadlineCutoff(): string
+    {
+        return now()->utc()->format('Y-m-d H:i:s');
     }
 
     /**

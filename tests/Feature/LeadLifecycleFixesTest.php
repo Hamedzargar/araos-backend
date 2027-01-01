@@ -11,6 +11,7 @@ use App\Actions\Crm\ResolveEvaluationCustomerAction;
 use App\Actions\Crm\ResolveLeadAssignmentAction;
 use App\Actions\Crm\ReturnLeadToPoolAction;
 use App\Actions\Crm\ReviveLeadAction;
+use App\Actions\Crm\SlaLeadAction;
 use App\Actions\PreInvoice\CancelPreInvoiceAction;
 use App\Enums\LeadStage;
 use App\Models\Admin;
@@ -367,6 +368,47 @@ class LeadLifecycleFixesTest extends TestCase
         $this->assertNull($lead->admin_id);
         $this->assertSame('sla', $assignment->fresh()->released_reason);
         $this->assertSame('funnel_2_1', $lead->notes()->latest('id')->firstOrFail()->context);
+    }
+
+    public function test_future_short_sla_deadline_is_not_expired_early(): void
+    {
+        $admin = $this->makeSuperAdmin();
+        $lead = $this->makeLead('funnel_1_1', ['admin_id' => $admin->id]);
+        $assignment = $this->activeAssignment($lead, $admin, 'prospector', 'funnel_1_1');
+        $assignment->update([
+            'assigned_at' => now(),
+            'deadline' => now()->addMinutes(3),
+            'sla_minutes' => 3,
+        ]);
+
+        $this->assertSame(0, (new SlaLeadAction)->execute());
+
+        $lead->refresh();
+        $this->assertSame('funnel_1_1', $lead->stage?->value);
+        $this->assertNull($assignment->fresh()->released_at);
+    }
+
+    public function test_future_short_sla_deadline_does_not_block_advance(): void
+    {
+        $admin = $this->makeSuperAdmin();
+        $this->actingAs($admin, 'admin-api');
+        $this->makeSla('funnel_2_2', 0.05);
+
+        $lead = $this->makeLead('funnel_2_1', ['admin_id' => $admin->id]);
+        $assignment = $this->activeAssignment($lead, $admin, 'prospector', 'funnel_2_1');
+        $assignment->update([
+            'assigned_at' => now(),
+            'deadline' => now()->addMinutes(3),
+            'sla_minutes' => 3,
+        ]);
+
+        $this->postJson("/admin/leads/{$lead->id}/advance", [
+            'order_size' => 'large',
+            'purchase_intent' => 'approved_budget_defined_time',
+            'request_title' => 'درخواست تست',
+        ])->assertOk()->assertJsonPath('data.stage', 'funnel_2_2');
+
+        $this->assertSame('funnel_2_2', $lead->fresh()->stage?->value);
     }
 
     public function test_return_to_pool_clears_sla_expired_at(): void

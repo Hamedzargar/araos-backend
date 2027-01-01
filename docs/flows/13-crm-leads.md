@@ -1084,6 +1084,9 @@ A lead is a potential sale. It is linked to a **customer** and a **contact perso
   لید به استخر سرد منتقل شد.»). The lead can no longer advance and the
   frontend should refetch it. Overdue `negotiator` (sales) assignments do not
   block advance — their expiry only sets `leads.sla_expired_at`.
+  `lead_assignments.deadline` is stored in UTC (Jalali datetime columns store
+  UTC) and expiry compares `deadline` against UTC now, so fractional/short SLAs
+  (e.g. `0.05` h = 3 min) expire exactly at `deadline`, not early.
 - Reassigning the owner (marketing specialist via `assignee`/`take`, or sales
   negotiator via lead `assignee` or sales-meeting `assignee`/`take`) releases
   the previous assignment (`released_reason = reassigned`), creates a new one

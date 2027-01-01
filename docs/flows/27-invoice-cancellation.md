@@ -106,8 +106,8 @@ Filters:
 Returns the cancellation request plus the order/customer context needed for the
 approve/reject drawer:
 
-- `cancellation_request`: base request fields (status, reason, notes, requester,
-  created_at, ...)
+- `cancellation_request`: base request fields (status, reason, `rejection_notes`,
+  `cancellation_notes`, requester, created_at, ...)
 - `invoice`: `id`, `pre_invoice_code`, `number`, `status`, `status_label`,
   `total`, `quantity`, `coupon_amount`, `credit_amount`, `paid_amount`,
   `created_at`
@@ -127,10 +127,14 @@ recalculates it when finance enters a penalty:
 `POST /admin/finance/pre-invoices/cancellation-requests/{request}/approve`
 
 ```json
-{ "cancellation_penalty": 300000 }
+{ "cancellation_penalty": 300000, "cancellation_notes": "توضیح نحوه تایید/لغو" }
 ```
 
 - `cancellation_penalty` is required, numeric, `>= 0`.
+- `cancellation_notes` is optional; when sent it must be a non-empty string
+  (whitespace-only returns `422` on `cancellation_notes`). Stored on the
+  cancellation request and returned as `cancellation_notes` in
+  `InvoiceCancellationRequestResource` / `InvoiceCancellationRequestDetailResource`.
 - On approval the invoice is cancelled and the effects below are applied.
 - Stores `cancellation_penalty` on the cancellation request.
 
@@ -159,7 +163,11 @@ refund          = max(0, refundable_paid - cancellation_penalty)
 - Bounced / overdue / rejected payments do not count.
 - Coupons and credits do not count.
 - **Auto-cancel (`pre_invoice`)** uses `cancellation_penalty = 0`, so the full
-  refundable paid amount is returned to the wallet.
+  refundable paid amount is returned to the wallet. It is used by the sales
+  SLA expiry in `funnel_4` with the system rejection reason «انقضای مهلت SLA»
+  (context `pre_invoice`); if a payment is pending, a payment decision is
+  required, or a cancellation request is pending, auto-cancel is blocked and
+  the SLA expiry retries on later runs.
 - If `refund > 0`, a wallet `credit` is created.
 - If `refundable_paid < cancellation_penalty`, no wallet refund is created and
   the remaining amount is the customer's cancellation debt:
@@ -300,7 +308,8 @@ cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
   the request-cancellation button.
 - Request cancellation with reason + notes.
 - Finance list: `cancellation-requests?status=pending`.
-- Finance approve modal must include **cancellation_penalty** (>= 0).
+- Finance approve modal must include **cancellation_penalty** (>= 0) and may
+  send `cancellation_notes`.
 - Finance reject modal uses a `pre_invoice` reason; after rejection sales can
   request again.
 - Supply order flagged with `can_be_cancelled = true` shows the warning box and
@@ -338,6 +347,10 @@ cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
 13. A `pre_invoice` is auto-cancelled without finance approval; the request is
     recorded as approved with a zero penalty. Converted invoices
     (`finance_approved` / `supply` / `production`) still require finance approval.
+    Sales SLA expiry in `funnel_4` triggers this auto-cancel (reason «انقضای مهلت
+    SLA») and then moves the lead to `cold_pool` with `cold_pool_source = sales`;
+    blocked auto-cancel leaves the lead in `funnel_4` with `sla_expired_at` set
+    and retries on later `leads:sla` runs.
 14. A pre-invoice cancelled before conversion frees the lead's one-time code
     (`pre_invoice_created_at` cleared) so a new pre-invoice can be created with
     the same code. A converted invoice keeps the lead `cancelled`.

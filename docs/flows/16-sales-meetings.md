@@ -94,15 +94,26 @@ Query: `status`, `stage`, `expired`, `search`, `page`, `per_page`.
 
 - `stage` filters meetings by the lead's funnel stage (`leads.stage`).
 - Meetings whose lead is in `cold_pool` or `death_pool` are excluded from the
-  sales lists (`/sales-meetings`, `/sales-meetings/my`) and sales stats.
-- `expired=1` returns meetings whose lead has `sla_expired_at` (new sales SLA
-  expiry, lead still in its sale stage). When `status=completed` (and not
-  `expired`), expired meetings are excluded from the completed list.
-- Expired and cancelled leads show «کولد» beside «منقضی شد»/«لغو شده» in the
-  sales cartable and lead detail; the card button «لغو و ارسال به استخر سرد» is
-  shown only for those two states, while the sales lead detail page always has
-  it at the bottom. The modal uses a reason select (`context=lead`) + notes and
-  records the text in the lead notes timeline.
+  sales lists (`/sales-meetings`, `/sales-meetings/my`) and sales stats, except
+  sales cold-pool leads created by SLA expiry (`cold_pool_source = sales` and
+  latest assignment `released_reason = sla`) which are included when
+  `expired=1` and in the stats `expired` count.
+- `expired=1` returns meetings whose lead has `sla_expired_at` (blocked sales
+  SLA expiry, lead still in its sale stage) or is a sales-sla-cold lead (see
+  above). When `status=completed` (and not `expired`), expired meetings are
+  excluded from the completed list.
+- Expired sales leads are auto-moved to the sales cold pool (`cold_pool_source
+  = sales`) and removed from the active sales cartable; they appear in the
+  expired/cold list with «منقضی شد» + «کولد» badges (`LeadResource.sla_expired`
+  = true). A blocked expiry (active pre-invoice cannot be auto-cancelled) keeps
+  the lead in its sale stage with `sla_expired_at` set and shows the «منقضی شد»
+  badge. Cancelled leads show «کولد» beside «لغو شده». The card button «لغو و
+  ارسال به استخر سرد» is shown for expired/cancelled states, while the sales
+  lead detail page always has it at the bottom. The modal uses a reason select
+  (`context=lead`) + notes and records the text in the lead notes timeline.
+  For sales cold-pool leads the modal exposes «ارسال به استخر خاموش»
+  (`send-to-death-pool`, super-negotiator) and «ارجاع به کارشناس فروش»
+  (`assign-sales-specialist`, returns the lead to `funnel_3`).
 - Meetings with status `customer_no_show` or `expert_no_show` are always
   excluded from sales lists and stats (including when filtering by those
   statuses).
@@ -180,6 +191,9 @@ Response `200`:
   the previous assignment is released with `reassigned`, a new assignment
   starts the current stage SLA from now (`funnel_3` only if attendance was
   already recorded; `funnel_4` gets 24h), and `leads.sla_expired_at` is cleared.
+- Sales meeting write endpoints (`take`, `assignee`, `attend`, `no-show`) are
+  blocked with `422` on `lead` when the lead is in `cold_pool`/`death_pool` or
+  has `leads.sla_expired_at` set.
 - `completion_percent` is **synced with the lead's stage completion** (the same
   value as `LeadResource.completion_percent`): `funnel_3` = 50,
   `funnel_4` (پیش‌فاکتور) = 75, `funnel_5` (پیش‌فاکتور رسمی) = 90,
@@ -206,8 +220,9 @@ Closed (`403`) for role `sales-manager`; super-admin keeps access.
 }
 ```
 
-- `expired` counts meetings whose lead is in `cold_pool` with an `sla`-released
-  assignment; `completed` excludes them.
+- `expired` counts meetings whose lead has `sla_expired_at` or is in
+  `cold_pool` with `cold_pool_source = sales` and an `sla`-released latest
+  assignment; `completed` excludes them and `total` includes them.
 - Fast-track meetings (`route = fast_track`) have no waiting-for-meeting step:
   even when stored as `scheduled`, they are excluded from the `scheduled`
   stats count and from `?status=scheduled` results; they still count in
@@ -313,4 +328,7 @@ leads, generating `lead_code` while keeping them in `funnel_3` and marking their
 
 Fixed: `sales-manager` cartable/take/request closed (`403`); sales-manager excluded
 as negotiator assignment target; sales meeting dashboard widget excluded for
-`sales-manager`.
+`sales-manager`. Sales SLA expiry now auto-moves the lead to the sales cold pool
+(and auto-cancels an active pre-invoice in `funnel_4`); `expired=1` and stats
+include sales-sla-cold leads; meeting write endpoints are blocked for
+expired/cold/death leads (`422` on `lead`).

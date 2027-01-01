@@ -20,6 +20,7 @@ use App\Models\Lead;
 use App\Models\Product;
 use App\Support\BundleSelectionResolver;
 use App\Support\JalaliDate;
+use App\Support\LeadAccess;
 use App\Support\LeadTimeCalculator;
 use App\Support\NotificationCatalog;
 use App\Support\Notifier;
@@ -196,6 +197,8 @@ class CreatePreInvoiceAction
                 'pre_invoice_code' => 'این لید به مشتری متصل نیست.',
             ]);
         }
+
+        LeadAccess::ensureSalesActionAllowed($lead);
 
         return $lead;
     }

@@ -1218,7 +1218,6 @@ class LeadTest extends TestCase
 
         $lead = $this->makeLead('funnel_4', [
             'admin_id' => $current->id,
-            'sla_expired_at' => now(),
         ]);
 
         LeadAssignment::create([

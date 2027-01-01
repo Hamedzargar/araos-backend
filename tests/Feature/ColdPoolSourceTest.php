@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Actions\Crm\SlaLeadAction;
 use App\Models\Admin;
 use App\Models\Customer;
-use App\Models\InputSource;
 use App\Models\Lead;
 use App\Models\LeadAssignment;
 use App\Models\RejectionReason;
@@ -312,7 +311,7 @@ class ColdPoolSourceTest extends TestCase
         $this->assertNull($lead->admin_id);
     }
 
-    public function test_sales_discrepancy_lead_goes_to_returnable_death_and_is_corrected_in_place(): void
+    public function test_sales_discrepancy_lead_goes_to_returnable_death_and_can_return_to_cold_pool(): void
     {
         $salesManager = $this->makeAdminWith('sales.leads.super-negotiator');
         $teamLead = $this->makeAdminWithRole('marketing-team-lead', [
@@ -322,7 +321,6 @@ class ColdPoolSourceTest extends TestCase
             'marketing.leads.death-pool.view',
             'marketing.leads.death-pool.manage',
         ]);
-        $source = InputSource::create(['name' => 'Source '.Str::random(5), 'is_active' => true]);
         $reason = $this->makeReason();
 
         $lead = $this->makeLead('funnel_3', [
@@ -342,30 +340,12 @@ class ColdPoolSourceTest extends TestCase
         $this->assertFalse((bool) $lead->death_pool_permanent);
         $this->assertSame('sales', $lead->cold_pool_source);
 
-        // sady: سرپرست تیم مارکتینگ می‌تواند لید را به کولد برگرداند
+        // sady: سرپرست تیم مارکتینگ می‌تواند لید را به کولد برگرداند؛ منبع sales حفظ می‌شود
         $this->actingAs($teamLead, 'admin-api')
             ->postJson("/admin/leads/{$lead->id}/return-to-cold-pool")
             ->assertOk()
             ->assertJsonPath('data.stage', 'cold_pool')
-            ->assertJsonPath('data.cold_pool_source', 'marketing');
-
-        // sady: لید دارای مغایرت از مسیر اصلاح درجا می‌گذرد و ساخت لید جدید مجاز نیست
-        $this->postJson("/admin/leads/{$lead->id}/correct-cold-lead", [
-            'trade_name' => 'شرکت اصلاح مغایرت فروش',
-            'organizational_unit' => 'marketing',
-            'full_name' => 'رابط اصلاح',
-            'lead_type' => 'pull',
-            'interaction_type' => 'phone',
-            'input_source_id' => $source->id,
-            'notes' => 'اصلاح لید دارای مغایرت',
-        ])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors('lead');
-
-        $lead->refresh();
-        $this->assertSame('cold_pool', $lead->stage?->value);
-        $this->assertSame('marketing', $lead->cold_pool_source);
-        $this->assertSame(0, Lead::where('previous_lead_id', $lead->id)->count());
+            ->assertJsonPath('data.cold_pool_source', 'sales');
     }
 
     public function test_confirming_discrepancy_on_cold_sales_lead_moves_to_returnable_death_pool(): void
@@ -447,107 +427,6 @@ class ColdPoolSourceTest extends TestCase
         ]);
     }
 
-    public function test_crm_cold_lead_normal_can_be_corrected_by_crm_manager_and_goes_to_evaluator_then_crm_cartable(): void
-    {
-        $crmSpecialistOld = $this->makeAdminWithRole('crm-specialist', ['crm.leads.cartable.manage.own']);
-        $crmSpecialistNew = $this->makeAdminWithRole('crm-specialist', ['crm.leads.cartable.manage.own']);
-        $crmManager = $this->makeAdminWithRole('crm-manager', [
-            'crm.leads.pools.view',
-            'crm.leads.pools.manage',
-        ]);
-        $negotiator = $this->makeAdminWith('sales.leads.negotiate');
-        $evaluator = $this->makeAdminWithRole('lead-evaluator', [
-            'marketing.input-requests.view',
-            'marketing.input-requests.manage',
-        ]);
-
-        $oldLead = $this->makeLead('cold_pool', [
-            'cold_pool_source' => 'crm',
-            'crm_specialist_id' => $crmSpecialistOld->id,
-            'crm_referred_at' => now(),
-            'connection_type' => 'showroom',
-            'customer_site_address' => 'آدرس قبلی',
-        ]);
-
-        $this->actingAs($crmManager, 'admin-api')
-            ->postJson("/admin/leads/{$oldLead->id}/correct-crm-cold-lead", [
-                'order_size' => 'medium',
-                'purchase_intent' => 'research_comparison',
-                'request_title' => 'عنوان اصلاح‌شده',
-                'crm_specialist_id' => $crmSpecialistNew->id,
-                'negotiator_id' => $negotiator->id,
-                'notes' => 'اصلاح لید CRM',
-            ])
-            ->assertOk()
-            ->assertJsonPath('data.stage', 'lead')
-            ->assertJsonPath('data.pool', 'first_pool')
-            ->assertJsonPath('data.previous_lead_id', $oldLead->id)
-            ->assertJsonPath('data.customer_id', $oldLead->customer_id)
-            ->assertJsonPath('data.crm_specialist_id', $crmSpecialistNew->id);
-
-        $newLead = Lead::where('previous_lead_id', $oldLead->id)->firstOrFail();
-        $this->assertSame($oldLead->customer_id, $newLead->customer_id);
-        $this->assertSame($oldLead->customer_user_id, $newLead->customer_user_id);
-        $this->assertTrue((bool) $newLead->customer_locked);
-        $this->assertNull($newLead->crm_referred_at);
-        // sady: اطلاعات Funnel 2-2 (شوروم/بازه/مراجعه) اصلاً کپی نمی‌شود و در کارتابل CRM پر می‌شود
-        $this->assertNull($newLead->connection_type);
-        $this->assertNull($newLead->showroom_slot_id);
-        $this->assertNull($newLead->customer_site_address);
-        $this->assertSame('medium', $newLead->order_size);
-        $this->assertSame('عنوان اصلاح‌شده', $newLead->request_title);
-
-        $this->assertDatabaseHas('leads', [
-            'id' => $oldLead->id,
-            'stage' => 'death_pool',
-            'cold_pool_source' => 'crm',
-            'death_pool_permanent' => true,
-        ]);
-        $this->assertDatabaseHas('customer_unit_negotiators', [
-            'customer_id' => $oldLead->customer_id,
-            'organization_unit' => 'marketing',
-            'admin_id' => $negotiator->id,
-        ]);
-        $this->assertDatabaseHas('customer_unit_crm_specialists', [
-            'customer_id' => $oldLead->customer_id,
-            'organization_unit' => 'marketing',
-            'admin_id' => $crmSpecialistNew->id,
-        ]);
-        $this->assertDatabaseHas('notes', [
-            'notable_id' => $newLead->id,
-            'body' => 'اصلاح لید CRM',
-        ]);
-
-        // sady: لید جدید در صف ارزیابی دیده می‌شود و فقط ارجاع به کارتابل CRM دارد
-        $this->actingAs($evaluator, 'admin-api');
-
-        $ids = collect($this->getJson('/admin/input-requests?per_page=100')
-            ->assertOk()
-            ->json('data'))->pluck('id');
-        $this->assertTrue($ids->contains($newLead->id));
-
-        $this->getJson("/admin/input-requests/{$newLead->id}")
-            ->assertOk()
-            ->assertJsonPath('data.available_actions.crm_cartable', true)
-            ->assertJsonPath('data.available_actions.assign_specialist', false)
-            ->assertJsonPath('data.available_actions.random_pool', false);
-
-        // sady: تأیید ارزیاب → کارتابل کارشناس CRM انتخاب‌شده
-        $this->postJson("/admin/input-requests/{$newLead->id}/approve", [
-            'action' => 'crm_cartable',
-        ])
-            ->assertOk()
-            ->assertJsonPath('data.stage', 'funnel_2_1')
-            ->assertJsonPath('data.admin_id', $crmSpecialistNew->id)
-            ->assertJsonPath('data.crm_specialist_id', $crmSpecialistNew->id);
-
-        $this->actingAs($crmSpecialistNew, 'admin-api');
-        $cartableIds = collect($this->getJson('/admin/crm/leads/my?per_page=100')
-            ->assertOk()
-            ->json('data'))->pluck('id');
-        $this->assertTrue($cartableIds->contains($newLead->id));
-    }
-
     public function test_crm_cold_lead_with_confirmed_discrepancy_stays_in_cold_crm_and_death_is_permanent(): void
     {
         $crmSpecialist = $this->makeAdminWithRole('crm-specialist', ['crm.leads.cartable.manage.own']);
@@ -624,7 +503,7 @@ class ColdPoolSourceTest extends TestCase
             ->assertJsonPath('error.code', 'lead_death_pool_permanent');
     }
 
-    public function test_sales_death_return_goes_to_marketing_cold_pool(): void
+    public function test_sales_death_return_keeps_sales_cold_pool(): void
     {
         $deathManager = $this->makeAdminWith('marketing.leads.death-pool.manage');
         $lead = $this->makeLead('death_pool', [
@@ -636,7 +515,7 @@ class ColdPoolSourceTest extends TestCase
             ->postJson("/admin/leads/{$lead->id}/return-to-cold-pool")
             ->assertOk()
             ->assertJsonPath('data.stage', 'cold_pool')
-            ->assertJsonPath('data.cold_pool_source', 'marketing');
+            ->assertJsonPath('data.cold_pool_source', 'sales');
     }
 
     public function test_sales_sourced_cold_lead_cannot_be_sent_to_evaluation(): void
@@ -768,158 +647,35 @@ class ColdPoolSourceTest extends TestCase
             ->assertJsonValidationErrors('lead');
     }
 
-    public function test_correcting_marketing_cold_lead_creates_new_lead_in_evaluation_and_links_previous(): void
+    public function test_previous_leads_returns_full_chain_of_previous_leads(): void
     {
-        $teamLead = $this->makeAdminWithRole('marketing-team-lead', [
-            'marketing.leads.manage',
-            'marketing.leads.pools.view',
-            'marketing.leads.pools.manage',
-            'marketing.leads.death-pool.view',
-            'marketing.leads.death-pool.manage',
-        ]);
-        $source = InputSource::create(['name' => 'Source '.Str::random(5), 'is_active' => true]);
-        $lead = $this->makeLead('cold_pool', [
+        $evaluator = $this->makeAdminWith('marketing.input-requests.view');
+        $a = $this->makeLead('death_pool', [
             'cold_pool_source' => 'marketing',
-            'order_size' => 'large',
-            'purchase_intent' => 'research_comparison',
-            'request_title' => 'عنوان قبلی',
-        ]);
-        $oldCustomerId = $lead->customer_id;
-
-        $this->actingAs($teamLead, 'admin-api')
-            ->postJson("/admin/leads/{$lead->id}/correct-cold-lead", [
-                'trade_name' => 'شرکت اصلاح‌شده',
-                'organizational_unit' => 'marketing',
-                'full_name' => 'رابط جدید',
-                'lead_type' => 'pull',
-                'interaction_type' => 'phone',
-                'input_source_id' => $source->id,
-                'notes' => 'اطلاعات تماس اصلاح شد',
-            ])
-            ->assertOk()
-            ->assertJsonPath('data.stage', 'lead')
-            ->assertJsonPath('data.pool', 'first_pool')
-            ->assertJsonPath('data.admin_id', null)
-            ->assertJsonPath('data.previous_lead_id', $lead->id)
-            ->assertJsonPath('data.organization_name', 'شرکت اصلاح‌شده');
-
-        $newLead = Lead::where('previous_lead_id', $lead->id)->firstOrFail();
-        $this->assertNotSame($oldCustomerId, $newLead->customer_id);
-        $this->assertSame('lead', $newLead->stage?->value);
-        $this->assertSame('first_pool', $newLead->pool?->value);
-        $this->assertNull($newLead->admin_id);
-        $this->assertNull($newLead->connection_type);
-        $this->assertNull($newLead->order_size);
-
-        $this->assertDatabaseHas('leads', [
-            'id' => $lead->id,
-            'stage' => 'death_pool',
-            'admin_id' => null,
             'death_pool_permanent' => true,
         ]);
-        $this->assertDatabaseHas('notes', [
-            'notable_id' => $newLead->id,
-            'body' => 'اطلاعات تماس اصلاح شد',
+        $b = $this->makeLead('death_pool', [
+            'cold_pool_source' => 'marketing',
+            'death_pool_permanent' => true,
+            'previous_lead_id' => $a->id,
+        ]);
+        $c = $this->makeLead('lead', [
+            'pool' => 'first_pool',
+            'previous_lead_id' => $b->id,
         ]);
 
-        // sady: لید قبلی دائمی و غیرقابل بازگشت است
-        $this->postJson("/admin/leads/{$lead->id}/return-to-cold-pool")
-            ->assertStatus(422)
-            ->assertJsonPath('error.code', 'lead_death_pool_permanent');
-
-        $this->getJson("/admin/leads/{$newLead->id}/previous-lead")
-            ->assertOk()
-            ->assertJsonPath('data.id', $lead->id);
-
-        // sady: زنجیره لیدهای گذشته با تمام جزییات (لید، یادداشت‌ها، جلسات)
-        $this->getJson("/admin/leads/{$newLead->id}/previous-leads")
-            ->assertOk()
-            ->assertJsonPath('data.0.lead.id', $lead->id)
-            ->assertJsonPath('data.0.lead.stage', 'death_pool')
-            ->assertJsonStructure(['data' => [['lead', 'notes', 'meetings']]]);
-
-        // sady: ارزیاب هم از طریق لید جدید می‌تواند لیدهای گذشته را ببیند
-        $evaluator = $this->makeAdminWith('marketing.input-requests.view');
         $this->actingAs($evaluator, 'admin-api');
 
-        $this->getJson("/admin/leads/{$newLead->id}/previous-leads")
+        $this->getJson("/admin/leads/{$c->id}/previous-lead")
             ->assertOk()
-            ->assertJsonPath('data.0.lead.id', $lead->id);
-
-        $this->actingAs($teamLead, 'admin-api');
-
-        // sady: نظر اجباری است
-        $lead2 = $this->makeLead('cold_pool', ['cold_pool_source' => 'marketing']);
-        $this->postJson("/admin/leads/{$lead2->id}/correct-cold-lead", [
-            'trade_name' => 'شرکت',
-            'organizational_unit' => 'marketing',
-            'full_name' => 'رابط',
-            'lead_type' => 'pull',
-            'interaction_type' => 'phone',
-            'input_source_id' => $source->id,
-        ])->assertStatus(422)->assertJsonValidationErrors('notes');
-
-        // sady: کولد فروش از این مسیر قابل اصلاح نیست
-        $salesCold = $this->makeLead('cold_pool', ['cold_pool_source' => 'sales']);
-        $superAdmin = $this->makeSuperAdmin();
-
-        $this->actingAs($superAdmin, 'admin-api')
-            ->postJson("/admin/leads/{$salesCold->id}/correct-cold-lead", [
-                'trade_name' => 'شرکت',
-                'organizational_unit' => 'marketing',
-                'full_name' => 'رابط',
-                'lead_type' => 'pull',
-                'interaction_type' => 'phone',
-                'input_source_id' => $source->id,
-                'notes' => 'تست',
-            ])->assertStatus(422)->assertJsonValidationErrors('lead');
-    }
-
-    public function test_previous_leads_returns_full_chain_when_corrected_lead_is_corrected_again(): void
-    {
-        $teamLead = $this->makeAdminWithRole('marketing-team-lead', [
-            'marketing.leads.manage',
-            'marketing.leads.pools.view',
-            'marketing.leads.pools.manage',
-        ]);
-        $source = InputSource::create(['name' => 'Source '.Str::random(5), 'is_active' => true]);
-        $a = $this->makeLead('cold_pool', ['cold_pool_source' => 'marketing']);
-
-        $payload = [
-            'trade_name' => 'شرکت زنجیره‌ای',
-            'organizational_unit' => 'marketing',
-            'full_name' => 'رابط زنجیره',
-            'lead_type' => 'pull',
-            'interaction_type' => 'phone',
-            'input_source_id' => $source->id,
-            'notes' => 'اصلاح اول',
-        ];
-
-        $bId = $this->actingAs($teamLead, 'admin-api')
-            ->postJson("/admin/leads/{$a->id}/correct-cold-lead", $payload)
-            ->assertOk()
-            ->json('data.id');
-
-        $b = Lead::findOrFail($bId);
-        // sady: شبیه‌سازی سرد شدن مجدد لید جدید برای اصلاح دوباره
-        $b->update(['stage' => 'cold_pool', 'cold_pool_source' => 'marketing']);
-
-        $cId = $this->postJson("/admin/leads/{$b->id}/correct-cold-lead", array_merge($payload, [
-            'notes' => 'اصلاح دوم',
-        ]))
-            ->assertOk()
-            ->json('data.id');
-
-        $c = Lead::findOrFail($cId);
-        $this->assertSame($b->id, $c->previous_lead_id);
-        $this->assertSame($a->id, $b->fresh()->previous_lead_id);
-        $this->assertSame('death_pool', $b->fresh()->stage?->value);
+            ->assertJsonPath('data.id', $b->id);
 
         $this->getJson("/admin/leads/{$c->id}/previous-leads")
             ->assertOk()
             ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.lead.id', $b->id)
-            ->assertJsonPath('data.1.lead.id', $a->id);
+            ->assertJsonPath('data.1.lead.id', $a->id)
+            ->assertJsonStructure(['data' => [['lead', 'notes', 'meetings']]]);
     }
 
     public function test_marketing_team_lead_can_view_sales_cold_lead_but_cannot_assign_generic(): void
@@ -1032,5 +788,23 @@ class ColdPoolSourceTest extends TestCase
         $this->assertSame('crm', $crmNote->side);
         $this->assertNull($crmNote->noted_by);
         $this->assertStringContainsString('استخر سرد CRM', $crmNote->body);
+    }
+
+    public function test_removed_cold_lead_correction_endpoints_return_not_found(): void
+    {
+        $teamLead = $this->makeAdminWithRole('marketing-team-lead', [
+            'marketing.leads.manage',
+            'marketing.leads.pools.view',
+            'marketing.leads.pools.manage',
+        ]);
+        $lead = $this->makeLead('cold_pool', ['cold_pool_source' => 'marketing']);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/correct-cold-lead", [])
+            ->assertNotFound();
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/correct-crm-cold-lead", [])
+            ->assertNotFound();
     }
 }

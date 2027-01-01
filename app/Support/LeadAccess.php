@@ -9,6 +9,7 @@ use App\Models\Lead;
 use App\Models\LeadAssignment;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 class LeadAccess
 {
@@ -153,12 +154,6 @@ class LeadAccess
     {
         return self::isSuperAdmin($admin)
             || self::hasPermission($admin, self::CRM_POOLS_VIEW)
-            || self::hasPermission($admin, self::CRM_POOLS_MANAGE);
-    }
-
-    public static function canManageCrmColdPool(Admin $admin): bool
-    {
-        return self::isSuperAdmin($admin)
             || self::hasPermission($admin, self::CRM_POOLS_MANAGE);
     }
 
@@ -395,6 +390,19 @@ class LeadAccess
         return self::isMarketingStage($lead)
             && (self::isProspector($admin) || self::isProspectorHead($admin) || self::isProspectorManager($admin))
             && $lead->admin_id === $admin->id;
+    }
+
+    /**
+     * sady: اقدامات نوشتاری فروش روی لید در استخر سرد/خاموش یا لید با SLA منقضی‌شده ممنوع است.
+     */
+    public static function ensureSalesActionAllowed(Lead $lead): void
+    {
+        if (in_array($lead->stage?->value, [LeadStage::ColdPool->value, LeadStage::DeathPool->value], true)
+            || $lead->sla_expired_at !== null) {
+            throw ValidationException::withMessages([
+                'lead' => 'مهلت SLA این لید منقضی شده یا لید در استخر سرد است و امکان اقدام فروش روی آن وجود ندارد.',
+            ]);
+        }
     }
 
     public static function canViewLead(Admin $admin, Lead $lead): bool
@@ -737,7 +745,7 @@ class LeadAccess
     {
         return self::isDiscrepancyReviewer($admin)
             && (bool) $lead->information_discrepancy
-            && $lead->information_discrepancy_status !== Lead::DISCREPANCY_STATUS_CONFIRMED;
+            && $lead->information_discrepancy_status === null;
     }
 
     public static function canEditDiscrepancyCustomer(Admin $admin, Lead $lead): bool

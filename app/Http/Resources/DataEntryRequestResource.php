@@ -17,6 +17,7 @@ class DataEntryRequestResource extends JsonResource
             'photo_url' => $this->whenLoaded('photo', fn () => $this->photo?->getUrl()),
             'quantity' => (float) $this->quantity,
             'status' => $this->status,
+            'cancellation_notes' => $this->cancellation_notes,
             'product' => $this->whenLoaded('product', fn () => $this->product ? [
                 'id' => $this->product->id,
                 'name' => $this->product->displayName(),

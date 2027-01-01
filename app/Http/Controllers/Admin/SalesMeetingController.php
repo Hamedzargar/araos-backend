@@ -17,6 +17,7 @@ use App\Models\Admin;
 use App\Models\CrmSlaStage;
 use App\Models\SalesMeeting;
 use App\Support\ApiResponse;
+use App\Support\LeadAccess;
 use App\Support\SaleAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -28,7 +29,7 @@ class SalesMeetingController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = $this->meetingQuery($request);
-        SaleAccess::scopeMeetingsForIndex($query, $request->user());
+        SaleAccess::scopeMeetingsForIndex($query, $request->user(), $request->boolean('expired'));
 
         return $this->respondMeetings($query, $request);
     }
@@ -41,7 +42,7 @@ class SalesMeetingController extends Controller
         abort_unless(SaleAccess::canAccessSalesMeetingsMy($request->user()), 403);
 
         $query = $this->meetingQuery($request);
-        SaleAccess::scopeMeetingsForMy($query, $request->user());
+        SaleAccess::scopeMeetingsForMy($query, $request->user(), $request->boolean('expired'));
 
         return $this->respondMeetings($query, $request);
     }
@@ -92,12 +93,19 @@ class SalesMeetingController extends Controller
     }
 
     /**
-     * sady: شرط ملاقات‌های منقضی‌شده — لیدهای فروش با sla_expired_at که هنوز
-     * در مرحلهٔ فروش منتظر واکنش هستند (لیدهای cold_pool از scope فروش خارج‌اند).
+     * sady: شرط ملاقات‌های منقضی‌شده — لیدهای فروش با sla_expired_at (انقضای مسدودشده)
+     * یا لیدهای سرد فروش که آخرین تخصیصشان با دلیل sla آزاد شده است.
      */
     protected function applyExpiredFilter(Builder $query): Builder
     {
-        return $query->whereHas('lead', fn ($l) => $l->whereNotNull('sla_expired_at'));
+        return $query->whereHas('lead', fn ($l) => $l->where(fn ($expired) => $expired
+            ->whereNotNull('sla_expired_at')
+            ->orWhere(fn ($cold) => $cold
+                ->where('stage', LeadStage::ColdPool->value)
+                ->where('cold_pool_source', 'sales')
+                ->whereHas('assignments', fn ($a) => $a
+                    ->where('released_reason', 'sla')
+                    ->whereRaw('lead_assignments.id = (select max(id) from lead_assignments where lead_id = leads.id)')))));
     }
 
     // sady: آمار وضعیت‌ها فقط برای ملاقات‌های خود کاربر (هم‌خوان با لیست my)
@@ -106,7 +114,8 @@ class SalesMeetingController extends Controller
         abort_unless(SaleAccess::canAccessSalesMeetingsMy($request->user()), 403);
 
         $query = SalesMeeting::query();
-        SaleAccess::scopeMeetingsForMy($query, $request->user());
+        // sady: لیدهای سرد فروش ناشی از انقضای SLA در آمار منقضی‌شده‌ها لحاظ می‌شوند
+        SaleAccess::scopeMeetingsForMy($query, $request->user(), includeSalesSlaCold: true);
 
         $byStatus = (clone $query)
             ->selectRaw('status, COUNT(*) as total')
@@ -150,6 +159,7 @@ class SalesMeetingController extends Controller
     {
         $salesMeeting->loadMissing('lead');
         abort_unless(SaleAccess::canTakeMeeting($request->user(), $salesMeeting), 403);
+        $this->ensureLeadActionable($salesMeeting);
 
         $salesMeeting = (new AssignSalesMeetingAction)->execute($salesMeeting, $request->user());
 
@@ -160,6 +170,7 @@ class SalesMeetingController extends Controller
     {
         $salesMeeting->loadMissing('lead');
         abort_unless(SaleAccess::canAssignMeeting($request->user(), $salesMeeting), 403);
+        $this->ensureLeadActionable($salesMeeting);
 
         $target = Admin::findOrFail($request->validated()['assigned_admin_id']);
         $salesMeeting = (new AssignSalesMeetingAction)->execute($salesMeeting, $target);
@@ -174,6 +185,7 @@ class SalesMeetingController extends Controller
     {
         $salesMeeting->loadMissing('lead');
         abort_unless(SaleAccess::canManageMeeting($request->user(), $salesMeeting), 403);
+        $this->ensureLeadActionable($salesMeeting);
 
         if ($salesMeeting->status === SalesMeetingStatus::Scheduled) {
             $salesMeeting = (new AdvanceSalesMeetingStatusAction)->execute($salesMeeting);
@@ -224,6 +236,7 @@ class SalesMeetingController extends Controller
     {
         $salesMeeting->loadMissing('lead');
         abort_unless(SaleAccess::canManageMeeting($request->user(), $salesMeeting), 403);
+        $this->ensureLeadActionable($salesMeeting);
 
         $status = $request->input('who') === 'expert'
             ? SalesMeetingStatus::ExpertNoShow
@@ -241,5 +254,15 @@ class SalesMeetingController extends Controller
     protected function loadMeeting(SalesMeeting $meeting): SalesMeeting
     {
         return $meeting->load(['lead.customer', 'lead.customerUser.user', 'lead.showroomSlot', 'expert', 'notes.author']);
+    }
+
+    /**
+     * sady: اقدامات فروش روی لید منقضی‌شده یا موجود در استخر سرد/خاموش ممنوع است.
+     */
+    protected function ensureLeadActionable(SalesMeeting $meeting): void
+    {
+        if ($meeting->lead) {
+            LeadAccess::ensureSalesActionAllowed($meeting->lead);
+        }
     }
 }

@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
     'rejection_reason_id',
     'rejection_reason_title',
     'rejection_notes',
+    'cancellation_notes',
     'submitted_at',
     'sale_price_rial',
     'sale_price_dollar',

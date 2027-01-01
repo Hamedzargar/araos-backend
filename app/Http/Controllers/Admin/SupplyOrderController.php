@@ -40,6 +40,7 @@ use App\Http\Requests\Production\SubmitSupplyOrderRequestRequest;
 use App\Http\Requests\Production\UpdateSupplyOrderRequest;
 use App\Http\Requests\Production\UpdateSupplyOrderStageRequest;
 use App\Http\Requests\Production\WarehouseApproveSupplyOrderRequest;
+use App\Http\Requests\Supply\CancelSupplyOrderRequest;
 use App\Http\Requests\Supply\RejectSupplyOrderPaymentOrderRequest;
 use App\Http\Requests\Supply\SetSupplyOrderFinanceRequirementRequest;
 use App\Http\Requests\Supply\StoreSupplyOrderPaymentRequestRequest;
@@ -791,10 +792,14 @@ class SupplyOrderController extends Controller
      * Cancel a supply order flagged by the cancelled parent invoice. Only
      * allowed after the supplier confirms and before the warehouse receives items.
      */
-    public function cancel(SupplyOrder $supplyOrder): JsonResponse
+    public function cancel(CancelSupplyOrderRequest $request, SupplyOrder $supplyOrder): JsonResponse
     {
         $this->assertCanAct($supplyOrder);
-        (new CancelSupplyOrderAction)->execute($supplyOrder, true);
+        (new CancelSupplyOrderAction)->execute(
+            $supplyOrder,
+            true,
+            $request->validated()['cancellation_notes'] ?? null,
+        );
 
         return $this->respond($supplyOrder);
     }

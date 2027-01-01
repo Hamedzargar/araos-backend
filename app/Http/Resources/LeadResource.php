@@ -75,7 +75,7 @@ class LeadResource extends JsonResource
             'sla_deadline' => $slaAssignment?->deadline?->toIso8601String(),
             'sla_released_reason' => $slaAssignment?->released_reason,
             'sla_minutes' => $slaAssignment?->sla_minutes,
-            'sla_expired' => $this->sla_expired_at !== null,
+            'sla_expired' => $this->sla_expired_at !== null || $slaAssignment?->released_reason === 'sla',
             'pool' => $this->pool?->value,
             'pool_label' => $this->pool?->label(),
             // sady: منبع استخر سرد (sales / marketing)

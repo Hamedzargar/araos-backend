@@ -72,7 +72,7 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
   marketing cold pools (`lead`, `cold_pool`); CRM cold-pool leads
   (`cold_pool_source = crm`) are excluded from these marketing views. `manage`
   covers pool actions on marketing cold-pool leads (`return-to-pool`,
-  `assign-marketing-specialist`, `correct-cold-lead`). Pool actions reject sale
+  `assign-marketing-specialist`). Pool actions reject sale
   stages/`invoiced` and CRM cold-pool leads with `422`. Manual reject is
   governed by `can_manage`, not by `pools.manage` alone.
 - `marketing.leads.death-pool.view` / `marketing.leads.death-pool.manage` - the
@@ -83,8 +83,12 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
   also viewable read-only by marketing viewers (`marketing.leads.view` /
   `marketing.leads.manage` / `marketing.leads.pools.view`), by
   `crm.leads.pools.view`/`manage`, and by the owning CRM specialist. `manage`
-  covers `return-to-cold-pool` (non-permanent, non-CRM leads only); `revive` and
-  manual `reject` are not allowed from the death pool.
+  covers `return-to-cold-pool` (non-permanent, non-CRM leads only; a
+  sales-origin death-pool lead returns with `cold_pool_source = sales`);
+  `revive` and manual `reject` are not allowed from the death pool.
+  `sales.leads.super-negotiator` can send sales cold-pool leads to the
+  returnable death pool via `POST /admin/leads/{lead}/send-to-death-pool`
+  (`death_pool_permanent = false`, sales decision note recorded).
 - `marketing.leads.prospector` — regular prospector.
 - `marketing.leads.prospector-head` — prospector team head.
 - `marketing.leads.prospector-manager` — prospecting manager; not assignable to
@@ -119,7 +123,8 @@ Behavior:
   detail access (`403`) as soon as a `customer_unit_crm_specialists` binding
   exists for the lead's customer + organizational unit. Sale-stage and pool
   leads are read-only (`can_manage = false`). `GET /admin/leads/stats` uses the
-  same scope.
+  same scope, and the `pending_assignment` list filter / stats counter follow
+  that scope as well.
 - `POST /admin/leads/{lead}/take` — `marketing.leads.prospector-head`, except
   role `marketing-team-lead` (`can_take = false`, `403`). Leads in pending
   assignment (`is_pending_assignment`, see below) cannot be taken by anyone
@@ -133,7 +138,10 @@ Behavior:
   Until a specialist is assigned via `PUT /admin/leads/{lead}/assignee`,
   `can_manage = false` for everyone (view + assign only; super-admin too);
   assigning releases the `team_lead` row and transfers ownership.
-  `LeadResource` exposes `is_pending_assignment` (bool).
+  `LeadResource` exposes `is_pending_assignment` (bool); the same condition is
+  counted by `GET /admin/leads/stats` (`pending_assignment`) and filtered by
+  `GET /admin/leads?pending_assignment=1`, both within the caller's
+  `LeadAccess::scopeLeadsForView` scope.
 - `PUT /admin/leads/{lead}/assignee` — `marketing.leads.prospector-head` or
   `marketing.leads.prospector-manager` for marketing-stage leads (target must be
   active with `marketing.leads.prospector` or `marketing.leads.prospector-head`
@@ -219,7 +227,11 @@ Behavior:
   (`funnel_3` or later). It can change the negotiator on sale-stage leads via
   `PUT /admin/leads/{lead}/assignee`, and manages cold-pool leads with
   `cold_pool_source = sales` (including
-  `POST /admin/leads/{lead}/assign-sales-specialist`).
+  `POST /admin/leads/{lead}/assign-sales-specialist` and
+  `POST /admin/leads/{lead}/send-to-death-pool`). Sales SLA expiry moves expired
+  `negotiator` leads (`funnel_3`/`funnel_4`) to the sales cold pool; sales write
+  endpoints return `422` on `lead` while the lead is expired (`sla_expired_at`)
+  or in `cold_pool`/`death_pool`.
 
 ### Supply role additions
 
@@ -368,7 +380,7 @@ Picker: `GET /admin/admins?design_permission=manage` returns admins with either 
   `marketing.leads.pools.manage`.
 - `crm.leads.pools.view` / `crm.leads.pools.manage` — the CRM cold pool
   (`cold_pool_source = crm`). `view` lists CRM cold-pool leads; `manage` covers
-  `assign-crm-specialist` and `correct-crm-cold-lead` (seeded to `crm-manager`).
+  `assign-crm-specialist` (seeded to `crm-manager`).
   A CRM specialist who owns the lead (`crm.leads.cartable.manage.own`) can view
   it read-only.
 - `crm.happy-calls.view` / `crm.happy-calls.manage` / `crm.happy-calls.evaluate`
@@ -845,7 +857,10 @@ controller/policy decides `view`/`manage` from the record context:
   `crm.leads.cartable.*` (referred CRM leads, `crm_referred_at`),
   `sales.leads.negotiate` (own sale-stage leads), `sales.leads.super-negotiator`
   (any sale-stage lead, plus cold-pool leads with `cold_pool_source = sales`;
-  can reassign the negotiator via `PUT /admin/leads/{lead}/assignee`).
+  can reassign the negotiator via `PUT /admin/leads/{lead}/assignee`, and can
+  send sales cold-pool leads to the returnable death pool). Sales write
+  endpoints are blocked with `422` on `lead` for expired (`sla_expired_at`) and
+  `cold_pool`/`death_pool` leads.
   Death-pool leads are visible/managed only with
   `marketing.leads.death-pool.view/manage` (or super-admin), except CRM-origin
   death-pool leads which are also viewable read-only by

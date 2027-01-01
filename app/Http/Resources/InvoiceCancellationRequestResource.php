@@ -18,6 +18,7 @@ class InvoiceCancellationRequestResource extends JsonResource
             'rejection_reason_id' => $this->rejection_reason_id,
             'rejection_reason_title' => $this->rejection_reason_title,
             'rejection_notes' => $this->rejection_notes,
+            'cancellation_notes' => $this->cancellation_notes,
             'cancellation_penalty' => $this->cancellation_penalty !== null ? (float) $this->cancellation_penalty : null,
             'requested_by' => $this->requested_by,
             'requester' => $this->whenLoaded('requester', fn () => $this->requester ? [

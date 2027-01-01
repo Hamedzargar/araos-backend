@@ -407,4 +407,32 @@ class SupplierAccountingTest extends TestCase
             ->assertJsonPath('data.summary.open_purchase', 400)
             ->assertJsonPath('data.summary.total_debt', 400);
     }
+
+    public function test_cancel_supply_order_stores_optional_cancellation_notes(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $supplier = $this->makeSupplier('Notes Supplier');
+
+        $withNotes = $this->makeSupplyOrder($supplier, ['can_be_cancelled' => true]);
+        $this->postJson("/admin/supply-orders/{$withNotes->id}/cancel", [
+            'cancellation_notes' => '  cancelled by admin  ',
+        ])->assertOk()
+            ->assertJsonPath('data.supply_order.status', SupplyOrderStatus::Cancelled->value)
+            ->assertJsonPath('data.supply_order.cancellation_notes', 'cancelled by admin');
+
+        $this->assertSame('cancelled by admin', $withNotes->fresh()->cancellation_notes);
+
+        $withoutNotes = $this->makeSupplyOrder($supplier, ['can_be_cancelled' => true]);
+        $this->postJson("/admin/supply-orders/{$withoutNotes->id}/cancel")
+            ->assertOk()
+            ->assertJsonPath('data.supply_order.cancellation_notes', null);
+
+        $blank = $this->makeSupplyOrder($supplier, ['can_be_cancelled' => true]);
+        $this->postJson("/admin/supply-orders/{$blank->id}/cancel", [
+            'cancellation_notes' => '   ',
+        ])->assertStatus(422)->assertJsonValidationErrors('cancellation_notes');
+
+        $this->assertNotSame(SupplyOrderStatus::Cancelled, $blank->fresh()->status);
+    }
 }

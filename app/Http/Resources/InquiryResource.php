@@ -30,6 +30,7 @@ class InquiryResource extends JsonResource
             'rejection_reason_id' => $this->rejection_reason_id,
             'rejection_reason_title' => $this->rejection_reason_title,
             'rejection_notes' => $this->rejection_notes,
+            'cancellation_notes' => $this->cancellation_notes,
             'submitted_at' => JalaliDate::toJalaliDateTime($this->submitted_at),
             'inquiry_suppliers' => $this->whenLoaded('product', fn () => $this->derivedSuppliers()),
             'checklist' => $this->whenLoaded('product', function () {

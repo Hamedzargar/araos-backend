@@ -18,6 +18,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'assigned_to',
     'product_id',
     'created_by',
+    'cancellation_notes',
 ])]
 class DataEntryRequest extends Model
 {

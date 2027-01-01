@@ -46,6 +46,7 @@ class SupplyOrderResource extends JsonResource
             'is_delayed' => (bool) $this->is_delayed,
             'can_be_cancelled' => (bool) $this->can_be_cancelled,
             'cancellation_requested_at' => JalaliDate::toJalaliDateTime($this->cancellation_requested_at),
+            'cancellation_notes' => $this->cancellation_notes,
             'is_free' => $this->isFree(),
             'label' => $this->label(),
             'label_label' => $this->labelLabel(),

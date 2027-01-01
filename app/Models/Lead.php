@@ -339,7 +339,7 @@ class Lead extends Model
             return $active;
         }
 
-        if ($stage === LeadStage::ColdPool->value) {
+        if (in_array($stage, [LeadStage::ColdPool->value, LeadStage::DeathPool->value], true)) {
             $latest = $this->assignments->first();
 
             if ($latest?->released_reason === 'sla') {
@@ -366,10 +366,25 @@ class Lead extends Model
             );
         }
 
-        return $this->assignments()
-            ->whereNull('released_at')
-            ->where('role', 'team_lead')
-            ->exists();
+        return static::query()->whereKey($this->getKey())->pendingAssignment()->exists();
+    }
+
+    /**
+     * sady: لید در انتظار تخصیص کارشناس — منبع حقیقت مشترک برای فیلتر لیست،
+     * شمارنده stats و is_pending_assignment در LeadResource.
+     */
+    public function scopePendingAssignment(Builder $query): Builder
+    {
+        return $query
+            ->where('stage', LeadStage::Funnel11->value)
+            ->whereNull('admin_id')
+            ->whereExists(function ($sub) {
+                $sub->selectRaw('1')
+                    ->from('lead_assignments as la')
+                    ->whereColumn('la.lead_id', 'leads.id')
+                    ->where('la.role', 'team_lead')
+                    ->whereNull('la.released_at');
+            });
     }
 
     public function salesMeetings(): HasMany

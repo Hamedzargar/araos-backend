@@ -12,6 +12,7 @@ use App\Http\Resources\LeadItemResource;
 use App\Models\Lead;
 use App\Models\LeadItem;
 use App\Support\ApiResponse;
+use App\Support\LeadAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -52,6 +53,8 @@ class LeadItemController extends Controller
 
     public function store(StoreLeadItemRequest $request, Lead $lead): JsonResponse
     {
+        LeadAccess::ensureSalesActionAllowed($lead);
+
         $item = (new CreateLeadItemAction)->execute($lead, $request->validated());
 
         return ApiResponse::success(['item' => new LeadItemResource($item)], [], 201);
@@ -60,6 +63,7 @@ class LeadItemController extends Controller
     public function update(UpdateLeadItemRequest $request, Lead $lead, LeadItem $item): JsonResponse
     {
         abort_unless((int) $item->lead_id === (int) $lead->id, 404);
+        LeadAccess::ensureSalesActionAllowed($lead);
 
         // sady: آیتم استعلام‌شده قفل است و قابل تغییر نیست
         if ($item->status !== 'draft') {
@@ -76,6 +80,7 @@ class LeadItemController extends Controller
     public function destroy(Lead $lead, LeadItem $item): JsonResponse
     {
         abort_unless((int) $item->lead_id === (int) $lead->id, 404);
+        LeadAccess::ensureSalesActionAllowed($lead);
 
         // sady: آیتم استعلام‌شده قفل است و قابل حذف نیست
         if ($item->status !== 'draft') {
@@ -89,6 +94,8 @@ class LeadItemController extends Controller
 
     public function proceed(Lead $lead): JsonResponse
     {
+        LeadAccess::ensureSalesActionAllowed($lead);
+
         $result = (new ProceedLeadItemsAction)->execute($lead, auth('admin-api')->id());
 
         return ApiResponse::success($result);
@@ -97,6 +104,7 @@ class LeadItemController extends Controller
     public function sync(Lead $lead, LeadItem $item): JsonResponse
     {
         abort_unless((int) $item->lead_id === (int) $lead->id, 404);
+        LeadAccess::ensureSalesActionAllowed($lead);
 
         (new SyncLeadItemPriceInquiriesAction)->execute(
             $item->load('components.product', 'product'),

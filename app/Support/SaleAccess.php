@@ -384,7 +384,7 @@ class SaleAccess
         return self::isSuperAdmin($admin) && self::isActionableSalesMeeting($meeting);
     }
 
-    protected static function excludeNoShowMeetings(Builder $query): Builder
+    protected static function excludeNoShowMeetings(Builder $query, bool $includeSalesSlaCold = false): Builder
     {
         return $query
             ->whereNotIn('status', [
@@ -392,15 +392,30 @@ class SaleAccess
                 SalesMeetingStatus::ExpertNoShow->value,
             ])
             // sady: لیدهای منتقل‌شده به استخر سرد/مرگ از کارتابل و لیست فروش خارج می‌شوند
-            ->whereDoesntHave('lead', fn (Builder $q) => $q->whereIn('stage', [
-                LeadStage::ColdPool->value,
-                LeadStage::DeathPool->value,
-            ]));
+            ->whereDoesntHave('lead', function (Builder $q) use ($includeSalesSlaCold) {
+                $q->where(function (Builder $inner) use ($includeSalesSlaCold) {
+                    $inner->where('stage', LeadStage::DeathPool->value);
+
+                    if (! $includeSalesSlaCold) {
+                        $inner->orWhere('stage', LeadStage::ColdPool->value);
+                    } else {
+                        // sady: در فیلتر منقضی‌شده‌ها، لیدهای سرد فروش ناشی از انقضای SLA هم نمایش داده می‌شوند
+                        $inner->orWhere(fn (Builder $cold) => $cold
+                            ->where('stage', LeadStage::ColdPool->value)
+                            ->where(fn (Builder $notSalesSla) => $notSalesSla
+                                ->where('cold_pool_source', '!=', 'sales')
+                                ->orWhereNull('cold_pool_source')
+                                ->orWhereDoesntHave('assignments', fn (Builder $a) => $a
+                                    ->where('released_reason', 'sla')
+                                    ->whereRaw('lead_assignments.id = (select max(id) from lead_assignments where lead_id = leads.id)'))));
+                    }
+                });
+            });
     }
 
-    public static function scopeMeetingsForIndex(Builder $query, Admin $admin): Builder
+    public static function scopeMeetingsForIndex(Builder $query, Admin $admin, bool $includeSalesSlaCold = false): Builder
     {
-        $query = self::excludeNoShowMeetings($query);
+        $query = self::excludeNoShowMeetings($query, $includeSalesSlaCold);
 
         if (self::canViewAllMeetings($admin)) {
             return $query;
@@ -413,9 +428,9 @@ class SaleAccess
         return $query->whereRaw('1 = 0');
     }
 
-    public static function scopeMeetingsForMy(Builder $query, Admin $admin): Builder
+    public static function scopeMeetingsForMy(Builder $query, Admin $admin, bool $includeSalesSlaCold = false): Builder
     {
-        return self::excludeNoShowMeetings($query)->where('expert_id', $admin->id);
+        return self::excludeNoShowMeetings($query, $includeSalesSlaCold)->where('expert_id', $admin->id);
     }
 
     /**

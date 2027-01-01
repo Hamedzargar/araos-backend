@@ -973,4 +973,33 @@ class InquiryFlowTest extends TestCase
             ->assertJsonPath('meta.supplier.id', $supplier->id)
             ->assertJsonPath('meta.product.id', $product->id);
     }
+
+    public function test_cancel_inquiry_stores_optional_cancellation_notes(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $product = $this->makeProduct();
+
+        $withNotes = $this->makeInquiry($product);
+        $this->postJson("/admin/inquiries/{$withNotes->id}/cancel", [
+            'cancellation_notes' => '  customer changed mind  ',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'cancelled')
+            ->assertJsonPath('data.cancellation_notes', 'customer changed mind');
+
+        $this->assertSame('customer changed mind', $withNotes->fresh()->cancellation_notes);
+
+        $withoutNotes = $this->makeInquiry($product);
+        $this->postJson("/admin/inquiries/{$withoutNotes->id}/cancel")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'cancelled')
+            ->assertJsonPath('data.cancellation_notes', null);
+
+        $blank = $this->makeInquiry($product);
+        $this->postJson("/admin/inquiries/{$blank->id}/cancel", [
+            'cancellation_notes' => '   ',
+        ])->assertStatus(422)->assertJsonValidationErrors('cancellation_notes');
+
+        $this->assertNotSame('cancelled', $blank->fresh()->status);
+    }
 }

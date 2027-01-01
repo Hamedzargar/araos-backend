@@ -39,7 +39,7 @@ class SalesMeetingResource extends JsonResource
                     'sla_deadline' => $assignment?->deadline?->toIso8601String(),
                     'sla_released_reason' => $assignment?->released_reason,
                     'sla_minutes' => $assignment?->sla_minutes,
-                    'sla_expired' => $this->lead->sla_expired_at !== null,
+                    'sla_expired' => $this->lead->sla_expired_at !== null || $assignment?->released_reason === 'sla',
                 ];
             }),
             'expert' => $this->whenLoaded('expert', fn () => $this->expert ? [

@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'rejection_reason_id',
     'rejection_reason_title',
     'rejection_notes',
+    'cancellation_notes',
     'cancellation_penalty',
     'requested_by',
     'decided_by',

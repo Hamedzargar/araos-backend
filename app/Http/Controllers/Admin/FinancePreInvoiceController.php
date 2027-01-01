@@ -226,10 +226,13 @@ class FinancePreInvoiceController extends Controller
         ApproveInvoiceCancellationRequest $request,
         InvoiceCancellationRequest $cancellationRequest,
     ): JsonResponse {
+        $data = $request->validated();
+
         $cancellationRequest = (new ApproveInvoiceCancellationAction)->execute(
             $cancellationRequest,
-            (float) $request->validated()['cancellation_penalty'],
+            (float) $data['cancellation_penalty'],
             auth('admin-api')->id(),
+            $data['cancellation_notes'] ?? null,
         );
 
         return ApiResponse::success([

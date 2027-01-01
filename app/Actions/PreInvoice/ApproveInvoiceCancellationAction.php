@@ -17,8 +17,12 @@ use Illuminate\Validation\ValidationException;
  */
 class ApproveInvoiceCancellationAction
 {
-    public function execute(InvoiceCancellationRequest $request, float $cancellationPenalty, ?int $adminId = null): InvoiceCancellationRequest
-    {
+    public function execute(
+        InvoiceCancellationRequest $request,
+        float $cancellationPenalty,
+        ?int $adminId = null,
+        ?string $cancellationNotes = null,
+    ): InvoiceCancellationRequest {
         if ($request->status !== InvoiceCancellationRequestStatus::Pending) {
             throw ValidationException::withMessages([
                 'cancellation_request' => 'این درخواست لغو در وضعیت انتظار نیست.',
@@ -50,7 +54,7 @@ class ApproveInvoiceCancellationAction
             ]);
         }
 
-        return DB::transaction(function () use ($request, $invoice, $cancellationPenalty, $adminId) {
+        return DB::transaction(function () use ($request, $invoice, $cancellationPenalty, $adminId, $cancellationNotes) {
             (new CancelPreInvoiceAction)->execute(
                 $invoice,
                 (int) $request->rejection_reason_id,
@@ -62,6 +66,7 @@ class ApproveInvoiceCancellationAction
             $request->update([
                 'status' => InvoiceCancellationRequestStatus::Approved->value,
                 'cancellation_penalty' => max(0, $cancellationPenalty),
+                'cancellation_notes' => $cancellationNotes ?? $request->cancellation_notes,
                 'decided_by' => $adminId,
                 'decided_at' => now(),
             ]);

@@ -8,6 +8,8 @@ use App\Models\Customer;
 use App\Models\Lead;
 use App\Models\State;
 use App\Models\User;
+use App\Support\AppSettings;
+use App\Support\LeadOptions;
 use App\Support\LeadScoreCalculator;
 use App\Support\NotificationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -266,6 +268,27 @@ class LeadDiscrepancyTest extends TestCase
         $this->assertStringContainsString('اطلاعات تماس و صنعت مشتری اشتباه است.', $note->body);
     }
 
+    public function test_review_cannot_be_repeated_after_rejection(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead] = $this->makeDiscrepantLead();
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => false])
+            ->assertOk()
+            ->assertJsonPath('data.information_discrepancy_status', 'rejected')
+            ->assertJsonPath('data.can_review_discrepancy', false);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => true])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'already_reviewed');
+
+        $lead->refresh();
+        $this->assertSame('rejected', $lead->information_discrepancy_status);
+        $this->assertFalse($lead->information_discrepancy);
+    }
+
     public function test_update_customer_requires_confirmed_discrepancy(): void
     {
         $teamLead = $this->makeTeamLead();
@@ -368,6 +391,59 @@ class LeadDiscrepancyTest extends TestCase
         $this->assertSame('آدرس محل مشتری جدید', $lead->customer_site_address);
         $this->assertNotNull($lead->information_discrepancy_corrected_at);
         $this->assertSame((new LeadScoreCalculator)->score($lead), $lead->score);
+    }
+
+    public function test_update_customer_note_lists_old_scoring_values_and_previous_score(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead, $city] = $this->makeDiscrepantLead();
+        $lead->update([
+            'information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED,
+            'score' => 42,
+        ]);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
+            ->assertOk();
+
+        $body = $lead->notes()->latest('id')->firstOrFail()->body;
+
+        $this->assertStringContainsString('اطلاعات مشتری در پی تأیید مغایرت توسط تیم لید مارکتینگ اصلاح شد.', $body);
+        $this->assertStringContainsString('حوزه کاری این بود: '.LeadOptions::label('industry', 'fmcg'), $body);
+        $this->assertStringContainsString('سمت سازمانی این بود: '.LeadOptions::label('organizational_position', 'expert'), $body);
+        $this->assertStringContainsString('اندازه سفارش این بود: '.LeadOptions::label('order_size', 'medium'), $body);
+        $this->assertStringContainsString('قصد خرید این بود: '.LeadOptions::label('purchase_intent', 'research_comparison'), $body);
+        $this->assertStringContainsString('امتیاز لید این بود: 42', $body);
+        $this->assertStringNotContainsString('نوع لید این بود', $body);
+        $this->assertStringNotContainsString('واحد سازمانی این بود', $body);
+    }
+
+    public function test_update_customer_note_includes_other_scored_dropdowns_only_when_enabled(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead, $city] = $this->makeDiscrepantLead();
+        $lead->update([
+            'information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED,
+            'score' => 10,
+            'lead_type' => 'push',
+            'interaction_type' => 'phone',
+            'purchase_intent' => null,
+        ]);
+
+        app(AppSettings::class)->set('marketing.dropdowns', [
+            'lead_type' => ['scored' => true, 'coefficient' => 1, 'allows_other' => false, 'other_score' => null],
+        ]);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
+            ->assertOk();
+
+        $body = $lead->notes()->latest('id')->firstOrFail()->body;
+
+        $this->assertStringContainsString('نوع لید این بود: '.LeadOptions::label('lead_type', 'push'), $body);
+        $this->assertStringNotContainsString('نوع تعامل این بود', $body);
+        $this->assertStringNotContainsString('قصد خرید این بود', $body);
+        $this->assertStringContainsString('امتیاز لید این بود: 10', $body);
     }
 
     public function test_funnel_3_save_cannot_overwrite_reviewed_discrepancy(): void

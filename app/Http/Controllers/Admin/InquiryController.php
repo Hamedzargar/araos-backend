@@ -12,6 +12,7 @@ use App\Enums\SupplierStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Inquiry\ApproveInquiryRequest;
 use App\Http\Requests\Inquiry\AssignInquirySuppliersRequest;
+use App\Http\Requests\Inquiry\CancelInquiryRequest;
 use App\Http\Requests\Inquiry\RejectAllInquiryRequest;
 use App\Http\Requests\Inquiry\SaveSupplierQuoteRequest;
 use App\Http\Resources\InquiryResource;
@@ -115,11 +116,16 @@ class InquiryController extends Controller
         return new InquiryResource($inquiry);
     }
 
-    public function cancel(Inquiry $inquiry): JsonResponse
+    public function cancel(CancelInquiryRequest $request, Inquiry $inquiry): JsonResponse
     {
         $this->authorize('cancel', $inquiry);
 
-        $inquiry->update(['status' => InquiryStatus::Cancelled->value]);
+        $data = $request->validated();
+
+        $inquiry->update(array_filter([
+            'status' => InquiryStatus::Cancelled->value,
+            'cancellation_notes' => $data['cancellation_notes'] ?? null,
+        ], fn ($value) => $value !== null));
 
         $actor = Notifier::actor();
 

@@ -39,6 +39,7 @@ use App\Support\BundleMaterialExplosion;
 use App\Support\BundleSelectionResolver;
 use App\Support\InvoicePdf;
 use App\Support\JalaliDate;
+use App\Support\LeadAccess;
 use App\Support\LeadTimeCalculator;
 use App\Support\PreInvoicePdf;
 use App\Support\PreInvoicePricingCalculator;
@@ -190,6 +191,18 @@ class PreInvoiceController extends Controller
     protected function authorizeManage(Invoice $invoice): void
     {
         abort_unless(SaleAccess::canManageInvoiceRecord(auth('admin-api')->user(), $invoice), 403);
+    }
+
+    /**
+     * sady: اقدامات فروش روی پیش‌فاکتور لید منقضی‌شده یا موجود در استخر سرد/خاموش ممنوع است.
+     */
+    protected function ensureLeadActionable(Invoice $invoice): void
+    {
+        $lead = $invoice->lead;
+
+        if ($lead) {
+            LeadAccess::ensureSalesActionAllowed($lead);
+        }
     }
 
     /**
@@ -427,6 +440,7 @@ class PreInvoiceController extends Controller
     public function addPayment(StoreInvoicePaymentRequest $request, Invoice $invoice): JsonResponse
     {
         $this->authorizeManage($invoice);
+        $this->ensureLeadActionable($invoice);
 
         $invoice = (new AddInvoicePaymentAction)->execute(
             $invoice,
@@ -448,6 +462,7 @@ class PreInvoiceController extends Controller
     public function uploadSla(UploadInvoiceSlaRequest $request, Invoice $invoice): JsonResponse
     {
         $this->authorizeManage($invoice);
+        $this->ensureLeadActionable($invoice);
 
         $invoice = (new UploadInvoiceSlaAction)->execute($invoice, (int) $request->validated()['media_id']);
 
@@ -499,6 +514,7 @@ class PreInvoiceController extends Controller
     public function cancel(CancelPreInvoiceRequest $request, Invoice $invoice): JsonResponse
     {
         $this->authorizeManage($invoice);
+        $this->ensureLeadActionable($invoice);
 
         $cancellationRequest = $invoice->status === InvoiceStatus::PreInvoice
             ? (new AutoCancelPreInvoiceAction)->execute(
@@ -546,6 +562,7 @@ class PreInvoiceController extends Controller
         $target = InvoiceStatus::from($request->validated()['status']);
 
         abort_unless(SaleAccess::canTransitionInvoiceStatus(auth('admin-api')->user(), $invoice, $target), 403);
+        $this->ensureLeadActionable($invoice);
 
         if ($target === InvoiceStatus::Cancelled) {
             throw ValidationException::withMessages([

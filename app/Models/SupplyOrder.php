@@ -27,6 +27,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'is_delayed',
     'can_be_cancelled',
     'cancellation_requested_at',
+    'cancellation_notes',
     'supplier_id',
     'warehouse_id',
     'invoice_id',

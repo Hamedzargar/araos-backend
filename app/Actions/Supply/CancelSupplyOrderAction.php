@@ -23,7 +23,7 @@ use Illuminate\Validation\ValidationException;
  */
 class CancelSupplyOrderAction
 {
-    public function execute(SupplyOrder $order, bool $requireFlag = false): SupplyOrder
+    public function execute(SupplyOrder $order, bool $requireFlag = false, ?string $cancellationNotes = null): SupplyOrder
     {
         if ($order->status === SupplyOrderStatus::Cancelled) {
             return $order->fresh();
@@ -41,7 +41,7 @@ class CancelSupplyOrderAction
             ]);
         }
 
-        return DB::transaction(function () use ($order) {
+        return DB::transaction(function () use ($order, $cancellationNotes) {
             $order->loadMissing('component');
 
             $component = $order->component;
@@ -82,6 +82,7 @@ class CancelSupplyOrderAction
             $order->update([
                 'status' => SupplyOrderStatus::Cancelled->value,
                 'can_be_cancelled' => false,
+                'cancellation_notes' => $cancellationNotes ?? $order->cancellation_notes,
             ]);
 
             (new CreateSupplierCreditAction)->execute($order, auth('admin-api')->id());

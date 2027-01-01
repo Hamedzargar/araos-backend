@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Actions\DataEntry\AssignDataEntryProductAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\DataEntry\AssignDataEntryProductRequest;
+use App\Http\Requests\DataEntry\CancelDataEntryRequestRequest;
 use App\Http\Resources\DataEntryRequestResource;
 use App\Models\DataEntryRequest;
 use App\Support\ApiResponse;
@@ -50,9 +51,14 @@ class DataEntryRequestController extends Controller
         return ApiResponse::success(['data_entry_request' => new DataEntryRequestResource($updated)]);
     }
 
-    public function cancel(DataEntryRequest $dataEntryRequest): JsonResponse
+    public function cancel(CancelDataEntryRequestRequest $request, DataEntryRequest $dataEntryRequest): JsonResponse
     {
-        $dataEntryRequest->update(['status' => 'cancelled']);
+        $data = $request->validated();
+
+        $dataEntryRequest->update(array_filter([
+            'status' => 'cancelled',
+            'cancellation_notes' => $data['cancellation_notes'] ?? null,
+        ], fn ($value) => $value !== null));
 
         $actor = Notifier::actor();
         $recipients = Notifier::withPermission('data-entry-requests.manage');

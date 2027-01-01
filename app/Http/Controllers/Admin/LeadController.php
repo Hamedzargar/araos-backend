@@ -6,8 +6,6 @@ use App\Actions\Crm\AdvanceLeadFunnelAction;
 use App\Actions\Crm\AssignLeadNegotiatorAction;
 use App\Actions\Crm\ColdPoolLeadAction;
 use App\Actions\Crm\CompleteLeadAction;
-use App\Actions\Crm\CorrectColdLeadAction;
-use App\Actions\Crm\CorrectCrmColdLeadAction;
 use App\Actions\Crm\CreateLeadAction;
 use App\Actions\Crm\FinalizeLeadAction;
 use App\Actions\Crm\InvoiceLeadAction;
@@ -30,8 +28,6 @@ use App\Http\Requests\Admin\TrendRequest;
 use App\Http\Requests\Lead\AdvanceLeadRequest;
 use App\Http\Requests\Lead\AssignLeadRequest;
 use App\Http\Requests\Lead\CompleteLeadRequest;
-use App\Http\Requests\Lead\CorrectColdLeadRequest;
-use App\Http\Requests\Lead\CorrectCrmColdLeadRequest;
 use App\Http\Requests\Lead\RejectLeadRequest;
 use App\Http\Requests\Lead\ReviveLeadRequest;
 use App\Http\Requests\Lead\SaveInformationGateRequest;
@@ -103,6 +99,8 @@ class LeadController extends Controller
             ->when($request->boolean('discrepancy'), fn ($q) => $q
                 ->where('information_discrepancy', true)
                 ->whereNull('information_discrepancy_status'))
+            // sady: فیلتر لیدهای در انتظار تخصیص کارشناس (هم‌معنی با is_pending_assignment)
+            ->when($request->boolean('pending_assignment'), fn ($q) => $q->pendingAssignment())
             ->when($request->filled('exclude_stage'), fn ($q) => $q->where('stage', '!=', $request->input('exclude_stage')))
             // sady: فیلتر منبع استخر سرد (marketing / sales / crm)
             ->when($request->filled('cold_pool_source'), function ($q) use ($request) {
@@ -304,6 +302,8 @@ class LeadController extends Controller
             ->where('information_discrepancy', true)
             ->whereNull('information_discrepancy_status')
             ->count();
+        // sady: شمارنده لیدهای در انتظار تخصیص کارشناس (هم‌معنی با is_pending_assignment)
+        $data['pending_assignment'] = (clone $query)->pendingAssignment()->count();
 
         return ApiResponse::success($data);
     }
@@ -425,6 +425,8 @@ class LeadController extends Controller
      */
     public function updateSalesFinalInfo(UpdateSalesLeadFinalInfoRequest $request, Lead $lead): JsonResponse
     {
+        LeadAccess::ensureSalesActionAllowed($lead);
+
         $lead = (new SetLeadFinalInfoAction)->execute($lead, $request->validated());
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
@@ -435,6 +437,8 @@ class LeadController extends Controller
      */
     public function updateSalesProducts(UpdateSalesLeadProductsRequest $request, Lead $lead): JsonResponse
     {
+        LeadAccess::ensureSalesActionAllowed($lead);
+
         $lead = (new SetLeadProductsAction)->execute($lead, $request->validated()['requested_products']);
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason', 'items.bundle'])));
@@ -448,6 +452,7 @@ class LeadController extends Controller
     public function finalizeSalesLead(Request $request, Lead $lead): JsonResponse
     {
         abort_unless($lead->admin_id === $request->user()->id, 403);
+        LeadAccess::ensureSalesActionAllowed($lead);
 
         $lead = (new FinalizeLeadAction)->execute($lead);
 
@@ -467,6 +472,7 @@ class LeadController extends Controller
                 || SaleAccess::isSuperAdmin($user),
             403,
         );
+        LeadAccess::ensureSalesActionAllowed($lead);
 
         (new RejectSalesLeadAction)->execute(
             $lead,
@@ -646,42 +652,6 @@ class LeadController extends Controller
     }
 
     /**
-     * sady: اصلاح لید سرد مارکتینگ → ساخت مشتری و لید جدید در صف ارزیابی + انتقال لید قبلی به استخر خاموش.
-     */
-    public function correctColdLead(CorrectColdLeadRequest $request, Lead $lead): JsonResponse
-    {
-        abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
-
-        $newLead = (new CorrectColdLeadAction)->execute(
-            $lead,
-            $request->validated(),
-            auth('admin-api')->id(),
-        );
-
-        return ApiResponse::success(new LeadResource($newLead->load([
-            'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason',
-        ])));
-    }
-
-    /**
-     * sady: اصلاح لید سرد CRM توسط مدیر CRM → لید جدید در صف ارزیابی + لید قبلی در استخر خاموش دائمی.
-     */
-    public function correctCrmColdLead(CorrectCrmColdLeadRequest $request, Lead $lead): JsonResponse
-    {
-        abort_unless(LeadAccess::canManageCrmColdPool($request->user()), 403);
-
-        $newLead = (new CorrectCrmColdLeadAction)->execute(
-            $lead,
-            $request->validated(),
-            auth('admin-api')->id(),
-        );
-
-        return ApiResponse::success(new LeadResource($newLead->load([
-            'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason',
-        ])));
-    }
-
-    /**
      * sady: دریافت اطلاعات لید قبلی برای نمایش در مودال «لید گذاشته» (از طریق لید جدید).
      */
     public function previousLead(Request $request, Lead $lead): JsonResponse
@@ -811,7 +781,7 @@ class LeadController extends Controller
     {
         abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
 
-        $lead = (new ColdPoolLeadAction)->sendToDeathPool($lead);
+        $lead = (new ColdPoolLeadAction)->sendToDeathPool($lead, auth('admin-api')->id());
 
         return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
     }

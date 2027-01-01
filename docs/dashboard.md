@@ -366,10 +366,15 @@ notes column for the excluded widgets.
 
 - `GET /admin/leads/stats` (`LeadAccess::scopeLeadsForView`): per-stage counts
   for all `LeadStage` values + `total` + `discrepancy` (unresolved information
-  discrepancies). `leads.by_stage` uses this snapshot as a bar chart (no time
-  buckets).
+  discrepancies) + `pending_assignment` (leads awaiting specialist assignment:
+  `funnel_1_1`, `admin_id = null`, active `team_lead` assignment). `leads.by_stage`
+  uses this snapshot as a bar chart (no time buckets).
 - `GET /admin/leads?per_page=` (`LeadAccess::scopeLeadsForView`): paginated
-  `LeadResource` list; use `per_page=5` for the widget.
+  `LeadResource` list; use `per_page=5` for the widget. Supports
+  `pending_assignment=1` (boolean) to filter leads awaiting specialist
+  assignment (same condition as `LeadResource.is_pending_assignment`);
+  combinable with `stage`, `discrepancy`, `search`, `sort_by`, `sort_dir` and
+  pagination.
 - `GET /admin/input-requests?per_page=`: pending evaluation queue
   (`stage = lead`, not CRM-referred).
 - `GET /admin/crm/leads/stats`: cartable counts (`total`, `pending_evaluation`,

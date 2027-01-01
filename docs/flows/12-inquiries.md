@@ -179,6 +179,7 @@ Response `200`:
       "suppliers": []
     },
     "status": "review",
+    "cancellation_notes": null,
     "inquiry_suppliers": [
       {
         "id": 1,
@@ -442,10 +443,21 @@ Response `200`:
 
 Supply-role access: manager-only.
 
+Payload (optional):
+
+```json
+{ "cancellation_notes": "دلیل لغو" }
+```
+
+- `cancellation_notes` is optional; when sent it must be a non-empty string
+  (whitespace-only is rejected with `422` on `cancellation_notes`).
+- Stored on the inquiry and returned as `cancellation_notes` in
+  `InquiryResource` (list, detail and cancel response).
+
 Response `200`:
 
 ```json
-{ "data": { "id": 1, "status": "cancelled" } }
+{ "data": { "id": 1, "status": "cancelled", "cancellation_notes": "دلیل لغو" } }
 ```
 
 ## 10. Sale price preview

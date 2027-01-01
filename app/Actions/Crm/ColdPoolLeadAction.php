@@ -115,12 +115,18 @@ class ColdPoolLeadAction
             $negotiatorName = trim($negotiator->first_name.' '.$negotiator->last_name) ?: $negotiator->email;
 
             $lead->notes()->create([
-                'body' => "لید سرد توسط {$actorName} به کارشناس فروش {$negotiatorName} ارجاع شد و به Funnel 3 بازگشت.",
+                'body' => "لید سرد فروش توسط {$actorName} به کارشناس فروش {$negotiatorName} ارجاع شد و به قیف ۳ بازگشت.",
                 'context' => LeadStage::Funnel3->value,
                 'side' => 'sale',
                 'stage' => LeadStage::Funnel3->value,
                 'noted_by' => $actorId,
             ]);
+
+            Notifier::toAdmin(
+                $negotiator,
+                NotificationCatalog::leadAssigned($lead, $negotiator, $actor),
+                $actor,
+            );
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });
@@ -269,7 +275,7 @@ class ColdPoolLeadAction
     /**
      * sady: انتقال لید سرد به استخر خاموش (با قطع تخصیص و قفل دائمی برای CRM یا مغایرت تأییدشده).
      */
-    public function sendToDeathPool(Lead $lead): Lead
+    public function sendToDeathPool(Lead $lead, ?int $actorId = null): Lead
     {
         if ($lead->stage !== LeadStage::ColdPool) {
             throw ValidationException::withMessages([
@@ -277,13 +283,16 @@ class ColdPoolLeadAction
             ]);
         }
 
-        return DB::transaction(function () use ($lead) {
+        return DB::transaction(function () use ($lead, $actorId) {
             (new ResolveLeadAssignmentAction)->release($lead, 'manual');
 
-            // sady: هر لید CRM در استخر خاموش همیشه دائمی و غیرقابل بازگشت است (با یا بدون مغایرت تأییدشده)
-            $permanent = (bool) $lead->death_pool_permanent || $lead->isCrmOrigin();
-
             $isCrmOrigin = $lead->isCrmOrigin();
+            $isSalesCold = $lead->cold_pool_source === 'sales';
+
+            // sady: هر لید CRM در استخر خاموش همیشه دائمی و غیرقابل بازگشت است (با یا بدون مغایرت تأییدشده)؛
+            // لید سرد فروش همیشه قابل بازگشت است
+            $permanent = $isCrmOrigin || (! $isSalesCold && (bool) $lead->death_pool_permanent);
+
             $attributes = [
                 'stage' => LeadStage::DeathPool->value,
                 'admin_id' => null,
@@ -297,6 +306,21 @@ class ColdPoolLeadAction
             }
 
             $lead->update($attributes);
+
+            if ($isSalesCold) {
+                $actor = $actorId ? Admin::find($actorId) : null;
+                $actorName = $actor
+                    ? (trim($actor->first_name.' '.$actor->last_name) ?: $actor->email)
+                    : 'مدیر فروش';
+
+                $lead->notes()->create([
+                    'body' => "لید سرد فروش توسط {$actorName} به استخر خاموش منتقل شد.",
+                    'context' => LeadStage::ColdPool->value,
+                    'side' => 'sale',
+                    'stage' => LeadStage::ColdPool->value,
+                    'noted_by' => $actorId,
+                ]);
+            }
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });
@@ -328,7 +352,7 @@ class ColdPoolLeadAction
         return DB::transaction(function () use ($lead) {
             $lead->update([
                 'stage' => LeadStage::ColdPool->value,
-                'cold_pool_source' => 'marketing',
+                'cold_pool_source' => $lead->cold_pool_source === 'sales' ? 'sales' : 'marketing',
                 'admin_id' => null,
                 'entered_stage_at' => now(),
                 'sla_expired_at' => null,

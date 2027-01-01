@@ -393,6 +393,12 @@ Notes on CRM lead / happy-call notifications:
   (no longer mentions Funnel 3). Receivers depend on the source:
   `sales.leads.super-negotiator` for `cold_pool_source = sales`,
   `crm.leads.pools.manage` for `cold_pool_source = crm`.
+- `lead_sla_breached` is also sent on sales SLA expiry: to
+  `sales.leads.super-negotiator` and the previous negotiator when an expired
+  `negotiator` assignment moves the lead to the sales cold pool, and (once) to
+  the same receivers when the expiry is blocked by an active pre-invoice that
+  cannot be auto-cancelled. `assign-sales-specialist` notifies the newly assigned
+  negotiator with `lead_assigned`.
 - `lead_sent_to_team_lead` (evaluation `action = team_lead`) no longer mentions
   the team-lead cartable: title «لید «{customer}» در انتظار تخصیص کارشناس است»,
   body «لید «{customer}» توسط ارزیاب در انتظار تخصیص کارشناس است و تخصیص آن به

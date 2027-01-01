@@ -613,6 +613,15 @@ Admin cancels a flagged order after supplier confirmation:
 
 `POST /admin/supply-orders/{order}/cancel`
 
+Payload (optional):
+
+```json
+{ "cancellation_notes": "دلیل لغو" }
+```
+
+- `cancellation_notes` is optional; when sent it must be a non-empty string
+  (whitespace-only returns `422` on `cancellation_notes`). Stored on the supply
+  order and returned as `cancellation_notes` in `SupplyOrderResource`.
 - Requires `can_be_cancelled = true`.
 - Rejects with `422` after warehouse receipt.
 - Releases remaining supplier capacity and stock reservations.

@@ -831,4 +831,50 @@ class FinancePreInvoiceTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('status');
     }
+
+    public function test_approve_cancellation_stores_optional_cancellation_notes(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $reason = RejectionReason::create(['context' => 'pre_invoice', 'title' => 'Cancel', 'is_active' => true]);
+
+        $invoice = $this->makeInvoice('finance_approved');
+        $requestId = $this->postJson("/admin/pre-invoices/{$invoice->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertOk()->json('data.cancellation_request.id');
+
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$requestId}/approve", [
+            'cancellation_penalty' => 0,
+            'cancellation_notes' => '  approved by finance  ',
+        ])->assertOk()
+            ->assertJsonPath('data.cancellation_request.cancellation_notes', 'approved by finance');
+
+        $this->assertSame('approved by finance', InvoiceCancellationRequest::find($requestId)->cancellation_notes);
+
+        $this->getJson("/admin/finance/pre-invoices/cancellation-requests/{$requestId}")
+            ->assertOk()
+            ->assertJsonPath('data.cancellation_request.cancellation_notes', 'approved by finance');
+
+        $invoice2 = $this->makeInvoice('finance_approved');
+        $requestId2 = $this->postJson("/admin/pre-invoices/{$invoice2->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertOk()->json('data.cancellation_request.id');
+
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$requestId2}/approve", [
+            'cancellation_penalty' => 0,
+        ])->assertOk()
+            ->assertJsonPath('data.cancellation_request.cancellation_notes', null);
+
+        $invoice3 = $this->makeInvoice('finance_approved');
+        $requestId3 = $this->postJson("/admin/pre-invoices/{$invoice3->id}/cancel", [
+            'rejection_reason_id' => $reason->id,
+        ])->assertOk()->json('data.cancellation_request.id');
+
+        $this->postJson("/admin/finance/pre-invoices/cancellation-requests/{$requestId3}/approve", [
+            'cancellation_penalty' => 0,
+            'cancellation_notes' => '   ',
+        ])->assertStatus(422)->assertJsonValidationErrors('cancellation_notes');
+
+        $this->assertSame('pending', InvoiceCancellationRequest::find($requestId3)->status->value);
+    }
 }

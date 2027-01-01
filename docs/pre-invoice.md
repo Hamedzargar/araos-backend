@@ -408,6 +408,8 @@ Finance decides the request:
 
 - `POST /admin/finance/pre-invoices/cancellation-requests/{request}/approve`
   - requires `cancellation_penalty` (numeric, `>= 0`)
+  - optional `cancellation_notes` (non-empty string when sent; stored on the
+    cancellation request and returned in `cancellation_request.cancellation_notes`)
   - cancels the invoice, releases capacity, and credits the refund to the wallet
 - `POST /admin/finance/pre-invoices/cancellation-requests/{request}/reject`
   - marks the request `rejected`; the invoice stays unchanged and sales can
@@ -433,6 +435,16 @@ cases the active assignment SLA is reset for the new stage: `funnel_3` resets
 the timer (no deadline until attendance unless fast-track; `funnel_3` deadline
 for fast-track) and `cancelled` clears `deadline`/`sla_minutes`; both clear
 `leads.sla_expired_at`.
+
+Sales SLA expiry in `funnel_4` auto-cancels the active pre-invoice through the
+same `pre_invoice` auto-cancel path (zero penalty, system reason «انقضای مهلت
+SLA», context `pre_invoice`) and then moves the lead to `cold_pool` with
+`cold_pool_source = sales`. If the auto-cancel is blocked (pending payment,
+payment decision required, or pending cancellation request), the lead stays in
+`funnel_4` with `leads.sla_expired_at` set and retries on later `leads:sla`
+runs. While `leads.sla_expired_at` is set or the lead is in
+`cold_pool`/`death_pool`, pre-invoice write endpoints are blocked with `422` on
+`lead`.
 
 Full policy and all side effects are documented in
 [`flows/27-invoice-cancellation.md`](flows/27-invoice-cancellation.md).

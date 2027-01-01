@@ -117,7 +117,7 @@
 |---|---|---|
 | `AddInvoicePaymentAction` | افزودن پرداخت به سفارش (نقدی/کیف پول) و ثبت آن. | `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` |
 | `ApproveInvoiceCancellationAction` | تایید درخواست لغو سفارش و اجرای لغو با جریمه. | `finance.cancellation-requests.manage` |
-| `AutoCancelPreInvoiceAction` | لغو بی‌درنگ پیش‌فاکتور بدون نیاز به تایید مالی. | `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` |
+| `AutoCancelPreInvoiceAction` | لغو بی‌درنگ پیش‌فاکتور بدون نیاز به تایید مالی (همچنین در انقضای SLA فروش در `funnel_4`). | `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` |
 | `CreatePreInvoiceAction` | ساخت پیش‌فاکتور از سبد خرید با محاسبه قیمت و کوپن. | `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` |
 | `RejectInvoiceCancellationAction` | رد درخواست لغو سفارش با دلیل. | `finance.cancellation-requests.manage` |
 | `RequestInvoiceCancellationAction` | ثبت درخواست لغو سفارش برای تایید مالی. | `sales.pre-invoices.manage` / `sales.pre-invoices.manage.own` |

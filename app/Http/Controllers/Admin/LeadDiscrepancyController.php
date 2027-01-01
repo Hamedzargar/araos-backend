@@ -23,12 +23,16 @@ class LeadDiscrepancyController extends Controller
         $user = $request->user();
         abort_unless(LeadAccess::isDiscrepancyReviewer($user), 403);
 
-        if (! $lead->information_discrepancy) {
-            return ApiResponse::error('no_discrepancy', 'این لید تگ مغایرت ندارد.', [], 422);
+        // sady: امکان بررسی مجدد وجود ندارد (status rejected/confirmed)
+        if (in_array($lead->information_discrepancy_status, [
+            Lead::DISCREPANCY_STATUS_CONFIRMED,
+            Lead::DISCREPANCY_STATUS_REJECTED,
+        ], true)) {
+            return ApiResponse::error('already_reviewed', 'مغایرت این لید قبلاً بررسی شده است.', [], 422);
         }
 
-        if ($lead->information_discrepancy_status === Lead::DISCREPANCY_STATUS_CONFIRMED) {
-            return ApiResponse::error('already_reviewed', 'مغایرت این لید قبلاً تأیید شده است.', [], 422);
+        if (! $lead->information_discrepancy) {
+            return ApiResponse::error('no_discrepancy', 'این لید تگ مغایرت ندارد.', [], 422);
         }
 
         $lead = (new ReviewLeadDiscrepancyAction)->execute($lead, $user, $request->boolean('confirmed'));

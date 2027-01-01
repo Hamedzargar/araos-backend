@@ -48,6 +48,7 @@ class RejectionReasonSeeder extends Seeder
             ['context' => 'pre_invoice', 'title' => 'عدم تایید مالی'],
             ['context' => 'pre_invoice', 'title' => 'عدم تایید مشتری'],
             ['context' => 'pre_invoice', 'title' => 'تغییر شرایط سفارش'],
+            ['context' => 'pre_invoice', 'title' => 'انقضای مهلت SLA'],
             // Production stop reasons
             ['context' => 'production_stop', 'title' => 'خرابی ابزار/تجهیزات'],
             ['context' => 'production_stop', 'title' => 'کمبود مواد اولیه'],

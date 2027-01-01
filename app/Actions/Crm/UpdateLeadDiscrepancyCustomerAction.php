@@ -6,6 +6,7 @@ use App\Enums\LeadStage;
 use App\Models\City;
 use App\Models\Customer;
 use App\Models\Lead;
+use App\Support\LeadOptions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -35,6 +36,22 @@ class UpdateLeadDiscrepancyCustomerAction
                     'customer' => 'اطلاعات مشتری یا رابط این لید کامل نیست.',
                 ]);
             }
+
+            // sady: مقادیر قدیمی فیلدهای امتیازی و امتیاز لید برای ثبت در یادداشت اصلاح مغایرت
+            $oldScoring = [
+                'industry' => $customer->industry,
+                'organizational_position' => $customerUser->organizational_position,
+                'order_size' => $lead->order_size,
+                'purchase_intent' => $lead->purchase_intent,
+                'lead_type' => $lead->lead_type,
+                'interaction_type' => $lead->interaction_type,
+                'connection_type' => $lead->connection_type,
+                'input_source' => $lead->input_source_id,
+                'lead_category' => $lead->request_category_id,
+            ];
+            $oldInputSourceName = $lead->inputSource?->name;
+            $oldCategoryName = $lead->leadCategory?->name;
+            $oldScore = (int) ($lead->score ?? 0);
 
             // Contact user (same customer_user link is preserved)
             [$firstName, $lastName] = $this->splitName((string) $data['full_name']);
@@ -135,6 +152,8 @@ class UpdateLeadDiscrepancyCustomerAction
             $lead = (new RecalculateLeadAction)->execute($lead->fresh());
 
             $body = 'اطلاعات مشتری در پی تأیید مغایرت توسط تیم لید مارکتینگ اصلاح شد.';
+            $body .= $this->scoringChangesNote($oldScoring, $oldInputSourceName, $oldCategoryName, $lead);
+            $body .= "\nامتیاز لید این بود: {$oldScore}";
 
             $stage = $lead->stage?->value ?? LeadStage::Funnel3->value;
 
@@ -148,6 +167,63 @@ class UpdateLeadDiscrepancyCustomerAction
 
             return $lead->fresh();
         });
+    }
+
+    /**
+     * sady: خطوط یادداشت برای فیلدهای امتیازی که در این اصلاح تغییر کرده‌اند
+     * (فقط مقدار قدیمی غیرخالی؛ فیلدهای امتیازیِ فعال در marketing.dropdowns).
+     *
+     * @param  array<string, mixed>  $old
+     */
+    protected function scoringChangesNote(array $old, ?string $oldInputSourceName, ?string $oldCategoryName, Lead $lead): string
+    {
+        $fields = [
+            'industry' => ['label' => 'حوزه کاری', 'new' => $lead->customer?->industry],
+            'organizational_position' => ['label' => 'سمت سازمانی', 'new' => $lead->customerUser?->organizational_position],
+            'order_size' => ['label' => 'اندازه سفارش', 'new' => $lead->order_size],
+            'purchase_intent' => ['label' => 'قصد خرید', 'new' => $lead->purchase_intent],
+            'lead_type' => ['label' => 'نوع لید', 'new' => $lead->lead_type, 'scored_only' => true],
+            'interaction_type' => ['label' => 'نوع تعامل', 'new' => $lead->interaction_type, 'scored_only' => true],
+            'connection_type' => ['label' => 'نوع ارتباط', 'new' => $lead->connection_type, 'scored_only' => true],
+            'input_source' => ['label' => 'کانال ورودی', 'new' => $lead->input_source_id, 'scored_only' => true],
+            'lead_category' => ['label' => 'دسته لید', 'new' => $lead->request_category_id, 'scored_only' => true],
+        ];
+
+        $lines = '';
+
+        foreach ($fields as $type => $field) {
+            if (($field['scored_only'] ?? false) && ! $this->isScoredDropdown($type)) {
+                continue;
+            }
+
+            $oldValue = $old[$type] ?? null;
+            $newValue = $field['new'];
+
+            if ($oldValue === null || $oldValue === '' || (string) $oldValue === (string) $newValue) {
+                continue;
+            }
+
+            $label = match ($type) {
+                'input_source' => $oldInputSourceName,
+                'lead_category' => $oldCategoryName,
+                default => LeadOptions::label($type, (string) $oldValue) ?? (string) $oldValue,
+            };
+
+            if ($label === null || $label === '') {
+                continue;
+            }
+
+            $lines .= "\n{$field['label']} این بود: {$label}";
+        }
+
+        return $lines;
+    }
+
+    protected function isScoredDropdown(string $type): bool
+    {
+        $config = LeadOptions::typeConfig($type);
+
+        return $config['scored'] && $config['coefficient'] > 0;
     }
 
     /**

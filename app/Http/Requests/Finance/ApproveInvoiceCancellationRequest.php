@@ -15,6 +15,7 @@ class ApproveInvoiceCancellationRequest extends FormRequest
     {
         return [
             'cancellation_penalty' => ['required', 'numeric', 'min:0'],
+            'cancellation_notes' => ['sometimes', 'required', 'string', 'max:2000'],
         ];
     }
 }

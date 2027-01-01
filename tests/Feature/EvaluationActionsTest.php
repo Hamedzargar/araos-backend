@@ -123,6 +123,22 @@ class EvaluationActionsTest extends TestCase
         ]);
     }
 
+    protected function assignTeamLead(Lead $lead, Admin $teamLead, bool $released = false): void
+    {
+        LeadAssignment::create([
+            'lead_id' => $lead->id,
+            'customer_id' => $lead->customer_id,
+            'customer_user_id' => $lead->customer_user_id,
+            'organization_unit' => $lead->customerUser?->organizational_unit ?? 'marketing',
+            'admin_id' => $teamLead->id,
+            'role' => 'team_lead',
+            'stage' => $lead->stage?->value,
+            'assigned_at' => now(),
+            'released_at' => $released ? now() : null,
+            'released_reason' => $released ? 'reassigned' : null,
+        ]);
+    }
+
     protected function makeDeliveredEvaluatedOrder(Customer $customer, string $unit): Invoice
     {
         $lead = $this->makeLead($customer, $unit);
@@ -599,5 +615,79 @@ class EvaluationActionsTest extends TestCase
         $wrongUnitLead = $this->makeLead($customer2, 'marketing');
         $this->postJson("/admin/input-requests/{$wrongUnitLead->id}/approve", ['action' => 'crm_cartable'])
             ->assertStatus(422);
+    }
+
+    public function test_pending_assignment_stats_and_filter(): void
+    {
+        $manager = $this->makeAdmin('manager-pa@example.com', ['marketing.leads.manage']);
+        $teamLead = $this->makeTeamLead('team-lead-pa@example.com');
+        $prospector = $this->makeAdmin('prospector-pa@example.com', ['marketing.leads.prospector']);
+
+        $pending = $this->makeLead($this->makeCustomerWithUnit());
+        $pending->update(['stage' => 'funnel_1_1']);
+        $this->assignTeamLead($pending, $teamLead);
+
+        $pendingWithDiscrepancy = $this->makeLead($this->makeCustomerWithUnit());
+        $pendingWithDiscrepancy->update([
+            'stage' => 'funnel_1_1',
+            'information_discrepancy' => true,
+        ]);
+        $this->assignTeamLead($pendingWithDiscrepancy, $teamLead);
+
+        $released = $this->makeLead($this->makeCustomerWithUnit());
+        $released->update(['stage' => 'funnel_1_1']);
+        $this->assignTeamLead($released, $teamLead, released: true);
+
+        $assigned = $this->makeLead($this->makeCustomerWithUnit());
+        $assigned->update(['stage' => 'funnel_1_1', 'admin_id' => $prospector->id]);
+        $this->assignTeamLead($assigned, $teamLead);
+
+        $otherStage = $this->makeLead($this->makeCustomerWithUnit());
+        $otherStage->update(['stage' => 'funnel_2_1']);
+        $this->assignTeamLead($otherStage, $teamLead);
+
+        $this->actingAs($manager, 'admin-api');
+
+        $this->getJson('/admin/leads/stats')
+            ->assertOk()
+            ->assertJsonPath('data.pending_assignment', 2)
+            ->assertJsonPath('data.funnel_1_1', 4);
+
+        $pendingIds = [$pending->id, $pendingWithDiscrepancy->id];
+
+        $ids = collect($this->getJson('/admin/leads?pending_assignment=1&per_page=100')->assertOk()->json('data'))->pluck('id');
+        $this->assertEqualsCanonicalizing($pendingIds, $ids->all());
+
+        // Filter matches LeadResource.is_pending_assignment for every row.
+        $rows = collect($this->getJson('/admin/leads?per_page=100')->assertOk()->json('data'));
+        $this->assertCount(5, $rows);
+        foreach ($rows as $row) {
+            $this->assertSame(in_array($row['id'], $pendingIds, true), $row['is_pending_assignment']);
+        }
+
+        // Combines with discrepancy filter.
+        $discrepancyIds = collect($this->getJson('/admin/leads?pending_assignment=1&discrepancy=1&per_page=100')->assertOk()->json('data'))->pluck('id');
+        $this->assertSame([$pendingWithDiscrepancy->id], $discrepancyIds->all());
+
+        // Combines with stage filter.
+        $this->getJson('/admin/leads?pending_assignment=1&stage=funnel_2_1&per_page=100')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        // Combines with sort and pagination.
+        $this->getJson('/admin/leads?pending_assignment=1&sort_by=id&sort_dir=asc&per_page=1&page=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $pending->id)
+            ->assertJsonPath('meta.total', 2);
+
+        // Scope: a prospector without the pending leads does not see them.
+        $this->actingAs($prospector, 'admin-api');
+        $this->getJson('/admin/leads/stats')
+            ->assertOk()
+            ->assertJsonPath('data.pending_assignment', 0);
+        $this->getJson('/admin/leads?pending_assignment=1&per_page=100')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
     }
 }

@@ -67,6 +67,8 @@ class LeadResource extends JsonResource
             'can_take' => $this->canTake($request),
             'can_assign' => $this->canAssign($request),
             'can_manage' => $this->canManage($request),
+            // sady: لید در انتظار تخصیص کارشناس (funnel_1_1، بدون admin_id، تخصیص فعال team_lead)
+            'is_pending_assignment' => $this->resource->isPendingAssignment(),
             'stage' => $this->stage?->value,
             'stage_label' => $this->stage?->label(),
             // sady: مهلت SLA و دلیل آزادسازی آخرین تخصیص

@@ -258,7 +258,7 @@ class LeadAccess
 
     public static function canTake(Admin $admin, Lead $lead): bool
     {
-        if (! self::isMarketingStage($lead)) {
+        if (! self::isMarketingStage($lead) || $lead->isPendingAssignment()) {
             return false;
         }
 
@@ -266,7 +266,33 @@ class LeadAccess
             return true;
         }
 
+        // sady: سرپرست تیم مارکتینگ حق گرفتن لید را ندارد
+        if ($admin->hasRole('marketing-team-lead')) {
+            return false;
+        }
+
         return self::isProspectorHead($admin) && $lead->admin_id !== $admin->id;
+    }
+
+    // sady: کارتابل مارکتینگ برای سرپرست تیم مارکتینگ و مدیر فروش بسته است
+    public static function canAccessMarketingCartable(Admin $admin): bool
+    {
+        if (self::isSuperAdmin($admin)) {
+            return true;
+        }
+
+        return ! $admin->hasRole('marketing-team-lead')
+            && ! $admin->hasRole('sales-manager');
+    }
+
+    // sady: برداشت لید از استخر برای سرپرست تیم مارکتینگ بسته است
+    public static function canRequestLead(Admin $admin): bool
+    {
+        if (self::isSuperAdmin($admin)) {
+            return true;
+        }
+
+        return ! $admin->hasRole('marketing-team-lead');
     }
 
     public static function canAssign(Admin $admin, ?Lead $lead = null): bool
@@ -291,6 +317,11 @@ class LeadAccess
 
     public static function canManageLead(Admin $admin, Lead $lead): bool
     {
+        // sady: لید در انتظار تخصیص فقط قابل مشاهده و تخصیص است (can_manage=false)
+        if ($lead->isPendingAssignment()) {
+            return false;
+        }
+
         if (self::isSuperAdmin($admin)) {
             return $lead->admin_id === $admin->id || self::isPoolStage($lead);
         }
@@ -651,6 +682,16 @@ class LeadAccess
         return self::hasPermission($admin, self::CRM_CARTABLE_MANAGE_OWN);
     }
 
+    // sady: کارتابل CRM برای مدیر CRM بسته است
+    public static function canAccessCrmLeadCartable(Admin $admin): bool
+    {
+        if (self::isSuperAdmin($admin)) {
+            return true;
+        }
+
+        return ! $admin->hasRole('crm-manager');
+    }
+
     public static function scopeCrmCartable(Builder $query, Admin $admin): Builder
     {
         if (self::canViewAllCrmCartable($admin)) {
@@ -666,7 +707,8 @@ class LeadAccess
 
     public static function isAssignableProspector(Admin $admin): bool
     {
-        if (! $admin->is_active) {
+        // sady: سرپرست تیم مارکتینگ قابل تخصیص به‌عنوان کارشناس مارکتینگ نیست
+        if (! $admin->is_active || $admin->hasRole('marketing-team-lead')) {
             return false;
         }
 
@@ -728,7 +770,8 @@ class LeadAccess
             ->where(function (Builder $q) {
                 $q->whereDoesntHave('directPermissions', fn (Builder $p) => $p->where('name', self::PROSPECTOR_MANAGER))
                     ->whereDoesntHave('globalRoles.permissions', fn (Builder $p) => $p->where('name', self::PROSPECTOR_MANAGER));
-            });
+            })
+            ->whereDoesntHave('globalRoles', fn (Builder $q) => $q->where('name', 'marketing-team-lead'));
     }
 
     public static function assignableProspectorsQuery(): Builder

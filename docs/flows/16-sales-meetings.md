@@ -21,11 +21,14 @@ The meeting is created at the marketing handoff (`funnel_2_2 → funnel_3`).
   `expert_id` to the claiming admin. `GET /admin/sales/request/brief` returns a
   short brief (type/date/time/address/text) for the next random lead before
   accepting; `POST /admin/sales/request` accepts optional `lead_id` to claim the
-  previewed lead (see flow 13 §8).
+  previewed lead (see flow 13 §8). Both endpoints are closed (`403`) for role
+  `sales-manager`; super-admin keeps access.
 - Meeting completion (`no-show`, `finalize`) requires the acting admin to be the
   meeting expert / lead assignee (`expert_id = admin` / `lead.admin_id = admin`),
   including super-admin. Super-admin must take/assign the meeting first.
-- `GET /admin/sales-meetings/my` is always person-specific (own meetings only).
+- `GET /admin/sales-meetings/my` is always person-specific (own meetings only)
+  and closed (`403`) for role `sales-manager` (same for
+  `GET /admin/sales-meetings/stats`); super-admin keeps access.
 - When the pre-invoice code is issued in `funnel_3`, any `scheduled` meeting is marked `completed` (`completion_percent = 100`) and the showroom slot is booked, so the card is no longer actionable.
 
 ## Purpose
@@ -65,9 +68,13 @@ A sales meeting represents the interaction between a delivered lead and a sales 
   `GET /admin/sales-meetings`, but `GET /admin/sales-meetings/my` (cartable)
   returns only own meetings, just like a negotiator. It can manage only own
   meetings (`no-show` on another negotiator's meeting returns `403`).
+- Role `sales-manager` keeps meeting management/list access but its cartable
+  (`GET /admin/sales-meetings/my`, `/stats`), meeting take, and sales lead
+  request (`/admin/sales/request`, `/brief`) are closed (`403`); super-admin
+  keeps access. `SalesMeetingResource.can_take` is `false` for `sales-manager`.
 - Supernegotiator can take meetings:
   - `POST /admin/sales-meetings/{salesMeeting}/take` - sets `expert_id` to the
-    acting supernegotiator.
+    acting supernegotiator. Closed (`403`) for role `sales-manager`.
 - Changing the negotiator is done inside the lead
   (`PUT /admin/leads/{lead}/assignee`), not from the cartable.
   `PUT /admin/sales-meetings/{salesMeeting}/assignee` is not available to
@@ -77,7 +84,7 @@ A sales meeting represents the interaction between a delivered lead and a sales 
   supernegotiators.
 - Negotiator pickers list both `sales.leads.negotiate` and
   `sales.leads.super-negotiator`; `GET /admin/admins?negotiator_permission=negotiator`
-  returns both.
+  returns both, excluding `sales-manager` (not assignable as a negotiator).
 
 ## 1. List meetings
 
@@ -183,6 +190,7 @@ Response `200`:
 `GET /admin/sales-meetings/stats`
 
 Scoped to the acting admin's own meetings (same scope as `GET /admin/sales-meetings/my`).
+Closed (`403`) for role `sales-manager`; super-admin keeps access.
 
 ```json
 {
@@ -303,4 +311,6 @@ leads, generating `lead_code` while keeping them in `funnel_3` and marking their
 
 ## Current code gaps
 
-None.
+Fixed: `sales-manager` cartable/take/request closed (`403`); sales-manager excluded
+as negotiator assignment target; sales meeting dashboard widget excluded for
+`sales-manager`.

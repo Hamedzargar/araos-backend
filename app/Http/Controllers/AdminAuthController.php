@@ -87,6 +87,7 @@ class AdminAuthController extends Controller
 
         return response()->json([
             'is_super_admin' => $resource['is_super_admin'],
+            'roles' => $resource['roles'],
             'modules' => $resource['modules'],
             'permissions' => $resource['permissions'],
             'departments' => $resource['departments'],

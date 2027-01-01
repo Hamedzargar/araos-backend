@@ -17,6 +17,8 @@ class CrmLeadCartableController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        abort_unless(LeadAccess::canAccessCrmLeadCartable($request->user()), 403);
+
         $sortBy = in_array($request->input('sort_by'), ['id', 'score', 'deadline', 'created_at'], true)
             ? $request->input('sort_by')
             : 'id';
@@ -65,6 +67,8 @@ class CrmLeadCartableController extends Controller
 
     public function stats(Request $request): JsonResponse
     {
+        abort_unless(LeadAccess::canAccessCrmLeadCartable($request->user()), 403);
+
         $base = $this->baseQuery($request->user());
 
         return ApiResponse::success([

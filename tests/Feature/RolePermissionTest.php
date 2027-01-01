@@ -10,10 +10,13 @@ use App\Models\Lead;
 use App\Models\LeadItem;
 use App\Models\Product;
 use App\Models\Role;
+use App\Models\SalesMeeting;
 use App\Models\Supplier;
 use App\Models\SupplyOrder;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
@@ -932,5 +935,106 @@ class RolePermissionTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.roles.0.role', 'supplier-manager')
             ->assertJsonPath('data.roles.0.users.0.id', $admin->id);
+    }
+
+    protected function makeSeededRoleAdmin(string $roleName, string $email): Admin
+    {
+        $admin = Admin::create([
+            'first_name' => 'Role',
+            'last_name' => 'Admin',
+            'email' => $email,
+            'password' => bcrypt('password'),
+        ]);
+
+        $admin->assignRole($roleName);
+
+        return $admin;
+    }
+
+    public function test_manager_roles_cannot_access_cartables_or_take_leads(): void
+    {
+        $this->seed(PermissionSeeder::class);
+        $this->seed(RoleSeeder::class);
+
+        $teamLead = $this->makeSeededRoleAdmin('marketing-team-lead', 'team-lead-gate@example.com');
+        $salesManager = $this->makeSeededRoleAdmin('sales-manager', 'sales-manager-gate@example.com');
+        $crmManager = $this->makeSeededRoleAdmin('crm-manager', 'crm-manager-gate@example.com');
+        $crmSpecialist = $this->makeSeededRoleAdmin('crm-specialist', 'crm-specialist-gate@example.com');
+        $marketingSpecialist = $this->makeSeededRoleAdmin('marketing-specialist', 'marketing-specialist-gate@example.com');
+
+        $marketingLead = Lead::create(['stage' => 'funnel_2_2']);
+        $otherMarketingLead = Lead::create(['stage' => 'funnel_2_2']);
+        $saleLead = Lead::create(['stage' => 'funnel_3']);
+        $meeting = SalesMeeting::create([
+            'lead_id' => $saleLead->id,
+            'status' => 'scheduled',
+        ]);
+
+        // sady: marketing-team-lead — کارتابل و برداشت/گرفتن لید بسته، مدیریت و تخصیص باز
+        $this->actingAs($teamLead, 'admin-api');
+        $this->getJson('/admin/auth/permissions')
+            ->assertOk()
+            ->assertJsonPath('roles.0', 'marketing-team-lead');
+        $this->getJson('/admin/leads/my')->assertForbidden();
+        $this->postJson('/admin/leads/request')->assertForbidden();
+        $this->postJson("/admin/leads/{$marketingLead->id}/take")->assertForbidden();
+        $this->getJson("/admin/leads/{$marketingLead->id}")
+            ->assertOk()
+            ->assertJsonPath('data.can_take', false)
+            ->assertJsonPath('data.can_assign', true);
+        $this->getJson('/admin/leads?per_page=5')->assertOk();
+        $this->getJson('/admin/leads/stats')->assertOk();
+
+        // sady: sales-manager — کارتابل جلسات و برداشت/درخواست لید فروش بسته
+        $this->actingAs($salesManager, 'admin-api');
+        $this->getJson('/admin/auth/permissions')
+            ->assertOk()
+            ->assertJsonPath('roles.0', 'sales-manager');
+        $this->getJson('/admin/leads/my')->assertForbidden();
+        $this->getJson('/admin/sales-meetings/my')->assertForbidden();
+        $this->getJson('/admin/sales-meetings/stats')->assertForbidden();
+        $this->getJson('/admin/sales/request/brief')->assertForbidden();
+        $this->postJson('/admin/sales/request')->assertForbidden();
+        $this->postJson("/admin/sales-meetings/{$meeting->id}/take")->assertForbidden();
+        $this->getJson('/admin/sales-meetings?per_page=100')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $meeting->id, 'can_take' => false]);
+        $this->getJson("/admin/leads/{$saleLead->id}")
+            ->assertOk()
+            ->assertJsonPath('data.can_take', false)
+            ->assertJsonPath('data.can_assign', true);
+
+        // sady: crm-manager — کارتابل CRM بسته، بقیه دسترسی‌ها باز
+        $this->actingAs($crmManager, 'admin-api');
+        $this->getJson('/admin/auth/permissions')
+            ->assertOk()
+            ->assertJsonPath('roles.0', 'crm-manager');
+        $this->getJson('/admin/crm/leads/my')->assertForbidden();
+        $this->getJson('/admin/crm/leads/stats')->assertForbidden();
+        $this->getJson('/admin/leads?per_page=5')->assertOk();
+
+        // sady: کارشناس‌ها همچنان به کارتابل‌های خود دسترسی دارند
+        $this->actingAs($crmSpecialist, 'admin-api');
+        $this->getJson('/admin/crm/leads/my')->assertOk();
+        $this->getJson('/admin/crm/leads/stats')->assertOk();
+
+        $this->actingAs($marketingSpecialist, 'admin-api');
+        $this->getJson('/admin/leads/my')->assertOk();
+
+        // sady: تخصیص لید به سرپرست تیم مارکتینگ مسدود است (can_assign حفظ شده)
+        $assigner = Admin::create([
+            'first_name' => 'Assign',
+            'last_name' => 'Actor',
+            'email' => 'assigner-gate@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $assigner->givePermissionTo($this->makePermission('marketing.leads.prospector-head'));
+
+        $this->actingAs($assigner, 'admin-api');
+        $this->putJson("/admin/leads/{$otherMarketingLead->id}/assignee", [
+            'assigned_admin_id' => $teamLead->id,
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('assigned_admin_id');
     }
 }

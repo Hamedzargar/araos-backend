@@ -38,6 +38,8 @@ class SalesMeetingController extends Controller
      */
     public function myMeetings(Request $request): JsonResponse
     {
+        abort_unless(SaleAccess::canAccessSalesMeetingsMy($request->user()), 403);
+
         $query = $this->meetingQuery($request);
         SaleAccess::scopeMeetingsForMy($query, $request->user());
 
@@ -101,6 +103,8 @@ class SalesMeetingController extends Controller
     // sady: آمار وضعیت‌ها فقط برای ملاقات‌های خود کاربر (هم‌خوان با لیست my)
     public function stats(Request $request): JsonResponse
     {
+        abort_unless(SaleAccess::canAccessSalesMeetingsMy($request->user()), 403);
+
         $query = SalesMeeting::query();
         SaleAccess::scopeMeetingsForMy($query, $request->user());
 

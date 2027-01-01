@@ -393,6 +393,12 @@ Notes on CRM lead / happy-call notifications:
   (no longer mentions Funnel 3). Receivers depend on the source:
   `sales.leads.super-negotiator` for `cold_pool_source = sales`,
   `crm.leads.pools.manage` for `cold_pool_source = crm`.
+- `lead_sent_to_team_lead` (evaluation `action = team_lead`) no longer mentions
+  the team-lead cartable: title «لید «{customer}» در انتظار تخصیص کارشناس است»,
+  body «لید «{customer}» توسط ارزیاب در انتظار تخصیص کارشناس است و تخصیص آن به
+  شما ({teamLeadName}) سپرده شد.» The lead evaluation note uses the matching
+  text «لید توسط {evaluator} در {date} در انتظار تخصیص کارشناس است (مسئول تخصیص:
+  {teamLeadName}).» (key unchanged).
 - `happy_call_assigned` / `happy_call_unassigned` are sent when the happy call
   becomes available (`available_at <= now()`): immediately when
   `crm.happy_call_delay_days` is `0`, otherwise by the scheduled

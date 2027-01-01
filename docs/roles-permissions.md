@@ -107,7 +107,9 @@ Behavior:
   upload.
 - Cartable (`GET /admin/leads/my`): always person-specific — every admin
   (prospector, head, manager, super-admin) sees only leads assigned to self.
-  Use `GET /admin/leads` for the full listing.
+  The cartable is closed (`403`) for roles `marketing-team-lead` and
+  `sales-manager`; super-admin keeps access. Use `GET /admin/leads` for the
+  full listing.
 - Marketing specialist listing (`GET /admin/leads`, `/dashboard/marketing/leads`):
   a prospector sees every lead whose latest `lead_assignments` row with role
   `prospector` belongs to them, across all stages (including sale stages,
@@ -116,15 +118,31 @@ Behavior:
   exists for the lead's customer + organizational unit. Sale-stage and pool
   leads are read-only (`can_manage = false`). `GET /admin/leads/stats` uses the
   same scope.
-- `POST /admin/leads/{lead}/take` — `marketing.leads.prospector-head`.
+- `POST /admin/leads/{lead}/take` — `marketing.leads.prospector-head`, except
+  role `marketing-team-lead` (`can_take = false`, `403`). Leads in pending
+  assignment (`is_pending_assignment`, see below) cannot be taken by anyone
+  (`can_take = false`, `403`).
+- `POST /admin/leads/request` — closed (`403`) for role `marketing-team-lead`;
+  picks only `funnel_1_1` leads with `admin_id = null` that have no active
+  `team_lead` assignment.
+- **Pending assignment** (evaluation `action = team_lead`): the lead is in
+  `funnel_1_1` with `admin_id = null` and an active `lead_assignments` row
+  with role `team_lead` (assignment responsibility only, no deadline/SLA).
+  Until a specialist is assigned via `PUT /admin/leads/{lead}/assignee`,
+  `can_manage = false` for everyone (view + assign only; super-admin too);
+  assigning releases the `team_lead` row and transfers ownership.
+  `LeadResource` exposes `is_pending_assignment` (bool).
 - `PUT /admin/leads/{lead}/assignee` — `marketing.leads.prospector-head` or
   `marketing.leads.prospector-manager` for marketing-stage leads (target must be
   active with `marketing.leads.prospector` or `marketing.leads.prospector-head`
-  and not `marketing.leads.prospector-manager`); `sales.leads.super-negotiator`
-  for sale-stage leads (target must be an active negotiator with
-  `sales.leads.negotiate` or `sales.leads.super-negotiator`).
+  and not `marketing.leads.prospector-manager` or `marketing-team-lead`);
+  `sales.leads.super-negotiator` for sale-stage leads (target must be an active
+  negotiator with `sales.leads.negotiate` or `sales.leads.super-negotiator`,
+  not `sales-manager`).
 - Picker: `GET /admin/admins?lead_permission=prospector` lists active
-  prospectors and prospector heads; excludes managers.
+  prospectors and prospector heads; excludes managers and
+  `marketing-team-lead`. `?negotiator_permission=negotiator` excludes
+  `sales-manager`.
 
 ### Sales permissions
 
@@ -171,21 +189,29 @@ Behavior:
   then enforces the record-level `PriceInquiryRequestPolicy::view` scope
   (printed manager printed-only; officers only when their assigned supplier is
   attached).
-- `GET /admin/sales-meetings/my`: negotiator and supernegotiator both see only
-  their own meetings (cartable). Supernegotiator still sees all meetings on
+- `GET /admin/sales-meetings/my` and `GET /admin/sales-meetings/stats`:
+  negotiator and supernegotiator both see only their own meetings (cartable).
+  The cartable (list + stats) is closed (`403`) for role `sales-manager`;
+  super-admin keeps access. Supernegotiator still sees all meetings on
   `GET /admin/sales-meetings` and cannot manage other negotiators' meetings.
 - Super-admin must be the lead/meeting assignee to complete lead data or
   meetings (it can take/assign itself first). In inquiry stage 2, super-admin
   can submit/finalize pricing only when the supplier has no assigned specialist
   (or is assigned to super-admin).
-- `POST /admin/sales-meetings/{meeting}/take` is a supernegotiator action.
-  Changing the negotiator is done
+- `POST /admin/sales-meetings/{meeting}/take` is a supernegotiator action,
+  closed (`403`) for role `sales-manager` (`SalesMeetingResource.can_take` is
+  `false`). Changing the negotiator is done
   inside the lead (`PUT /admin/leads/{lead}/assignee`), not from the cartable;
   `PUT /admin/sales-meetings/{meeting}/assignee` is not available to
   supernegotiators.
 - Negotiator pickers list both `sales.leads.negotiate` and
   `sales.leads.super-negotiator`; `GET /admin/admins?negotiator_permission=negotiator`
-  returns both.
+  returns both, excluding `sales-manager`.
+- `sales-manager` cannot request/claim sales leads: `GET /admin/sales/request/brief`
+  and `POST /admin/sales/request` return `403`, and `can_take = false` on sale
+  leads (`LeadResource`). Assigning a lead or meeting to a `sales-manager` as a
+  negotiator is rejected (`422` on `assigned_admin_id`). Super-admin keeps
+  access.
 - Supernegotiator has built-in `marketing.leads.view` (derived in effective
   permissions, not seeded) and can view and manage any sale-stage lead
   (`funnel_3` or later). It can change the negotiator on sale-stage leads via
@@ -331,7 +357,9 @@ Picker: `GET /admin/admins?design_permission=manage` returns admins with either 
   (`crm_specialist_id = current admin`). Query `mine=1` filters to own leads;
   `GET /admin/crm/leads/stats` returns `{ total, pending_evaluation, funnel_2_1,
   funnel_2_2 }`. Cold-pool leads are not part of the CRM cartable; the
-  specialist sees their own leads (including assigned customer units'
+  cartable list and stats (and the `crm.cartable.*` dashboard widgets) are
+  closed (`403`) for role `crm-manager`; super-admin keeps access.
+  The specialist sees their own leads (including assigned customer units'
   cold-pool leads) read-only in the leads control center (`GET /admin/leads`
   and `/admin/leads/stats`, scoped by `LeadAccess::scopeLeadsForView`). Editing
   a marketing cold-pool lead still requires `marketing.leads.manage` or
@@ -582,15 +610,21 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
     CRM settings menu sections stay hidden; cold-pool leads are view-only.)
   - `crm-manager`: `crm.customers.view/manage`, `crm.leads.cartable.manage.own`,
     `crm.leads.pools.view/manage`, `crm.happy-calls.view/manage`,
-    `crm.settings.view/manage`, `sales.shop.view`, `products.view`. Like the
-    specialist, the manager's CRM cartable and leads control center are personal
-    (own leads only), and the Marketing menu section is hidden.
+    `crm.settings.view/manage`, `sales.shop.view`, `products.view`. The CRM
+    cartable permission stays seeded but the cartable endpoints (`/admin/crm/leads/my`,
+    `/stats`) and `crm.cartable.*` dashboard widgets are closed for this role
+    (`403`); the leads control center remains personal (own leads only), and
+    the Marketing menu section is hidden.
   - `marketing-team-lead`: `marketing.leads.manage`, `marketing.leads.pools.view/manage`,
     `marketing.leads.death-pool.view/manage`, `marketing.leads.prospector-head`,
     `marketing.input-requests.view`, `marketing.settings.view`,
     `crm.customers.view`, `sales.shop.view`, `products.view`.
-    This role (and super-admin) is also the only reviewer of Funnel 3 information
-    discrepancies (`LeadAccess::isDiscrepancyReviewer`) — see flow 13.
+    The role has no cartable (`/admin/leads/my` → `403`) and cannot take or
+    request leads (`can_take = false`; `/take`, `/request` → `403`); evaluation
+    `team_lead` leaves the lead in pending assignment. Lead management and
+    assignment remain available. This role (and super-admin) is also the only
+    reviewer of Funnel 3 information discrepancies
+    (`LeadAccess::isDiscrepancyReviewer`) — see flow 13.
   - `marketing-specialist`: `marketing.leads.prospector`, `sales.shop.view`, `products.view`.
 
 ### Seeded test users
@@ -636,6 +670,7 @@ fields except `impersonation_enabled`):
 ```json
 {
   "is_super_admin": false,
+  "roles": ["supplier-manager"],
   "modules": ["suppliers", "inquiries"],
   "permissions": ["suppliers.view", "suppliers.edit", "supply.manager"],
   "departments": [
@@ -645,6 +680,9 @@ fields except `impersonation_enabled`):
 }
 ```
 
+- `roles` = the admin's global role slugs (additive; used by the frontend to
+  gate cartables/menu entries for `marketing-team-lead`, `sales-manager` and
+  `crm-manager`).
 - `modules` = union of the admin's role modules.
 - `permissions` = union of role permissions + direct permissions.
 - `departments` = the admin's departments (grouping only).
@@ -739,6 +777,19 @@ can(permission) {
 - The backend enforces permissions and `.own` scope; the UI is a convenience.
 - After role/permission changes, refresh `GET /admin/auth/permissions`.
 - No `department_slug` is needed for permissions.
+- Role-based cartable gates (use the additive `roles` list from
+  `GET /admin/auth/permissions`; super-admin bypasses):
+  - `marketing-team-lead`, `sales-manager`: hide marketing cartable
+    (`/leads/my` menu/page, lead card `can_take`, request-lead button).
+  - `sales-manager`: hide sales meetings cartable (`/sales-meetings/my`, stats
+    widget) and meeting take / sales request buttons (`can_take = false`).
+  - `crm-manager`: hide CRM cartable (`/crm/leads/my`, stats, `crm.cartable.*`
+    dashboard widgets).
+  - These roles keep their other managerial menu entries and actions.
+- On lead cards use `can_take`, `can_assign`, `can_manage` and
+  `is_pending_assignment`: when pending assignment is true, hide take/edit
+  actions (`can_manage = false`) and keep only view + assign; the «در انتظار
+  تخصیص کارشناس» tag clears once a specialist is assigned.
 
 ## 8. Shared read endpoints & domain authorization
 

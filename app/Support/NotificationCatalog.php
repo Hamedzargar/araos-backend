@@ -640,8 +640,8 @@ class NotificationCatalog
 
         return new DomainNotification(
             key: 'lead_sent_to_team_lead',
-            title: "لید «{$customer}» به تیم لید مارکتینگ ارسال شد",
-            body: "لید «{$customer}» توسط ارزیاب به کارتابل تیم لید مارکتینگ ({$teamLeadName}) ارسال شد.",
+            title: "لید «{$customer}» در انتظار تخصیص کارشناس است",
+            body: "لید «{$customer}» توسط ارزیاب در انتظار تخصیص کارشناس است و تخصیص آن به شما ({$teamLeadName}) سپرده شد.",
             actionUrl: "/leads/{$lead->id}",
             severity: 'info',
             context: [

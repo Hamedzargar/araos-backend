@@ -350,6 +350,28 @@ class Lead extends Model
         return null;
     }
 
+    /**
+     * sady: لید در انتظار تخصیص کارشناس — در funnel_1_1، بدون admin_id و
+     * دارای تخصیص فعال team_lead (ثبت‌شده از مسیر ارزیابی → تیم لید).
+     */
+    public function isPendingAssignment(): bool
+    {
+        if ($this->stage?->value !== LeadStage::Funnel11->value || $this->admin_id !== null) {
+            return false;
+        }
+
+        if ($this->relationLoaded('assignments')) {
+            return $this->assignments->contains(
+                fn (LeadAssignment $assignment) => $assignment->released_at === null && $assignment->role === 'team_lead'
+            );
+        }
+
+        return $this->assignments()
+            ->whereNull('released_at')
+            ->where('role', 'team_lead')
+            ->exists();
+    }
+
     public function salesMeetings(): HasMany
     {
         return $this->hasMany(SalesMeeting::class);

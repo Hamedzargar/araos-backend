@@ -52,6 +52,10 @@ the same catalog.
   (e.g. `suppliers.view.own` satisfies `suppliers.view`).
 - Save validation uses the **target role's own permissions**. A role named
   `super-admin` bypasses permission matching.
+- `excluded_roles` (optional, additive in the catalog) lists role slugs that
+  never satisfy the widget even when they hold `required_permissions`.
+  `super-admin` bypasses the exclusion. Validation and read-time filtering both
+  reject/omit the widget for an excluded role.
 - Read-time filtering uses the **viewer's effective permissions**: role
   permissions + direct permissions + derived permissions (`sales.leads.super-negotiator`
   grants `marketing.leads.view`). Super-admin bypasses this filter and sees the
@@ -93,6 +97,9 @@ Fields:
 - `label` - fallback display label (frontend may override by key).
 - `type` - one of `metric`, `chart`, `table`, `list`.
 - `required_permissions` - anyOf list (see permission matching above).
+- `excluded_roles` - optional list of role slugs that never satisfy the widget
+  (e.g. `crm.cartable.*` excludes `crm-manager`, `sales_meetings.stats` excludes
+  `sales-manager`). Present in the catalog response for those widgets.
 - `default_span`, `allowed_spans` - span tokens `sm|md|lg|xl`.
 - `data_endpoint` - endpoint the widget calls (path; query hints included in
   the catalog notes/table below).
@@ -188,9 +195,10 @@ Request:
 - Every item is `{ "key": string, "size"?: string|null }`.
 - `size` is optional/null and defaults to the widget's `default_span`.
 - Validation (`422`) keys:
-  - `widgets.i.key` - unknown key, duplicate key, or target role does not
-    satisfy the widget's `required_permissions` (`.own` counts; target role named
-    `super-admin` bypasses).
+  - `widgets.i.key` - unknown key, duplicate key, target role is in the widget's
+    `excluded_roles`, or target role does not satisfy the widget's
+    `required_permissions` (`.own` counts; target role named `super-admin`
+    bypasses both checks).
   - `widgets.i.size` - size not in that widget's `allowed_spans` (allowed values
     are a subset of `sm|md|lg|xl`).
 - Unknown role -> `404`. Missing `admins.roles.assign` -> `403`.
@@ -315,7 +323,8 @@ trends by fetching full lists.
 
 All keys below are part of the catalog in `config/dashboard_widgets.php`.
 `required_permissions` is anyOf (an `.own` variant also satisfies the listed
-permission).
+permission). `excluded_roles` (when present) blocks the listed roles; see the
+notes column for the excluded widgets.
 
 | Key | Label | Type | Spans (default / allowed) | Required permissions | Data endpoint |
 |---|---|---|---|---|---|
@@ -324,8 +333,8 @@ permission).
 | `leads.trend` | روند ثبت لیدها | `chart` | `lg` / `md,lg,xl` | same as `leads.stats` | `GET /admin/leads/trend?from=&to=&bucket=day\|week\|month` |
 | `leads.table` | آخرین لیدها | `table` | `xl` / `md,lg,xl` | same as `leads.stats` | `GET /admin/leads?per_page=` |
 | `input_requests.table` | صف ارزیابی ورودی | `table` | `xl` / `md,lg,xl` | `marketing.input-requests.view`, `marketing.input-requests.manage` | `GET /admin/input-requests?per_page=` |
-| `crm.cartable.stats` | آمار کارتابل CRM | `metric` | `md` / `sm,md,lg,xl` | `crm.leads.cartable.view`, `crm.leads.cartable.manage`, `crm.leads.cartable.manage.own` | `GET /admin/crm/leads/stats` |
-| `crm.cartable.table` | کارتابل لیدهای CRM | `table` | `xl` / `md,lg,xl` | same as `crm.cartable.stats` | `GET /admin/crm/leads/my?per_page=` |
+| `crm.cartable.stats` | آمار کارتابل CRM | `metric` | `md` / `sm,md,lg,xl` | `crm.leads.cartable.view`, `crm.leads.cartable.manage`, `crm.leads.cartable.manage.own` (excluded: `crm-manager`) | `GET /admin/crm/leads/stats` |
+| `crm.cartable.table` | کارتابل لیدهای CRM | `table` | `xl` / `md,lg,xl` | same as `crm.cartable.stats` (excluded: `crm-manager`) | `GET /admin/crm/leads/my?per_page=` |
 | `suppliers.stats` | وضعیت تامین‌کنندگان | `chart` | `md` / `md,lg,xl` | `suppliers.view`, `supply.manager`, `supply.printed-manager`, `supply.officer`, `supply.printed-officer`, `approvals.view` | `GET /admin/suppliers/stats` |
 | `suppliers.table` | تامین‌کنندگان | `table` | `xl` / `md,lg,xl` | same as `suppliers.stats` | `GET /admin/suppliers?per_page=` |
 | `inquiries.stats` | وضعیت استعلام‌ها | `chart` | `md` / `md,lg,xl` | `supply.manager`, `supply.printed-manager`, `supply.officer`, `supply.printed-officer`, `sales.price-inquiries.view`, `sales.price-inquiries.manage`, `price-inquiries.view`, `price-inquiries.manage`, `suppliers.view`, `suppliers.create`, `suppliers.edit`, `suppliers.delete` | `GET /admin/inquiries/stats` |
@@ -333,7 +342,7 @@ permission).
 | `pre_invoices.trend` | روند پیش‌فاکتورها | `chart` | `lg` / `md,lg,xl` | same as `pre_invoices.table` | `GET /admin/pre-invoices/trend?type=pre_invoice&from=&to=&bucket=day\|week\|month` |
 | `invoices.table` | فاکتورها | `table` | `xl` / `md,lg,xl` | `sales.invoices.view`, `sales.invoices.manage`, `sales.invoices.manage.own` | `GET /admin/pre-invoices?type=invoice&per_page=` |
 | `invoices.trend` | روند فاکتورها | `chart` | `lg` / `md,lg,xl` | same as `invoices.table` | `GET /admin/pre-invoices/trend?type=invoice&from=&to=&bucket=day\|week\|month` |
-| `sales_meetings.stats` | آمار جلسات فروش | `metric` | `md` / `sm,md,lg,xl` | `sales.leads.negotiate`, `sales.leads.super-negotiator` | `GET /admin/sales-meetings/stats` |
+| `sales_meetings.stats` | آمار جلسات فروش | `metric` | `md` / `sm,md,lg,xl` | `sales.leads.negotiate`, `sales.leads.super-negotiator` (excluded: `sales-manager`) | `GET /admin/sales-meetings/stats` |
 | `production_batches.stats` | وضعیت بچ‌های تولید | `chart` | `md` / `md,lg,xl` | `production.batches.view`, `production.batches.manage` | `GET /admin/production-batches/stats` |
 | `production_batches.trend` | روند تولید بچ‌ها | `chart` | `lg` / `md,lg,xl` | same as `production_batches.stats` | `GET /admin/production-batches/trend?from=&to=&bucket=day\|week\|month` |
 | `deliveries.qualification_stats` | آمار ارزیابی تحویل | `metric` | `md` / `sm,md,lg,xl` | `production.deliveries.view`, `production.deliveries.manage`, `crm.happy-calls.view`, `crm.happy-calls.evaluate` | `GET /admin/deliveries/qualification-stats` |

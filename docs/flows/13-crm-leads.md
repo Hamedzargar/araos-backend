@@ -81,7 +81,9 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   not the contact's current mutable unit); leads with no assignment history
   still reserve through their contact's current unit.
 - `POST /admin/leads/request` (prospector/evaluate) / `POST /admin/sales/request`
-  (negotiator) claim an unassigned lead.
+  (negotiator) claim an unassigned lead. Closed (`403`) for
+  `marketing-team-lead` / `sales-manager` respectively; super-admin keeps
+  access.
 - **Handoff (2-2 → 3):** the active prospector assignment is released with
   `released_reason = 'handoff'` and `admin_id` is cleared, so the lead becomes
   claimable by a negotiator. See **Funnel 2-2 → 3** below.
@@ -102,8 +104,9 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   `marketing.leads.manage`.
 - **Cartable (`GET /admin/leads/my`)**: always person-specific — every admin
   (prospector, head, manager, super-admin) sees only leads assigned to self
-  (`admin_id = current admin`). Use the lead listing (`GET /admin/leads`) to
-  see all marketing-stage leads.
+  (`admin_id = current admin`). Closed (`403`) for roles `marketing-team-lead`
+  and `sales-manager`; super-admin keeps access. Use the lead listing
+  (`GET /admin/leads`) to see all marketing-stage leads.
 - **Specialist listing (`GET /admin/leads`)**: a prospector sees all leads
   whose latest `lead_assignments` row with role `prospector` belongs to them,
   in every stage (sale stages, `invoiced`, pools, `cancelled`), until a
@@ -115,16 +118,23 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   take/assign the lead to itself first (`POST /admin/leads/{lead}/take` or
   `PUT /admin/leads/{lead}/assignee`). Pool actions on pool-stage leads remain
   available.
-- **Card actions** (`LeadResource`): `can_take`, `can_assign`, `can_manage`.
+- **Card actions** (`LeadResource`): `can_take`, `can_assign`, `can_manage`,
+  `is_pending_assignment`.
   - Head: `can_take` true for marketing-stage leads not assigned to self;
     `can_assign` true; `can_manage` true only for own leads.
   - Manager: `can_take` false; `can_assign` true; `can_manage` true only for own
     leads.
   - Prospector: `can_take` false; `can_assign` false; `can_manage` true only for
     own leads.
+  - `marketing-team-lead` role: `can_take` false (no take/request); `can_assign`
+    and lead management unchanged.
+  - Pending assignment (`is_pending_assignment = true`): `can_take` false and
+    `can_manage` false for everyone (including super-admin); view and
+    `can_assign` remain available until a specialist is assigned.
 - **Take** — `POST /admin/leads/{lead}/take` (`marketing.leads.prospector-head`):
-  reassigns the lead to the acting head. The previous active assignment is
-  released with `released_reason = 'reassigned'`.
+  reassigns the lead to the acting head. Closed (`403`) for role
+  `marketing-team-lead` and for pending-assignment leads. The previous active
+  assignment is released with `released_reason = 'reassigned'`.
 - **Assign to other** — `PUT /admin/leads/{lead}/assignee`
   (`marketing.leads.prospector-head` or `marketing.leads.prospector-manager`
   for marketing-stage leads; `sales.leads.super-negotiator` for sale-stage
@@ -134,15 +144,20 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   ```
   - Marketing stage: target must be active and have
     `marketing.leads.prospector` or `marketing.leads.prospector-head`, and must
-    not have `marketing.leads.prospector-manager`; otherwise `422` on
-    `assigned_admin_id`.
+    not have `marketing.leads.prospector-manager` or `marketing-team-lead`;
+    otherwise `422` on `assigned_admin_id`.
   - Sale stage: target must be active and have `sales.leads.negotiate` or
-    `sales.leads.super-negotiator`; otherwise `422` on `assigned_admin_id`.
+    `sales.leads.super-negotiator`, and must not have `sales-manager`;
+    otherwise `422` on `assigned_admin_id`.
     Reassigns the lead negotiator, upserts the customer-unit negotiator binding,
     and updates `expert_id` on the lead's `scheduled` sales meetings.
+  - On a pending-assignment lead, assigning a marketing specialist releases the
+    `team_lead` assignment row, clears `is_pending_assignment`, and starts the
+    specialist's `funnel_1_1` assignment + SLA.
 - **Assignee picker** — `GET /admin/admins?lead_permission=prospector` returns
   active admins with `marketing.leads.prospector` or
-  `marketing.leads.prospector-head`, excluding managers.
+  `marketing.leads.prospector-head`, excluding managers and
+  `marketing-team-lead`.
 
 ### Pools & marketing settings
 
@@ -296,15 +311,22 @@ All leads at `stage = lead` enter the single evaluation queue
   (active prospector assignment or eligible `admin_id`). Keeps that specialist,
   moves to `funnel_1_1` and records the evaluation note/notification.
 - `team_lead` — only when no marketing specialist is attached; requires
-  `team_lead_id` (active admin with role `marketing-team-lead`). Assigns the
-  lead to that team lead (`lead_assignments.role = team_lead`,
-  `admin_id = team_lead_id`), moves to `funnel_1_1`, records a note and
-  notifies the team lead.
+  `team_lead_id` (active admin with role `marketing-team-lead`). Records the
+  team lead as assignment-responsible only (`lead_assignments.role = team_lead`,
+  no SLA deadline/timer), moves the lead to `funnel_1_1` **without owner**
+  (`admin_id = null`), records the note «لید توسط {evaluator} در {date} در
+  انتظار تخصیص کارشناس است (مسئول تخصیص: {teamLeadName}).» and notifies the
+  team lead («لید «{customer}» در انتظار تخصیص کارشناس است»). Such leads are in
+  pending assignment (`is_pending_assignment = true`): excluded from random
+  `POST /admin/leads/request`, cannot be taken (`can_take = false`, `403`), and
+  `can_manage = false` until a supervisor assigns a marketing specialist via
+  `PUT /admin/leads/{lead}/assignee` (which releases the `team_lead` row and
+  transfers ownership + SLA).
 - `random_pool` — only when no marketing specialist is attached; moves to
   `funnel_1_1` with `admin_id = null`, releases active assignments, records a
   note and notifies team leads (`prospector-head`). These leads are picked via
   `POST /admin/leads/request`, which only selects `funnel_1_1` leads with
-  `admin_id = null`.
+  `admin_id = null` and no active `team_lead` assignment.
 - `crm_cartable` — requires a delivered order with a completed qualification
   for the same customer + organizational unit (the invoice's stored
   `organization_unit` snapshot; legacy invoices with a null snapshot fall back
@@ -330,14 +352,17 @@ All leads at `stage = lead` enter the single evaluation queue
   `admin_id = current admin` or `crm_specialist_id = current admin`.
 - `GET /admin/crm/leads/stats` returns `{ total, pending_evaluation, funnel_2_1,
   funnel_2_2 }` with the same scoping.
+- Both cartable endpoints return `403` for role `crm-manager`; super-admin
+  keeps access.
 - Cold-pool leads are not listed in the CRM cartable. A CRM specialist sees
   their own leads (including their assigned customer units' cold-pool leads) in
   the leads control center `GET /admin/leads` / `GET /admin/leads/stats`
   (scoped by `LeadAccess::scopeLeadsForView`); cold-pool rows there are
   view-only.
-- Role `crm-specialist` and `crm-manager` both have
-  `crm.leads.cartable.manage.own`, so their cartable is personal (own leads
-  only); view/manage-all is reserved for super-admin/system-manager.
+- Role `crm-specialist` has `crm.leads.cartable.manage.own` (personal cartable,
+  own leads only); `crm-manager` also has the permission seeded but its cartable
+  endpoints are closed (`403`). View/manage-all is reserved for
+  super-admin/system-manager.
 - Lead read/write endpoints accept cartable permissions for referred leads and
   own pending-evaluation leads (`manage.own` only for own leads).
 
@@ -900,9 +925,9 @@ Lead correction / chain fields:
 | `previous_lead` | when loaded (lead show): `{ id, full_name, lead_code, stage, stage_label }` or `null`. |
 | `can_return_to_cold` | bool — true only for a non-permanent, non-CRM `death_pool` lead when the actor has `marketing.leads.death-pool.manage`. |
 
-Cartable/lead cards also include `can_take`, `can_assign`, and `can_manage`
-(booleans) for the acting admin; see **Lead creation, cartable & assignment
-permissions** above.
+Cartable/lead cards also include `can_take`, `can_assign`, `can_manage`, and
+`is_pending_assignment` (booleans) for the acting admin; see **Lead creation,
+cartable & assignment permissions** above.
 
 `LeadItemResource`: `id, type, product{id,name,featured_image}|null,
 bundle{id,name,featured_image}|null, custom_name, custom_photo_media_id,
@@ -1266,12 +1291,21 @@ Evaluation record & notification:
 - `{date}` is the Jalali datetime (`Y/m/d H:i`). `{pool}` is the stage label
   (`استخر خاموش` for rejection). `{reason}` is `rejection_reason_title`;
   `{description}` is `rejection_notes`.
+- Evaluation `action = team_lead` (see **Evaluation actions** above) appends
+  the note «لید توسط {evaluator} در {date} در انتظار تخصیص کارشناس است (مسئول
+  تخصیص: {teamLeadName}).» and sends `lead_sent_to_team_lead` to the selected
+  team lead (title «لید «{customer}» در انتظار تخصیص کارشناس است»).
 
 ## 6. Request a lead (marketing assignment)
 
 `POST /admin/leads/request`
 
-Picks a random `base_pool` lead and assigns it to the current admin → `assigned_to_admin`.
+Picks a random `funnel_1_1` lead with `admin_id = null` (excluding leads in
+pending assignment, i.e. with an active `team_lead` assignment) and assigns it
+to the current admin. Permission: `marketing.leads.manage`,
+`marketing.leads.prospector` or `marketing.leads.prospector-head`. Closed
+(`403`) for role `marketing-team-lead`; super-admin keeps access. No candidate
+→ `404`.
 
 ## 7. Complete a lead (deliver to sales)
 
@@ -1307,6 +1341,7 @@ Side effects:
 
 Returns a short brief for the next random unassigned sale-stage lead, before
 accepting. Permission: `sales.leads.negotiate` or `sales.leads.super-negotiator`.
+Closed (`403`) for role `sales-manager`; super-admin keeps access.
 
 ```json
 {
@@ -1340,7 +1375,8 @@ accepting. Permission: `sales.leads.negotiate` or `sales.leads.super-negotiator`
 `POST /admin/sales/request`
 
 Picks a random unassigned sale-stage lead → assigns it to the requester as
-`negotiator`, sets `admin_id` and the meeting `expert_id`.
+`negotiator`, sets `admin_id` and the meeting `expert_id`. Closed (`403`) for
+role `sales-manager`; super-admin keeps access.
 
 Optional body:
 
@@ -1708,4 +1744,13 @@ Fixed:
   `noted_by = null`, `side` marketing or crm, destination in the body).
 - Negotiator assignment updates `expert_id` only on `scheduled` meetings;
   `SaleAccess::isAssignableNegotiator` excludes the wildcard roles `super-admin`
-  and `system-manager`.
+  and `system-manager` and the role `sales-manager`.
+- Cartable/take role gates: the marketing cartable (`GET /admin/leads/my`) is
+  closed for `marketing-team-lead` and `sales-manager`; the CRM cartable
+  (`GET /admin/crm/leads/my|stats`) is closed for `crm-manager`; the sales
+  meeting cartable (`GET /admin/sales-meetings/my|stats`) is closed for
+  `sales-manager`; `GET /admin/auth/permissions` is additive with `roles`.
+  `marketing-team-lead`/`sales-manager` cannot take or request leads and cannot
+  be assignment targets (`can_assign` preserved). Evaluation `team_lead` leaves
+  the lead in pending assignment (`admin_id = null`, `is_pending_assignment =
+  true`, `can_manage = false` until a specialist is assigned).

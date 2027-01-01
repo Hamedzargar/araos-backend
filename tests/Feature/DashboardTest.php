@@ -9,6 +9,7 @@ use App\Models\Lead;
 use App\Models\Role;
 use App\Models\RoleDashboardLayout;
 use App\Models\User;
+use App\Support\DashboardWidgetCatalog;
 use Carbon\CarbonImmutable;
 use Database\Seeders\DashboardWidgetSeeder;
 use Database\Seeders\PermissionSeeder;
@@ -168,6 +169,61 @@ class DashboardTest extends TestCase
 
         $this->actingAs($this->makeAdminWithRoles([], [], true), 'admin-api');
         $this->getJson('/admin/roles/999999/dashboard')->assertNotFound();
+    }
+
+    public function test_excluded_roles_never_receive_cartable_and_sales_meeting_widgets(): void
+    {
+        $crmRole = $this->makeRole('crm-manager', ['crm.leads.cartable.manage.own']);
+        $salesRole = $this->makeRole('sales-manager', ['sales.leads.super-negotiator']);
+
+        $crmCartableStats = DashboardWidgetCatalog::find('crm.cartable.stats');
+        $crmCartableTable = DashboardWidgetCatalog::find('crm.cartable.table');
+        $salesMeetingsStats = DashboardWidgetCatalog::find('sales_meetings.stats');
+
+        $this->assertSame(['crm-manager'], $crmCartableStats['excluded_roles']);
+        $this->assertSame(['crm-manager'], $crmCartableTable['excluded_roles']);
+        $this->assertSame(['sales-manager'], $salesMeetingsStats['excluded_roles']);
+
+        $this->assertFalse(DashboardWidgetCatalog::roleSatisfies($crmRole, $crmCartableStats));
+        $this->assertFalse(DashboardWidgetCatalog::roleSatisfies($crmRole, $crmCartableTable));
+        $this->assertFalse(DashboardWidgetCatalog::roleSatisfies($salesRole, $salesMeetingsStats));
+
+        $crmAdmin = $this->makeAdminWithRoles(['crm-manager']);
+        $salesAdmin = $this->makeAdminWithRoles(['sales-manager']);
+
+        $this->assertFalse(DashboardWidgetCatalog::adminSatisfies($crmAdmin, $crmCartableStats));
+        $this->assertFalse(DashboardWidgetCatalog::adminSatisfies($crmAdmin, $crmCartableTable));
+        $this->assertFalse(DashboardWidgetCatalog::adminSatisfies($salesAdmin, $salesMeetingsStats));
+
+        // sady: ذخیره ویجت مستثنا برای این نقش‌ها در تنظیمات داشبورد رد می‌شود
+        $this->actingAs($this->makeAdminWithRoles([], ['admins.roles.assign']), 'admin-api');
+        $this->putJson("/admin/roles/{$crmRole->id}/dashboard", [
+            'widgets' => [['key' => 'crm.cartable.stats']],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['widgets.0.key']);
+
+        $this->putJson("/admin/roles/{$salesRole->id}/dashboard", [
+            'widgets' => [['key' => 'sales_meetings.stats']],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['widgets.0.key']);
+
+        // sady: حتی اگر در لایوت ذخیره‌شده مانده باشد، در خواندن حذف می‌شود
+        $crmRole->dashboardLayout()->create(['widgets' => [
+            ['key' => 'crm.cartable.stats', 'size' => 'md'],
+            ['key' => 'leads.stats', 'size' => 'md'],
+        ]]);
+
+        $this->actingAs($crmAdmin, 'admin-api');
+        $this->getJson('/admin/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.widgets', [
+                ['key' => 'leads.stats', 'size' => 'md'],
+            ]);
+
+        // سوپر‌ادمین از exclusion مستثناست
+        $this->assertTrue(DashboardWidgetCatalog::roleSatisfies($this->makeRole('super-admin'), $crmCartableStats));
     }
 
     public function test_saving_role_dashboard_defaults_size_and_persists_order(): void

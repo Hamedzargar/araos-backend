@@ -350,8 +350,33 @@ class SaleAccess
             return true;
         }
 
+        // sady: مدیر فروش حق گرفتن جلسه فروش را ندارد
+        if ($admin->hasRole('sales-manager')) {
+            return false;
+        }
+
         return self::isSuperNegotiator($admin)
             && $meeting->expert_id !== $admin->id;
+    }
+
+    // sady: کارتابل جلسات فروش (my + stats) برای مدیر فروش بسته است
+    public static function canAccessSalesMeetingsMy(Admin $admin): bool
+    {
+        if (self::isSuperAdmin($admin)) {
+            return true;
+        }
+
+        return ! $admin->hasRole('sales-manager');
+    }
+
+    // sady: درخواست/برداشت لید فروش برای مدیر فروش بسته است
+    public static function canRequestSalesLead(Admin $admin): bool
+    {
+        if (self::isSuperAdmin($admin)) {
+            return true;
+        }
+
+        return ! $admin->hasRole('sales-manager');
     }
 
     public static function canAssignMeeting(Admin $admin, SalesMeeting $meeting): bool
@@ -404,6 +429,11 @@ class SaleAccess
             return false;
         }
 
+        // sady: مدیر فروش قابل تخصیص به‌عنوان کارشناس فروش نیست
+        if ($admin->hasRole('sales-manager')) {
+            return false;
+        }
+
         $hasDirect = $admin->directPermissions()
             ->whereIn('name', [self::NEGOTIATOR, self::SUPER_NEGOTIATOR])
             ->exists();
@@ -435,7 +465,8 @@ class SaleAccess
                         self::NEGOTIATOR,
                         self::SUPER_NEGOTIATOR,
                     ])));
-            });
+            })
+            ->whereDoesntHave('globalRoles', fn (Builder $r) => $r->where('name', 'sales-manager'));
     }
 
     public static function assignableNegotiatorsQuery(): Builder

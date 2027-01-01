@@ -74,6 +74,8 @@ class LeadController extends Controller
      */
     public function myLeads(Request $request): JsonResponse
     {
+        abort_unless(LeadAccess::canAccessMarketingCartable($request->user()), 403);
+
         return $this->listLeads($request, cartable: true);
     }
 
@@ -368,6 +370,8 @@ class LeadController extends Controller
      */
     public function requestLead(Request $request): JsonResponse
     {
+        abort_unless(LeadAccess::canRequestLead($request->user()), 403);
+
         $lead = (new RequestLeadAction)->execute($request->user());
 
         if (! $lead) {
@@ -382,6 +386,8 @@ class LeadController extends Controller
      */
     public function salesRequestBrief(Request $request): JsonResponse
     {
+        abort_unless(SaleAccess::canRequestSalesLead($request->user()), 403);
+
         $lead = (new RequestSalesLeadAction)->preview();
 
         if (! $lead) {
@@ -399,6 +405,8 @@ class LeadController extends Controller
      */
     public function requestSalesLead(Request $request): JsonResponse
     {
+        abort_unless(SaleAccess::canRequestSalesLead($request->user()), 403);
+
         $data = $request->validate([
             'lead_id' => ['nullable', 'integer', 'exists:leads,id'],
         ]);

@@ -67,7 +67,7 @@ class RecordLeadEvaluationAction
         $this->recordNote(
             $lead,
             $evaluator,
-            "لید توسط {$evaluatorName} در {$date} به تیم لید مارکتینگ ({$teamLeadName}) ارسال شد.",
+            "لید توسط {$evaluatorName} در {$date} در انتظار تخصیص کارشناس است (مسئول تخصیص: {$teamLeadName}).",
         );
 
         Notifier::toAdmin(

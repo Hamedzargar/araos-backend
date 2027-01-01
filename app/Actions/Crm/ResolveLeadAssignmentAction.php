@@ -13,9 +13,9 @@ use Illuminate\Validation\ValidationException;
 
 class ResolveLeadAssignmentAction
 {
-    public function assign(Lead $lead, Admin $admin, string $role, ?string $stage = null, bool $force = false, bool $allowMissingUnit = false): LeadAssignment
+    public function assign(Lead $lead, Admin $admin, string $role, ?string $stage = null, bool $force = false, bool $allowMissingUnit = false, bool $pending = false): LeadAssignment
     {
-        return DB::transaction(function () use ($lead, $admin, $role, $stage, $force, $allowMissingUnit) {
+        return DB::transaction(function () use ($lead, $admin, $role, $stage, $force, $allowMissingUnit, $pending) {
             $unit = $lead->customerUser?->organizational_unit;
 
             // sady: در برگشت از فروش، لید بدون واحد سازمانی هم باید به آخرین مسئول برگردد
@@ -32,9 +32,10 @@ class ResolveLeadAssignmentAction
             }
 
             $stageKey = $stage ?? $lead->stage?->value;
-            $hours = $lead->revive_sla_hours;
+            // sady: تخصیص در انتظار (team_lead از ارزیابی) مالک و تایمر SLA ندارد
+            $hours = $pending ? null : $lead->revive_sla_hours;
 
-            if ($hours === null) {
+            if (! $pending && $hours === null) {
                 // sady: مهلت SLA از تنظیمات همان مرحله خوانده می‌شود؛ مراحل بدون SLA deadline ندارند
                 // sady: در Funnel 3 تا زدن «حضور یافت» تایمر شروع نمی‌شود؛ به‌جز فست‌ترک که به‌محض دریافت فعال است
                 $hours = $stageKey === LeadStage::Funnel3->value
@@ -57,7 +58,7 @@ class ResolveLeadAssignmentAction
 
             // sady: با شروع تخصیص جدید، وضعیت انقضای قبلی پاک می‌شود
             $lead->update([
-                'admin_id' => $admin->id,
+                'admin_id' => $pending ? null : $admin->id,
                 'sla_expired_at' => null,
                 'revive_sla_hours' => null,
             ]);

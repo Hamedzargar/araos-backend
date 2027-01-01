@@ -81,6 +81,11 @@ class DashboardWidgetCatalog
             return true;
         }
 
+        // sady: نقش‌های مستثنا (excluded_roles) هرگز این ویجت را نمی‌گیرند
+        if (in_array($role->name, $widget['excluded_roles'] ?? [], true)) {
+            return false;
+        }
+
         $granted = $role->permissions()->pluck('name')->all();
 
         return self::matchesAny($granted, $widget['required_permissions'] ?? []);
@@ -96,6 +101,13 @@ class DashboardWidgetCatalog
     {
         if ($admin->hasRole('super-admin')) {
             return true;
+        }
+
+        // sady: نقش‌های مستثنا (excluded_roles) هرگز این ویجت را نمی‌گیرند
+        foreach ($widget['excluded_roles'] ?? [] as $excludedRole) {
+            if ($admin->hasRole($excludedRole)) {
+                return false;
+            }
         }
 
         $granted = $admin->getAllPermissions()->pluck('name')->all();

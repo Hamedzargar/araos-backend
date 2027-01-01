@@ -51,8 +51,8 @@ class QualifyLeadAction
     }
 
     /**
-     * State 3: send the lead (without a marketing specialist) to the cartable
-     * of the chosen marketing team lead.
+     * State 3: send the lead (without a marketing specialist) to the pending
+     * assignment queue of the chosen marketing team lead (no owner, no SLA).
      */
     public function sendToTeamLead(Lead $lead, Admin $teamLead, LeadPool $pool, ?int $existingCustomerId = null, ?int $negotiatorId = null): Lead
     {
@@ -77,6 +77,7 @@ class QualifyLeadAction
                 'team_lead',
                 LeadStage::Funnel11->value,
                 force: true,
+                pending: true,
             );
 
             $lead->update([

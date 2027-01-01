@@ -247,13 +247,21 @@ class EvaluationActionsTest extends TestCase
         ])
             ->assertOk()
             ->assertJsonPath('data.stage', 'funnel_1_1')
-            ->assertJsonPath('data.admin_id', $teamLead->id);
+            ->assertJsonPath('data.admin_id', null)
+            ->assertJsonPath('data.is_pending_assignment', true);
 
+        // sady: تخصیص team_lead فقط مسئول تخصیص است؛ بدون مالکیت و بدون تایمر SLA
         $this->assertDatabaseHas('lead_assignments', [
             'lead_id' => $teamLeadLead->id,
             'admin_id' => $teamLead->id,
             'role' => 'team_lead',
             'released_at' => null,
+            'deadline' => null,
+            'sla_minutes' => null,
+        ]);
+        $this->assertDatabaseHas('leads', [
+            'id' => $teamLeadLead->id,
+            'admin_id' => null,
         ]);
 
         $randomLead = $this->makeLead($this->makeCustomerWithUnit());
@@ -286,11 +294,89 @@ class EvaluationActionsTest extends TestCase
         $poolLead = $this->makeLead($this->makeCustomerWithUnit());
         $poolLead->update(['stage' => 'funnel_1_1']);
 
+        // sady: لید در انتظار تخصیص (تخصیص فعال team_lead) از برداشت رندم مستثنی است
+        $teamLead = $this->makeTeamLead('team-lead-pool@example.com');
+        $pendingLead = $this->makeLead($this->makeCustomerWithUnit());
+        $pendingLead->update(['stage' => 'funnel_1_1']);
+        LeadAssignment::create([
+            'lead_id' => $pendingLead->id,
+            'customer_id' => $pendingLead->customer_id,
+            'customer_user_id' => $pendingLead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $teamLead->id,
+            'role' => 'team_lead',
+            'stage' => 'funnel_1_1',
+            'assigned_at' => now(),
+        ]);
+
         $this->postJson('/admin/leads/request')
             ->assertOk()
             ->assertJsonPath('data.id', $poolLead->id);
 
         $this->assertDatabaseHas('leads', ['id' => $evaluationLead->id, 'stage' => 'lead', 'admin_id' => null]);
+        $this->assertDatabaseHas('leads', ['id' => $pendingLead->id, 'stage' => 'funnel_1_1', 'admin_id' => null]);
+
+        // sady: تنها لید باقی‌مانده در انتظار تخصیص است و درخواست رندم چیزی برنمی‌دارد
+        $this->postJson('/admin/leads/request')->assertStatus(404);
+    }
+
+    public function test_team_lead_send_sets_pending_assignment_and_manual_assign_clears_it(): void
+    {
+        $evaluator = $this->makeEvaluator();
+        $teamLead = $this->makeTeamLead('team-lead-pending@example.com');
+        $manager = $this->makeAdmin('manager-pending@example.com', [
+            'marketing.leads.manage',
+            'marketing.leads.prospector-head',
+        ]);
+        $prospector = $this->makeAdmin('prospector-pending@example.com', ['marketing.leads.prospector']);
+        $lead = $this->makeLead($this->makeCustomerWithUnit());
+
+        $this->actingAs($evaluator, 'admin-api');
+        $this->postJson("/admin/input-requests/{$lead->id}/approve", [
+            'action' => 'team_lead',
+            'team_lead_id' => $teamLead->id,
+            'pool' => 'first_pool',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'funnel_1_1')
+            ->assertJsonPath('data.admin_id', null)
+            ->assertJsonPath('data.is_pending_assignment', true);
+
+        // sady: یادداشت ارزیابی متن «در انتظار تخصیص کارشناس» دارد
+        $this->assertTrue(
+            $lead->notes()->where('body', 'like', '%در انتظار تخصیص کارشناس%')->exists()
+        );
+        // sady: نوتیفیکیشن تیم لید متن «در انتظار تخصیص کارشناس» دارد
+        $notification = $teamLead->notifications()->latest('id')->firstOrFail();
+        $this->assertStringContainsString('در انتظار تخصیص کارشناس', (string) $notification->data['title']);
+        $this->assertSame('lead_sent_to_team_lead', $notification->data['context']['key']);
+
+        // sady: تا زمان تخصیص کارشناس can_manage=false و فقط مشاهده/تخصیص مجاز است
+        $this->actingAs($manager, 'admin-api');
+        $this->getJson("/admin/leads/{$lead->id}")
+            ->assertOk()
+            ->assertJsonPath('data.is_pending_assignment', true)
+            ->assertJsonPath('data.can_manage', false)
+            ->assertJsonPath('data.can_assign', true);
+        $this->putJson("/admin/leads/{$lead->id}", ['request_title' => 'Blocked'])->assertForbidden();
+
+        // sady: تخصیص دستی به کارشناس مارکتینگ تگ «در انتظار تخصیص» را حذف و مالکیت را منتقل می‌کند
+        $this->putJson("/admin/leads/{$lead->id}/assignee", ['assigned_admin_id' => $prospector->id])
+            ->assertOk()
+            ->assertJsonPath('data.admin_id', $prospector->id)
+            ->assertJsonPath('data.is_pending_assignment', false);
+
+        $this->assertDatabaseHas('lead_assignments', [
+            'lead_id' => $lead->id,
+            'admin_id' => $prospector->id,
+            'role' => 'prospector',
+            'released_at' => null,
+        ]);
+        $this->assertNotNull(
+            LeadAssignment::where('lead_id', $lead->id)->where('role', 'team_lead')->firstOrFail()->released_at
+        );
+
+        $this->putJson("/admin/leads/{$lead->id}", ['request_title' => 'Allowed'])->assertOk();
     }
 
     public function test_crm_add_lead_enters_unified_evaluation_and_saves_negotiator(): void

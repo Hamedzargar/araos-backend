@@ -323,7 +323,8 @@ class SalePermissionTest extends TestCase
             ->json('data'))->pluck('id');
 
         $this->assertTrue($ids->contains($salesSpecialist->id));
-        $this->assertTrue($ids->contains($salesManager->id));
+        // sady: مدیر فروش قابل تخصیص به‌عنوان کارشناس فروش نیست
+        $this->assertFalse($ids->contains($salesManager->id));
         $this->assertFalse($ids->contains($systemManager->id));
         $this->assertFalse($ids->contains($superAdmin->id));
 
@@ -335,6 +336,59 @@ class SalePermissionTest extends TestCase
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('assigned_admin_id');
+
+        // sady: تخصیص لید به خود مدیر فروش هم مسدود است
+        $saleLead = $this->makeLead('funnel_3');
+        $this->putJson("/admin/leads/{$saleLead->id}/assignee", [
+            'assigned_admin_id' => $salesManager->id,
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('assigned_admin_id');
+    }
+
+    public function test_sales_manager_role_cannot_access_meeting_cartable_or_take_or_request_leads(): void
+    {
+        $role = Role::firstOrCreate(['name' => 'sales-manager', 'guard_name' => 'admin-api']);
+        $role->syncPermissions([
+            Permission::firstOrCreate(['name' => 'sales.leads.super-negotiator', 'guard_name' => 'admin-api']),
+        ]);
+
+        $salesManager = $this->makeAdmin('sales-manager-gate@example.com');
+        $salesManager->assignRole($role);
+        $negotiator = $this->makeAdmin('negotiator-gate@example.com', ['sales.leads.negotiate']);
+
+        $lead = $this->makeLead('funnel_3');
+        $meeting = $this->makeMeeting($lead);
+
+        $this->actingAs($salesManager, 'admin-api');
+
+        $this->getJson('/admin/auth/permissions')
+            ->assertOk()
+            ->assertJsonPath('roles.0', 'sales-manager');
+
+        // sady: کارتابل جلسات فروش و برداشت/درخواست لید فروش بسته است
+        $this->getJson('/admin/sales-meetings/my')->assertForbidden();
+        $this->getJson('/admin/sales-meetings/stats')->assertForbidden();
+        $this->getJson('/admin/sales/request/brief')->assertForbidden();
+        $this->postJson('/admin/sales/request')->assertForbidden();
+        $this->postJson("/admin/sales-meetings/{$meeting->id}/take")->assertForbidden();
+
+        // sady: can_take=false برای جلسه فروش
+        $meetings = collect($this->getJson('/admin/sales-meetings?per_page=100')->assertOk()->json('data'));
+        $row = $meetings->firstWhere('id', $meeting->id);
+        $this->assertNotNull($row);
+        $this->assertFalse($row['can_take']);
+
+        // sady: مدیریت لید و can_assign حفظ می‌شود
+        $this->getJson("/admin/leads/{$lead->id}")
+            ->assertOk()
+            ->assertJsonPath('data.can_take', false)
+            ->assertJsonPath('data.can_assign', true);
+
+        $otherLead = $this->makeLead('funnel_3');
+        $this->putJson("/admin/leads/{$otherLead->id}/assignee", ['assigned_admin_id' => $negotiator->id])
+            ->assertOk()
+            ->assertJsonPath('data.admin_id', $negotiator->id);
     }
 
     public function test_supernegotiator_lead_listing_and_cold_leads(): void

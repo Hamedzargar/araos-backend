@@ -15,8 +15,12 @@ class RequestLeadAction
     public function execute(Admin $admin): ?Lead
     {
         return DB::transaction(function () use ($admin) {
+            // sady: لیدهای در انتظار تخصیص (تخصیص فعال team_lead) از برداشت رندم مستثنی هستند
             $lead = Lead::where('stage', LeadStage::Funnel11->value)
                 ->whereNull('admin_id')
+                ->whereDoesntHave('assignments', fn ($q) => $q
+                    ->whereNull('released_at')
+                    ->where('role', 'team_lead'))
                 ->inRandomOrder()
                 ->lockForUpdate()
                 ->first();

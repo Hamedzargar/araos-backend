@@ -491,9 +491,15 @@ class LeadLifecycleFixesTest extends TestCase
             'information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED,
         ]);
         $discrepant = (new QualifyLeadAction)->reject($discrepant, $reason->id, null, LeadStage::ColdPool);
-        $this->assertSame('death_pool', $discrepant->stage?->value);
+        $this->assertSame('cold_pool', $discrepant->stage?->value);
         $this->assertFalse((bool) $discrepant->death_pool_permanent);
         $this->assertSame('marketing', $discrepant->cold_pool_source);
+
+        $death = $this->makeLead('lead');
+        $death = (new QualifyLeadAction)->reject($death, $reason->id, null, LeadStage::DeathPool);
+        $this->assertSame('death_pool', $death->stage?->value);
+        $this->assertFalse((bool) $death->death_pool_permanent);
+        $this->assertSame('marketing', $death->cold_pool_source);
 
         $plain = $this->makeLead('lead');
         $plain = (new QualifyLeadAction)->reject($plain, $reason->id, null, LeadStage::ColdPool);

@@ -282,7 +282,7 @@ class ColdPoolSourceTest extends TestCase
         ]);
     }
 
-    public function test_marketing_sla_expiry_with_confirmed_discrepancy_goes_to_returnable_death_pool(): void
+    public function test_marketing_sla_expiry_with_confirmed_discrepancy_goes_to_cold_pool(): void
     {
         $prospector = $this->makeAdminWith('marketing.leads.prospector');
         $lead = $this->makeLead('funnel_2_1', [
@@ -306,12 +306,13 @@ class ColdPoolSourceTest extends TestCase
         (new SlaLeadAction)->execute();
 
         $lead->refresh();
-        $this->assertSame('death_pool', $lead->stage?->value);
+        $this->assertSame('cold_pool', $lead->stage?->value);
+        $this->assertSame('marketing', $lead->cold_pool_source);
         $this->assertFalse((bool) $lead->death_pool_permanent);
         $this->assertNull($lead->admin_id);
     }
 
-    public function test_sales_discrepancy_lead_goes_to_returnable_death_and_can_return_to_cold_pool(): void
+    public function test_sales_discrepancy_lead_reject_goes_to_cold_pool_and_can_move_to_returnable_death_pool(): void
     {
         $salesManager = $this->makeAdminWith('sales.leads.super-negotiator');
         $teamLead = $this->makeAdminWithRole('marketing-team-lead', [
@@ -336,9 +337,15 @@ class ColdPoolSourceTest extends TestCase
             ->assertNoContent();
 
         $lead->refresh();
-        $this->assertSame('death_pool', $lead->stage?->value);
-        $this->assertFalse((bool) $lead->death_pool_permanent);
+        $this->assertSame('cold_pool', $lead->stage?->value);
         $this->assertSame('sales', $lead->cold_pool_source);
+        $this->assertNull($lead->admin_id);
+
+        $this->actingAs($salesManager, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/send-to-death-pool")
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'death_pool')
+            ->assertJsonPath('data.death_pool_permanent', false);
 
         // sady: سرپرست تیم مارکتینگ می‌تواند لید را به کولد برگرداند؛ منبع sales حفظ می‌شود
         $this->actingAs($teamLead, 'admin-api')
@@ -348,7 +355,7 @@ class ColdPoolSourceTest extends TestCase
             ->assertJsonPath('data.cold_pool_source', 'sales');
     }
 
-    public function test_confirming_discrepancy_on_cold_sales_lead_moves_to_returnable_death_pool(): void
+    public function test_confirming_discrepancy_on_cold_sales_lead_stays_in_cold_pool(): void
     {
         $teamLead = $this->makeAdminWithRole('marketing-team-lead', [
             'marketing.leads.manage',
@@ -364,12 +371,14 @@ class ColdPoolSourceTest extends TestCase
         $this->actingAs($teamLead, 'admin-api')
             ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => true])
             ->assertOk()
-            ->assertJsonPath('data.stage', 'death_pool')
+            ->assertJsonPath('data.stage', 'cold_pool')
+            ->assertJsonPath('data.cold_pool_source', 'sales')
             ->assertJsonPath('data.death_pool_permanent', false);
 
         $this->assertDatabaseHas('leads', [
             'id' => $lead->id,
-            'stage' => 'death_pool',
+            'stage' => 'cold_pool',
+            'cold_pool_source' => 'sales',
             'death_pool_permanent' => false,
         ]);
     }
@@ -734,15 +743,15 @@ class ColdPoolSourceTest extends TestCase
             'deadline' => now()->subHour(),
         ]);
 
-        $deathLead = $this->makeLead('funnel_2_1', [
+        $discrepancyLead = $this->makeLead('funnel_2_1', [
             'admin_id' => $prospector->id,
             'information_discrepancy' => true,
             'information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED,
         ]);
         LeadAssignment::create([
-            'lead_id' => $deathLead->id,
-            'customer_id' => $deathLead->customer_id,
-            'customer_user_id' => $deathLead->customer_user_id,
+            'lead_id' => $discrepancyLead->id,
+            'customer_id' => $discrepancyLead->customer_id,
+            'customer_user_id' => $discrepancyLead->customer_user_id,
             'organization_unit' => 'marketing',
             'admin_id' => $prospector->id,
             'role' => 'prospector',
@@ -778,10 +787,10 @@ class ColdPoolSourceTest extends TestCase
         $this->assertNull($marketingNote->noted_by);
         $this->assertStringContainsString('استخر سرد مارکتینگ', $marketingNote->body);
 
-        $deathNote = $deathLead->notes()->latest('id')->firstOrFail();
-        $this->assertSame('marketing', $deathNote->side);
-        $this->assertNull($deathNote->noted_by);
-        $this->assertStringContainsString('استخر خاموش', $deathNote->body);
+        $discrepancyNote = $discrepancyLead->notes()->latest('id')->firstOrFail();
+        $this->assertSame('marketing', $discrepancyNote->side);
+        $this->assertNull($discrepancyNote->noted_by);
+        $this->assertStringContainsString('استخر سرد مارکتینگ', $discrepancyNote->body);
 
         $crmNote = $crmLead->notes()->latest('id')->firstOrFail();
         $this->assertSame('funnel_2_1', $crmNote->context);

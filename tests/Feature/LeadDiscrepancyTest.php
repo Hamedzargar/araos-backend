@@ -6,6 +6,7 @@ use App\Models\Admin;
 use App\Models\City;
 use App\Models\Customer;
 use App\Models\Lead;
+use App\Models\RejectionReason;
 use App\Models\State;
 use App\Models\User;
 use App\Support\NotificationSettings;
@@ -436,15 +437,15 @@ class LeadDiscrepancyTest extends TestCase
             ->postJson("/admin/leads/{$lead->id}/notes", ['body' => 'یادداشت تست قفل'])
             ->assertOk();
 
-        // sady: تأیید مغایرت روی لید استخر سرد، لید را به استخر مرگ با قابلیت برگشت منتقل می‌کند
+        // sady: تأیید مغایرت روی لید استخر سرد، مرحله/استخر لید را تغییر نمی‌دهد
         $this->actingAs($teamLead, 'admin-api')
             ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => true])
             ->assertOk()
             ->assertJsonPath('data.information_discrepancy_status', 'confirmed')
-            ->assertJsonPath('data.stage', 'death_pool')
+            ->assertJsonPath('data.stage', 'cold_pool')
             ->assertJsonPath('data.death_pool_permanent', false);
 
-        // sady: ویرایش اطلاعات در جریان مغایرت غیرفعال است و لید در استخر مرگ قابل برگشت می‌ماند
+        // sady: ویرایش اطلاعات در جریان مغایرت غیرفعال است
         $this->actingAs($teamLead, 'admin-api')
             ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
             ->assertForbidden()
@@ -452,11 +453,17 @@ class LeadDiscrepancyTest extends TestCase
 
         $lead->refresh();
         $this->assertNull($lead->information_discrepancy_corrected_at);
-        $this->assertSame('death_pool', $lead->stage?->value);
+        $this->assertSame('cold_pool', $lead->stage?->value);
         $this->assertFalse($lead->death_pool_permanent);
         $this->assertSame(0, $lead->salesMeetings()->count());
 
-        // sady: چون دائمی نشده، بازگشت به استخر سرد مجاز است
+        // sady: انتقال دستی به استخر خاموش و بازگشت به استخر سرد همچنان کار می‌کند
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/send-to-death-pool")
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'death_pool')
+            ->assertJsonPath('data.death_pool_permanent', false);
+
         $this->actingAs($teamLead, 'admin-api')
             ->postJson("/admin/leads/{$lead->id}/return-to-cold-pool")
             ->assertOk()
@@ -611,5 +618,36 @@ class LeadDiscrepancyTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.id', $discrepant->id)
             ->assertJsonPath('data.admin_id', $superAdmin->id);
+    }
+
+    public function test_manual_reject_with_confirmed_discrepancy_goes_to_cold_pool(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead] = $this->makeDiscrepantLead('funnel_2_1');
+        $lead->update(['information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED]);
+        $reason = RejectionReason::create(['context' => 'lead', 'title' => 'رد تست', 'is_active' => true]);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/reject", [
+                'rejection_reason_id' => $reason->id,
+            ])
+            ->assertNoContent();
+
+        $lead->refresh();
+        $this->assertSame('cold_pool', $lead->stage?->value);
+        $this->assertSame('marketing', $lead->cold_pool_source);
+        $this->assertFalse((bool) $lead->death_pool_permanent);
+    }
+
+    public function test_corrected_confirmed_discrepancy_is_not_treated_as_confirmed(): void
+    {
+        [$lead] = $this->makeDiscrepantLead();
+        $lead->update(['information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED]);
+
+        $this->assertTrue($lead->fresh()->hasConfirmedDiscrepancy());
+
+        $lead->update(['information_discrepancy_corrected_at' => now()]);
+
+        $this->assertFalse($lead->fresh()->hasConfirmedDiscrepancy());
     }
 }

@@ -31,15 +31,9 @@ class RejectLeadAction
                     LeadStage::Cancelled->value,
                 ], true) ? 'sales' : 'marketing'));
 
-            // sady: لید غیر CRM دارای مغایرت تأییدشده مستقیم به استخر خاموش با قابلیت برگشت می‌رود؛
-            // لید CRM در کولد CRM می‌ماند تا مدیر CRM اصلاحش کند
-            $goesToDeath = ! $isCrmLead && $lead->hasConfirmedDiscrepancy();
-            $destinationStage = $goesToDeath
-                ? LeadStage::DeathPool->value
-                : LeadStage::ColdPool->value;
-
+            // sady: مغایرت اطلاعات روی مقصد استخر سرد/خاموش اثری ندارد؛ همه لیدها به استخر سرد می‌روند
             $attributes = [
-                'stage' => $destinationStage,
+                'stage' => LeadStage::ColdPool->value,
                 'cold_pool_source' => $resolvedSource,
                 'rejection_reason_id' => $rejectionReasonId,
                 'rejection_reason_title' => $reason?->title,
@@ -47,10 +41,6 @@ class RejectLeadAction
                 'entered_stage_at' => now(),
                 'sla_expired_at' => null,
             ];
-
-            if ($goesToDeath) {
-                $attributes['death_pool_permanent'] = false;
-            }
 
             $lead->update($attributes);
 
@@ -60,10 +50,7 @@ class RejectLeadAction
                 : 'سیستم';
 
             // sady: ثبت دلیل و توضیحات در تاریخچه یادداشت‌های لید
-            $destinationLabel = $goesToDeath
-                ? 'استخر خاموش'
-                : 'استخر سرد';
-            $body = "لید توسط {$actorName} به {$destinationLabel} منتقل شد.";
+            $body = "لید توسط {$actorName} به استخر سرد منتقل شد.";
             if ($reason?->title) {
                 $body .= " دلیل: {$reason->title}.";
             }

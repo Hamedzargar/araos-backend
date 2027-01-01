@@ -190,11 +190,6 @@ class QualifyLeadAction
             $resolvedDestination = $isCrmLead ? LeadStage::ColdPool : $destination;
             $resolvedSource = $isCrmLead ? 'crm' : 'marketing';
 
-            // sady: لید غیر CRM دارای مغایرت تأییدشده در استخر سرد به استخر خاموش قابل بازگشت می‌رود
-            if (! $isCrmLead && $resolvedDestination === LeadStage::ColdPool && $lead->hasConfirmedDiscrepancy()) {
-                $resolvedDestination = LeadStage::DeathPool;
-            }
-
             $attributes = [
                 'stage' => $resolvedDestination->value,
                 'cold_pool_source' => $resolvedSource,

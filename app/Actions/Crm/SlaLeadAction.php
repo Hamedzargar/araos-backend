@@ -227,7 +227,7 @@ class SlaLeadAction
     }
 
     /**
-     * sady: انتقال لید به استخر سرد (یا استخر خاموش دائمی در صورت مغایرت تأییدشده).
+     * sady: انتقال لید به استخر سرد.
      */
     protected function moveToColdPool(Lead $lead, LeadAssignment $assignment, string $source, $now, ?string $previousStageOverride = null): void
     {
@@ -247,25 +247,20 @@ class SlaLeadAction
             'sla_expired_at' => null,
         ];
 
-        // sady: لید CRM همیشه وارد کولد CRM می‌شود؛ لید غیر CRM دارای مغایرت تأییدشده مستقیم به استخر خاموش (قابل برگشت) می‌رود
+        // sady: لید CRM همیشه وارد کولد CRM می‌شود؛ مغایرت اطلاعات روی مقصد استخر اثری ندارد
         if ($lead->isCrmOrigin()) {
             $attributes['cold_pool_source'] = 'crm';
-            $attributes['stage'] = LeadStage::ColdPool->value;
-        } elseif ($lead->hasConfirmedDiscrepancy()) {
-            $attributes['stage'] = LeadStage::DeathPool->value;
-            $attributes['death_pool_permanent'] = false;
-        } else {
-            $attributes['stage'] = LeadStage::ColdPool->value;
         }
+
+        $attributes['stage'] = LeadStage::ColdPool->value;
 
         $lead->update($attributes);
 
         // sady: ثبت یادداشت خودکار انتقال ناشی از انقضای SLA در تاریخچهٔ لید
         if ($previousStage !== null) {
-            $destinationLabel = match (true) {
-                $attributes['stage'] === LeadStage::DeathPool->value => 'استخر خاموش',
-                $attributes['cold_pool_source'] === 'crm' => 'استخر سرد CRM',
-                $attributes['cold_pool_source'] === 'sales' => 'استخر سرد فروش',
+            $destinationLabel = match ($attributes['cold_pool_source']) {
+                'crm' => 'استخر سرد CRM',
+                'sales' => 'استخر سرد فروش',
                 default => 'استخر سرد مارکتینگ',
             };
 

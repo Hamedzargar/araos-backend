@@ -11,9 +11,8 @@ class ReviewLeadDiscrepancyAction
 {
     /**
      * sady: تأیید یا رد مغایرت اطلاعات Funnel 3 توسط تیم لید مارکتینگ.
-     * «بله» وضعیت را confirmed می‌کند و امکان ویرایش اطلاعات مشتری را باز می‌کند؛
-     * «خیر» تگ مغایرت را حذف می‌کند و سابقه را در تاریخچه یادداشت‌ها نگه می‌دارد.
-     * تأیید مغایرت روی لید استخر سرد/مرگ، لید را به استخر خاموش دائمی منتقل می‌کند.
+     * «بله» وضعیت را confirmed می‌کند؛ «خیر» تگ مغایرت را حذف می‌کند و سابقه را
+     * در تاریخچه یادداشت‌ها نگه می‌دارد. مغایرت روی مرحله/استخر لید اثری ندارد.
      */
     public function execute(Lead $lead, Admin $actor, bool $confirmed): Lead
     {
@@ -48,21 +47,9 @@ class ReviewLeadDiscrepancyAction
 
             $lead->update($attributes);
 
-            // sady: تأیید مغایرت روی لید CRM در استخر سرد → در کولد CRM می‌ماند و درجا از مسیر discrepancy-customer اصلاح می‌شود
-            // لید غیر CRM دارای مغایرت تأییدشده در استخر سرد → مستقیم به استخر خاموش با قابلیت برگشت
-            if ($confirmed && $lead->stage?->value === LeadStage::ColdPool->value) {
-                if ($lead->isCrmOrigin()) {
-                    $lead->update(['cold_pool_source' => 'crm']);
-                } else {
-                    (new ResolveLeadAssignmentAction)->release($lead, 'manual');
-                    $lead->update([
-                        'stage' => LeadStage::DeathPool->value,
-                        'admin_id' => null,
-                        'death_pool_permanent' => false,
-                        'entered_stage_at' => now(),
-                    ]);
-                    $body .= ' لید به استخر خاموش منتقل شد.';
-                }
+            // sady: مغایرت اطلاعات روی مرحله/استخر لید اثری ندارد؛ لید CRM در استخر سرد در کولد CRM می‌ماند
+            if ($confirmed && $lead->stage?->value === LeadStage::ColdPool->value && $lead->isCrmOrigin()) {
+                $lead->update(['cold_pool_source' => 'crm']);
             }
 
             $lead = $lead->fresh();
@@ -85,8 +72,7 @@ class ReviewLeadDiscrepancyAction
     }
 
     /**
-     * Capture the sales expert before the review can release the assignment
-     * (for example when a cold_pool lead is moved to death_pool).
+     * Capture the sales expert before the review runs.
      */
     protected function resolveSalesExpert(Lead $lead): ?Admin
     {

@@ -42,11 +42,10 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   stages; super-negotiator/own negotiator for sale stages; super-admin must be
   the assignee). Payload: `rejection_reason_id` (required, `context = lead`
   reasons from `GET /admin/lead-rejection-reasons?context=lead`) and optional
-  `rejection_notes`; response `204 No Content`. CRM-origin leads go to
-  `cold_pool` with `cold_pool_source = crm`; non-CRM leads with a confirmed
-  discrepancy go to `death_pool` with `death_pool_permanent = false`; otherwise
-  `cold_pool` with `cold_pool_source = sales` (sale stages/`cancelled`) or
-  `marketing` (marketing funnel stages).
+  `rejection_notes`; response `204 No Content`. All leads go to `cold_pool`
+  (discrepancy status does not change the destination): CRM-origin leads with
+  `cold_pool_source = crm`, others with `cold_pool_source = sales` (sale
+  stages/`cancelled`) or `marketing` (marketing funnel stages).
 - `POST /admin/leads/{lead}/revive` — not allowed from `death_pool`
   (`422 lead_death_pool_not_revivable`); locked death-pool leads return
   `422 lead_death_pool_permanent`; sale stages/`invoiced` return
@@ -556,12 +555,12 @@ Rules:
 - `confirmed = true`: sets `information_discrepancy_status = confirmed`,
   `information_discrepancy_reviewed_at/by`, keeps the discrepancy tag/notes,
   and adds a lead note. It does **not** enable editing
-  (`can_edit_discrepancy_customer` is always `false`). In `cold_pool`:
-  - a non-CRM lead is moved to `death_pool` with `death_pool_permanent = false`
-    (returnable by `marketing.leads.death-pool.manage`), active assignment
-    released, `admin_id = null`;
-  - a CRM-origin lead stays in `cold_pool` with `cold_pool_source = crm` (no
-    new lead is created).
+  (`can_edit_discrepancy_customer` is always `false`) and does **not** change
+  the lead's stage or pool: a `cold_pool` lead stays in `cold_pool` (CRM-origin
+  keeps `cold_pool_source = crm`; no new lead is created, assignment and
+  `admin_id` are untouched). Discrepancy status never changes pool placement;
+  `death_pool` is reached only via `send-to-death-pool` or an evaluation reject
+  with `destination = death_pool`.
 - `confirmed = false`: removes the tag (`information_discrepancy = false`,
   `information_discrepancy_notes = null`), records status `rejected` with
   reviewer/time, and writes a lead note preserving the original discrepancy
@@ -579,6 +578,13 @@ Rules:
 - Once the information gate is completed (`information_gate_completed_at` is
   set), a Funnel 3 save (`POST /admin/leads/{lead}/advance`) cannot overwrite
   `information_discrepancy` / `information_discrepancy_notes`.
+- **No pool effect:** discrepancy status never changes pool placement. Manual
+  reject, evaluation reject (`destination = cold_pool`), SLA expiry, and
+  `discrepancy-review` confirmation all keep the lead in `cold_pool` (CRM-origin
+  with `cold_pool_source = crm`); `death_pool` is reached only via
+  `send-to-death-pool` or an evaluation reject with `destination = death_pool`.
+  `Lead::hasConfirmedDiscrepancy()` ignores corrected discrepancies
+  (`information_discrepancy_corrected_at` set).
 - **No action lock:** an unresolved discrepancy does not block workflow
   mutations. All lead actions (`advance`, `reject`, `send-to-evaluation`,
   `send-to-death-pool`, `return-to-cold-pool`, `return-to-pool`, `complete`,
@@ -1149,7 +1155,7 @@ A lead is a potential sale. It is linked to a **customer** and a **contact perso
   blocked attempt sets `leads.sla_expired_at`, records one note and notifies
   once, and later `leads:sla` runs retry silently until the blocker clears.
   CRM-origin leads still go to `cold_pool` with `cold_pool_source = crm`;
-  non-CRM leads with a confirmed discrepancy go to returnable `death_pool`.
+  discrepancy status does not change the destination.
 - While `leads.sla_expired_at` is set or the lead is in `cold_pool`/`death_pool`,
   sales write endpoints are blocked with `422` on `lead` (lead final info /
   products / finalize / reject, lead items, pre-invoice create/status/payments/
@@ -1454,7 +1460,7 @@ advance carrying `purchase_volume` + `total_budget`).
 ## 11. Reject / revive / return to pool
 
 - `POST /admin/leads/{lead}/reject` → `cold_pool` (marketing funnel stages and
-  sale stages) or `death_pool` (confirmed discrepancy); sets `cold_pool_source`
+  sale stages; discrepancy status does not change the destination); sets `cold_pool_source`
   (`sales` for sale stages/`cancelled`, `crm` for CRM-origin leads, `marketing`
   for marketing funnel stages). Manual reject is allowed from `funnel_1_1`,
   `funnel_2_1`, `funnel_2_2`, sale stages or `cancelled` (`422
@@ -1756,15 +1762,15 @@ Fixed:
 - Manual reject (`POST /admin/leads/{lead}/reject`) is allowed from marketing
   funnel stages (`funnel_1_1`, `funnel_2_1`, `funnel_2_2`), sale stages and
   `cancelled`; other stages return `422 manual_cold_not_allowed`. Marketing
-  funnel rejects set `cold_pool_source = marketing` (non-CRM, no confirmed
-  discrepancy).
+  funnel rejects set `cold_pool_source = marketing` (non-CRM).
 - Funnel 2-2 → 3 requires `connection_type`; marketing leads returned from sales
   after a no-show re-enter the sales pool without a negotiator; no-show returns
   the lead to the last active marketing/CRM owner.
 - Evaluation reject routes CRM-origin leads to `cold_pool` with
-  `cold_pool_source = crm`, non-CRM leads with a confirmed discrepancy to
-  returnable `death_pool` (`death_pool_permanent = false`), and other leads to
-  the chosen destination with `cold_pool_source = marketing`.
+  `cold_pool_source = crm` and other leads to the chosen destination
+  (`cold_pool` or `death_pool`, `death_pool_permanent = false`) with
+  `cold_pool_source = marketing`; discrepancy status does not change the
+  destination.
 - CRM-origin predicates are unified: `Lead::isCrmOriginated()`,
   `LeadAccess::isCrmLead()`, and `ReopenLeadAfterMeetingNoShowAction::isCrmLead()`
   delegate to `Lead::isCrmOrigin()` (`cold_pool_source = crm`,
@@ -1774,8 +1780,8 @@ Fixed:
   filter was removed).
 - `LeadStage::Funnel11->label()` is localized as «قیف ۱-۱» (was `Funnel 1`).
 - SLA expiry moves expired `prospector`/`team_lead` leads to the marketing cold
-  pool, `crm_specialist` leads to the CRM cold pool, and non-CRM leads with a
-  confirmed discrepancy to the returnable death pool; an automatic lead note is
+  pool and `crm_specialist` leads to the CRM cold pool (discrepancy status does
+  not change the destination); an automatic lead note is
   recorded for each SLA-expiry move (`context`/`stage` = previous stage,
   `noted_by = null`, `side` marketing or crm, destination in the body).
 - Sales SLA expiry (`negotiator` in `funnel_3`/`funnel_4`): auto-cancels the

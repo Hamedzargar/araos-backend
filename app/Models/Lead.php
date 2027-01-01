@@ -221,12 +221,13 @@ class Lead extends Model
     }
 
     /**
-     * sady: لید دارای مغایرت تأییدشده است.
+     * sady: لید دارای مغایرت تأییدشده و اصلاح‌نشده است.
      */
     public function hasConfirmedDiscrepancy(): bool
     {
         return (bool) $this->information_discrepancy
-            && $this->information_discrepancy_status === self::DISCREPANCY_STATUS_CONFIRMED;
+            && $this->information_discrepancy_status === self::DISCREPANCY_STATUS_CONFIRMED
+            && $this->information_discrepancy_corrected_at === null;
     }
 
     /**

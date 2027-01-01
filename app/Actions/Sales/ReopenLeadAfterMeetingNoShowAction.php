@@ -157,17 +157,10 @@ class ReopenLeadAfterMeetingNoShowAction
     }
 
     /**
-     * sady: لید از سمت CRM است (کارشناس CRM ثبت‌کننده یا تخصیص‌یافته).
+     * sady: لید از سمت CRM است (منبع/ارجاع/کارشناس CRM).
      */
     protected function isCrmLead(Lead $lead): bool
     {
-        if ($lead->crm_specialist_id !== null) {
-            return true;
-        }
-
-        return LeadAssignment::query()
-            ->where('lead_id', $lead->id)
-            ->where('role', 'crm_specialist')
-            ->exists();
+        return $lead->isCrmOrigin();
     }
 }

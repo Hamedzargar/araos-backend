@@ -30,6 +30,18 @@ class AppSettingTest extends TestCase
         return $admin;
     }
 
+    public function test_crm_settings_group_no_longer_exposes_legacy_sla_entry(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $keys = collect($this->getJson('/admin/settings/crm')->assertOk()->json('data.settings'))
+            ->pluck('key')
+            ->all();
+
+        $this->assertNotContains('sla', $keys);
+        $this->assertContains('happy_call_delay_days', $keys);
+    }
+
     public function test_index_returns_setting_groups(): void
     {
         $this->actingAs($this->makeAdmin(), 'admin-api');

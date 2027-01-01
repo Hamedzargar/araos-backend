@@ -176,7 +176,7 @@ The resulting wallet ledger rows are visible at
 | Entity | Effect |
 |---|---|
 | Invoice | `status = cancelled`; stores cancellation reason/notes |
-| Lead | Before conversion: returns to `funnel_3` and the code is freed (`pre_invoice_created_at = null`). After conversion: `stage = cancelled` |
+| Lead | Before conversion: returns to `funnel_3` and the code is freed (`pre_invoice_created_at = null`). After conversion: `stage = cancelled`. In both cases the active assignment SLA is reset for the target stage (`funnel_3` timer rule / `cancelled` clears `deadline` + `sla_minutes`) and `sla_expired_at` is cleared |
 | Wallet | Credit `refund` (if positive) with an invoice reference |
 | Credits | All non-cancelled/non-rejected credits become `cancelled`; their credit payments become `cancelled` |
 | Coupons | Used coupons become `cancelled` (unusable); the coupon budget is recharged and counted under `returned_amount` |
@@ -330,7 +330,7 @@ cancelled invoice: debt = max(0, cancellation_penalty - refundable_paid)
 5. Refund = `max(0, refundable_paid - cancellation_penalty)` to wallet.
 6. Consumed/active credits are cancelled (and their credit payments); no wallet credit for credits.
 7. Used coupons become `cancelled` (unusable); the coupon budget is recharged (counted under `returned_amount`).
-8. Lead: before conversion returns to `funnel_3` (code freed); after conversion `cancelled`. Design projects → `cancelled`.
+8. Lead: before conversion returns to `funnel_3` (code freed); after conversion `cancelled`. The active assignment SLA is reset for the target stage (`funnel_3` timer rule; `cancelled` clears `deadline`/`sla_minutes`) and `sla_expired_at` is cleared. Design projects → `cancelled`.
 9. Unfinished production batches cancelled and their capacity released; completed batches stay; stock reservations released.
 10. Supply orders auto-cancel while stage 1 (`buying`) is not done; after stage 1 they are flagged for admin cancellation; after warehouse receipt they cannot be cancelled.
 11. Bounced / overdue payments are excluded from paid sums.

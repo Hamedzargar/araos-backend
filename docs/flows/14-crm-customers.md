@@ -22,8 +22,12 @@
 - Assignment history: `GET /admin/customers/{customer}/assignments?role=&organization_unit=&released_reason=`.
 - Cold-lead correction: `POST /admin/leads/{lead}/correct-cold-lead` creates a
   new customer from the corrected data (the old customer is left untouched);
-  `POST /admin/leads/{lead}/correct-crm-cold-lead` reuses the customer and
-  updates the customer-unit negotiator and CRM specialist bindings (see flow 13).
+  `POST /admin/leads/{lead}/correct-crm-cold-lead` reuses the customer, sets
+  `customer_locked = true` on the new lead, and updates the customer-unit
+  negotiator and CRM specialist bindings (see flow 13). Leads with an unresolved
+  discrepancy are not corrected through either path; they are corrected in place
+  via `PUT /admin/leads/{lead}/discrepancy-customer` (both endpoints return
+  `422` on `lead`).
 
 > **Legacy sections below are superseded by v2.** `POST /customers/{customer}/reject`,
 > `is_verified`, and the old create payload are removed.

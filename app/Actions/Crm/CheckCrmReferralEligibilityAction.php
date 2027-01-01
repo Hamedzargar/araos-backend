@@ -59,7 +59,13 @@ class CheckCrmReferralEligibilityAction
                 ->where('customer_id', $lead->customer_id)
                 ->whereNotNull('qualification_completed_at')
                 ->whereHas('customerDelivery')
-                ->whereHas('lead.customerUser', fn ($q) => $q->where('organizational_unit', $unit))
+                ->where(function ($query) use ($unit) {
+                    $query->where('organization_unit', $unit)
+                        ->orWhere(function ($legacy) use ($unit) {
+                            $legacy->whereNull('organization_unit')
+                                ->whereHas('lead.customerUser', fn ($q) => $q->where('organizational_unit', $unit));
+                        });
+                })
                 ->exists();
 
         $messages = [];

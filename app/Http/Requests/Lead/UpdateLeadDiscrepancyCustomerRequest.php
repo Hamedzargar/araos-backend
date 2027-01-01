@@ -26,11 +26,11 @@ class UpdateLeadDiscrepancyCustomerRequest extends FormRequest
         $contactUserId = $lead instanceof Lead ? $lead->customerUser?->user_id : null;
 
         return [
-            // sady: نام شرکت و واحد سازمانی قابل ویرایش نیستند
-            'trade_name' => ['prohibited'],
+            // sady: نام شرکت و واحد سازمانی برای اصلاح در مغایرت باز است اما legal_name همچنان قفل است
+            'trade_name' => ['nullable', 'string', 'max:255'],
             'legal_name' => ['prohibited'],
             'organization_name' => ['prohibited'],
-            'organizational_unit' => ['prohibited'],
+            'organizational_unit' => ['nullable', new ValidLeadOption('organizational_unit')],
 
             // Contact (Funnel 1-1)
             'full_name' => ['required', 'string', 'max:255'],

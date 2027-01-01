@@ -31,12 +31,16 @@ class ResolveLeadAssignmentAction
                 ]);
             }
 
-            // sady: مهلت SLA از تنظیمات همان مرحله خوانده می‌شود؛ مراحل بدون SLA deadline ندارند
             $stageKey = $stage ?? $lead->stage?->value;
-            // sady: در Funnel 3 تا زدن «حضور یافت» تایمر شروع نمی‌شود؛ به‌جز فست‌ترک که به‌محض دریافت فعال است
-            $hours = $stageKey === LeadStage::Funnel3->value
-                ? ($lead->isFastTrack() ? CrmSlaStage::hoursFor($stageKey) : null)
-                : CrmSlaStage::hoursFor($stageKey);
+            $hours = $lead->revive_sla_hours;
+
+            if ($hours === null) {
+                // sady: مهلت SLA از تنظیمات همان مرحله خوانده می‌شود؛ مراحل بدون SLA deadline ندارند
+                // sady: در Funnel 3 تا زدن «حضور یافت» تایمر شروع نمی‌شود؛ به‌جز فست‌ترک که به‌محض دریافت فعال است
+                $hours = $stageKey === LeadStage::Funnel3->value
+                    ? ($lead->isFastTrack() ? CrmSlaStage::hoursFor($stageKey) : null)
+                    : CrmSlaStage::hoursFor($stageKey);
+            }
 
             $assignment = LeadAssignment::create([
                 'lead_id' => $lead->id,
@@ -55,6 +59,7 @@ class ResolveLeadAssignmentAction
             $lead->update([
                 'admin_id' => $admin->id,
                 'sla_expired_at' => null,
+                'revive_sla_hours' => null,
             ]);
 
             return $assignment;

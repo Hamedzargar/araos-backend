@@ -174,7 +174,11 @@ class LeadController extends Controller
 
         $lead = (new AdvanceLeadFunnelAction)->execute($lead, $request->validated());
 
-        return ApiResponse::success(new LeadResource($lead->load(['inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason'])));
+        // sady: پاسخ باید تخصیص فعال را هم داشته باشد تا SLA ریست‌شدهٔ مرحلهٔ جدید برگردد
+        return ApiResponse::success(new LeadResource($lead->load([
+            'inputSource', 'admin', 'customer', 'customerUser.user', 'customerUser.phones', 'notInterestedReason',
+            'assignments' => fn ($q) => $q->orderByDesc('id'),
+        ])));
     }
 
     /**
@@ -472,6 +476,25 @@ class LeadController extends Controller
     {
         // sady: کارشناس مارکتینگ اجازه بازگرداندن لید به استخر را ندارد
         abort_unless(LeadAccess::canReturnLeadToPool(auth('admin-api')->user(), $lead), 403);
+
+        // sady: بازگشت به استخر فقط برای لیدهای استخری؛ مراحل فروش/صورتحساب و کولد CRM مجاز نیستند
+        if (in_array($lead->stage?->value, LeadStage::saleStages(), true)) {
+            return ApiResponse::error(
+                'lead_sale_stage_not_poolable',
+                'بازگرداندن لید در مرحله فروش یا فاکتور رسمی به استخر مجاز نیست.',
+                [],
+                422
+            );
+        }
+
+        if ($lead->cold_pool_source === 'crm') {
+            return ApiResponse::error(
+                'lead_crm_cold_not_poolable',
+                'بازگرداندن لید استخر سرد CRM به استخر مجاز نیست.',
+                [],
+                422
+            );
+        }
 
         $lead = (new ReturnLeadToPoolAction)->execute($lead);
 
@@ -836,10 +859,29 @@ class LeadController extends Controller
             );
         }
 
+        // sady: احیا فقط برای لیدهای استخری؛ مراحل فروش/صورتحساب و کولد CRM مجاز نیستند
+        if (in_array($lead->stage?->value, LeadStage::saleStages(), true)) {
+            return ApiResponse::error(
+                'lead_sale_stage_not_revivable',
+                'احیای لید در مرحله فروش یا فاکتور رسمی مجاز نیست.',
+                [],
+                422
+            );
+        }
+
+        if ($lead->cold_pool_source === 'crm') {
+            return ApiResponse::error(
+                'lead_crm_cold_not_revivable',
+                'احیای لید استخر سرد CRM مجاز نیست.',
+                [],
+                422
+            );
+        }
+
         $lead = (new ReviveLeadAction)->execute(
             $lead,
             $request->input('contact_result'),
-            $request->input('new_sla'),
+            $request->filled('new_sla') ? (float) $request->input('new_sla') : null,
             $request->input('notes')
         );
 

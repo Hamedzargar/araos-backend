@@ -175,16 +175,6 @@ return [
                 'default' => 7,
                 'rules' => ['required', 'integer', 'min:0'],
             ],
-            'sla' => [
-                'type' => 'array',
-                'label' => 'SLA',
-                'default' => ['prospector_hours' => 24, 'negotiator_hours' => 24],
-                'rules' => ['required', 'array'],
-                'schema' => [
-                    'prospector_hours' => ['type' => 'int', 'rules' => ['required', 'integer', 'min:1']],
-                    'negotiator_hours' => ['type' => 'int', 'rules' => ['required', 'integer', 'min:1']],
-                ],
-            ],
             'loyalty' => [
                 'type' => 'array',
                 'label' => 'سطوح وفاداری',

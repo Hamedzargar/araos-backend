@@ -70,6 +70,7 @@ class CreatePreInvoiceAction
                 'pre_invoice_code' => $lead->lead_code,
                 'customer_id' => $lead->customer_id,
                 'customer_user_id' => $lead->customer_user_id,
+                'organization_unit' => $lead->customerUser?->organizational_unit,
                 'status' => InvoiceStatus::PreInvoice->value,
                 'delivery_method' => $data['delivery_method'],
                 'delivery_address_id' => $data['delivery_address_id'] ?? null,

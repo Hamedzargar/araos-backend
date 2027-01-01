@@ -427,8 +427,12 @@ On cancellation, used coupons become `cancelled` (unusable, budget recharged) an
 all non-cancelled/non-rejected credits + their credit payments become `cancelled`.
 
 A pre-invoice cancelled **before conversion** frees the lead's one-time code
-(lead returns to `pre_invoice`, `pre_invoice_created_at` cleared), so the code
-can be used again. A converted invoice keeps the lead `cancelled`.
+(lead returns to `funnel_3`, `pre_invoice_created_at` cleared), so the code
+can be used again. A converted invoice keeps the lead `cancelled`. In both
+cases the active assignment SLA is reset for the new stage: `funnel_3` resets
+the timer (no deadline until attendance unless fast-track; `funnel_3` deadline
+for fast-track) and `cancelled` clears `deadline`/`sla_minutes`; both clear
+`leads.sla_expired_at`.
 
 Full policy and all side effects are documented in
 [`flows/27-invoice-cancellation.md`](flows/27-invoice-cancellation.md).

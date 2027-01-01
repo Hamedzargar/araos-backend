@@ -29,6 +29,13 @@ class CorrectCrmColdLeadAction
             ]);
         }
 
+        // sady: لید دارای مغایرت از مسیر اصلاح درجا (discrepancy-customer) می‌گذرد، نه ساخت لید جدید
+        if ($oldLead->hasUnresolvedDiscrepancy()) {
+            throw ValidationException::withMessages([
+                'lead' => 'این لید مغایرت دارد؛ اصلاح اطلاعات از مسیر بررسی مغایرت انجام می‌شود.',
+            ]);
+        }
+
         $crmSpecialist = Admin::find($data['crm_specialist_id'] ?? 0);
 
         if (! $crmSpecialist || ! CrmAccess::isCrmSpecialist($crmSpecialist)) {
@@ -66,6 +73,7 @@ class CorrectCrmColdLeadAction
                 'pool' => LeadPool::FirstPool->value,
                 'entered_stage_at' => now(),
                 'created_by' => $actorId,
+                'customer_locked' => true,
                 'crm_specialist_id' => $crmSpecialist->id,
                 'crm_referred_at' => null,
                 'admin_id' => null,
@@ -100,12 +108,20 @@ class CorrectCrmColdLeadAction
 
             // sady: انتقال لید قبلی به استخر خاموش دائمی
             (new ResolveLeadAssignmentAction)->release($oldLead, 'manual');
-            $oldLead->update([
+            $oldLeadAttributes = [
                 'stage' => LeadStage::DeathPool->value,
+                'cold_pool_source' => 'crm',
                 'admin_id' => null,
                 'death_pool_permanent' => true,
+                'sla_expired_at' => null,
                 'entered_stage_at' => now(),
-            ]);
+            ];
+
+            if ($oldLead->information_discrepancy && $oldLead->information_discrepancy_corrected_at === null) {
+                $oldLeadAttributes['information_discrepancy_corrected_at'] = now();
+            }
+
+            $oldLead->update($oldLeadAttributes);
 
             $oldLead->notes()->create([
                 'body' => "لید CRM اصلاح و لید جدید #{$newLead->id} ایجاد شد؛ این لید به استخر خاموش منتقل شد.",

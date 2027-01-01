@@ -164,7 +164,7 @@ class LeadAccess
 
     public static function isCrmLead(Lead $lead): bool
     {
-        return $lead->crm_referred_at !== null;
+        return $lead->isCrmOrigin();
     }
 
     /**

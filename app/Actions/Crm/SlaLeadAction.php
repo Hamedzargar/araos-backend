@@ -12,6 +12,11 @@ use App\Support\Notifier;
 class SlaLeadAction
 {
     /**
+     * sady: نقش‌هایی که با انقضای SLA مستقیم به استخر سرد (یا استخر خاموش) منتقل می‌شوند.
+     */
+    protected const POOL_EXPIRY_ROLES = ['prospector', 'team_lead', 'crm_specialist'];
+
+    /**
      * sady: تخصیص‌های منقضی‌شده:
      * - مارکتینگ (prospector/team_lead): آزادسازی و انتقال مستقیم به استخر سرد با منبع marketing
      * - CRM (crm_specialist): آزادسازی و انتقال مستقیم به استخر سرد با منبع crm
@@ -30,48 +35,82 @@ class SlaLeadAction
             ->get();
 
         foreach ($assignments as $assignment) {
-            $lead = $assignment->lead;
-
-            if (! $lead) {
-                continue;
+            if ($this->expireAssignment($assignment, $now)) {
+                $count++;
             }
-
-            $role = $assignment->role;
-
-            if (in_array($role, ['prospector', 'team_lead'], true)) {
-                $this->moveToColdPool($lead, $assignment, 'marketing', $now);
-            } elseif ($role === 'crm_specialist') {
-                $this->moveToColdPool($lead, $assignment, 'crm', $now);
-            } else {
-                // sady: فروش؛ جلوگیری از پردازش مکرر و عدم انتقال خودکار به استخر سرد
-                if ($lead->sla_expired_at !== null) {
-                    continue;
-                }
-
-                $lead->update(['sla_expired_at' => $now]);
-            }
-
-            $recipients = $role === 'crm_specialist'
-                ? Notifier::withPermission('crm.leads.pools.manage')
-                : Notifier::withPermission(
-                    'marketing.leads.prospector-head',
-                    'marketing.leads.prospector-manager',
-                );
-
-            if ($assignment->admin_id) {
-                $recipients->push(Admin::find($assignment->admin_id));
-            }
-
-            Notifier::toAdmins(
-                $recipients,
-                NotificationCatalog::leadSlaBreached($lead, $assignment),
-            );
-
-            (new RecalculateLeadAction)->execute($lead->fresh());
-            $count++;
         }
 
         return $count;
+    }
+
+    /**
+     * sady: اگر تخصیص فعال این لید برای نقش‌های انتقال‌به‌استخر منقضی شده باشد، همان قواعد
+     * اجرای زمان‌بندی‌شده را همین‌جا اعمال می‌کند تا لیدِ منقضی نتواند مرحله را ادامه دهد.
+     */
+    public function expireOverdueForLead(Lead $lead): bool
+    {
+        $now = now();
+
+        $assignment = LeadAssignment::query()
+            ->where('lead_id', $lead->id)
+            ->whereNull('released_at')
+            ->whereNotNull('deadline')
+            ->where('deadline', '<', $now)
+            ->latest('id')
+            ->first();
+
+        if (! $assignment || ! in_array($assignment->role, self::POOL_EXPIRY_ROLES, true)) {
+            return false;
+        }
+
+        return $this->expireAssignment($assignment, $now);
+    }
+
+    /**
+     * sady: پردازش یک تخصیص منقضی‌شده (مشترک بین اجرای دوره‌ای و بررسی هم‌زمان هنگام اقدام روی لید).
+     */
+    protected function expireAssignment(LeadAssignment $assignment, $now): bool
+    {
+        $lead = $assignment->lead;
+
+        if (! $lead) {
+            return false;
+        }
+
+        $role = $assignment->role;
+
+        if (in_array($role, ['prospector', 'team_lead'], true)) {
+            $this->moveToColdPool($lead, $assignment, 'marketing', $now);
+        } elseif ($role === 'crm_specialist') {
+            $this->moveToColdPool($lead, $assignment, 'crm', $now);
+        } else {
+            // sady: فروش؛ جلوگیری از پردازش مکرر و عدم انتقال خودکار به استخر سرد
+            if ($lead->sla_expired_at !== null) {
+                return false;
+            }
+
+            $lead->update(['sla_expired_at' => $now]);
+        }
+
+        $recipients = $role === 'crm_specialist'
+            ? Notifier::withPermission('crm.leads.pools.manage')
+            : Notifier::withPermission(
+                'marketing.leads.prospector-head',
+                'marketing.leads.prospector-manager',
+            );
+
+        if ($assignment->admin_id) {
+            $recipients->push(Admin::find($assignment->admin_id));
+        }
+
+        Notifier::toAdmins(
+            $recipients,
+            NotificationCatalog::leadSlaBreached($lead, $assignment),
+        );
+
+        (new RecalculateLeadAction)->execute($lead->fresh());
+
+        return true;
     }
 
     /**

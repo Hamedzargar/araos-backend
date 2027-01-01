@@ -48,17 +48,47 @@ class UpdateLeadDiscrepancyCustomerAction
             }
             $contactUser->update($contactAttributes);
 
-            $customerUser->update([
+            $newUnit = filled($data['organizational_unit'] ?? null)
+                ? (string) $data['organizational_unit']
+                : null;
+            $oldUnit = $customerUser->organizational_unit;
+            $unitChanged = $newUnit !== null && $newUnit !== $oldUnit;
+
+            if ($unitChanged) {
+                if (! (new CheckUnitAvailabilityAction)->execute((int) $customer->id, $newUnit, (int) $lead->id)) {
+                    throw ValidationException::withMessages([
+                        'organizational_unit' => 'این واحد سازمانی قبلاً ادمین دارد.',
+                    ]);
+                }
+            }
+
+            $customerUserAttributes = [
                 'organizational_position' => $data['organizational_position'] ?? $customerUser->organizational_position,
-            ]);
+            ];
+
+            if ($unitChanged) {
+                $customerUserAttributes['organizational_unit'] = $newUnit;
+            }
+
+            $customerUser->update($customerUserAttributes);
+
+            if ($unitChanged) {
+                $lead->assignments()
+                    ->whereNull('released_at')
+                    ->update(['organization_unit' => $newUnit]);
+            }
+
             (new SyncContactPhonesAction)->execute($customerUser, $data);
 
-            // Customer fields (company name and organizational unit are intentionally locked)
+            // Customer fields (legal_name remains locked)
             $customerAttributes = [
                 'industry' => $data['industry'],
                 'other_industry' => $data['other_industry'] ?? null,
                 'number_of_employees' => $data['number_of_employees'] ?? null,
             ];
+            if (filled($data['trade_name'] ?? null)) {
+                $customerAttributes['trade_name'] = $data['trade_name'];
+            }
             if (filled($data['organization_email'] ?? null)) {
                 $customerAttributes['email'] = $data['organization_email'];
             }
@@ -105,19 +135,6 @@ class UpdateLeadDiscrepancyCustomerAction
             $lead = (new RecalculateLeadAction)->execute($lead->fresh());
 
             $body = 'اطلاعات مشتری در پی تأیید مغایرت توسط تیم لید مارکتینگ اصلاح شد.';
-
-            // sady: لید استخر سرد پس از ذخیره اصلاحات به استخر خاموش دائمی (غیرقابل بازگشت) منتقل می‌شود
-            if (in_array($lead->stage?->value, [LeadStage::ColdPool->value, LeadStage::DeathPool->value], true)) {
-                (new ResolveLeadAssignmentAction)->release($lead, 'manual');
-                $lead->update([
-                    'stage' => LeadStage::DeathPool->value,
-                    'admin_id' => null,
-                    'entered_stage_at' => now(),
-                    'death_pool_permanent' => true,
-                ]);
-                $lead = $lead->fresh();
-                $body .= ' لید به استخر خاموش منتقل شد و غیرقابل بازگشت است.';
-            }
 
             $stage = $lead->stage?->value ?? LeadStage::Funnel3->value;
 

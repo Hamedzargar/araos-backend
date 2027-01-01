@@ -20,7 +20,7 @@ enum LeadStage: string
     {
         return match ($this) {
             self::Lead => 'لید',
-            self::Funnel11 => 'Funnel 1',
+            self::Funnel11 => 'قیف ۱-۱',
             self::Funnel21 => 'قیف ۲-۱',
             self::Funnel22 => 'قیف ۲-۲',
             self::Funnel3 => 'قیف ۳',

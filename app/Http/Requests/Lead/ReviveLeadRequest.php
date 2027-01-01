@@ -15,7 +15,7 @@ class ReviveLeadRequest extends FormRequest
     {
         return [
             'contact_result' => ['nullable', 'string'],
-            'new_sla' => ['nullable', 'integer', 'min:1'],
+            'new_sla' => ['nullable', 'numeric', 'gt:0', 'decimal:0,4'],
             'notes' => ['nullable', 'string'],
         ];
     }

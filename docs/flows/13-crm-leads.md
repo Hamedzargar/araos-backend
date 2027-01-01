@@ -42,7 +42,11 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   `cold_pool_source = sales` (sale stages/`cancelled`) or `marketing`.
 - `POST /admin/leads/{lead}/revive` — not allowed from `death_pool`
   (`422 lead_death_pool_not_revivable`); locked death-pool leads return
-  `422 lead_death_pool_permanent`.
+  `422 lead_death_pool_permanent`; sale stages/`invoiced` return
+  `422 lead_sale_stage_not_revivable`; CRM cold-pool leads return
+  `422 lead_crm_cold_not_revivable`. Optional `new_sla` (hours) is stored on
+  `leads.revive_sla_hours` and applied to the next assignment created for the
+  revived lead, then cleared; `sla_expired_at` is cleared.
 - `POST /admin/leads/{lead}/return-to-cold-pool` — only for non-permanent,
   non-CRM death-pool leads (`422 lead_death_pool_permanent` /
   `422 lead_death_pool_crm`); moves to `cold_pool` with
@@ -72,7 +76,10 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   `POST /admin/sales/request`, `assign-sales-specialist`) updates `expert_id`
   only on `scheduled` sales meetings.
 - One active admin per `(customer, organization_unit)`; reservation window
-  `config('crm.lead_unit_reservation_days')` (default 7) from last release.
+  `config('crm.lead_unit_reservation_days')` (default 7) from the last release
+  recorded on `lead_assignments.organization_unit` (the assignment snapshot,
+  not the contact's current mutable unit); leads with no assignment history
+  still reserve through their contact's current unit.
 - `POST /admin/leads/request` (prospector/evaluate) / `POST /admin/sales/request`
   (negotiator) claim an unassigned lead.
 - **Handoff (2-2 → 3):** the active prospector assignment is released with
@@ -143,7 +150,9 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   `GET /admin/leads` (scoped to those stages) and `GET /admin/leads/pool-stats`
   (counts are scoped by `LeadAccess::scopeLeadsForView`).
 - `marketing.leads.pools.manage` — pool actions on lead/marketing cold-pool
-  leads: `POST /admin/leads/{lead}/return-to-pool`,
+  leads: `POST /admin/leads/{lead}/return-to-pool` (returns `422
+  lead_sale_stage_not_poolable` for sale stages/`invoiced` and `422
+  lead_crm_cold_not_poolable` for CRM cold-pool leads),
   `POST /admin/leads/{lead}/assign-marketing-specialist`,
   `POST /admin/leads/{lead}/correct-cold-lead`, and
   `POST /admin/leads/{lead}/reject` for sale-stage/cancelled leads.
@@ -215,20 +224,28 @@ cold-pool lead came from:
   `cold_pool_source`, sets `crm_specialist_id` and `crm_referred_at` (if null),
   assigns the specialist, records a note, notifies the specialist
   (`lead_assigned`), and returns `LeadResource`.
-- `POST /admin/leads/{lead}/correct-cold-lead` (marketing cold pool, or a
-  non-CRM cold lead with a confirmed discrepancy) creates a new customer,
+- `POST /admin/leads/{lead}/correct-cold-lead` (marketing cold pool without an
+  unresolved discrepancy) creates a new customer,
   contact and lead at `lead` / `first_pool` with `previous_lead_id = old lead`,
   moves the old lead to `death_pool` permanently, records notes on both, and
   returns the new `LeadResource`. Body: required `trade_name`,
   `organizational_unit`, `full_name`, `lead_type`, `interaction_type`,
   `input_source_id`, `notes`; conditional referrer/other-channel fields;
   optional Funnel 1-1/2-1 fields and contact phone fields (same rules as lead
-  create). CRM-origin leads return `422` on `lead`.
-- `POST /admin/leads/{lead}/correct-crm-cold-lead` (CRM cold pool;
+  create). CRM-origin leads, non-marketing cold leads, and leads with an
+  unresolved discrepancy return `422` on `lead` (discrepancy leads are corrected
+  in place via `PUT /admin/leads/{lead}/discrepancy-customer`). Existing
+  `previous_lead_id` chains stay readable through `previous-lead` /
+  `previous-leads`.
+- `POST /admin/leads/{lead}/correct-crm-cold-lead` (CRM cold pool without an
+  unresolved discrepancy;
   `crm.leads.pools.manage`) creates a new lead for the same customer/contact at
-  `lead` / `first_pool` with `previous_lead_id = old lead`, updates the
+  `lead` / `first_pool` with `previous_lead_id = old lead`, sets
+  `customer_locked = true`, updates the
   customer-unit negotiator and CRM specialist bindings, moves the old lead to
-  `death_pool` permanently, records notes, and returns the new `LeadResource`.
+  `death_pool` permanently with `cold_pool_source = crm`, records notes, and
+  returns the new `LeadResource`. Leads with an unresolved discrepancy return
+  `422` on `lead` (corrected in place via `discrepancy-customer`).
   Body: optional `order_size`, `purchase_intent`, `request_category_id`,
   `request_title`; required `crm_specialist_id`, `negotiator_id`, `notes`.
 - `GET /admin/leads/{lead}/previous-lead` returns the `LeadResource` of
@@ -263,8 +280,10 @@ All leads at `stage = lead` enter the single evaluation queue
   `sales.leads.super-negotiator`) are accepted/returned for
   `customer_unit_negotiators` bindings; invalid bindings are ignored.
 - `GET /admin/customers/{customer}/units-with-negotiator` returns the eligible
-  units (`organization_unit`, `admin`). Permission: `crm.leads.view|manage` or
-  `crm.customers.manage`.
+  units (`organization_unit`, `admin`). Permission: `crm.customers.manage` or
+  `crm.customers.request-lead`; a caller without `crm.customers.manage` only
+  sees units bound to them. The endpoint returns `403` for other permissions
+  (including `crm.leads.view`).
 - CRM add-lead requires `crm.customers.manage` or `crm.customers.request-lead`
   (the latter only for a unit bound to the acting CRM specialist); the selected
   unit must have a negotiator binding. Leads created by a CRM specialist store
@@ -287,7 +306,9 @@ All leads at `stage = lead` enter the single evaluation queue
   `POST /admin/leads/request`, which only selects `funnel_1_1` leads with
   `admin_id = null`.
 - `crm_cartable` — requires a delivered order with a completed qualification
-  for the same customer + organizational unit and a bound CRM specialist
+  for the same customer + organizational unit (the invoice's stored
+  `organization_unit` snapshot; legacy invoices with a null snapshot fall back
+  to the lead's contact unit) and a bound CRM specialist
   (`customer_unit_crm_specialists`). Sets `stage = funnel_2_1`,
   `crm_referred_at`, `crm_specialist_id`, assigns the CRM specialist
   (`role = crm_specialist`) and places the lead in their CRM cartable.
@@ -504,33 +525,36 @@ Rules:
   - a non-CRM lead is moved to `death_pool` with `death_pool_permanent = false`
     (returnable by `marketing.leads.death-pool.manage`), active assignment
     released, `admin_id = null`;
-  - a CRM-origin lead stays in `cold_pool` with `cold_pool_source = crm` so the
-    CRM manager can correct it (`correct-crm-cold-lead`).
+  - a CRM-origin lead stays in `cold_pool` with `cold_pool_source = crm` and
+    is corrected in place by the team lead via
+    `PUT /admin/leads/{lead}/discrepancy-customer` (no new lead is created).
 - `confirmed = false`: removes the tag (`information_discrepancy = false`,
   `information_discrepancy_notes = null`), records status `rejected` with
   reviewer/time, and writes a lead note preserving the original discrepancy
   text. The lead is unlocked immediately and stays in its current stage
   (`cold_pool` stays `cold_pool`, never moved to death pool).
 - **After saving corrections for a `cold_pool` / `death_pool` lead** (confirmed
-  discrepancy): the lead is moved to `death_pool` permanently
-  (`death_pool_permanent = true`, active assignment released, `admin_id = null`)
-  and cannot be returned: `return-to-cold-pool` and `revive` return
-  `422 lead_death_pool_permanent`, and the UI shows a red «غیر قابل بازگشت»
-  badge instead of the return button. Leads in other stages (e.g. `funnel_3`)
-  are not moved to death pool.
+  discrepancy): the lead stays in its current stage in place; it is NOT moved to
+  `death_pool` permanently and an already returnable death-pool lead remains
+  returnable (`return-to-cold-pool` / `revive` work as for any non-permanent,
+  non-CRM lead). Leads in other stages (e.g. `funnel_3`) are also updated in
+  place. Discrepancy leads are not corrected through `correct-cold-lead` /
+  `correct-crm-cold-lead`.
 - `PUT discrepancy-customer` is allowed only once, when the discrepancy is
   `confirmed` and `information_discrepancy_corrected_at` is still `null`
   (`can_edit_discrepancy_customer = true`). After the first successful save,
   `can_edit_discrepancy_customer` becomes `false` and any further attempt
   returns `422 discrepancy_already_corrected`. It updates the contact (name, phone/phones, organizational
-  position, email), customer (industry, other industry, number of employees,
-  organization email), default address, lead creation info, Funnel 2-1 fields,
+  position, email), customer (trade name, industry, other industry, number of
+  employees, organization email), organizational unit (validated for unit
+  availability and synced onto active assignment snapshots), default address,
+  lead creation info, Funnel 2-1 fields,
   and Funnel 2-2 connection/scheduling (for sale stages: syncing
   `sales_meetings` and reserving/releasing the showroom slot),
   recalculates the lead score, and sets `information_discrepancy_corrected_at`
   (which clears the unresolved state).
-- Locked fields: `legal_name`, `trade_name` (company name) and
-  `organizational_unit`; sending them returns `422` (`prohibited`).
+- Locked fields: `legal_name` and `organization_name`; sending them returns
+  `422` (`prohibited`). `trade_name` and `organizational_unit` are editable.
 - Once the information gate is completed (`information_gate_completed_at` is
   set), a Funnel 3 save (`POST /admin/leads/{lead}/advance`) cannot overwrite
   `information_discrepancy` / `information_discrepancy_notes`.
@@ -723,6 +747,10 @@ Rules:
   `address_detail`, `postal_code` (when present and not 10 digits); plus
   `phone_extension` / `phones.{index}.extension` when an extension is sent with
   a non-`fixed` type or is not 1–5 digits.
+- **SLA reset:** on success the active assignment moves to `funnel_2_1` and its
+  `deadline` / `sla_minutes` are recalculated from
+  `crm_sla_stages.funnel_2_1.deadline_hours`; the response includes the updated
+  `sla_deadline`, `sla_minutes` and `assignments`.
 
 ### Funnel 2-1 → 2-2 (Stone gate)
 
@@ -736,6 +764,10 @@ Endpoint: `POST /admin/leads/{lead}/advance`.
   stage-advance side effects run, and the API responds `422` with a validation
   error on `level`:
   «امتیاز لید در سطح Stone است و امکان ادامه به مرحله بعد وجود ندارد.»
+- If the active assignment deadline has passed (expired SLA for
+  `prospector`/`team_lead`/`crm_specialist`), the advance is blocked with `422`
+  on `lead` and the lead is moved to the cold pool (same as `leads:sla`); the
+  frontend refetches the lead.
 - Otherwise the lead advances to `funnel_2_2` as usual.
 - The score/level badge is displayed on the funnel wizard for stages
   `funnel_2_1` … `funnel_5`; when a Stone attempt is blocked, the frontend
@@ -973,6 +1005,9 @@ change the negotiator via `PUT /admin/leads/{lead}/assignee`).
 - Manual selection is always allowed via `GET /admin/customers?search=` and
   `existing_customer_id`; approve with it assigns the existing customer
   (backend re-checks unit availability), or omit it to keep the new customer.
+  If the existing customer already has a `customer_user` relation for the same
+  user, the lead is re-linked to that relation (phones merged, duplicate
+  relation removed) instead of violating the unique constraint.
 
 > **Legacy sections below are superseded by v2.** Do not use the old stage table
 > or the old create/complete payloads (`is_outbound`, `lead_goal`, `occasion`,
@@ -1007,6 +1042,18 @@ A lead is a potential sale. It is linked to a **customer** and a **contact perso
 - Showroom delivery requires a `showroom_slot_id`.
 - Finalize requires `total_budget`, `purchase_volume`, and at least one requested bundle.
 - SLA deadlines come from `crm_sla_stages` and are recalculated on every stage change.
+- Updating an SLA stage setting (`PUT /admin/crm/settings/sla-stages/{slaStage}`,
+  permission `crm.settings.manage`) only stores the new `deadline_hours`; it
+  never modifies an existing assignment's `deadline` or `sla_minutes` (any role,
+  active or released). The new hours apply only to assignments created or reset
+  afterwards (assign, reassign, stage advance, qualification, attendance), so
+  in-flight leads keep the deadline they were given and cannot be pushed to
+  `cold_pool` by a settings change. `deadline_hours` accepts fractional hours
+  (numeric, > 0, up to 4 decimal places) for testing — e.g. `0.1` = 6 minutes,
+  `0.01` = 36 seconds; whole numbers are still returned as integers. The same
+  applies to `new_sla` on `POST /admin/leads/{lead}/revive`. Assignment
+  `sla_minutes` can therefore be fractional (e.g. `0.6` for `0.01` h), while
+  `deadline` remains the authoritative expiry timestamp.
 - `lead` stage has no SLA timer (`lead` is in `CrmSlaStage::EXCLUDED_KEYS`);
   `funnel_3` has no
   deadline until the negotiator marks the meeting attended (`POST
@@ -1019,6 +1066,24 @@ A lead is a potential sale. It is linked to a **customer** and a **contact perso
 - Entering `funnel_4` (pre-invoice created / code consumed) ends the Funnel 3
   timer and starts a separate Funnel 4 timer from `crm_sla_stages.funnel_4`
   (`deadline = now + hours`, `sla_minutes` updated).
+- Advancing the funnel (`POST /admin/leads/{lead}/advance`, e.g. `funnel_1_1` →
+  `funnel_2_1`) resets the active assignment (`released_at = null`) to the new
+  stage: `stage = new stage`, `assigned_at = now`,
+  `deadline = now + crm_sla_stages.<new stage>.deadline_hours`,
+  `sla_minutes = hours * 60`. The response `LeadResource` includes
+  `assignments` (latest first) and the reset `sla_deadline` / `sla_minutes`, so
+  the frontend can update the timer from the advance response without a refetch.
+- SLA expiry is applied by the scheduled command `leads:sla` (every minute — run
+  `php artisan schedule:work` locally / cron every minute in production) and is
+  also enforced defensively on funnel advance: when the active assignment of a
+  `prospector`, `team_lead`, or `crm_specialist` is past its `deadline`,
+  `POST /admin/leads/{lead}/advance` applies the expiry immediately (same
+  `leads:sla` rules: release with `released_reason = sla`, move to cold pool /
+  CRM cold pool / returnable death pool, auto note, notification, score
+  recalculated) and responds `422` on `lead` («مهلت SLA این مرحله تمام شده و
+  لید به استخر سرد منتقل شد.»). The lead can no longer advance and the
+  frontend should refetch it. Overdue `negotiator` (sales) assignments do not
+  block advance — their expiry only sets `leads.sla_expired_at`.
 - Reassigning the owner (marketing specialist via `assignee`/`take`, or sales
   negotiator via lead `assignee` or sales-meeting `assignee`/`take`) releases
   the previous assignment (`released_reason = reassigned`), creates a new one
@@ -1033,6 +1098,17 @@ A lead is a potential sale. It is linked to a **customer** and a **contact perso
 - Entering `funnel_5` (70% paid) ends the Funnel 4 timer and clears the timer:
   `deadline = null`, `sla_minutes = null` — `funnel_5` has no SLA timer.
 - `lead`, `invoiced`, `funnel_5`, `cold_pool`, `death_pool`, `cancelled` have no SLA.
+- Reviving a lead (`POST /admin/leads/{lead}/revive`, optional `new_sla` hours —
+  fractional allowed, e.g. `0.01`)
+  stores the requested hours in `leads.revive_sla_hours`; the next assignment
+  created for that lead uses those hours as its deadline, then clears the
+  field. Revive and `return-to-pool` clear `sla_expired_at`.
+- Cancelling a pre-invoice (`POST /admin/pre-invoices/{invoice}/cancel`) resets
+  the active assignment SLA for the target stage: a pre-invoice cancelled
+  before conversion returns the lead to `funnel_3` and resets the timer there
+  (normal leads keep no deadline until attendance; fast-track gets the
+  `funnel_3` deadline); a converted invoice cancelled to `cancelled` clears
+  `deadline`/`sla_minutes`. Both clear `sla_expired_at`.
 - Sales SLA expiry does NOT auto-move the lead to `cold_pool`: `leads.sla_expired_at`
   is set, the lead keeps its sale stage/assignee, and it waits for the sales
   reaction (`sla_expired = true`, «منقضی شد» + «کولد» badges). Sales can continue
@@ -1320,8 +1396,15 @@ advance carrying `purchase_volume` + `total_budget`).
   CRM-origin leads, `marketing` otherwise). Manual reject is allowed only from
   sale stages or `cancelled` (`422 manual_cold_not_allowed` otherwise).
 - `POST /admin/leads/{lead}/revive` → `base_pool`; not allowed from `death_pool`
-  (`422 lead_death_pool_not_revivable`).
-- `POST /admin/leads/{lead}/return-to-pool` → `base_pool`, clears `admin_id`.
+  (`422 lead_death_pool_not_revivable`), sale stages/`invoiced`
+  (`422 lead_sale_stage_not_revivable`), or CRM cold-pool leads
+  (`422 lead_crm_cold_not_revivable`). Accepts optional `new_sla` (hours),
+  stored in `revive_sla_hours` and applied to the next assignment created for
+  the revived lead; clears `sla_expired_at`.
+- `POST /admin/leads/{lead}/return-to-pool` → `base_pool`, clears `admin_id`,
+  `sla_expired_at`, and `revive_sla_hours`; sale stages/`invoiced` return
+  `422 lead_sale_stage_not_poolable`, CRM cold-pool leads return
+  `422 lead_crm_cold_not_poolable`.
 - `POST /admin/leads/{lead}/return-to-cold-pool` → `cold_pool` with
   `cold_pool_source = marketing`; only for non-permanent, non-CRM death-pool
   leads (`422 lead_death_pool_permanent` / `422 lead_death_pool_crm`).
@@ -1593,7 +1676,9 @@ Fixed:
 - CRM cold pool (`cold_pool_source = crm`) managed by `crm.leads.pools.view/manage`
   (seeded to `crm-manager`); CRM-origin leads stay in the CRM cold pool on
   reject/discrepancy confirmation and cannot be sent to evaluation or corrected
-  via the marketing path. CRM cold-pool leads are excluded from marketing lists
+  via `correct-cold-lead`. Discrepancy correction is in place via
+  `PUT /admin/leads/{lead}/discrepancy-customer` (including `trade_name` and
+  `organizational_unit`). CRM cold-pool leads are excluded from marketing lists
   and the marketing cold-pool page (which filters `cold_pool_source=marketing`;
   sales managers see `sales`).
 - Manual reject (`POST /admin/leads/{lead}/reject`) is limited to sale stages
@@ -1601,6 +1686,18 @@ Fixed:
 - Funnel 2-2 → 3 requires `connection_type`; marketing leads returned from sales
   after a no-show re-enter the sales pool without a negotiator; no-show returns
   the lead to the last active marketing/CRM owner.
+- Evaluation reject routes CRM-origin leads to `cold_pool` with
+  `cold_pool_source = crm`, non-CRM leads with a confirmed discrepancy to
+  returnable `death_pool` (`death_pool_permanent = false`), and other leads to
+  the chosen destination with `cold_pool_source = marketing`.
+- CRM-origin predicates are unified: `Lead::isCrmOriginated()`,
+  `LeadAccess::isCrmLead()`, and `ReopenLeadAfterMeetingNoShowAction::isCrmLead()`
+  delegate to `Lead::isCrmOrigin()` (`cold_pool_source = crm`,
+  `crm_referred_at` set, or `crm_specialist_id` set).
+- CRM admin picker filters only by role `crm-specialist`
+  (`GET /admin/admins?crm_role=specialist`; the old `crm_permission=specialist`
+  filter was removed).
+- `LeadStage::Funnel11->label()` is localized as «قیف ۱-۱» (was `Funnel 1`).
 - SLA expiry moves expired `prospector`/`team_lead` leads to the marketing cold
   pool, `crm_specialist` leads to the CRM cold pool, and non-CRM leads with a
   confirmed discrepancy to the returnable death pool; an automatic lead note is

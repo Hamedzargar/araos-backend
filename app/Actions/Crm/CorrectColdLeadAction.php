@@ -30,13 +30,19 @@ class CorrectColdLeadAction
             ]);
         }
 
-        // sady: کولد مارکتینگ همیشه و کولد غیر CRM دارای مغایرت تأییدشده قابل اصلاح است
+        // sady: فقط کولد مارکتینگ قابل اصلاح است؛ کولد sales/crm از مسیر خودشان و مغایرت از اصلاح درجا
         $isMarketingCold = ! in_array($oldLead->cold_pool_source, ['sales', 'crm'], true);
 
-        if ($oldLead->stage !== LeadStage::ColdPool
-            || (! $isMarketingCold && ! $oldLead->hasConfirmedDiscrepancy())) {
+        if ($oldLead->stage !== LeadStage::ColdPool || ! $isMarketingCold) {
             throw ValidationException::withMessages([
-                'lead' => 'فقط لید سرد مارکتینگ یا لید سرد دارای مغایرت تأییدشده قابل اصلاح است.',
+                'lead' => 'فقط لید سرد مارکتینگ قابل اصلاح است.',
+            ]);
+        }
+
+        // sady: لید دارای مغایرت از مسیر اصلاح درجا (discrepancy-customer) می‌گذرد، نه ساخت لید جدید
+        if ($oldLead->hasUnresolvedDiscrepancy()) {
+            throw ValidationException::withMessages([
+                'lead' => 'این لید مغایرت دارد؛ اصلاح اطلاعات از مسیر بررسی مغایرت انجام می‌شود.',
             ]);
         }
 
@@ -129,6 +135,7 @@ class CorrectColdLeadAction
                 'stage' => LeadStage::DeathPool->value,
                 'admin_id' => null,
                 'death_pool_permanent' => true,
+                'sla_expired_at' => null,
                 'entered_stage_at' => now(),
             ]);
 

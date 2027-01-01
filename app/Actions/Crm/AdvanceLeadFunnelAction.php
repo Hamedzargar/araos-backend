@@ -29,6 +29,14 @@ class AdvanceLeadFunnelAction
     {
         $from = $lead->stage;
 
+        // sady: اگر مهلت SLA تخصیص فعال مارکتینگ/CRM گذشته باشد، انقضای SLA را فوراً اعمال کن
+        // (حتی اگر جاب زمان‌بندی‌شدهٔ leads:sla هنوز اجرا نشده) و اجازهٔ ادامهٔ مرحله را نده
+        if ((new SlaLeadAction)->expireOverdueForLead($lead)) {
+            throw ValidationException::withMessages([
+                'lead' => 'مهلت SLA این مرحله تمام شده و لید به استخر سرد منتقل شد.',
+            ]);
+        }
+
         // sady: Funnel 3 تا زمان مصرف کد پیش‌فاکتور ادامه دارد؛ صدور کد مرحله را عوض نمی‌کند
         if ($from === LeadStage::Funnel3) {
             return $this->saveFunnel3($lead, $data);

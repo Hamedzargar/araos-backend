@@ -12,7 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 class ReviveLeadAction
 {
-    public function execute(Lead $lead, ?string $contactResult, ?int $newSla, ?string $notes): Lead
+    public function execute(Lead $lead, ?string $contactResult, int|float|null $newSla, ?string $notes): Lead
     {
         if ($lead->death_pool_permanent) {
             throw ValidationException::withMessages([
@@ -27,7 +27,15 @@ class ReviveLeadAction
             ]);
         }
 
-        return DB::transaction(function () use ($lead, $contactResult, $notes) {
+        // sady: احیا فقط برای لیدهای استخر (نه مراحل فروش/صورتحساب) و نه کولد CRM
+        if (in_array($lead->stage?->value, LeadStage::saleStages(), true)
+            || $lead->cold_pool_source === 'crm') {
+            throw ValidationException::withMessages([
+                'lead' => 'احیای لید در مرحله فروش یا استخر سرد CRM مجاز نیست.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($lead, $contactResult, $newSla, $notes) {
             $stage = $lead->stage?->value;
             $previousAdmin = $lead->admin;
 
@@ -38,6 +46,8 @@ class ReviveLeadAction
                 'pool' => $lead->pool?->value ?? LeadPool::FirstPool->value,
                 'admin_id' => null,
                 'entered_stage_at' => now(),
+                'sla_expired_at' => null,
+                'revive_sla_hours' => $newSla,
             ]);
 
             $body = trim(implode("\n", array_filter([$contactResult, $notes])));

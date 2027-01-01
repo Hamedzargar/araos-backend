@@ -62,8 +62,10 @@ class ColdPoolLeadAction
                 'stage' => LeadStage::Lead->value,
                 'pool' => LeadPool::FirstPool->value,
                 'admin_id' => null,
+                'cold_pool_source' => null,
                 'crm_referred_at' => null,
                 'crm_specialist_id' => null,
+                'sla_expired_at' => null,
                 'entered_stage_at' => now(),
             ]);
 
@@ -156,6 +158,8 @@ class ColdPoolLeadAction
                 'cold_pool_source' => null,
                 'entered_stage_at' => now(),
                 'admin_id' => null,
+                'crm_specialist_id' => null,
+                'crm_referred_at' => null,
                 'sla_expired_at' => null,
             ]);
 
@@ -226,6 +230,7 @@ class ColdPoolLeadAction
                 'admin_id' => null,
                 'crm_specialist_id' => $specialist->id,
                 'crm_referred_at' => $lead->crm_referred_at ?? now(),
+                'sla_expired_at' => null,
             ]);
 
             (new ResolveLeadAssignmentAction)->assign(
@@ -278,12 +283,20 @@ class ColdPoolLeadAction
             // sady: هر لید CRM در استخر خاموش همیشه دائمی و غیرقابل بازگشت است (با یا بدون مغایرت تأییدشده)
             $permanent = (bool) $lead->death_pool_permanent || $lead->isCrmOrigin();
 
-            $lead->update([
+            $isCrmOrigin = $lead->isCrmOrigin();
+            $attributes = [
                 'stage' => LeadStage::DeathPool->value,
                 'admin_id' => null,
                 'death_pool_permanent' => $permanent,
+                'sla_expired_at' => null,
                 'entered_stage_at' => now(),
-            ]);
+            ];
+
+            if ($isCrmOrigin) {
+                $attributes['cold_pool_source'] = 'crm';
+            }
+
+            $lead->update($attributes);
 
             return (new RecalculateLeadAction)->execute($lead->fresh());
         });

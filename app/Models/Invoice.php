@@ -30,6 +30,7 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
     'pre_invoice_code',
     'customer_id',
     'customer_user_id',
+    'organization_unit',
     'status',
     'customer_approved',
     'supply_done',

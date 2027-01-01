@@ -14,7 +14,7 @@ class UpdateSlaStageRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'deadline_hours' => ['required', 'integer', 'min:1'],
+            'deadline_hours' => ['required', 'numeric', 'gt:0', 'decimal:0,4'],
             'warning_percent' => ['sometimes', 'integer', 'between:1,100'],
         ];
     }

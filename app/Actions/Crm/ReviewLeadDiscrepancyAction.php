@@ -48,7 +48,7 @@ class ReviewLeadDiscrepancyAction
 
             $lead->update($attributes);
 
-            // sady: تأیید مغایرت روی لید CRM در استخر سرد → در کولد CRM می‌ماند تا مدیر CRM اصلاحش کند
+            // sady: تأیید مغایرت روی لید CRM در استخر سرد → در کولد CRM می‌ماند و درجا از مسیر discrepancy-customer اصلاح می‌شود
             // لید غیر CRM دارای مغایرت تأییدشده در استخر سرد → مستقیم به استخر خاموش با قابلیت برگشت
             if ($confirmed && $lead->stage?->value === LeadStage::ColdPool->value) {
                 if ($lead->isCrmOrigin()) {

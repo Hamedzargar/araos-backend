@@ -21,6 +21,9 @@ class InvoiceLeadAction
                 'entered_stage_at' => now(),
             ]);
 
+            // sady: با ورود به Funnel 4 تایمر مستقل همان مرحله اعمال می‌شود
+            (new ResetLeadAssignmentSlaAction)->execute($lead->fresh(), LeadStage::Funnel4);
+
             $actor = Notifier::actor();
 
             Notifier::toAdmins(

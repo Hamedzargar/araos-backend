@@ -8,11 +8,12 @@ use App\Enums\LeadLevel;
 use App\Enums\LeadPool;
 use App\Enums\LeadStage;
 use App\Enums\PreferredInteractionType;
-use App\Support\CrmAccess;
+use App\Support\Price;
 use App\Support\SaleAccess;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -54,6 +55,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'rejection_reason_title',
     'rejection_notes',
     'cold_pool_source',
+    'revive_sla_hours',
     'not_interested_reason_id',
     'not_interested_reason_title',
     'not_interested_notes',
@@ -106,6 +108,17 @@ class Lead extends Model
         'crm_referred_at' => JalaliDateTime::class,
         'follow_up_at' => JalaliDateTime::class,
     ];
+
+    /**
+     * sady: ساعت SLA درخواستی برای احیای لید می‌تواند اعشاری باشد؛
+     * مقادیر صحیح مثل قبل به‌صورت عدد صحیح برگردانده می‌شوند.
+     */
+    protected function reviveSlaHours(): Attribute
+    {
+        return Attribute::make(
+            get: fn ($value) => Price::format($value),
+        );
+    }
 
     /**
      * sady: لید مغایرت اطلاعات دارد و هنوز تعیین تکلیف نشده است.
@@ -195,17 +208,11 @@ class Lead extends Model
     }
 
     /**
-     * sady: لید از سمت CRM ثبت شده است (توسط کارشناس CRM معتبر).
+     * sady: لید از سمت CRM ثبت شده است (منبع/ارجاع/کارشناس CRM).
      */
     public function isCrmOriginated(): bool
     {
-        if ($this->crm_specialist_id === null) {
-            return false;
-        }
-
-        $specialist = $this->crmSpecialist ?? Admin::find($this->crm_specialist_id);
-
-        return $specialist !== null && CrmAccess::isCrmSpecialist($specialist);
+        return $this->isCrmOrigin();
     }
 
     public function crmSpecialist(): BelongsTo

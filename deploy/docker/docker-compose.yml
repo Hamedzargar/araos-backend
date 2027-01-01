@@ -56,7 +56,7 @@ services:
     environment:
       RUN_MIGRATIONS: "false"
       RUN_OPTIMIZE: "false"
-    command: ["php", "artisan", "queue:work", "--tries=3", "--timeout=0", "--sleep=3"]
+    command: ["php", "artisan", "queue:work", "--queue=notifications,default", "--tries=3", "--timeout=0", "--sleep=3"]
     volumes:
       - api_storage:/var/www/html/storage
     depends_on:

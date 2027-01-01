@@ -21,6 +21,11 @@ class CustomerLeadController extends Controller
         $this->authorize('view', $customer);
 
         $user = $request->user();
+        abort_unless(
+            $user->can('crm.customers.manage') || $user->can('crm.customers.request-lead'),
+            403,
+        );
+
         $query = $customer->unitNegotiators()->with('admin');
 
         if (! $user->can('crm.customers.manage')) {
@@ -51,9 +56,14 @@ class CustomerLeadController extends Controller
     {
         $this->authorize('view', $customer);
 
+        $user = $request->user();
+        abort_unless(
+            $user->can('crm.customers.manage') || $user->can('crm.customers.request-lead'),
+            403,
+        );
+
         $data = $request->validated();
         $unit = (string) $data['organizational_unit'];
-        $user = $request->user();
 
         if (! $user->can('crm.customers.manage')) {
             $isAssignedUnit = $customer->unitCrmSpecialists()

@@ -207,7 +207,7 @@ class ColdPoolSourceTest extends TestCase
         $this->assertNull($lead->admin_id);
     }
 
-    public function test_sales_discrepancy_lead_goes_to_returnable_death_and_supervisor_can_return_and_correct(): void
+    public function test_sales_discrepancy_lead_goes_to_returnable_death_and_is_corrected_in_place(): void
     {
         $salesManager = $this->makeAdminWith('sales.leads.super-negotiator');
         $teamLead = $this->makeAdminWithRole('marketing-team-lead', [
@@ -244,8 +244,8 @@ class ColdPoolSourceTest extends TestCase
             ->assertJsonPath('data.stage', 'cold_pool')
             ->assertJsonPath('data.cold_pool_source', 'marketing');
 
-        // sady: و سپس آن را اصلاح کند و لید جدید در صف ارزیابی بسازد
-        $newLeadId = $this->postJson("/admin/leads/{$lead->id}/correct-cold-lead", [
+        // sady: لید دارای مغایرت از مسیر اصلاح درجا می‌گذرد و ساخت لید جدید مجاز نیست
+        $this->postJson("/admin/leads/{$lead->id}/correct-cold-lead", [
             'trade_name' => 'شرکت اصلاح مغایرت فروش',
             'organizational_unit' => 'marketing',
             'full_name' => 'رابط اصلاح',
@@ -254,21 +254,13 @@ class ColdPoolSourceTest extends TestCase
             'input_source_id' => $source->id,
             'notes' => 'اصلاح لید دارای مغایرت',
         ])
-            ->assertOk()
-            ->assertJsonPath('data.stage', 'lead')
-            ->assertJsonPath('data.previous_lead_id', $lead->id)
-            ->json('data.id');
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('lead');
 
-        $this->assertDatabaseHas('leads', [
-            'id' => $lead->id,
-            'stage' => 'death_pool',
-            'death_pool_permanent' => true,
-        ]);
-        $this->assertDatabaseHas('leads', [
-            'id' => $newLeadId,
-            'previous_lead_id' => $lead->id,
-            'stage' => 'lead',
-        ]);
+        $lead->refresh();
+        $this->assertSame('cold_pool', $lead->stage?->value);
+        $this->assertSame('marketing', $lead->cold_pool_source);
+        $this->assertSame(0, Lead::where('previous_lead_id', $lead->id)->count());
     }
 
     public function test_confirming_discrepancy_on_cold_sales_lead_moves_to_returnable_death_pool(): void
@@ -391,6 +383,7 @@ class ColdPoolSourceTest extends TestCase
         $newLead = Lead::where('previous_lead_id', $oldLead->id)->firstOrFail();
         $this->assertSame($oldLead->customer_id, $newLead->customer_id);
         $this->assertSame($oldLead->customer_user_id, $newLead->customer_user_id);
+        $this->assertTrue((bool) $newLead->customer_locked);
         $this->assertNull($newLead->crm_referred_at);
         // sady: اطلاعات Funnel 2-2 (شوروم/بازه/مراجعه) اصلاً کپی نمی‌شود و در کارتابل CRM پر می‌شود
         $this->assertNull($newLead->connection_type);
@@ -402,6 +395,7 @@ class ColdPoolSourceTest extends TestCase
         $this->assertDatabaseHas('leads', [
             'id' => $oldLead->id,
             'stage' => 'death_pool',
+            'cold_pool_source' => 'crm',
             'death_pool_permanent' => true,
         ]);
         $this->assertDatabaseHas('customer_unit_negotiators', [

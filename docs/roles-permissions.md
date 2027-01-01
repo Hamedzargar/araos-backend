@@ -71,7 +71,8 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
   (`cold_pool_source = crm`) are excluded from these marketing views. `manage`
   covers pool actions on marketing cold-pool leads (`return-to-pool`,
   `assign-marketing-specialist`, `correct-cold-lead`) and manual reject on
-  sale-stage/cancelled leads.
+  sale-stage/cancelled leads. Pool actions reject sale stages/`invoiced` and
+  CRM cold-pool leads with `422`.
 - `marketing.leads.death-pool.view` / `marketing.leads.death-pool.manage` - the
   death pool (`استخر خاموش`). Non-CRM death-pool leads are visible only to
   admins with these permissions (seeded to `marketing-team-lead`; super-admin
@@ -751,8 +752,10 @@ These are lookups/reference data and do not require a module permission:
 - `GET /admin/admins/picker` — minimal admin picker (`id`, `full_name`,
   `is_active`). Supports the same filters as `GET /admin/admins`
   (`supply_permission`, `design_permission`, `lead_permission`,
-  `negotiator_permission`). Use this for pickers; `GET /admin/admins` remains the
-  admin-management list (`admins.view`).
+  `negotiator_permission`, `crm_role`). CRM specialists are selected with
+  `crm_role=specialist` (active admins with role `crm-specialist`); the
+  permission-based `crm_permission` filter was removed. Use this for pickers;
+  `GET /admin/admins` remains the admin-management list (`admins.view`).
 - `GET /admin/rejection-reasons` — active rejection reasons (optional
   `context`, `is_active`, `per_page`). Writes remain `approvals.reasons.manage`.
 - `GET /admin/states`, `GET /admin/cities` — geography reference data.

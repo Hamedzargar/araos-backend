@@ -13,7 +13,7 @@
 - `POST /admin/pre-invoices` requires the lead at `funnel_3` (code consumed) and moves it to `funnel_4` (label «پیش‌فاکتور»).
 - From 70% paid (same finance conversion/`finance_approved` behavior as before) the pre-invoice converts; the lead moves to `funnel_5` (label «پیش‌فاکتور رسمی») only after that conversion (it stays in `funnel_4` while the invoice is still `pre_invoice`, even if 70% is paid).
 - Full payment/settlement on a converted invoice moves the lead to `invoiced` (label «فاکتور رسمی»).
-- Cancellation before conversion reverts the lead to `funnel_3` (code reusable); after conversion it becomes `cancelled`. After returning to `funnel_3` the lead is editable again from the sales lead detail page (the «ویرایش اطلاعات» button opens the funnel wizard), and the cancel/send-to-cold action becomes available again when a meeting is completed.
+- Cancellation before conversion reverts the lead to `funnel_3` (code reusable); after conversion it becomes `cancelled`. After returning to `funnel_3` the lead is editable again from the sales lead detail page (the «ویرایش اطلاعات» button opens the funnel wizard), and the cancel/send-to-cold action becomes available again when a meeting is completed. In both cases the active assignment SLA is reset for the target stage (`funnel_3` timer rule / `cancelled` clears `deadline` + `sla_minutes`) and `sla_expired_at` is cleared.
 
 ## Purpose
 
@@ -415,7 +415,7 @@ delivery.
 ```
 
 - `rejection_reason_id` must be a `pre_invoice` context reason.
-- `pre_invoice`: cancelled immediately without finance approval (auto-approved request, lead returns to `funnel_3`, paid amount refunded to wallet).
+- `pre_invoice`: cancelled immediately without finance approval (auto-approved request, lead returns to `funnel_3` and the active assignment SLA is reset for `funnel_3`, `sla_expired_at` cleared, paid amount refunded to wallet).
 - `finance_approved` / `supply` / `production`: creates a **pending cancellation request**; the invoice is not cancelled yet.
 - Allowed only in `pre_invoice`, `finance_approved`, `supply`, `production` (from `ready_for_delivery` onward it is disabled).
 - Blocked with `422` while a payment is `pending`, a payment has

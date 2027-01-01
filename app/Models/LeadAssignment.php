@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Casts\JalaliDateTime;
+use App\Support\Price;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -27,8 +29,18 @@ class LeadAssignment extends Model
         'assigned_at' => JalaliDateTime::class,
         'released_at' => JalaliDateTime::class,
         'deadline' => JalaliDateTime::class,
-        'sla_minutes' => 'integer',
     ];
+
+    /**
+     * sady: دقیقه‌های SLA می‌تواند اعشاری باشد (مثلاً 0.6 برای 0.01 ساعت)؛
+     * مقادیر صحیح مثل قبل به‌صورت عدد صحیح برگردانده می‌شوند.
+     */
+    protected function slaMinutes(): Attribute
+    {
+        return Attribute::make(
+            get: fn ($value) => Price::format($value),
+        );
+    }
 
     public function lead(): BelongsTo
     {

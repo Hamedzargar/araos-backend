@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Support\Price;
 use App\Traits\HasAuditLog;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable(['name', 'key', 'deadline_hours', 'warning_percent'])]
@@ -25,14 +27,24 @@ class CrmSlaStage extends Model
     ];
 
     protected $casts = [
-        'deadline_hours' => 'integer',
         'warning_percent' => 'integer',
     ];
 
     /**
+     * sady: ساعت مهلت SLA می‌تواند اعشاری باشد (مثلاً 0.1 یا 0.01 ساعت برای تست)؛
+     * مقادیر صحیح مثل قبل به‌صورت عدد صحیح برگردانده می‌شوند.
+     */
+    protected function deadlineHours(): Attribute
+    {
+        return Attribute::make(
+            get: fn ($value) => Price::format($value),
+        );
+    }
+
+    /**
      * sady: ساعت مهلت SLA برای یک مرحله؛ null یعنی این مرحله SLA ندارد.
      */
-    public static function hoursFor(?string $stage): ?int
+    public static function hoursFor(?string $stage): int|float|null
     {
         if ($stage === null || in_array($stage, self::EXCLUDED_KEYS, true)) {
             return null;
@@ -45,6 +57,6 @@ class CrmSlaStage extends Model
 
         $hours = static::query()->where('key', $stage)->value('deadline_hours');
 
-        return $hours !== null ? (int) $hours : null;
+        return $hours !== null ? Price::format($hours) : null;
     }
 }

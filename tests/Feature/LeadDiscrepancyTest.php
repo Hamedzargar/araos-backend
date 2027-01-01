@@ -287,7 +287,7 @@ class LeadDiscrepancyTest extends TestCase
             ->assertOk();
     }
 
-    public function test_locked_company_and_unit_fields_are_rejected(): void
+    public function test_legal_name_and_organization_name_fields_are_rejected(): void
     {
         $teamLead = $this->makeTeamLead();
         [$lead, $city] = $this->makeDiscrepantLead();
@@ -296,10 +296,29 @@ class LeadDiscrepancyTest extends TestCase
         $this->actingAs($teamLead, 'admin-api')
             ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", array_merge(
                 $this->updatePayload($city),
-                ['trade_name' => 'نام جدید شرکت', 'organizational_unit' => 'sales'],
+                ['legal_name' => 'نام حقوقی جدید', 'organization_name' => 'نام سازمان'],
             ))
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['trade_name', 'organizational_unit']);
+            ->assertJsonValidationErrors(['legal_name', 'organization_name']);
+    }
+
+    public function test_team_lead_can_correct_trade_name_and_unit_in_place(): void
+    {
+        $teamLead = $this->makeTeamLead();
+        [$lead, $city] = $this->makeDiscrepantLead();
+        $lead->update(['information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED]);
+
+        $this->actingAs($teamLead, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", array_merge(
+                $this->updatePayload($city),
+                ['trade_name' => 'نام تجاری جدید', 'organizational_unit' => 'sales'],
+            ))
+            ->assertOk();
+
+        $customer = $lead->customer->fresh();
+        $this->assertSame('شرکت قدیمی', $customer->legal_name);
+        $this->assertSame('نام تجاری جدید', $customer->trade_name);
+        $this->assertSame('sales', $lead->customerUser->fresh()->organizational_unit);
     }
 
     public function test_team_lead_can_update_customer_after_confirming_discrepancy(): void
@@ -428,29 +447,24 @@ class LeadDiscrepancyTest extends TestCase
             ->assertJsonPath('data.stage', 'death_pool')
             ->assertJsonPath('data.death_pool_permanent', false);
 
-        // sady: ذخیره اصلاحات در استخر مرگ، لید را به استخر مرگ دائمی منتقل می‌کند
+        // sady: ذخیره اصلاحات در استخر مرگ لید را در همان‌جا نگه می‌دارد و دائمی نمی‌شود
         $this->actingAs($teamLead, 'admin-api')
             ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
             ->assertOk()
             ->assertJsonPath('data.stage', 'death_pool')
-            ->assertJsonPath('data.death_pool_permanent', true);
+            ->assertJsonPath('data.death_pool_permanent', false);
 
         $lead->refresh();
         $this->assertNotNull($lead->information_discrepancy_corrected_at);
         $this->assertSame('death_pool', $lead->stage?->value);
-        $this->assertTrue($lead->death_pool_permanent);
+        $this->assertFalse($lead->death_pool_permanent);
         $this->assertSame(0, $lead->salesMeetings()->count());
 
-        // sady: بازگشت از استخر مرگ و revive برای این لید ممنوع است
+        // sady: چون دائمی نشده، بازگشت به استخر سرد مجاز است
         $this->actingAs($teamLead, 'admin-api')
             ->postJson("/admin/leads/{$lead->id}/return-to-cold-pool")
-            ->assertStatus(422)
-            ->assertJsonPath('error.code', 'lead_death_pool_permanent');
-
-        $this->actingAs($teamLead, 'admin-api')
-            ->postJson("/admin/leads/{$lead->id}/revive", [])
-            ->assertStatus(422)
-            ->assertJsonPath('error.code', 'lead_death_pool_permanent');
+            ->assertOk()
+            ->assertJsonPath('data.stage', 'cold_pool');
     }
 
     public function test_rejecting_discrepancy_removes_tag_and_unlocks_lead(): void

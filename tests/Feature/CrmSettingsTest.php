@@ -8,6 +8,8 @@ use App\Models\CrmDataRule;
 use App\Models\CrmQualificationQuestion;
 use App\Models\CrmSlaStage;
 use App\Models\InputSource;
+use App\Models\Lead;
+use App\Models\LeadAssignment;
 use App\Models\State;
 use Database\Seeders\CitySeeder;
 use Database\Seeders\StateSeeder;
@@ -56,6 +58,91 @@ class CrmSettingsTest extends TestCase
             ->assertJsonPath('data.deadline_hours', 48);
 
         $this->assertDatabaseHas('crm_sla_stages', ['id' => $stage->id, 'deadline_hours' => 48]);
+    }
+
+    public function test_sla_stage_accepts_fractional_deadline_hours(): void
+    {
+        $this->actingAs($this->makeAdmin(), 'admin-api');
+
+        $stage = CrmSlaStage::create([
+            'name' => 'قیف ۲-۱',
+            'key' => 'funnel_2_1',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $this->putJson("/admin/crm/settings/sla-stages/{$stage->id}", ['deadline_hours' => 0.1])
+            ->assertOk()
+            ->assertJsonPath('data.deadline_hours', 0.1);
+
+        $this->putJson("/admin/crm/settings/sla-stages/{$stage->id}", ['deadline_hours' => 0.01])
+            ->assertOk()
+            ->assertJsonPath('data.deadline_hours', 0.01);
+
+        $this->assertEquals(0.01, (float) $stage->fresh()->deadline_hours);
+
+        // Whole numbers still come back as integers.
+        $this->putJson("/admin/crm/settings/sla-stages/{$stage->id}", ['deadline_hours' => 24])
+            ->assertOk()
+            ->assertJsonPath('data.deadline_hours', 24);
+
+        $this->putJson("/admin/crm/settings/sla-stages/{$stage->id}", ['deadline_hours' => 0])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('deadline_hours');
+
+        $this->putJson("/admin/crm/settings/sla-stages/{$stage->id}", ['deadline_hours' => 1.12345])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('deadline_hours');
+
+        $this->putJson("/admin/crm/settings/sla-stages/{$stage->id}", ['deadline_hours' => 'soon'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('deadline_hours');
+    }
+
+    public function test_updating_sla_stage_does_not_change_existing_assignment_deadlines(): void
+    {
+        $admin = $this->makeAdmin();
+        $this->actingAs($admin, 'admin-api');
+
+        $stage = CrmSlaStage::create([
+            'name' => 'قیف ۲-۱',
+            'key' => 'funnel_2_1',
+            'deadline_hours' => 24,
+            'warning_percent' => 75,
+        ]);
+
+        $assignments = collect(['prospector', 'team_lead', 'crm_specialist', 'negotiator'])
+            ->map(function (string $role) use ($admin) {
+                $lead = Lead::create([
+                    'stage' => 'funnel_2_1',
+                    'pool' => 'second_pool',
+                    'admin_id' => $admin->id,
+                ]);
+
+                return LeadAssignment::create([
+                    'lead_id' => $lead->id,
+                    'admin_id' => $admin->id,
+                    'role' => $role,
+                    'stage' => 'funnel_2_1',
+                    'assigned_at' => now()->subHours(10),
+                    'deadline' => now()->addHours(3),
+                    'sla_minutes' => 24 * 60,
+                ]);
+            })
+            ->map(fn (LeadAssignment $assignment) => [
+                'assignment' => $assignment,
+                'deadline' => $assignment->fresh()->deadline->toDateTimeString(),
+            ]);
+
+        $this->putJson("/admin/crm/settings/sla-stages/{$stage->id}", ['deadline_hours' => 1])
+            ->assertOk()
+            ->assertJsonPath('data.deadline_hours', 1);
+
+        foreach ($assignments as $row) {
+            $fresh = $row['assignment']->fresh();
+            $this->assertSame($row['deadline'], $fresh->deadline->toDateTimeString());
+            $this->assertSame(24 * 60, $fresh->sla_minutes);
+        }
     }
 
     public function test_data_rules_index_and_update(): void

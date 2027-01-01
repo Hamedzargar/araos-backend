@@ -194,19 +194,19 @@ class CustomerCrmSpecialistTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_crm_specialist_picker_lists_only_crm_cartable_admins(): void
+    public function test_crm_specialist_picker_lists_only_crm_specialist_role_admins(): void
     {
         $actor = $this->makeAdmin('actor@example.com', ['crm.customers.manage']);
-        $specialist = $this->makeAdmin('crm-specialist@example.com', ['crm.leads.cartable.view']);
-        $manager = $this->makeAdmin('crm-manager@example.com', ['crm.leads.cartable.manage']);
-        $ownSpecialist = $this->makeAdmin('crm-own@example.com', ['crm.leads.cartable.manage.own']);
+        $specialist = $this->makeAdmin('crm-specialist@example.com', ['crm.leads.cartable.view'], 'crm-specialist');
+        $manager = $this->makeAdmin('crm-manager@example.com', ['crm.leads.cartable.manage'], 'crm-specialist');
+        $ownSpecialist = $this->makeAdmin('crm-own@example.com', ['crm.leads.cartable.manage.own'], 'crm-specialist');
         $marketing = $this->makeAdmin('marketing@example.com', ['marketing.leads.prospector']);
-        $inactive = $this->makeAdmin('inactive@example.com', ['crm.leads.cartable.view']);
+        $inactive = $this->makeAdmin('inactive@example.com', ['crm.leads.cartable.view'], 'crm-specialist');
         $inactive->update(['is_active' => false]);
 
         $this->actingAs($actor, 'admin-api');
 
-        $response = $this->getJson('/admin/admins/picker?crm_permission=specialist&per_page=100')
+        $response = $this->getJson('/admin/admins/picker?crm_role=specialist&per_page=100')
             ->assertOk();
 
         $ids = collect($response->json('data'))->pluck('id')->all();

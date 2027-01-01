@@ -2,6 +2,7 @@
 
 namespace App\Actions\PreInvoice;
 
+use App\Actions\Crm\ResetLeadAssignmentSlaAction;
 use App\Actions\Wallet\CreditCustomerWalletAction;
 use App\Enums\CouponStatus;
 use App\Enums\CreditStatus;
@@ -87,11 +88,19 @@ class CancelPreInvoiceAction
                     'entered_stage_at' => now(),
                     'pre_invoice_created_at' => null,
                 ]);
+
+                if ($lead = $invoice->lead?->fresh()) {
+                    (new ResetLeadAssignmentSlaAction)->execute($lead, LeadStage::Funnel3);
+                }
             } else {
                 $invoice->lead?->update([
                     'stage' => LeadStage::Cancelled->value,
                     'entered_stage_at' => now(),
                 ]);
+
+                if ($lead = $invoice->lead?->fresh()) {
+                    (new ResetLeadAssignmentSlaAction)->execute($lead, LeadStage::Cancelled);
+                }
             }
 
             $refund = max(0, $invoice->refundablePaidAmount() - max(0, $cancellationPenalty));

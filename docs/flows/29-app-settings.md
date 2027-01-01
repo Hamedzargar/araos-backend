@@ -31,7 +31,7 @@ uses the settings without changing call sites.
 |---|---|---|
 | `pricing` | قیمت‌گذاری | dollar rate, tax/VIP rates, sale methods (key/label/rate), conversion threshold, validity hours, min margin |
 | `production` | تولید | auto/critical rates, horizon, buffer days, warehouse buffer, shifts |
-| `crm` | CRM | reservation days, happy-call delay days (`happy_call_delay_days`, default `7`), SLA hours, loyalty tiers |
+| `crm` | CRM | reservation days, happy-call delay days (`happy_call_delay_days`, default `7`), loyalty tiers |
 | `showroom` | شوروم | slot minutes, horizon days |
 | `supply_order` | سفارش تامین | mismatch types |
 | `marketing` | بازاریابی | dropdown scoring/other flags (`dropdowns`), lead level thresholds (`lead_levels`) |

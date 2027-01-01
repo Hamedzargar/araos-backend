@@ -185,13 +185,30 @@ class QualifyLeadAction
 
             (new ResolveLeadAssignmentAction)->release($lead, 'manual');
 
-            $lead->update([
-                'stage' => $destination->value,
+            $isCrmLead = $lead->isCrmOrigin();
+            $resolvedDestination = $isCrmLead ? LeadStage::ColdPool : $destination;
+            $resolvedSource = $isCrmLead ? 'crm' : 'marketing';
+
+            // sady: لید غیر CRM دارای مغایرت تأییدشده در استخر سرد به استخر خاموش قابل بازگشت می‌رود
+            if (! $isCrmLead && $resolvedDestination === LeadStage::ColdPool && $lead->hasConfirmedDiscrepancy()) {
+                $resolvedDestination = LeadStage::DeathPool;
+            }
+
+            $attributes = [
+                'stage' => $resolvedDestination->value,
+                'cold_pool_source' => $resolvedSource,
                 'rejection_reason_id' => $rejectionReasonId,
                 'rejection_reason_title' => $reason?->title,
                 'rejection_notes' => $notes,
                 'entered_stage_at' => now(),
-            ]);
+                'sla_expired_at' => null,
+            ];
+
+            if ($resolvedDestination === LeadStage::DeathPool) {
+                $attributes['death_pool_permanent'] = false;
+            }
+
+            $lead->update($attributes);
 
             $lead = (new RecalculateLeadAction)->execute($lead->fresh());
 
@@ -200,7 +217,7 @@ class QualifyLeadAction
                 auth('admin-api')->user(),
                 $reason,
                 $notes,
-                $destination,
+                $resolvedDestination,
                 $prospector,
             );
 

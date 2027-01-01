@@ -34,12 +34,19 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   accepts `existing_customer_id` and `negotiator_id`.
 - `POST /admin/input-requests/{lead}/reject` — reject to `cold_pool` or
   `death_pool` (`destination`, default `death_pool`).
-- `POST /admin/leads/{lead}/reject` — manual reject to the cold pool is allowed
-  only from sale stages (`funnel_3` or later) or `cancelled`; other stages
-  return `422 manual_cold_not_allowed`. CRM-origin leads go to `cold_pool` with
-  `cold_pool_source = crm`; non-CRM leads with a confirmed discrepancy go to
-  `death_pool` with `death_pool_permanent = false`; otherwise `cold_pool` with
-  `cold_pool_source = sales` (sale stages/`cancelled`) or `marketing`.
+- `POST /admin/leads/{lead}/reject` - manual reject to the cold pool is allowed
+  from marketing funnel stages (`funnel_1_1`, `funnel_2_1`, `funnel_2_2`), sale
+  stages (`funnel_3` or later) or `cancelled`; other stages (`lead`, pools)
+  return `422 manual_cold_not_allowed`. Requires `can_manage` for the lead
+  (`marketing.leads.manage` or owning prospector/head/manager for marketing
+  stages; super-negotiator/own negotiator for sale stages; super-admin must be
+  the assignee). Payload: `rejection_reason_id` (required, `context = lead`
+  reasons from `GET /admin/lead-rejection-reasons?context=lead`) and optional
+  `rejection_notes`; response `204 No Content`. CRM-origin leads go to
+  `cold_pool` with `cold_pool_source = crm`; non-CRM leads with a confirmed
+  discrepancy go to `death_pool` with `death_pool_permanent = false`; otherwise
+  `cold_pool` with `cold_pool_source = sales` (sale stages/`cancelled`) or
+  `marketing` (marketing funnel stages).
 - `POST /admin/leads/{lead}/revive` — not allowed from `death_pool`
   (`422 lead_death_pool_not_revivable`); locked death-pool leads return
   `422 lead_death_pool_permanent`; sale stages/`invoiced` return
@@ -168,9 +175,9 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   leads: `POST /admin/leads/{lead}/return-to-pool` (returns `422
   lead_sale_stage_not_poolable` for sale stages/`invoiced` and `422
   lead_crm_cold_not_poolable` for CRM cold-pool leads),
-  `POST /admin/leads/{lead}/assign-marketing-specialist`,
-  `POST /admin/leads/{lead}/correct-cold-lead`, and
-  `POST /admin/leads/{lead}/reject` for sale-stage/cancelled leads.
+  `POST /admin/leads/{lead}/assign-marketing-specialist`, and
+  `POST /admin/leads/{lead}/correct-cold-lead`. Manual reject is governed by
+  `can_manage` (see above), not by `pools.manage` alone.
 - `marketing.leads.death-pool.view` / `marketing.leads.death-pool.manage` -
   the death pool (`استخر خاموش`). Non-CRM death-pool leads are visible only to
   admins with `marketing.leads.death-pool.view`/`manage` (seeded to
@@ -182,9 +189,9 @@ Ownership: `lead`, `funnel_1_1`, `funnel_2_1`, `funnel_2_2` = Marketing;
   by `crm.leads.pools.view`/`manage`, and by the owning CRM specialist
   (`crm.leads.cartable.manage.own`). `manage` covers
   `POST /admin/leads/{lead}/return-to-cold-pool` (non-permanent, non-CRM leads
-  only) and `POST /admin/leads/{lead}/reject` on death-pool leads; managing a
-  CRM-origin death-pool lead requires `marketing.leads.death-pool.manage`.
-  `revive` is not allowed from the death pool.
+  only); managing a CRM-origin death-pool lead requires
+  `marketing.leads.death-pool.manage`. `revive` and manual `reject` are not
+  allowed from the death pool (`422 manual_cold_not_allowed` for reject).
 - `crm.leads.pools.view` / `crm.leads.pools.manage` - the CRM cold pool
   (`cold_pool_source = crm`, stage `cold_pool`) and CRM-origin death-pool leads
   (read-only). `view` lists both; CRM cold-pool leads are excluded from
@@ -1430,10 +1437,15 @@ advance carrying `purchase_volume` + `total_budget`).
 
 ## 11. Reject / revive / return to pool
 
-- `POST /admin/leads/{lead}/reject` → `cold_pool` (sale stages) or `death_pool`;
-  sets `cold_pool_source` (`sales` for sale stages/`cancelled`, `crm` for
-  CRM-origin leads, `marketing` otherwise). Manual reject is allowed only from
-  sale stages or `cancelled` (`422 manual_cold_not_allowed` otherwise).
+- `POST /admin/leads/{lead}/reject` → `cold_pool` (marketing funnel stages and
+  sale stages) or `death_pool` (confirmed discrepancy); sets `cold_pool_source`
+  (`sales` for sale stages/`cancelled`, `crm` for CRM-origin leads, `marketing`
+  for marketing funnel stages). Manual reject is allowed from `funnel_1_1`,
+  `funnel_2_1`, `funnel_2_2`, sale stages or `cancelled` (`422
+  manual_cold_not_allowed` otherwise) and requires `can_manage` for the lead.
+  Payload: `rejection_reason_id` (required, `context = lead` from
+  `GET /admin/lead-rejection-reasons?context=lead`) + optional
+  `rejection_notes`; response `204 No Content`.
 - `POST /admin/leads/{lead}/revive` → `base_pool`; not allowed from `death_pool`
   (`422 lead_death_pool_not_revivable`), sale stages/`invoiced`
   (`422 lead_sale_stage_not_revivable`), or CRM cold-pool leads
@@ -1720,8 +1732,11 @@ Fixed:
   `organizational_unit`). CRM cold-pool leads are excluded from marketing lists
   and the marketing cold-pool page (which filters `cold_pool_source=marketing`;
   sales managers see `sales`).
-- Manual reject (`POST /admin/leads/{lead}/reject`) is limited to sale stages
-  and `cancelled` (`422 manual_cold_not_allowed`).
+- Manual reject (`POST /admin/leads/{lead}/reject`) is allowed from marketing
+  funnel stages (`funnel_1_1`, `funnel_2_1`, `funnel_2_2`), sale stages and
+  `cancelled`; other stages return `422 manual_cold_not_allowed`. Marketing
+  funnel rejects set `cold_pool_source = marketing` (non-CRM, no confirmed
+  discrepancy).
 - Funnel 2-2 → 3 requires `connection_type`; marketing leads returned from sales
   after a no-show re-enter the sales pool without a negotiator; no-show returns
   the lead to the last active marketing/CRM owner.

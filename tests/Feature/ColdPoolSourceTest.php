@@ -127,22 +127,127 @@ class ColdPoolSourceTest extends TestCase
         $this->assertSame('lead_sent_to_cold_pool', $notification->data['context']['key']);
     }
 
-    public function test_manual_reject_from_marketing_stage_is_not_allowed(): void
+    public function test_manual_reject_from_marketing_funnel_stages_marks_cold_pool_source_marketing(): void
     {
-        $actor = $this->makeSuperAdmin();
-        $lead = $this->makeLead('funnel_1_1', ['admin_id' => $actor->id]);
+        $actor = $this->makeAdminWith('marketing.leads.manage');
         $reason = $this->makeReason();
 
-        $this->actingAs($actor, 'admin-api')
-            ->postJson("/admin/leads/{$lead->id}/reject", [
+        foreach (['funnel_1_1', 'funnel_2_1', 'funnel_2_2'] as $stage) {
+            $lead = $this->makeLead($stage, ['admin_id' => $actor->id]);
+            $assignment = LeadAssignment::create([
+                'lead_id' => $lead->id,
+                'customer_id' => $lead->customer_id,
+                'customer_user_id' => $lead->customer_user_id,
+                'organization_unit' => 'marketing',
+                'admin_id' => $actor->id,
+                'role' => 'prospector',
+                'stage' => $stage,
+                'assigned_at' => now(),
+            ]);
+
+            $this->actingAs($actor, 'admin-api')
+                ->postJson("/admin/leads/{$lead->id}/reject", [
+                    'rejection_reason_id' => $reason->id,
+                    'rejection_notes' => 'Not a fit',
+                ])
+                ->assertNoContent();
+
+            $lead->refresh();
+            $this->assertSame('cold_pool', $lead->stage?->value);
+            $this->assertSame('marketing', $lead->cold_pool_source);
+            $this->assertSame($reason->id, $lead->rejection_reason_id);
+            $this->assertSame('Not a fit', $lead->rejection_notes);
+            $this->assertNotNull($assignment->fresh()->released_at);
+            $this->assertTrue(
+                $lead->notes()
+                    ->where('side', 'marketing')
+                    ->where('stage', $stage)
+                    ->where('body', 'like', '%Not a fit%')
+                    ->exists()
+            );
+        }
+    }
+
+    public function test_manual_reject_is_blocked_outside_allowed_stages_and_requires_can_manage(): void
+    {
+        $actor = $this->makeAdminWith('marketing.leads.manage');
+        $reason = $this->makeReason();
+
+        foreach (['lead', 'cold_pool'] as $stage) {
+            $lead = $this->makeLead($stage, ['admin_id' => $actor->id]);
+
+            $this->actingAs($actor, 'admin-api')
+                ->postJson("/admin/leads/{$lead->id}/reject", [
+                    'rejection_reason_id' => $reason->id,
+                ])
+                ->assertStatus(422)
+                ->assertJsonPath('error.code', 'manual_cold_not_allowed');
+
+            $this->assertSame($stage, $lead->fresh()->stage?->value);
+        }
+
+        $superAdmin = $this->makeSuperAdmin();
+        $deathLead = $this->makeLead('death_pool', ['admin_id' => $superAdmin->id]);
+        $this->actingAs($superAdmin, 'admin-api')
+            ->postJson("/admin/leads/{$deathLead->id}/reject", [
                 'rejection_reason_id' => $reason->id,
             ])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'manual_cold_not_allowed');
 
+        $viewer = $this->makeAdminWith('marketing.leads.view');
+        $lead = $this->makeLead('funnel_1_1', ['admin_id' => $viewer->id]);
+        $this->actingAs($viewer, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/reject", [
+                'rejection_reason_id' => $reason->id,
+            ])
+            ->assertForbidden();
+
+        // sady: لید در انتظار تخصیص can_manage=false دارد و قابل رد دستی نیست
+        $teamLead = $this->makeAdminWithRole('marketing-team-lead');
+        $pendingLead = $this->makeLead('funnel_1_1');
+        LeadAssignment::create([
+            'lead_id' => $pendingLead->id,
+            'customer_id' => $pendingLead->customer_id,
+            'customer_user_id' => $pendingLead->customer_user_id,
+            'organization_unit' => 'marketing',
+            'admin_id' => $teamLead->id,
+            'role' => 'team_lead',
+            'stage' => 'funnel_1_1',
+            'assigned_at' => now(),
+        ]);
+
+        $this->actingAs($actor, 'admin-api')
+            ->postJson("/admin/leads/{$pendingLead->id}/reject", [
+                'rejection_reason_id' => $reason->id,
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_manual_reject_from_marketing_stage_keeps_crm_origin_in_crm_cold_pool(): void
+    {
+        $actor = $this->makeAdminWith('marketing.leads.manage');
+        $crmManager = $this->makeAdminWith('crm.leads.pools.manage');
+        $reason = $this->makeReason();
+        $lead = $this->makeLead('funnel_2_1', [
+            'admin_id' => $actor->id,
+            'crm_referred_at' => now(),
+        ]);
+
+        app(NotificationSettings::class)->update('lead_sent_to_cold_pool', true);
+
+        $this->actingAs($actor, 'admin-api')
+            ->postJson("/admin/leads/{$lead->id}/reject", [
+                'rejection_reason_id' => $reason->id,
+            ])
+            ->assertNoContent();
+
         $lead->refresh();
-        $this->assertSame('funnel_1_1', $lead->stage?->value);
-        $this->assertNull($lead->cold_pool_source);
+        $this->assertSame('cold_pool', $lead->stage?->value);
+        $this->assertSame('crm', $lead->cold_pool_source);
+
+        $notification = $crmManager->notifications()->firstOrFail();
+        $this->assertSame('lead_sent_to_cold_pool', $notification->data['context']['key']);
     }
 
     public function test_marketing_sla_expiry_moves_lead_to_marketing_cold_pool(): void

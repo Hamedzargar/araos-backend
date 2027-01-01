@@ -65,14 +65,16 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
   show and rejection reasons; `manage` covers approve/reject.
 - `marketing.leads.view` / `marketing.leads.manage` — general lead operations.
   `manage` covers create, update, delete, advance, reject/revive, schedule,
-  invoice, notes and import.
+  invoice, notes and import. Manual reject is allowed from marketing funnel
+  stages (`funnel_1_1`, `funnel_2_1`, `funnel_2_2`), sale stages and
+  `cancelled` (see flow 13 §11).
 - `marketing.leads.pools.view` / `marketing.leads.pools.manage` - the lead and
   marketing cold pools (`lead`, `cold_pool`); CRM cold-pool leads
   (`cold_pool_source = crm`) are excluded from these marketing views. `manage`
   covers pool actions on marketing cold-pool leads (`return-to-pool`,
-  `assign-marketing-specialist`, `correct-cold-lead`) and manual reject on
-  sale-stage/cancelled leads. Pool actions reject sale stages/`invoiced` and
-  CRM cold-pool leads with `422`.
+  `assign-marketing-specialist`, `correct-cold-lead`). Pool actions reject sale
+  stages/`invoiced` and CRM cold-pool leads with `422`. Manual reject is
+  governed by `can_manage`, not by `pools.manage` alone.
 - `marketing.leads.death-pool.view` / `marketing.leads.death-pool.manage` - the
   death pool (`استخر خاموش`). Non-CRM death-pool leads are visible only to
   admins with these permissions (seeded to `marketing-team-lead`; super-admin
@@ -81,8 +83,8 @@ Frontend: menu = union(role.modules), actions = union(role.permissions)
   also viewable read-only by marketing viewers (`marketing.leads.view` /
   `marketing.leads.manage` / `marketing.leads.pools.view`), by
   `crm.leads.pools.view`/`manage`, and by the owning CRM specialist. `manage`
-  covers `return-to-cold-pool` (non-permanent, non-CRM leads only) and `reject`
-  on death-pool leads; `revive` is not allowed from the death pool.
+  covers `return-to-cold-pool` (non-permanent, non-CRM leads only); `revive` and
+  manual `reject` are not allowed from the death pool.
 - `marketing.leads.prospector` — regular prospector.
 - `marketing.leads.prospector-head` — prospector team head.
 - `marketing.leads.prospector-manager` — prospecting manager; not assignable to

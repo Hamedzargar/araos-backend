@@ -583,14 +583,17 @@ class LeadController extends Controller
     {
         abort_unless(LeadAccess::canManageLead($request->user(), $lead), 403);
 
-        // sady: ارسال دستی به استخر سرد فقط برای مراحل فروش یا لید لغوشده مجاز است
+        // sady: ارسال دستی به استخر سرد برای مراحل فروش، لید لغوشده و مراحل قیف مارکتینگ (۱-۱ تا ۲-۲) مجاز است
         if (! in_array($lead->stage?->value, [
             ...LeadStage::saleStages(),
+            LeadStage::Funnel11->value,
+            LeadStage::Funnel21->value,
+            LeadStage::Funnel22->value,
             LeadStage::Cancelled->value,
         ], true)) {
             return ApiResponse::error(
                 'manual_cold_not_allowed',
-                'ارسال دستی به استخر سرد فقط برای مراحل فروش امکان‌پذیر است.',
+                'ارسال دستی به استخر سرد فقط برای مراحل قیف مارکتینگ، فروش یا لید لغوشده امکان‌پذیر است.',
                 [],
                 422
             );

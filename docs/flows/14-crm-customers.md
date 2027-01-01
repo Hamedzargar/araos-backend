@@ -20,9 +20,9 @@
   `organization_work_area`, `rejection_*`, `organization_size`.
 - `trade_name` is the display name; search `trade_name` then `legal_name`.
 - Assignment history: `GET /admin/customers/{customer}/assignments?role=&organization_unit=&released_reason=`.
-- Discrepancy leads are corrected in place via
-  `PUT /admin/leads/{lead}/discrepancy-customer` (see flow 13). Cold-lead
-  correction is removed.
+- Discrepancy customer/lead editing is disabled for all roles:
+  `PUT /admin/leads/{lead}/discrepancy-customer` returns `403
+  discrepancy_edit_disabled` (see flow 13). Cold-lead correction is removed.
 
 > **Legacy sections below are superseded by v2.** `POST /customers/{customer}/reject`,
 > `is_verified`, and the old create payload are removed.

@@ -152,7 +152,7 @@ class LeadResource extends JsonResource
                 ? JalaliDate::toJalaliDateTime($this->information_discrepancy_corrected_at)
                 : null,
             'can_review_discrepancy' => $this->canReviewDiscrepancy($request),
-            'can_edit_discrepancy_customer' => $this->canEditDiscrepancyCustomer($request),
+            'can_edit_discrepancy_customer' => false,
             // sady: گیت اولیه Funnel 3 فقط یک بار نمایش داده می‌شود
             'information_gate_completed' => $this->information_gate_completed_at !== null,
             // sady: آیا جلسهٔ فروش این لید انجام شده است؟
@@ -200,13 +200,6 @@ class LeadResource extends JsonResource
         $actor = $this->actor($request);
 
         return $actor !== null && LeadAccess::canReviewDiscrepancy($actor, $this->resource);
-    }
-
-    protected function canEditDiscrepancyCustomer(Request $request): bool
-    {
-        $actor = $this->actor($request);
-
-        return $actor !== null && LeadAccess::canEditDiscrepancyCustomer($actor, $this->resource);
     }
 
     protected function canReturnToCold(Request $request): bool

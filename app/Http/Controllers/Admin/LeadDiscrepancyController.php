@@ -3,10 +3,8 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Crm\ReviewLeadDiscrepancyAction;
-use App\Actions\Crm\UpdateLeadDiscrepancyCustomerAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lead\ReviewLeadDiscrepancyRequest;
-use App\Http\Requests\Lead\UpdateLeadDiscrepancyCustomerRequest;
 use App\Http\Resources\LeadResource;
 use App\Models\Lead;
 use App\Support\ApiResponse;
@@ -41,27 +39,16 @@ class LeadDiscrepancyController extends Controller
     }
 
     /**
-     * sady: اصلاح اطلاعات مشتری/رابط/آدرس و داده‌های Funnel 1 تا 2 پس از تأیید مغایرت.
+     * sady: ویرایش اطلاعات مشتری/لید در جریان مغایرت برای همه نقش‌ها (از جمله super-admin) غیرفعال است.
      */
-    public function updateCustomer(UpdateLeadDiscrepancyCustomerRequest $request, Lead $lead): JsonResponse
+    public function updateCustomer(Lead $lead): JsonResponse
     {
-        $user = $request->user();
-        abort_unless(LeadAccess::isDiscrepancyReviewer($user), 403);
-
-        if ($lead->information_discrepancy_corrected_at !== null) {
-            return ApiResponse::error(
-                'discrepancy_already_corrected',
-                'اصلاحات مغایرت این لید قبلاً ثبت شده و امکان ویرایش مجدد وجود ندارد.',
-                [],
-                422
-            );
-        }
-
-        abort_unless(LeadAccess::canEditDiscrepancyCustomer($user, $lead), 403);
-
-        $lead = (new UpdateLeadDiscrepancyCustomerAction)->execute($lead, $request->validated(), $user->id);
-
-        return ApiResponse::success(new LeadResource($lead->load($this->relations())));
+        return ApiResponse::error(
+            'discrepancy_edit_disabled',
+            'ویرایش اطلاعات در جریان مغایرت غیرفعال است.',
+            [],
+            403
+        );
     }
 
     /**

@@ -517,8 +517,10 @@ Only the `marketing-team-lead` role (and super-admin) can review a discrepancy,
 in **any stage** (including `cold_pool`, `death_pool`, `funnel_4`, `funnel_5`,
 `invoiced`, etc.). The UI shows a yellow «بررسی» button wherever an unresolved
 discrepancy exists (lead tables, cartables, lead detail and funnel wizard);
-clicking it opens a two-step modal on the same page: «آیا مغایرت را تأیید
-می‌کنی؟» (بله/خیر) and, on «بله», the correction form.
+clicking it opens a modal on the same page: «آیا مغایرت را تأیید می‌کنی؟»
+(بله/خیر). The correction form is removed from the UI and customer/lead editing
+during a discrepancy is disabled in the backend for all roles (including
+super-admin).
 
 Badges: before review (`information_discrepancy_status = null`) a yellow
 «مغایرت» badge is shown in lead tables, cartables and funnel views. After
@@ -531,14 +533,18 @@ funnels; only the Funnel 3 lead detail and Funnel 3 wizard keep a simple yellow
 `information_discrepancy_status = null` or
 `information_discrepancy_status = confirmed` with
 `information_discrepancy_corrected_at = null`. It is cleared by «خیر» (tag
-removed) or by «بله» + saving the corrections. An unresolved discrepancy no
-longer locks workflow actions (see below).
+removed); because correction editing is disabled, a confirmed discrepancy stays
+unresolved unless it was corrected before the endpoint was disabled. An
+unresolved discrepancy no longer locks workflow actions (see below).
 
 Endpoints:
 
 - `POST /admin/leads/{lead}/discrepancy-review` — body `{ "confirmed": true|false }`
-- `PUT /admin/leads/{lead}/discrepancy-customer` — correct customer/lead data
-  (Funnel 1 to 2) after confirmation.
+- `PUT /admin/leads/{lead}/discrepancy-customer` — **disabled** for all roles
+  (including super-admin and `marketing-team-lead`). Always returns `403` with
+  `error.code = discrepancy_edit_disabled` and message «ویرایش اطلاعات در جریان
+  مغایرت غیرفعال است.» (no validation runs). Historical `corrected_at` data is
+  unchanged.
 
 Rules:
 
@@ -549,50 +555,27 @@ Rules:
   `can_review_discrepancy = false`.
 - `confirmed = true`: sets `information_discrepancy_status = confirmed`,
   `information_discrepancy_reviewed_at/by`, keeps the discrepancy tag/notes,
-  adds a lead note, and enables the edit form
-  (`can_edit_discrepancy_customer = true`). In `cold_pool`:
+  and adds a lead note. It does **not** enable editing
+  (`can_edit_discrepancy_customer` is always `false`). In `cold_pool`:
   - a non-CRM lead is moved to `death_pool` with `death_pool_permanent = false`
     (returnable by `marketing.leads.death-pool.manage`), active assignment
     released, `admin_id = null`;
-  - a CRM-origin lead stays in `cold_pool` with `cold_pool_source = crm` and
-    is corrected in place by the team lead via
-    `PUT /admin/leads/{lead}/discrepancy-customer` (no new lead is created).
+  - a CRM-origin lead stays in `cold_pool` with `cold_pool_source = crm` (no
+    new lead is created).
 - `confirmed = false`: removes the tag (`information_discrepancy = false`,
   `information_discrepancy_notes = null`), records status `rejected` with
   reviewer/time, and writes a lead note preserving the original discrepancy
   text. The lead is unlocked immediately and stays in its current stage
   (`cold_pool` stays `cold_pool`, never moved to death pool).
-- **After saving corrections for a `cold_pool` / `death_pool` lead** (confirmed
-  discrepancy): the lead stays in its current stage in place; it is NOT moved to
-  `death_pool` permanently and an already returnable death-pool lead remains
-  returnable (`return-to-cold-pool` / `revive` work as for any non-permanent,
-  non-CRM lead). Leads in other stages (e.g. `funnel_3`) are also updated in
-  place. Discrepancy leads are corrected only in place via
-  `PUT /admin/leads/{lead}/discrepancy-customer`.
-- `PUT discrepancy-customer` is allowed only once, when the discrepancy is
-  `confirmed` and `information_discrepancy_corrected_at` is still `null`
-  (`can_edit_discrepancy_customer = true`). After the first successful save,
-  `can_edit_discrepancy_customer` becomes `false` and any further attempt
-  returns `422 discrepancy_already_corrected`. It updates the contact (name, phone/phones, organizational
-  position, email), customer (trade name, industry, other industry, number of
-  employees, organization email), organizational unit (validated for unit
-  availability and synced onto active assignment snapshots), default address,
-  lead creation info, Funnel 2-1 fields,
-  and Funnel 2-2 connection/scheduling (for sale stages: syncing
-  `sales_meetings` and reserving/releasing the showroom slot),
-  recalculates the lead score, and sets `information_discrepancy_corrected_at`
-  (which clears the unresolved state). The correction note body is
-  `اطلاعات مشتری در پی تأیید مغایرت توسط تیم لید مارکتینگ اصلاح شد.` followed
-  by one line per scoring field whose value changed in this correction
-  (`حوزه کاری این بود: {old}`, `سمت سازمانی این بود: {old}`,
-  `اندازه سفارش این بود: {old}`, `قصد خرید این بود: {old}`, plus
-  `نوع لید` / `نوع تعامل` / `نوع ارتباط` / `کانال ورودی` / `دسته لید` when
-  that dropdown is marked scored in `marketing.dropdowns`), using Persian
-  labels; lines with an empty old value or an unchanged value are omitted.
-  The last line is always `امتیاز لید این بود: {previous score}` (score before
-  recalculation).
-- Locked fields: `legal_name` and `organization_name`; sending them returns
-  `422` (`prohibited`). `trade_name` and `organizational_unit` are editable.
+- **Correction editing is disabled:** `PUT /admin/leads/{lead}/discrepancy-customer`
+  returns `403 discrepancy_edit_disabled` for every role (including super-admin
+  and `marketing-team-lead`), in every stage, regardless of discrepancy status
+  or payload. Leads previously corrected keep their stored data and
+  `information_discrepancy_corrected_at`; no new correction, note, score
+  recalculation, or stage change is performed by this endpoint. A confirmed
+  `cold_pool` / `death_pool` lead stays in its current stage and remains
+  returnable when `death_pool_permanent = false` (`return-to-cold-pool` /
+  `revive` work as for any non-permanent, non-CRM lead).
 - Once the information gate is completed (`information_gate_completed_at` is
   set), a Funnel 3 save (`POST /admin/leads/{lead}/advance`) cannot overwrite
   `information_discrepancy` / `information_discrepancy_notes`.
@@ -602,13 +585,14 @@ Rules:
   `schedule`, `invoice`, `sales/leads/{lead}/*`, `sales-meetings/{meeting}/*`,
   `input-requests/{lead}/approve|reject`), random lead requests
   (`RequestLeadAction`, `RequestSalesLeadAction`), and pre-invoice creation
-  remain allowed. The discrepancy badge/review/correction flow is unchanged.
+  remain allowed. The discrepancy badge/review flow is unchanged; correction
+  editing is disabled.
 - `LeadResource` and `SalesMeetingResource.lead` expose
   `has_unresolved_discrepancy`; `LeadResource` also exposes
   `information_discrepancy_status`, `information_discrepancy_reviewed_at`,
   `information_discrepancy_reviewed_by`,
   `information_discrepancy_corrected_at`, `can_review_discrepancy` and
-  `can_edit_discrepancy_customer`.
+  `can_edit_discrepancy_customer` (always `false`).
 
 - **Notifications:** registering a new unresolved discrepancy (`information-gate`
   or the first Funnel 3 save) sends `lead_discrepancy_registered` once to active
@@ -1760,11 +1744,15 @@ Fixed:
 - CRM cold pool (`cold_pool_source = crm`) managed by `crm.leads.pools.view/manage`
   (seeded to `crm-manager`); CRM-origin leads stay in the CRM cold pool on
   reject/discrepancy confirmation and cannot be sent to evaluation. Discrepancy
-  correction is in place via
-  `PUT /admin/leads/{lead}/discrepancy-customer` (including `trade_name` and
-  `organizational_unit`). CRM cold-pool leads are excluded from marketing lists
+  customer/lead editing is disabled for all roles
+  (`PUT /admin/leads/{lead}/discrepancy-customer` returns `403
+  discrepancy_edit_disabled`). CRM cold-pool leads are excluded from marketing lists
   and the marketing cold-pool page (which filters `cold_pool_source=marketing`;
   sales managers see `sales`).
+- Discrepancy customer/lead editing is disabled for all roles including
+  super-admin: `PUT /admin/leads/{lead}/discrepancy-customer` always returns
+  `403 discrepancy_edit_disabled`; `LeadResource.can_edit_discrepancy_customer`
+  is always `false`. Discrepancy review (`POST discrepancy-review`) is unchanged.
 - Manual reject (`POST /admin/leads/{lead}/reject`) is allowed from marketing
   funnel stages (`funnel_1_1`, `funnel_2_1`, `funnel_2_2`), sale stages and
   `cancelled`; other stages return `422 manual_cold_not_allowed`. Marketing

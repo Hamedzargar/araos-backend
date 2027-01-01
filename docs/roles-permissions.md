@@ -638,7 +638,9 @@ Returns `groups[]` (same shape as modules) and a flat `permissions[]` list with
     `team_lead` leaves the lead in pending assignment. Lead management and
     assignment remain available. This role (and super-admin) is also the only
     reviewer of Funnel 3 information discrepancies
-    (`LeadAccess::isDiscrepancyReviewer`) — see flow 13.
+    (`LeadAccess::isDiscrepancyReviewer`) — see flow 13. Customer/lead editing
+    during a discrepancy (`PUT /admin/leads/{lead}/discrepancy-customer`) is
+    disabled for all roles including super-admin (`403 discrepancy_edit_disabled`).
   - `marketing-specialist`: `marketing.leads.prospector`, `sales.shop.view`, `products.view`.
 
 ### Seeded test users

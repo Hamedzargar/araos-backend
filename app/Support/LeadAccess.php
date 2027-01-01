@@ -750,10 +750,8 @@ class LeadAccess
 
     public static function canEditDiscrepancyCustomer(Admin $admin, Lead $lead): bool
     {
-        return self::isDiscrepancyReviewer($admin)
-            && (bool) $lead->information_discrepancy
-            && $lead->information_discrepancy_status === Lead::DISCREPANCY_STATUS_CONFIRMED
-            && $lead->information_discrepancy_corrected_at === null;
+        // sady: ویرایش اطلاعات مشتری/لید در جریان مغایرت برای همه نقش‌ها غیرفعال است.
+        return false;
     }
 
     public static function teamLeadsQuery(): Builder

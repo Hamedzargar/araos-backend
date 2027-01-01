@@ -8,9 +8,6 @@ use App\Models\Customer;
 use App\Models\Lead;
 use App\Models\State;
 use App\Models\User;
-use App\Support\AppSettings;
-use App\Support\LeadOptions;
-use App\Support\LeadScoreCalculator;
 use App\Support\NotificationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -207,7 +204,7 @@ class LeadDiscrepancyTest extends TestCase
             ->assertJsonPath('data.information_discrepancy', true)
             ->assertJsonPath('data.information_discrepancy_status', 'confirmed')
             ->assertJsonPath('data.can_review_discrepancy', false)
-            ->assertJsonPath('data.can_edit_discrepancy_customer', true);
+            ->assertJsonPath('data.can_edit_discrepancy_customer', false);
 
         $this->assertDatabaseHas('leads', [
             'id' => $lead->id,
@@ -242,7 +239,8 @@ class LeadDiscrepancyTest extends TestCase
 
         $this->actingAs($other, 'admin-api')
             ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
-            ->assertForbidden();
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'discrepancy_edit_disabled');
     }
 
     public function test_team_lead_can_reject_discrepancy_and_tag_is_removed(): void
@@ -289,111 +287,62 @@ class LeadDiscrepancyTest extends TestCase
         $this->assertFalse($lead->information_discrepancy);
     }
 
-    public function test_update_customer_requires_confirmed_discrepancy(): void
+    public function test_discrepancy_customer_update_is_disabled_for_all_roles(): void
     {
         $teamLead = $this->makeTeamLead();
+        $superAdmin = $this->makeSuperAdmin();
+        $other = $this->makeNonTeamLeadWithManagePermission();
         [$lead, $city] = $this->makeDiscrepantLead();
 
+        // sady: قبل از تأیید مغایرت
         $this->actingAs($teamLead, 'admin-api')
             ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
-            ->assertForbidden();
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'discrepancy_edit_disabled');
 
-        // sady: بررسی و ویرایش مغایرت در مراحل دیگر (نه فقط Funnel 3) هم مجاز است
+        // sady: بررسی مغایرت در مراحل دیگر (نه فقط Funnel 3) همچنان مجاز است
         $lead->update(['stage' => 'funnel_4']);
 
         $this->actingAs($teamLead, 'admin-api')
             ->postJson("/admin/leads/{$lead->id}/discrepancy-review", ['confirmed' => true])
-            ->assertOk();
-
-        $this->actingAs($teamLead, 'admin-api')
-            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
-            ->assertOk();
-    }
-
-    public function test_legal_name_and_organization_name_fields_are_rejected(): void
-    {
-        $teamLead = $this->makeTeamLead();
-        [$lead, $city] = $this->makeDiscrepantLead();
-        $lead->update(['information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED]);
-
-        $this->actingAs($teamLead, 'admin-api')
-            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", array_merge(
-                $this->updatePayload($city),
-                ['legal_name' => 'نام حقوقی جدید', 'organization_name' => 'نام سازمان'],
-            ))
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['legal_name', 'organization_name']);
-    }
-
-    public function test_team_lead_can_correct_trade_name_and_unit_in_place(): void
-    {
-        $teamLead = $this->makeTeamLead();
-        [$lead, $city] = $this->makeDiscrepantLead();
-        $lead->update(['information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED]);
-
-        $this->actingAs($teamLead, 'admin-api')
-            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", array_merge(
-                $this->updatePayload($city),
-                ['trade_name' => 'نام تجاری جدید', 'organizational_unit' => 'sales'],
-            ))
-            ->assertOk();
-
-        $customer = $lead->customer->fresh();
-        $this->assertSame('شرکت قدیمی', $customer->legal_name);
-        $this->assertSame('نام تجاری جدید', $customer->trade_name);
-        $this->assertSame('sales', $lead->customerUser->fresh()->organizational_unit);
-    }
-
-    public function test_team_lead_can_update_customer_after_confirming_discrepancy(): void
-    {
-        $teamLead = $this->makeTeamLead();
-        [$lead, $city] = $this->makeDiscrepantLead();
-        $lead->update(['information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED]);
-
-        $this->actingAs($teamLead, 'admin-api')
-            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
             ->assertOk()
-            ->assertJsonPath('data.information_discrepancy_status', 'confirmed')
-            ->assertJsonPath('data.can_edit_discrepancy_customer', false)
-            ->assertJsonPath('data.order_size', 'small')
-            ->assertJsonPath('data.connection_type', 'customer_site');
+            ->assertJsonPath('data.can_edit_discrepancy_customer', false);
 
-        // sady: بعد از ثبت اولین اصلاحات، ویرایش مجدد مجاز نیست
-        $this->actingAs($teamLead, 'admin-api')
-            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
-            ->assertStatus(422)
-            ->assertJsonPath('error.code', 'discrepancy_already_corrected');
+        // sady: بعد از تأیید مغایرت هم ویرایش برای هیچ نقشی مجاز نیست
+        foreach ([$teamLead, $superAdmin, $other] as $actor) {
+            $this->actingAs($actor, 'admin-api')
+                ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
+                ->assertForbidden()
+                ->assertJsonPath('error.code', 'discrepancy_edit_disabled');
+        }
+
+        // sady: حتی با payload نامعتبر هم پاسخ 403 است (اعتبارسنجی اجرا نمی‌شود)
+        $this->actingAs($superAdmin, 'admin-api')
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", [
+                'legal_name' => 'نام حقوقی جدید',
+                'organization_name' => 'نام سازمان',
+            ])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'discrepancy_edit_disabled');
 
         $lead->refresh();
         $customer = $lead->customer->fresh();
         $contactUser = $lead->customerUser->user->fresh();
 
-        $this->assertSame('نام', $contactUser->first_name);
-        $this->assertSame('جدید رابط', $contactUser->last_name);
-        $this->assertSame('09121112233', $contactUser->phone_number);
-        $this->assertSame('new-contact@example.com', $contactUser->email);
-        $this->assertSame('manager', $lead->customerUser->fresh()->organizational_position);
-
-        $this->assertSame('it_tech', $customer->industry);
-        $this->assertSame(250, $customer->number_of_employees);
-        $this->assertSame('new-org@example.com', $customer->email);
-        $this->assertSame('آدرس جدید', $customer->addresses()->where('is_default', true)->value('address_detail'));
-
-        // Locked fields must remain untouched.
+        $this->assertNull($lead->information_discrepancy_corrected_at);
+        $this->assertSame('confirmed', $lead->information_discrepancy_status);
         $this->assertSame('شرکت قدیمی', $customer->legal_name);
         $this->assertSame('نام تجاری قدیمی', $customer->trade_name);
+        $this->assertSame('fmcg', $customer->industry);
+        $this->assertSame('علی', $contactUser->first_name);
         $this->assertSame('marketing', $lead->customerUser->fresh()->organizational_unit);
-
-        $this->assertSame('small', $lead->order_size);
-        $this->assertSame('no_budget_curiosity', $lead->purchase_intent);
-        $this->assertSame('عنوان اصلاح‌شده', $lead->request_title);
-        $this->assertSame('customer_site', $lead->connection_type);
-        $this->assertSame('آدرس محل مشتری جدید', $lead->customer_site_address);
-        $this->assertNotNull($lead->information_discrepancy_corrected_at);
-        $this->assertSame((new LeadScoreCalculator)->score($lead), $lead->score);
+        $this->assertSame('medium', $lead->order_size);
+        $this->assertSame('research_comparison', $lead->purchase_intent);
+        $this->assertSame('عنوان قدیمی', $lead->request_title);
+        $this->assertSame(1, $lead->notes()->count());
     }
 
-    public function test_update_customer_note_lists_old_scoring_values_and_previous_score(): void
+    public function test_discrepancy_customer_update_does_not_change_customer_or_add_note(): void
     {
         $teamLead = $this->makeTeamLead();
         [$lead, $city] = $this->makeDiscrepantLead();
@@ -403,47 +352,19 @@ class LeadDiscrepancyTest extends TestCase
         ]);
 
         $this->actingAs($teamLead, 'admin-api')
-            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
-            ->assertOk();
+            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", array_merge(
+                $this->updatePayload($city),
+                ['trade_name' => 'نام تجاری جدید', 'organizational_unit' => 'sales'],
+            ))
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'discrepancy_edit_disabled');
 
-        $body = $lead->notes()->latest('id')->firstOrFail()->body;
-
-        $this->assertStringContainsString('اطلاعات مشتری در پی تأیید مغایرت توسط تیم لید مارکتینگ اصلاح شد.', $body);
-        $this->assertStringContainsString('حوزه کاری این بود: '.LeadOptions::label('industry', 'fmcg'), $body);
-        $this->assertStringContainsString('سمت سازمانی این بود: '.LeadOptions::label('organizational_position', 'expert'), $body);
-        $this->assertStringContainsString('اندازه سفارش این بود: '.LeadOptions::label('order_size', 'medium'), $body);
-        $this->assertStringContainsString('قصد خرید این بود: '.LeadOptions::label('purchase_intent', 'research_comparison'), $body);
-        $this->assertStringContainsString('امتیاز لید این بود: 42', $body);
-        $this->assertStringNotContainsString('نوع لید این بود', $body);
-        $this->assertStringNotContainsString('واحد سازمانی این بود', $body);
-    }
-
-    public function test_update_customer_note_includes_other_scored_dropdowns_only_when_enabled(): void
-    {
-        $teamLead = $this->makeTeamLead();
-        [$lead, $city] = $this->makeDiscrepantLead();
-        $lead->update([
-            'information_discrepancy_status' => Lead::DISCREPANCY_STATUS_CONFIRMED,
-            'score' => 10,
-            'lead_type' => 'push',
-            'interaction_type' => 'phone',
-            'purchase_intent' => null,
-        ]);
-
-        app(AppSettings::class)->set('marketing.dropdowns', [
-            'lead_type' => ['scored' => true, 'coefficient' => 1, 'allows_other' => false, 'other_score' => null],
-        ]);
-
-        $this->actingAs($teamLead, 'admin-api')
-            ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
-            ->assertOk();
-
-        $body = $lead->notes()->latest('id')->firstOrFail()->body;
-
-        $this->assertStringContainsString('نوع لید این بود: '.LeadOptions::label('lead_type', 'push'), $body);
-        $this->assertStringNotContainsString('نوع تعامل این بود', $body);
-        $this->assertStringNotContainsString('قصد خرید این بود', $body);
-        $this->assertStringContainsString('امتیاز لید این بود: 10', $body);
+        $lead->refresh();
+        $this->assertNull($lead->information_discrepancy_corrected_at);
+        $this->assertSame(42, $lead->score);
+        $this->assertSame('نام تجاری قدیمی', $lead->customer->fresh()->trade_name);
+        $this->assertSame('marketing', $lead->customerUser->fresh()->organizational_unit);
+        $this->assertSame(0, $lead->notes()->count());
     }
 
     public function test_funnel_3_save_cannot_overwrite_reviewed_discrepancy(): void
@@ -523,15 +444,14 @@ class LeadDiscrepancyTest extends TestCase
             ->assertJsonPath('data.stage', 'death_pool')
             ->assertJsonPath('data.death_pool_permanent', false);
 
-        // sady: ذخیره اصلاحات در استخر مرگ لید را در همان‌جا نگه می‌دارد و دائمی نمی‌شود
+        // sady: ویرایش اطلاعات در جریان مغایرت غیرفعال است و لید در استخر مرگ قابل برگشت می‌ماند
         $this->actingAs($teamLead, 'admin-api')
             ->putJson("/admin/leads/{$lead->id}/discrepancy-customer", $this->updatePayload($city))
-            ->assertOk()
-            ->assertJsonPath('data.stage', 'death_pool')
-            ->assertJsonPath('data.death_pool_permanent', false);
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'discrepancy_edit_disabled');
 
         $lead->refresh();
-        $this->assertNotNull($lead->information_discrepancy_corrected_at);
+        $this->assertNull($lead->information_discrepancy_corrected_at);
         $this->assertSame('death_pool', $lead->stage?->value);
         $this->assertFalse($lead->death_pool_permanent);
         $this->assertSame(0, $lead->salesMeetings()->count());
